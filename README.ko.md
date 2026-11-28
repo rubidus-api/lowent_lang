@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Lowent v1.45.0** — [릴리스 노트](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.45.0) · [PDF 매뉴얼(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.0/lowent-manual-v0.2.0-ko.pdf) · [PDF 매뉴얼(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.0/lowent-manual-v0.2.0-en.pdf) · [PDF 명세(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.0/lowent-spec-v0.0.32-ko.pdf)
+**한국어** | [English](README.md) — **Lowent v1.45.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [릴리스 노트](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.45.0) · [PDF 매뉴얼(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.0/lowent-manual-v0.2.0-ko.pdf) · [PDF 매뉴얼(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.0/lowent-manual-v0.2.0-en.pdf) · [PDF 명세(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.0/lowent-spec-v0.0.32-ko.pdf)
 
 # Lowent (로우엔트)
 

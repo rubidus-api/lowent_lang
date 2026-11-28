@@ -20,6 +20,8 @@
 !/docs/example/
 !/docs/proofs/
 !/docs/index.html
+!/docs/en.html
+!/docs/assets/
 !/docs/.nojekyll
 
 # never public, even inside whitelisted folders

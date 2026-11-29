@@ -15,7 +15,7 @@
 .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.5rem; }
 .feature h3 { font-size: 1.05rem; margin: .4rem 0 .2rem; }
 .feature p { margin: 0; }
-.feature img { display: block; width: 100%; height: auto; max-height: 30rem; object-fit: contain;
+.feature img { display: block; width: auto; max-width: 100%; height: auto; max-height: 24rem;
   border: 1px solid var(--line); }
 .feature.wide { grid-column: 1 / -1; }
 .feature .shots a.pic { display: block; }

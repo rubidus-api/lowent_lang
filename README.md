@@ -177,7 +177,7 @@ Lowent makes some deliberate trade-offs. You should know them before you pick it
 - **It looks unfamiliar.** Prefix notation and forms closed by periods feel odd at first. Writing `add a. mul b. c. . .` instead of `a + b * c` takes some getting used to.
 - **It's wordy.** Effects, capabilities and width conversions are all written out, so code runs longer than the equivalent C. In exchange, the reader has less to guess.
 - **No inheritance, no lambdas, no exceptions.** Familiar tools are missing. The next section shows what to use instead.
-- **No dynamic dispatch yet.** `dyn` is reserved but not implemented. Polymorphism is done with compile-time generics, which generate code for every combination used, so binaries can grow.
+- **Dynamic dispatch is opt-in and visible.** A value of type `object <trait>` is called with `dyn` (since 1.42.0), and an op that does so must declare the `dyn` effect, so the indirect call shows in its signature. A call costs about twice a call through a trait bound (2.6 ns against 1.2 ns, measured). The usual tool is still compile-time generics, which generate code for every combination used, so binaries can grow.
 - **A small ecosystem.** There is no package registry yet, the editor tooling (`tools/`: syntax highlighting and a language server that explains words) is basic, and there are few libraries beyond the standard one.
 - **No compatibility promise.** A language revision may break existing code. A changed spelling is usually refused with a diagnostic that names the new one, and the release notes carry a migration table. There is no automatic migration tool.
 
@@ -266,7 +266,7 @@ These items are on the plan today. No dates are promised.
 
 - **Documentation:** rewriting the hardest chapters of the manual and the specification with plainer explanations and diagrams.
 - **A more expressive `pipe`:** local functions that carry outside values with them, so more of today's `while` loops can become pipelines.
-- **Dynamic dispatch and an optional runtime:** giving `dyn` a meaning, plus a small dynamic runtime that only programs asking for it pull in.
+- **An optional runtime:** a small dynamic runtime that only programs asking for it pull in. (Dynamic dispatch itself, `dyn`, is already in the language.)
 - **Async I/O:** adding io_uring and IOCP back ends and a work-stealing scheduler to today's reactor (poll, epoll and POSIX AIO).
 - **Wider proofs:** extending the proofs to weak memory ordering (atomics).
 

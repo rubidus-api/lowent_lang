@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* home.css - a project home page (tools/home.py, doc-standard DS-G11), over doc.css and its colour tokens. */
 .home-main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+/* Fit the window (the reading settings) */
+:root[data-measure="fit"] .home-main { max-width: none; }
 .home-main p { text-indent: 0; }
 .home-head { padding: 1rem 0 1.2rem; border-bottom: 1px solid var(--line); }
 .home-head h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .4rem; border: 0; padding: 0; }
@@ -26,5 +28,5 @@
 .home-foot { margin-top: 2rem; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted);
   font-size: .92em; }
 :lang(ko) .home-main { word-break: keep-all; overflow-wrap: anywhere; }
-@media (max-width: 640px) { :root:not([data-layout="desktop"]) .features { grid-template-columns: 1fr; } }
-:root[data-layout="mobile"] .features { grid-template-columns: 1fr; }
+@media (max-width: 640px) { :root:not([data-layout="desktop"]) .features { grid-template-columns: minmax(0, 1fr); } }
+:root[data-layout="mobile"] .features { grid-template-columns: minmax(0, 1fr); }

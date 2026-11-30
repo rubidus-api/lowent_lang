@@ -901,7 +901,7 @@ typedef struct {
     //     발명할 것이 없다.
     bool                is_par;      // `parallel <s> split` 이 선언됐다
     proven_u8           par_param;   // 그 슬라이스 파라미터의 인덱스
-    proven_u8           red_op;      // 0=없음 1=add 2=mul 3=min 4=max  (reduce 절)
+    proven_u8           red_op;      // 0=없음 1=add 3=min 4=max 5=bit_and 6=bit_or 7=bit_xor  (reduce 절 — 2 는 mul 이었다, 2026-12-01 에 뺐다)
     // ★★★ RFC-0009 D6 — `schedule explore_interleavings [limit N]` 절이 선언됐다(test 전용).
     //   러너가 이 test 를 **K 개 정준 스케줄 순서**로 돌려 결과 불변을 요구한다(interleaving 오라클).
     bool                sched_explore;

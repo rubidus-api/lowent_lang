@@ -2826,6 +2826,7 @@ int main(int argc, char **argv) {
             dump_diags("parse diagnostics", &tail);
         }
     }
+    low_check_set_flat(want_flat);
     if (!want_flat) {
         proven_size_t nested = 0, gave_up = 0;
         low_nest_set_report_limit(nforms0);   // ★ 보고는 이 파일의 것이다

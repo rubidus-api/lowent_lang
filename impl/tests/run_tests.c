@@ -2051,6 +2051,8 @@ int main(void) {
     // ⇒ 컴파일러가 할 일은 하나다: **그 조건이 성립하는지 검사하는 것.**
     // ★ 그리고 DET-1 덕분에 **순차 실행이 곧 올바른 구현**이다 — 검사부터 넣고 실행은
     //   나중에 붙여도 의미가 바뀌지 않는다. 증명이 사 준 자유다.
+    // ★ 이 매크로는 나무를 세우지 않는다 — 받는 꼴(E-PAR-FORM)은 나무에서만 보므로 `check-par-equiv.py` 가 시험한다.
+    low_check_set_flat(true);
     check(CHECK("proc dbl input s mut slice u8 . output u64 . effects none . parallel s split . do "
                 "  var i u64 0 . "
                 "  while lt i (len s) do set (idx s i) expr (idx s i) * 2 . . "
@@ -2107,6 +2109,8 @@ int main(void) {
                 "    set i expr i + 1 . . end return acc . end") == false,
           "reduce: ★ a NON-ASSOCIATIVE operator (`sub`) is rejected → E-PAR-ASSOC (the theorem "
           "names exactly this: the tree shape decides the answer)");
+
+    low_check_set_flat(false);
 
     // ── ★ 슬라이스 **원소 쓰기** — 커널·level-1 병렬(R2)의 전제 ──
     // 지금까지 `set` 은 지역 이름만 받았다. 그래서 **커널이 결과를 쓸 데가 없었고**,

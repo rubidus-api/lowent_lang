@@ -39,5 +39,5 @@ build agree --- and the book prints the captured output as is.
 
 ## 라이선스 · License
 
-본문은 CC BY-NC-SA 4.0, 예제와 스크립트는 MIT 다. [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md) 를 본다.
-Text under CC BY-NC-SA 4.0; examples and scripts under MIT. See [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md).
+본문은 CC BY-NC-SA 4.0, 예제는 MIT 다. [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md) 를 본다.
+Text under CC BY-NC-SA 4.0; examples under MIT. See [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md).

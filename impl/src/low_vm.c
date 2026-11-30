@@ -5577,9 +5577,11 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
 static proven_i64 par_combine(proven_u8 op, proven_i64 a, proven_i64 b) {
     switch (op) {
         case 1: return a + b;
-        case 2: return a * b;
         case 3: return a < b ? a : b;
         case 4: return a > b ? a : b;
+        case 5: return a & b;
+        case 6: return a | b;
+        case 7: return a ^ b;
         default: return b;
     }
 }
@@ -5615,10 +5617,11 @@ low_ir_par_t low_ir_par_check(const low_ir_t *ir, proven_allocator_t work, bool 
             for (int rev = 0; rev < 2; rev++) {
                 proven_size_t K = KS[ki];
                 for (proven_size_t q = 0; q < PN; q++) work_buf[q] = orig[q];
-                proven_i64 acc = 0; bool first = true;
+                proven_i64 acc = 0, sum = 0; bool first = true;
                 for (proven_size_t ci = 0; ci < K; ci++) {
                     proven_size_t c = rev ? (K - 1 - ci) : ci;
-                    proven_size_t lo = (PN * c) / K, hi = (PN * (c + 1)) / K;
+                    proven_size_t E = d->param_esz[d->par_param] ? d->param_esz[d->par_param] : 1;   // 조각은 원소에서 가른다
+                    proven_size_t lo = (PN / E * c) / K * E, hi = (PN / E * (c + 1)) / K * E;
                     if (lo >= hi) continue;
                     for (proven_size_t p = 0; p < d->nparams; p++)
                         a[p] = (p == d->par_param)
@@ -5628,6 +5631,7 @@ low_ir_par_t low_ir_par_check(const low_ir_t *ir, proven_allocator_t work, bool 
                     low_ir_run_result_t rr = low_ir_run_def(ir, di, a, d->nparams,
                                                              work, &diags, NULL, 0);
                     if (!rr.ok) { op_fail++; r.failures++; break; }
+                    sum += rr.value;
                     acc = first ? rr.value : par_combine(d->red_op, acc, rr.value);
                     first = false;
                 }
@@ -5639,7 +5643,9 @@ low_ir_par_t low_ir_par_check(const low_ir_t *ir, proven_allocator_t work, bool 
                         break;
                     }
                 // ★ reduce 를 선언했으면 **값도 같아야 한다** — 결합적이지 않으면 여기서 갈린다.
+                //   ★ reduce 가 없어도 값을 견준다(2026-12-01): 조각의 답(제 길이)의 합이 순차의 답이어야 한다. `return 1` 을 여기서 못 봤다.
                 if (d->red_op && seq.ok && acc != seq.value) { op_fail++; r.failures++; }
+                if (!d->red_op && seq.ok && d->out_tyname.size == 5 && memcmp(d->out_tyname.ptr, "usize", 5) == 0 && sum != seq.value) { op_fail++; r.failures++; }
             }
         }
         if (verbose)

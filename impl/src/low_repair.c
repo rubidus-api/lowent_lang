@@ -430,6 +430,7 @@ static const low_repair_row_t REPAIR[] = {
     { "E-MMIO-PLAIN",          "R-USE-VOLATILE" },       // `read_volatile` / `write_volatile`
     { "E-MONO-NOTYPE",         "R-ADD-TYPE-ARG" },       // 부르는 자리에 타입을 먼저 적는다
     { "E-NAME-SCOPE",          "R-DECLARE-BEFORE-BLOCK" }, // 블록 앞에서 선언하고 안에서 `set`
+    { "E-PAR-FORM",            "R-DROP-PARALLEL" },        // 나눌 수 있는 꼴이 아니다 — 절을 지우면 순차로 돈다(답은 그대로다)
     { "E-PAR-IDENTITY",        "R-START-FROM-IDENTITY" },  // 항등원에서 시작하고 치우침은 루프 뒤에 한 번
     { "E-PIPE-PRED",           "R-USE-COMPARISON" },     // 물음을 비교로 적는다(`ne x 0`)
     { "E-STMT-ELSE",           "R-MOVE-ELSE-INSIDE" },   // `if c . do … else … end`

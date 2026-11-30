@@ -4777,8 +4777,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             } else if (veq(f->kids[j]->tok.lex, "reduce") && j + 2 < f->nkids &&
                        is_atom(f->kids[j + 2])) {
                 proven_u8str_view_t ro = f->kids[j + 2]->tok.lex;
-                d->red_op = veq(ro, "add") ? 1 : veq(ro, "mul") ? 2
-                          : veq(ro, "min") ? 3 : veq(ro, "max") ? 4 : 0;
+                d->red_op = veq(ro, "add") ? 1 : veq(ro, "min") ? 3 : veq(ro, "max") ? 4
+                          : veq(ro, "bit_and") ? 5 : veq(ro, "bit_or") ? 6 : veq(ro, "bit_xor") ? 7 : 0;
             } else if (veq(f->kids[j]->tok.lex, "schedule") &&
                        veq(f->kids[j + 1]->tok.lex, "explore_interleavings")) {
                 // ★★★ RFC-0009 D6 — 이 test 를 interleaving 오라클에 태운다(K-정준 순서).

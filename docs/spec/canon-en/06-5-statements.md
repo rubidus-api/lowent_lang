@@ -843,7 +843,25 @@ end .
 (4a) **The starting value of the accumulating place shall be the identity of that operation.** Otherwise it is refused (`E-PAR-IDENTITY`).
       When run divided, each piece starts again from that starting value, so a value that is not the identity enters the computation **as many times
       as there are pieces** — that is, the divided answer differs from the answer run one by one (the promise of (2) above breaks).
-      The identity is 0 for `add` · `bit_or` · `bit_xor`, 1 for `mul`, and 0 for `max` of an unsigned width.
+      The identity is 0 for `add` · `bit_or` · `bit_xor`, and 0 for `max` of an unsigned width. `min` · `max` · `bit_and` give
+      the same answer when the same value is gathered again, so they may start from any value (`max` of an unsigned width follows the previous sentence).
+
+(4b) The gathering operation is one of `add` · `min` · `max` · `bit_and` · `bit_or` · `bit_xor`. `mul` is not (`E-PAR-ASSOC`) —
+      a product that stops on overflow stops in one grouping and becomes 0 in another.
+
+(5) That the op given a piece looks **only at its own element shall be evident from the text**. The following form is the only one in which it is;
+      anything else is refused (`E-PAR-FORM`).
+
+> [!표] The form of an op that can run divided
+> #table(columns: (auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*Place*], [*What is allowed*],
+> [header], [the divided input is a `slice`. There is no `ensures`, and no `requires` that looks at the divided slice. It has no effect, or only `atomic`],
+> [before the loop], [only `var` and `let`. The index starts from 0 of `usize`, the accumulator from a literal. They do not look at the slice, its length, the index or the accumulator],
+> [the loop], [exactly one, with the condition `lt <index> len <slice>`. Its last statement steps the index by 1],
+> [a step], [it looks at the slice only as `idx <slice> <index>`. It writes its own element and names bound inside the step. It gathers only with `set <accumulator> <operation> <accumulator> …` in the declared operation. It does not leave with `return` or `break`, and does not call a `proc` or an op of another module. The statement `atomic_add` may be used],
+> [after the loop], [one `return`. With `reduce`, the accumulator as it is; without, `len <slice>` as `usize`, or no value],
+> [the accumulator's type], [the same type as the output. An unsigned integer (up to 64 bits); for `min` and `max` a signed integer also],
+> )
 
 > [!산문]
 > If running divided is left only as **a declaration**, then when that declaration is wrong the program usually runs fine

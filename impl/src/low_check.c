@@ -1516,7 +1516,9 @@ static bool ck_reads_name(const low_cst_t *nd, proven_u8str_view_t name) {
 //   ★ nonassoc_shape_matters (Qed): 결합적이지 않으면 **모양이 결과를 바꾼다.**
 //   부동소수 덧셈은 결합적이지 않다 ⇒ 쪼개면 결과가 스케줄에 의존한다 ⇒ **거부한다.**
 static bool ck_assoc_op(proven_u8str_view_t v) {
-    return veq(v, "add") || veq(v, "mul") || veq(v, "min") || veq(v, "max") ||
+    // ★ 2026-12-01 (결함 노트 parallel-split-answer-differs) — `mul` 을 뺐다: 멈추는 곱은 묶는 차례에 따라 멈추기도 하고
+    //   0 이 되기도 한다((2^40 · 2^40) · 0 은 멈추고 2^40 · (2^40 · 0) 은 0). 부호 없는 `add` 는 묶음과 상관없이 같은 합에서 멈춘다.
+    return veq(v, "add") || veq(v, "min") || veq(v, "max") ||
            veq(v, "bit_and") || veq(v, "bit_or") || veq(v, "bit_xor");
 }
 static void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
@@ -7190,7 +7192,205 @@ static void ck_ownership(low_check_result_t *out, const low_parse_result_t *pr, 
     }
 }
 
-static void ck_parallel(low_check_result_t *out, const low_cst_t *f) {
+// ── ★★★★★ **나눌 수 있는 글의 꼴 — 허용 목록** (2026-12-01 · 결함 노트 parallel-split-answer-differs) ───────────
+//
+//   앞의 검사(`ck_par_body`)는 **나쁜 것을 찾는다.** 못 찾은 것이 곧 통과였고, 그래서 나눈 답이 순차와 다른 글이
+//   열일곱 넘게 지나갔다(첨자 · 길이를 값으로 · 모은 뒤의 셈 · 상수 상한 · 중간에 읽는 누적 · ensures …).
+//   DET-1 의 전제는 «걸음이 제 원소만 본다» 하나이므로, **그 전제가 글에서 바로 보이는 꼴만** 받는다. 나머지는 거절한다.
+//   ☞ 모르는 꼴이 새로 생기면 조용히 지나가는 것이 아니라 거절된다 — 허용 목록의 뜻이 그것이다.
+typedef struct {
+    proven_u8str_view_t s2, iv, acc, rop;     // 나누는 슬라이스 · 첨자 · 누적 · reduce 연산(없으면 size 0)
+    bool atomic;                              // effects atomic 인 op 인가
+    const low_cst_t *const *ops; proven_size_t nops;
+    const low_cst_t *loop;                    // 되풀이의 몸(그 안에서 묶은 이름만 `set` 한다)
+} ck_pf_t;
+static bool pf_is(const low_cst_t *n, proven_u8str_view_t v) {
+    return n && n->kind == LOW_CST_ATOM && v.size && proven_u8str_view_eq(n->tok.lex, v);
+}
+static const low_cst_t *pf_form(const low_cst_t *n) {      // GROUP 을 벗겨 FORM 을 얻는다
+    while (n && n->kind == LOW_CST_GROUP && n->nkids == 1) n = n->kids[0];
+    return n && n->kind == LOW_CST_FORM ? n : NULL;
+}
+static bool pf_expr(const ck_pf_t *c, const low_cst_t *n) {
+    if (!n) return false;
+    if (n->kind == LOW_CST_ATOM) {
+        proven_u8str_view_t v = n->tok.lex;
+        if (pf_is(n, c->s2) || pf_is(n, c->iv) || pf_is(n, c->acc)) return false;
+        if (n->tok.kind == LOW_TOK_NUMBER || n->tok.kind == LOW_TOK_STRING) return true;
+        if (v.size >= 7 && memcmp(v.ptr, "atomic_", 7) == 0) return false;
+        for (proven_size_t i = 0; i < v.size; i++) if (v.ptr[i] == '.') return false;   // 다른 모듈의 op — 순수한지 여기서 모른다
+        for (proven_size_t i = 0; i < c->nops; i++)                                       // 순수하지 않은 op 을 부른다
+            if (c->ops[i]->nkids >= 2 && c->ops[i]->kids[0]->tok.kw == LOW_KW_PROC && pf_is(c->ops[i]->kids[1], v)) return false;
+        return true;
+    }
+    if (n->kind == LOW_CST_FORM && n->nkids == 3 && ck_atom_is(n->kids[0], "idx") &&
+        pf_is(n->kids[1], c->s2) && pf_is(n->kids[2], c->iv)) return true;               // 제 원소
+    if (n->kind != LOW_CST_FORM && n->kind != LOW_CST_GROUP) return false;               // 블록 · 접근 사슬은 받지 않는다
+    for (proven_size_t i = 0; i < n->nkids; i++) if (!pf_expr(c, n->kids[i])) return false;
+    return true;
+}
+static bool pf_exprs(const ck_pf_t *c, const low_cst_t *f, proven_size_t from) {
+    if (from >= f->nkids) return false;
+    for (proven_size_t i = from; i < f->nkids; i++) if (!pf_expr(c, f->kids[i])) return false;
+    return true;
+}
+static bool pf_bound_in(const low_cst_t *n, proven_u8str_view_t nm) {     // 이 나무 안에서 let/var 로 묶였는가
+    if (!n) return false;
+    if (n->kind == LOW_CST_FORM && n->nkids >= 2 && n->kids[0]->kind == LOW_CST_ATOM &&
+        (n->kids[0]->tok.kw == LOW_KW_VAR || n->kids[0]->tok.kw == LOW_KW_LET) && pf_is(n->kids[1], nm)) return true;
+    for (proven_size_t i = 0; i < n->nkids; i++) if (pf_bound_in(n->kids[i], nm)) return true;
+    return false;
+}
+static bool pf_mentions(const low_cst_t *n, proven_u8str_view_t nm) {
+    if (!n) return false;
+    if (n->kind == LOW_CST_ATOM) return pf_is(n, nm);
+    for (proven_size_t i = 0; i < n->nkids; i++) if (pf_mentions(n->kids[i], nm)) return true;
+    return false;
+}
+// `add i 1` · `expr i + 1`
+static bool pf_step(const ck_pf_t *c, const low_cst_t *st) {
+    if (st->kind != LOW_CST_FORM || st->nkids != 3 || st->kids[0]->kind != LOW_CST_ATOM ||
+        st->kids[0]->tok.kw != LOW_KW_SET || !pf_is(st->kids[1], c->iv)) return false;
+    const low_cst_t *g = pf_form(st->kids[2]);
+    if (!g) return false;
+    if (g->nkids == 3) return ck_atom_is(g->kids[0], "add") && pf_is(g->kids[1], c->iv) && ck_atom_is(g->kids[2], "1");
+    return g->nkids == 4 && ck_atom_is(g->kids[0], "expr") && pf_is(g->kids[1], c->iv) &&
+           ck_atom_is(g->kids[2], "+") && ck_atom_is(g->kids[3], "1");
+}
+static bool pf_stmts(const ck_pf_t *c, const low_cst_t *blk, proven_size_t n);
+static bool pf_stmt(const ck_pf_t *c, const low_cst_t *st) {
+    if (st->kind != LOW_CST_FORM || st->nkids == 0 || st->kids[0]->kind != LOW_CST_ATOM) return false;
+    low_kw_t kw = st->kids[0]->tok.kw;
+    if (kw == LOW_KW_VAR || kw == LOW_KW_LET) return st->nkids >= 4 && pf_exprs(c, st, 2);
+    if (kw == LOW_KW_SET) {
+        if (st->nkids != 3) return false;
+        const low_cst_t *t = pf_form(st->kids[1]);
+        if (t) return t->nkids == 3 && ck_atom_is(t->kids[0], "idx") && pf_is(t->kids[1], c->s2) &&
+                      pf_is(t->kids[2], c->iv) && pf_expr(c, st->kids[2]);
+        if (st->kids[1]->kind != LOW_CST_ATOM) return false;
+        if (c->acc.size && pf_is(st->kids[1], c->acc)) {
+            const low_cst_t *g = pf_form(st->kids[2]);
+            if (!g || g->nkids < 3) return false;
+            if (g->nkids == 3 && pf_is(g->kids[0], c->rop) && pf_is(g->kids[1], c->acc)) return pf_expr(c, g->kids[2]);
+            return g->nkids == 4 && veq(c->rop, "add") && ck_atom_is(g->kids[0], "expr") && pf_is(g->kids[1], c->acc) &&
+                   ck_atom_is(g->kids[2], "+") && pf_expr(c, g->kids[3]);
+        }
+        return pf_bound_in(c->loop, st->kids[1]->tok.lex) && pf_expr(c, st->kids[2]);
+    }
+    if (kw == LOW_KW_IF || kw == LOW_KW_WHILE) {
+        bool any = false;
+        for (proven_size_t i = 1; i < st->nkids; i++) {
+            if (st->kids[i]->kind == LOW_CST_BLOCK) { any = true; if (!pf_stmts(c, st->kids[i], st->kids[i]->nkids)) return false; }
+            else if (!pf_expr(c, st->kids[i])) return false;
+        }
+        return any;
+    }
+    // 더하기만 하는 원자 연산은 차례가 답을 바꾸지 않는다(읽은 값을 쓰지 않는다 — 식 자리의 `atomic_*` 는 pf_expr 이 거절한다)
+    if (c->atomic && ck_atom_is(st->kids[0], "atomic_add")) return pf_exprs(c, st, 1);
+    return false;
+}
+static bool pf_stmts(const ck_pf_t *c, const low_cst_t *blk, proven_size_t n) {
+    for (proven_size_t i = 0; i < n; i++) if (!pf_stmt(c, blk->kids[i])) return false;
+    return true;
+}
+static bool ck_flat_mode = false;
+void low_check_set_flat(bool on) { ck_flat_mode = on; }
+static const char *pf_why(const low_cst_t *f, const low_cst_t *body, proven_u8str_view_t s2, const ck_red_t *reds, proven_size_t nreds,
+                          const low_cst_t *const *ops, proven_size_t nops, int *line) {
+    ck_pf_t c = { 0 }; c.s2 = s2; c.ops = ops; c.nops = nops;
+    *line = f->line;
+    if (nreds > 1) return "one `reduce` at most";
+    if (nreds) { c.acc = reds[0].acc; c.rop = reds[0].op; }
+    // ── 머리
+    const low_cst_t *outty = NULL; bool sl = false;
+    for (proven_size_t i = 2; i + 1 < f->nkids; i++) {
+        const low_cst_t *k = f->kids[i];
+        if (k->kind == LOW_CST_GROUP || k->kind == LOW_CST_FORM) {
+            if (pf_mentions(k, s2)) return "a contract that looks at the split slice would be checked on each piece instead of the whole";
+            continue;
+        }
+        if (k->kind != LOW_CST_ATOM) continue;
+        if (ck_atom_is(k, "ensures")) return "an `ensures` would be checked on each piece instead of the whole";
+        if (ck_atom_is(k, "output")) outty = f->kids[i + 1];
+        if (ck_atom_is(k, "effects"))
+            for (proven_size_t j = i + 1; j < f->nkids && f->kids[j]->kind == LOW_CST_ATOM; j++) {
+                if (ck_atom_is(f->kids[j], "atomic")) c.atomic = true;
+                else if (ck_atom_is(f->kids[j], "none")) continue;
+                else if (ck_atom_is(f->kids[j], "parallel") || ck_atom_is(f->kids[j], "reduce") || ck_atom_is(f->kids[j], "requires") ||
+                         ck_atom_is(f->kids[j], "access") || ck_atom_is(f->kids[j], "inplace") || ck_atom_is(f->kids[j], "why")) break;
+                else return "an op that is split may have no effect but `atomic` — each piece would perform it";
+            }
+        if (ck_atom_is(k, "input") && pf_is(f->kids[i + 1], s2)) {
+            proven_size_t j = i + 2;
+            if (j < f->nkids && ck_atom_is(f->kids[j], "mut")) j++;
+            sl = j < f->nkids && ck_atom_is(f->kids[j], "slice");
+        }
+    }
+    if (!sl) return "the split input must be a `slice` — a fixed length would be checked on each piece";
+    if (!outty || outty->kind != LOW_CST_ATOM) return "the output must be the accumulator's type, `usize` (the length) or `void`";
+    // ── 몸: 묶기들 · 되풀이 하나 · return
+    proven_size_t li = body->nkids;
+    for (proven_size_t i = 0; i < body->nkids; i++) {
+        const low_cst_t *st = body->kids[i];
+        if (st->kind == LOW_CST_FORM && st->nkids && st->kids[0]->kind == LOW_CST_ATOM && st->kids[0]->tok.kw == LOW_KW_WHILE) { li = i; break; }
+    }
+    if (li == body->nkids) return "no `while` loop to split";
+    const low_cst_t *lp = body->kids[li], *blk = lp->kids[lp->nkids - 1];
+    *line = lp->line;
+    const low_cst_t *cond = lp->nkids == 3 ? pf_form(lp->kids[1]) : NULL, *len = cond && cond->nkids == 3 ? pf_form(cond->kids[2]) : NULL;
+    if (!cond || cond->nkids != 3 || !ck_atom_is(cond->kids[0], "lt") || cond->kids[1]->kind != LOW_CST_ATOM || !len || len->nkids != 2 ||
+        !ck_atom_is(len->kids[0], "len") || !pf_is(len->kids[1], s2) || blk->kind != LOW_CST_BLOCK)
+        return "the loop must run exactly `while lt <i>. len <slice>. . . do`";
+    c.iv = cond->kids[1]->tok.lex; c.loop = blk;
+    bool iv0 = false, acc0 = !nreds; const low_cst_t *accty = NULL;
+    for (proven_size_t i = 0; i < li; i++) {
+        const low_cst_t *st = body->kids[i];
+        *line = st->line;
+        if (st->kind != LOW_CST_FORM || st->nkids < 4 || st->kids[0]->kind != LOW_CST_ATOM ||
+            (st->kids[0]->tok.kw != LOW_KW_VAR && st->kids[0]->tok.kw != LOW_KW_LET))
+            return "only `var` and `let` may stand before the loop — anything else would run once per piece";
+        const low_cst_t *init = st->kids[st->nkids - 1];
+        if (pf_is(st->kids[1], c.iv)) {
+            if (st->nkids > 5 || !ck_atom_is(st->kids[2], "usize") || !ck_atom_is(init, "0")) return "the index must start `var <i> usize 0 .`";
+            iv0 = true;
+        } else if (nreds && pf_is(st->kids[1], c.acc)) {
+            if (st->nkids > 5 || init->kind != LOW_CST_ATOM || init->tok.kind != LOW_TOK_NUMBER) return "the accumulator must start from a literal";
+            accty = st->kids[2]; acc0 = true;
+        } else if (!pf_exprs(&c, st, 2)) return "a binding before the loop may not look at the split slice, its length, the index or the accumulator, nor call a `proc` or another module's op";
+    }
+    *line = lp->line;
+    if (!iv0) return "the index must start `var <i> usize 0 .`";
+    if (!acc0) return "the accumulator must be bound before the loop";
+    if (nreds) {
+        bool u = ck_atom_is(accty, "u8") || ck_atom_is(accty, "u16") || ck_atom_is(accty, "u32") || ck_atom_is(accty, "u64") || ck_atom_is(accty, "usize");
+        bool sg = ck_atom_is(accty, "i8") || ck_atom_is(accty, "i16") || ck_atom_is(accty, "i32") || ck_atom_is(accty, "i64");
+        if (accty->kind != LOW_CST_ATOM || !pf_is(outty, accty->tok.lex)) return "the accumulator and the output must be the same type";
+        if (!u && !(sg && (veq(c.rop, "min") || veq(c.rop, "max"))))
+            return "the accumulator must be an unsigned integer up to 64 bits (a signed one only for `min` and `max`) — a signed sum can overflow in one grouping and not in another";
+    }
+    if (blk->nkids == 0 || !pf_step(&c, blk->kids[blk->nkids - 1])) return "the last statement of the loop must step the index by one, and nothing else may touch it";
+    for (proven_size_t i = 0; i + 1 < blk->nkids; i++)
+        if (!pf_stmt(&c, blk->kids[i])) {
+            *line = blk->kids[i]->line;
+            return "a step may read and write only its own element `idx <slice>. <i>.` and names bound inside the loop, gather only with "
+                   "`set <acc> <op> <acc>. … .` in the declared operator, and may not leave the loop, use the index or the length as a value, "
+                   "read the accumulator, or call a `proc` or another module's op";
+        }
+    if (li + 2 < body->nkids) { *line = body->kids[li + 1]->line; return "nothing but one `return` may follow the loop — it would run once per piece"; }
+    const low_cst_t *rt = li + 1 < body->nkids ? body->kids[li + 1] : NULL;
+    if (rt) {
+        *line = rt->line;
+        if (rt->kind != LOW_CST_FORM || rt->kids[0]->kind != LOW_CST_ATOM || rt->kids[0]->tok.kw != LOW_KW_RETURN) return "nothing but one `return` may follow the loop — it would run once per piece";
+        if (nreds) { if (rt->nkids == 2 && pf_is(rt->kids[1], c.acc)) return NULL; return "an op with `reduce` must return the accumulator as it is"; }
+        if (rt->nkids == 1 && ck_atom_is(outty, "void")) return NULL;
+        const low_cst_t *r = rt->nkids == 2 ? pf_form(rt->kids[1]) : NULL;
+        if (r && r->nkids == 2 && ck_atom_is(r->kids[0], "len") && pf_is(r->kids[1], s2) && ck_atom_is(outty, "usize")) return NULL;
+        return "without `reduce` the op may return only `len <slice>.` as `usize`, or nothing — each piece's answer is added up";
+    }
+    return (!nreds && ck_atom_is(outty, "void")) ? NULL : "the op must end with its `return`";
+}
+
+static void ck_parallel(low_check_result_t *out, const low_cst_t *f, const low_cst_t *const *ops, proven_size_t nops) {
     // parallel 절이 지목한 슬라이스
     proven_u8str_view_t s2 = { 0 }; bool have = false;
     for (proven_size_t i = 2; i + 1 < f->nkids; i++)
@@ -7223,7 +7423,6 @@ static void ck_parallel(low_check_result_t *out, const low_cst_t *f) {
     for (proven_size_t q = 0; q < nreds; q++) {
         const char *want = NULL;
         if (veq(reds[q].op, "add") || veq(reds[q].op, "bit_or") || veq(reds[q].op, "bit_xor")) want = "0";
-        else if (veq(reds[q].op, "mul")) want = "1";
         else if (veq(reds[q].op, "max")) want = "0";
         if (!want) continue;                 // min · bit_and 의 항등원은 폭의 최댓값 — 여기서는 안 본다
         for (proven_size_t i = 0; i < body->nkids; i++) {
@@ -7243,9 +7442,9 @@ static void ck_parallel(low_check_result_t *out, const low_cst_t *f) {
                      "operator, so a split answer is not the sequential one: every piece starts "
                      "again from that value and it is counted once per piece (measured: sequential "
                      "121, native split 621). DET-1 promises a split is bit-identical — that holds "
-                     "only from the identity (`add`/`bit_or`/`bit_xor` → 0, `mul` → 1, `max` → 0 on "
-                     "an unsigned width). Start from the identity and add the offset once, after "
-                     "the loop", st->line);
+                     "only from the identity (`add`/`bit_or`/`bit_xor` → 0, `max` → 0 on an unsigned "
+                     "width). Start from the identity and add the offset once, in the op that calls "
+                     "this one", st->line);
             break;
         }
     }
@@ -7313,12 +7512,16 @@ static void ck_parallel(low_check_result_t *out, const low_cst_t *f) {
             "An unchecked promise is the lie PRINCIPLES.md §0 is about; the same judgement already "
             "refused `mailbox unbounded` and `bounded 0`. Delete the clause (it means nothing "
             "here) or write the loop it describes", f->line);
-    else
+    else {
+        int line = 0;
+        const char *why = ck_flat_mode ? NULL : pf_why(f, body, s2, reds, nreds, ops, nops, &line);
+        if (why) { emit(out, "E-PAR-FORM", why, line); return; }
         warn(out, "W-PAR-OK",
              "this loop satisfies the Bernstein conditions and may be split "
              "(DET-1 proves the parallel result is bit-identical to the sequential one — "
-             "docs/proofs/coq/LowentPar.v). Execution is still sequential, which is a VALID "
-             "implementation precisely because of that theorem", f->line);
+             "docs/proofs/coq/LowentPar.v). An ordinary call still runs it sequentially, which is a VALID "
+             "implementation precisely because of that theorem; the native entry `<op>_par` splits it", f->line);
+    }
 }
 
 // ★★ `match` 의 **완전성** — 모든 변형이 다뤄져야 한다.
@@ -13033,7 +13236,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
             ck_clause_names(&out, f, tab0, ops.len, ck_module_name(pr));
             ck_mref_slice(&out, f);        // ★ D0(c) — 서술자 갈아끼우기 창을 닫는다
-            ck_parallel(&out, f);          // ★ RFC-0009 DET-1 — Bernstein 조건
+            ck_parallel(&out, f, op_forms, nop_forms);          // ★ RFC-0009 DET-1 — Bernstein 조건
             {                              // ★ match 의 완전성 · region 이름
                 const low_cst_t *bd = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK)
                                         ? f->kids[f->nkids - 1] : NULL;

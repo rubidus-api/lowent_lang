@@ -51,6 +51,8 @@ void low_check_set_stack_report(bool on);
 //   배열을 베끼지 않으므로 검사가 끝날 때까지 살아 있어야 한다.
 void low_check_set_library_files(const char *const *paths, int n);
 
+// 나무를 세우지 않은 대조(`--flat`)인가 — 나무의 꼴을 보는 검사(E-PAR-FORM)는 그때 돌지 않는다(단형화와 같은 까닭).
+void low_check_set_flat(bool on);
 [[nodiscard]] low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *pr);
 
 // ★ 모듈 한정 이름(`M.member`)을 bare 로 좁힌다 — **하강도 같은 나무를 본다**(결함 노트 #77).

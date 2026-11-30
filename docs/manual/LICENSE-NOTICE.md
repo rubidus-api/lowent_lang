@@ -5,23 +5,23 @@ This folder holds two kinds of work under different licenses.
 
 ## 본문 · Text — CC BY-NC-SA 4.0
 
-`typst-ko/`·`typst-en/` 아래의 원고와 그로부터 생성된 PDF·HTML·Markdown(`pdf-*`·`html-*`·`md-*`)은 **크리에이티브 커먼즈
+매뉴얼의 원고(비공개)와 그로부터 생성된 PDF·HTML(릴리스의 PDF 와 문서 묶음, `html-*`)은 **크리에이티브 커먼즈
 저작자표시-비영리-동일조건변경허락 4.0 국제 라이선스**를 따른다. 정본은 [`LICENSE`](LICENSE)이며
 SPDX 식별자는 `CC-BY-NC-SA-4.0` 이다.
 
-The manuscripts under `typst-ko/` and `typst-en/`, and the PDF, HTML and Markdown built from them (`pdf-*`, `html-*`, `md-*`), are licensed under
+The manual's manuscripts (kept private), and the PDF and HTML built from them (the PDFs and document ZIPs of each release, `html-*`), are licensed under
 **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International** ([`LICENSE`](LICENSE), SPDX `CC-BY-NC-SA-4.0`).
 
 - 출처(저자 rubidus 와 이 저장소)를 밝히면 자유롭게 공유·개작할 수 있다. · Share and adapt with attribution.
 - **영리 목적 이용은 허용되지 않는다.** · **No commercial use.**
 - 개작물에는 같은 라이선스를 적용해야 한다. · Adaptations must use the same license.
 
-## 예제 코드와 스크립트 · Example code and scripts — MIT
+## 예제 코드 · Example code — MIT
 
-`examples/`·`scripts/`·`styles/` 아래의 소스는 **MIT 라이선스**를 따른다([`LICENSE-CODE`](LICENSE-CODE), SPDX `MIT`).
+`examples/` 아래의 소스는 **MIT 라이선스**를 따른다([`LICENSE-CODE`](LICENSE-CODE), SPDX `MIT`).
 책에서 배운 코드를 자기 프로그램에 제약 없이 가져다 쓸 수 있게 하려는 뜻이다.
 
-Sources under `examples/`, `scripts/` and `styles/` are under the **MIT License** ([`LICENSE-CODE`](LICENSE-CODE)).
+Sources under `examples/` are under the **MIT License** ([`LICENSE-CODE`](LICENSE-CODE)).
 
 ## 그 밖 · Other
 

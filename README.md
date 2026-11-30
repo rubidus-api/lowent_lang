@@ -147,9 +147,207 @@ You write `requires` (what the caller must guarantee), `ensures` (what the funct
 
 ### 5. One meaning, one spelling
 
-Every form is opened by a name and closed by a period: `add total. x. .`, not `total + x`. A variable is written with its period glued on (`total.`), and one period closes the innermost open form, so no parentheses and no operator precedence are needed. Long arithmetic can go infix inside `expr`, with exactly the same meaning. There are **48 keywords**, and the set is closed. No second spelling for the same thing.
+Every form is opened by a name and closed by a period: `add total. x. .`, not `total + x`. A variable is written with its period glued on (`total.`), and one period closes the innermost open form, so no parentheses and no operator precedence are needed. Long arithmetic can go infix inside `expr`, with exactly the same meaning. There are **49 keywords**, and the set is closed. No second spelling for the same thing.
 
 This buys some unusual properties. The whole grammar can be highlighted with plain regular expressions, so an editor's highlighter is exact rather than approximate. There's almost no punctuation, so it's comfortable to type even on a phone keyboard. Every diagnostic carries a stable code, and `--diag-json` emits one JSON line per diagnostic for tools and AI agents.
+
+## What's different: removed checks can be checked
+
+A safe language puts checks in, and a fast compiler takes them out. Whether the ones it took out were safe to remove is usually something you take the compiler's word for. When Lowent's compiler removes a check, it writes a certificate saying **which rule it used, and with which numbers**.
+
+```lowent
+module bounds .
+
+fn kept input xs slice u8 . input i usize . output u8 .
+  requires lt i. len xs. . . .
+do
+  return idx xs. i. . .
+end .
+```
+
+```text
+$ lowentc --emit-proof bounds.low
+lowproof 1
+# proven 1 certified 1
+kept 7 index R-IDX-LENLT 0 281474976710655
+```
+
+The bounds check on `idx` is gone because of `requires`, and the reason (`i < len xs`) is left as one line. A separately written checker redoes the arithmetic of that line without going through the compiler's analysis. Many of the rules are proven sound in Coq, and the proven function is also used to judge certificates directly.
+
+| In the repository's 448 test programs | Count |
+|---|---|
+| checks removed | 12,749 |
+| certificates | 12,749 |
+| arithmetic redone from scratch | 10,670 |
+| arithmetic checked, the fact it starts from trusted | 2,079 |
+| judged directly by the function proven in Coq | 6,359 |
+
+Change a number in a certificate and the checker refuses it. Some things it cannot catch: a starting fact that is itself wrong, a compiler that miscounts the checks it removed, and anything in the generated C or the C compiler. Checking certificates is an idea from proof-carrying code in the 1990s. Lowent makes it an option of the everyday compiler and part of its regression tests.
+
+### You can trust the head
+
+The material for those proofs is in a function's head. **What it touches, which values it accepts, where its memory comes from and whether it calls indirectly are all in the head, and the compiler checks them.** Each of these exists in other languages. What Lowent sets out to do is put them in one signature and check them together.
+
+```lowent
+module report .
+
+use stdio .
+
+trait shape do
+  area input s self . output u64 .
+end .
+
+struct rect do
+  satisfies shape .
+  w u32 .
+  h u32 .
+end .
+
+fn rect.area input s rect . output u64 .
+do
+  return wrap_mul widen u64 field s. w . . widen u64 field s. h . . . .
+end .
+
+proc show
+  input out cap io .
+  input mem cap allocator .
+  input s object shape .
+  input copies range 1 100 .
+  output u64 .
+  effects io alloc dyn .
+do
+  let b option mut slice u8 alloc_bytes mem. capacity 16 . .
+  guard is_some b. . else return 0 . .
+  let n usize stdio.write out. 1 "area\n" . .
+  return wrap_mul dyn s. area. . cast u64 copies. . . .
+end .
+```
+
+You know this without reading the body: the op writes to `out`, takes memory from `mem`, chooses which `area` to call at run time, and `copies` is between 1 and 100. A head that says less than the body does not compile.
+
+| Do this to the head | The compiler answers |
+|---|---|
+| write no `effects` on a `proc` at all | `E-EFFECT-MISSING` |
+| drop `io` from `effects` | `E-EFFECT` |
+| drop `alloc` from `effects` | `E-EFFECT` |
+| drop `dyn` from `effects` | `E-DYN-EFFECT` |
+| drop `input out cap io` | `E-EFFECT-NO-CAP` |
+| drop `input mem cap allocator` | `E-ALLOC-NOCAP` |
+| have a caller pass 101 for `copies` | `E-TYPE-RANGE` |
+
+There are things the head does not say: how long the op takes, and whether it stops on overflow or a broken contract. And the compiler cannot look inside `unsafe` code or C functions, so there it takes the author at their word.
+
+### Swap the allocator, keep the code
+
+Code written to receive an allocator runs on the heap or on a fixed window that never grows, without changing a character. Which one it is shows in the caller's effects and capabilities.
+
+```lowent
+module heapswap .
+
+use allocs .
+
+proc two_from
+  input comptime a type .
+  use al a .
+  output u64 .
+  effects state via a .
+  requires allocs.byte_allocator a. . .
+do
+  let p option mut slice u8 send al. reserve 3 . .
+  guard is_some p. . else return 91 . .
+  return cast u64 send al. used . . .
+end .
+
+proc on_heap input k cap heap . output u64 . effects heap state .
+do
+  var h allocs.heap_bytes spawn actor allocs.heap_bytes . .
+  let n use h. u64 two_from. .
+  return n. .
+end .
+
+proc on_window input k cap allocator . output u64 . effects alloc state .
+do
+  var h allocs.fixed_bytes spawn actor allocs.fixed_bytes . .
+  let n use h. u64 two_from. .
+  return n. .
+end .
+```
+
+### One pass is what `pipe` means, not an optimization
+
+You write one step per line, yet the data is read once and no intermediate array is built. The specification defines `pipe` that way, so a small edit cannot drop you onto a slow path.
+
+```lowent
+module flow .
+
+fn big input a u32 . output bool .
+do
+  return gt a. 10 . .
+end .
+
+fn sq input a u32 . output u64 .
+do
+  return wrap_mul widen u64 a. . widen u64 a. . . .
+end .
+
+fn plus input s u64 . input a u64 . output u64 .
+do
+  return wrap_add s. a. . .
+end .
+
+fn by_pipe input xs slice u32 . output u64 .
+do
+  return pipe xs. do
+    filter big .
+    map sq .
+    fold 0 plus .
+  end . .
+end .
+```
+
+### A syntax closed by a period
+
+Code is made of English letters, digits, underscores and periods: no braces, no semicolons, no commas. The point is fewer trips to the symbol page of a phone keyboard, and less for people and AI to guess. Counted over the standard library and the manual's examples, without strings and comment lines, periods are 13.3% of the characters and underscores 1.4%; all other symbols together stay under 0.2%. The price is that it looks unfamiliar.
+
+## What's kept: things C had
+
+Nothing in this list is new. It is what a systems language ought to have, kept while adding safety.
+
+- **Struct layout.** Fields sit in the order written and the compiler does not move them. `layout packed`, `align` and a byte order per field (`big`, `little`) can be written.
+- **Slices and views.** Passing on a part allocates and copies nothing. A view lays a struct's layout over bytes and reads them in place. A wrong length or alignment stops the program, and a copy exists only where `cast` is written.
+- **Integer width and sign.** The only conversion that happens on its own is a widening that cannot lose a value, and `range` states the values accepted.
+- **Traits and `dyn`.** The default generates code for each type at compile time; `dyn` is for when the choice must wait until run time.
+- **Literals.** `0x2A`, `0b1010`, `1_000_000`, `0x1p3`. `0755` is 755, not octal, and a string's prefix (`u`, `U`, `r`) decides its elements.
+- **Text and comments over several lines.** `text` and `note`, influenced by the shell's heredoc: closed by your own tag, the body taken as written.
+
+```lowent
+module packet .
+
+struct header do
+  layout packed .
+  kind u8 .
+  size u16 big .
+end .
+
+fn size_of_packet input b slice u8 . output u64 .
+do
+  let h view header view header b. . .
+  return widen u64 field h. size . . .
+end .
+
+fn body_sum input b slice u8 . output u64 .
+do
+  var t u64 0 .
+  for x subslice b. 3 len b. . . do
+    set t. add t. widen u64 x. . . .
+  end .
+  return t. .
+end .
+```
+
+## What's left out on purpose: pointers
+
+Ordinary code has no pointers: nothing takes an address or does arithmetic on one, and there is no null. This is not a free advantage but **a chosen restriction**. You cannot build structures that point at each other at will; they have to be redesigned with handles (numbers) or ownership. In return the ways out are narrow, and their names stand out: `unsafe_ptr` for handing a struct's bytes to C, `mmio` for device registers.
 
 ## Design principles
 
@@ -159,6 +357,7 @@ This buys some unusual properties. The whole grammar can be highlighted with pla
 - **Two back ends keep each other honest.** The compiler runs the same intermediate representation on a VM and also emits C. If the two ever disagree, that's a compiler bug, not yours. Every compiler change is checked against tens of thousands of cases this way.
 - **Built for real hardware.** Targets go down to 32-bit boards with no heap, and the size types are checked at a 16-bit address width too (translation only). Portable SIMD, inline assembly, MMIO registers, interrupt handlers and a two-way C FFI are part of the language.
 - **Unfinished features say so.** A feature whose name is reserved but whose meaning isn't implemented yet raises `W-NOT-YET` instead of being silently ignored.
+- **90 / 9 / 1.** Low-level work is split three ways: 90% by the safe defaults, 9% by special forms that meet all six conditions (a fixed layout and no added cost among them), and 1% given up as a compile error, marked `unsafe` with a visible boundary, or recorded as a limit. A policy, not a measurement.
 
 ## Where it stands today
 
@@ -168,7 +367,7 @@ Lowent is not just a design document. It grows together with a working compiler 
 - **Caught at compile time:** effect and capability violations, borrow and lifetime errors, use-after-move, unfinished resources, integer conversions that could lose a value, and contradictory or dead contracts.
 - **Caught at run time:** bounds checks where nothing was proven, overflow, and contract violations. The VM and native code stop at the same place with the same diagnostic.
 - **Proven:** memory safety for the sequential fragment (no use-after-free, no dangling references) and freedom from data races are machine-checked in Coq, with no axioms and no `admit`. These proofs are about the language's **model**. Whether the implementation follows the model is checked by the regression suite and bounded model checking. What has *not* been proven gets its own chapter in the manual.
-- **Scale:** 2,362 regression checks and 78 standard library modules. Every example in the manual is run on both back ends and must produce the same output.
+- **Scale:** 2,385 regression checks and 78 standard library modules. Every example in the manual is run on both back ends and must produce the same output.
 
 ## What you give up
 
@@ -178,6 +377,11 @@ Lowent makes some deliberate trade-offs. You should know them before you pick it
 - **It's wordy.** Effects, capabilities and width conversions are all written out, so code runs longer than the equivalent C. In exchange, the reader has less to guess.
 - **No inheritance, no lambdas, no exceptions.** Familiar tools are missing. The next section shows what to use instead.
 - **Dynamic dispatch is opt-in and visible.** A value of type `object <trait>` is called with `dyn` (since 1.42.0), and an op that does so must declare the `dyn` effect, so the indirect call shows in its signature. A call costs about twice a call through a trait bound (2.6 ns against 1.2 ns, measured). The usual tool is still compile-time generics, which generate code for every combination used, so binaries can grow.
+- **Some code is slower than C.** In a small test that filters, squares and sums through `pipe` (65,536 elements, x86-64, `cc -O2`), it took 1.1 ns per element and hand-written C 0.7 to 0.8 ns. A Lowent loop doing the same work was equal. Telling the C compiler behind it what was established as pure or non-overlapping, so that it can go faster, is hardly done yet.
+- **A `pipe` runs sequentially.** SIMD, several values in one instruction, is written separately with `vec`.
+- **`parallel` accepts a narrow form, and ordinary calls do not split.** Only code in which it is plain that the split answer equals the sequential one is accepted; the rest is refused. Several threads run only when `<op>_par` is called by name from the launcher.
+- **Certificates do not say everything.** In the test programs, 16% of the removed checks trust the fact they start from.
+- **An `object` holds a copy.** The original type cannot be recovered from it.
 - **A small ecosystem.** There is no package registry yet, the editor tooling (`tools/`: syntax highlighting and a language server that explains words) is basic, and there are few libraries beyond the standard one.
 - **No compatibility promise.** A language revision may break existing code. A changed spelling is usually refused with a diagnostic that names the new one, and the release notes carry a migration table. There is no automatic migration tool.
 
@@ -186,7 +390,7 @@ Lowent makes some deliberate trade-offs. You should know them before you pick it
 | If you're used to | In Lowent you use | Why |
 |---|---|---|
 | Class inheritance | `enum`s that carry data plus `match`; **traits** (one promise kept by many types); functions attached to a type | You never climb a parent chain to find what something means, and `match` makes the compiler catch a missing case |
-| Virtual methods | Compile-time generics, specialized for each type used | No vtables and no indirect calls; the cost is visible at the call site |
+| Virtual methods | Compile-time generics, specialized for each type used; `dyn` where the call must be chosen at run time | Generics make no indirect call, and a `dyn` call shows as an effect in the signature |
 | Lambdas | Named functions passed to `pipe` | The name documents the intent, and nothing is captured behind your back |
 | Exceptions | `result` and `option` return failure as a value; the `errors` clause lists failures in the signature | Failure never hides behind control flow, and unhandled failures show up |
 | Garbage collection | Regions, ownership, borrowing and allocators | No pauses, no runtime, and you can see in the code when memory goes away |
@@ -297,7 +501,7 @@ For a project, put a `pkg.low` manifest at the root and use `lowentc run` and `l
 
 | Where | What |
 |---|---|
-| [`docs/manual/`](docs/manual/README.md) | **The Lowent manual**, a book in English and Korean: the language, the standard library (one page per module) and what has been proven, with its limits. Read it on the [web](https://rubidus-api.github.io/lowent_lang/manual/html-en/index.html) or as a [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.1/lowent-manual-v0.2.0-en.pdf) (Korean: [web](https://rubidus-api.github.io/lowent_lang/manual/html-ko/index.html) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.1/lowent-manual-v0.2.0-ko.pdf)), or as Markdown on GitHub; every example is run on both back ends |
+| [`docs/manual/`](docs/manual/README.md) | **The Lowent manual**, a book in English and Korean: the language, the standard library (one page per module) and what has been proven, with its limits. Read it on the [web](https://rubidus-api.github.io/lowent_lang/manual/html-en/index.html) or as a [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.1/lowent-manual-v0.2.0-en.pdf) (Korean: [web](https://rubidus-api.github.io/lowent_lang/manual/html-ko/index.html) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.1/lowent-manual-v0.2.0-ko.pdf)); every example is run on both back ends |
 | [`docs/spec/canon/`](docs/spec/canon/) | The normative specification (in Korean), also as [web](https://rubidus-api.github.io/lowent_lang/spec/html/) and [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.1/lowent-spec-v0.0.32-ko.pdf). When the manual and the specification disagree, the specification wins |
 | [`docs/spec/canon-en/`](docs/spec/canon-en/) | The English edition of the specification, clause for clause — [web](https://rubidus-api.github.io/lowent_lang/spec/html-en/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.45.1/lowent-spec-v0.0.32-en.pdf). It is a translation: where it and the Korean text differ, the Korean text is right |
 | [`docs/example/`](docs/example/) | Complete examples |

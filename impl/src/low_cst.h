@@ -22,6 +22,7 @@
 #define LOW_CST_H
 
 #include "proven/types.h"
+#include <string.h>
 #include "proven/array.h"
 #include "proven/u8str.h"
 #include "low_token.h"
@@ -243,6 +244,14 @@ proven_size_t low_tyctx_type_end(void *ctx, low_cst_t *const *kids, proven_size_
 void low_bind_else_expand(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);   /* RFC-0135 S1 */
 void low_bind_else(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);          /* RFC-0135 S1 */
 void low_decl_order(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, bool strict);   /* RFC-0132 T1 */
+// RFC-0163 — 지은 감싸개의 이름인가(`<op>::parallel`, 단형화한 것은 그 뒤에 `#…` 가 붙는다)
+static inline bool low_is_par_wrap(proven_u8str_view_t n) {
+    for (proven_size_t i = 1; i + 10 <= n.size; i++)
+        if (memcmp(n.ptr + i, "::parallel", 10) == 0 && (i + 10 == n.size || n.ptr[i + 10] == (proven_byte_t)'#')) return true;
+    return false;
+}
+// RFC-0163 — `parallel <op> <인자>. .` 을 감싸개의 보통 부름으로(low_par.c)
+void low_par_calls(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0);
 void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0);  /* RFC-0121: 로컬 op 끌어올리기 */
 void low_call_host_strip(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);         /* RFC-0127 ⓒ: 권한 잎의 `call_builtin` 벗기기 */
 void low_def_require(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);             /* RFC-0147 §7: 줄 타입에 이름을 붙인 선언 거절 */

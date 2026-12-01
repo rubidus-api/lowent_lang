@@ -1,0 +1,55 @@
+rem ★ RFC-0163 — 부르는 쪽이 고르는 나눔 `parallel <op> <인자>. .`(VM 은 순차 · 네이티브는 조각으로 — 답이 같다)
+module vm_parcall .
+
+fn total input s slice u64 . output u64 .
+  parallel s split min 4 .
+  reduce acc add .
+do
+  var acc u64 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. add acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+
+proc scale input s mut slice u32 . input k u32 . output usize . effects none .
+  parallel s split .
+do
+  var i usize 0 .
+  while lt i. len s. . . do
+    set idx s. i. . wrap_mul idx s. i. . k. . .
+    set i. add i. 1 . .
+  end .
+  return len s. . .
+end .
+
+proc zero input s mut slice u8 . output void . effects none .
+  parallel s split .
+do
+  var i usize 0 .
+  while lt i. len s. . . do
+    set idx s. i. . 0 .
+    set i. add i. 1 . .
+  end .
+  return .
+end .
+
+export proc drive input s slice u64 . output u64 . effects concurrent .
+do
+  let n u64 parallel total s. . .
+  return add n. parallel total subslice s. 0 2 . . . .
+end .
+
+export proc twice input s mut slice u32 . input k u32 . output usize . effects concurrent .
+do
+  let a usize parallel scale s. k. . .
+  return parallel scale s. k. . .
+end .
+
+export proc wipe input s mut slice u8 . output u8 . effects concurrent .
+do
+  parallel zero s. .
+  return 1 .
+end .

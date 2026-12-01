@@ -385,6 +385,7 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
     }
     if (cl_eq(t, "_")) return i + 1;
     if (cl_eq(t, "call_builtin")) return cl_done(c, i, cl_args(c, i + 2), wrap, keep);
+    if (cl_eq(t, "parallel") && cl_id(c, i + 1)) return cl_done(c, i, cl_args(c, i + 2), wrap, keep);   // ★ RFC-0163 — parallel <op> <인자>* .
     if (cl_eq(t, "alloc_bytes")) {
         proven_size_t j = i + 1;
         if (!cl_word(c, j, "capacity")) j = cl_term(c, j, true, false);
@@ -1101,7 +1102,7 @@ static void up_call(up_t *u, proven_size_t h, proven_size_t e) {
         u->close[m]++;
         return;
     }
-    if (cl_eq(t, "call_builtin")) { up_items(u, h + 2, e); u->close[last]++; return; }
+    if (cl_eq(t, "call_builtin") || (cl_eq(t, "parallel") && h + 1 < e)) { up_items(u, h + 2, e); u->close[last]++; return; }
     if (cl_eq(t, "alloc_bytes")) {
         proven_size_t j = h + 1;
         if (!up_word(u, j, "capacity")) j = up_item(u, j);

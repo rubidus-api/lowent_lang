@@ -3200,6 +3200,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "parallel_form"
+        },
+        {
+          "type": "SYMBOL",
           "name": "try_form"
         },
         {
@@ -4356,6 +4360,43 @@
               ]
             }
           ]
+        }
+      ]
+    },
+    "parallel_form": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "parallel"
+        },
+        {
+          "type": "FIELD",
+          "name": "op",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "name"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "path"
+              }
+            ]
+          }
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_term"
+          }
+        },
+        {
+          "type": "SYMBOL",
+          "name": "stop"
         }
       ]
     },
@@ -6240,6 +6281,10 @@
     [
       "clause",
       "asm_statement"
+    ],
+    [
+      "_word",
+      "parallel_form"
     ],
     [
       "type_name"

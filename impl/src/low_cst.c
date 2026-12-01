@@ -1925,7 +1925,7 @@ static const nest_head_t NEST_KW_SHAPE[] = {
 // `stack_new R capacity n` — `capacity` 표식이 선택적이라 모양이 하나가 아니다. 나머지를 그대로.
 // ★ `call_builtin <이름> …` — 이름 자리는 **빌트인 연산의 이름공간**이다(2026-10-09). 저자가 같은 철자의 op 을 지었더라도
 //   그 낱말을 머리로 묶으면 안 된다(`call_builtin (sha256 data) out` 이 된다). 나머지를 그대로 두고 하강이 읽는다.
-static const nest_head_t NEST_OPAQUE_R[] = { { "stack_new", "R" } };
+static const nest_head_t NEST_OPAQUE_R[] = { { "stack_new", "R" }, { "parallel", "R" } };   // RFC-0163 — 서식 경로만 본다(보통 경로는 low_par.c 가 먼저 옮겨 적는다)
 // ★ 빌트인 연산(계산)의 인자 수 — `call_builtin <이름> <피연산자>*` 를 **이름 낱말 + 값 n 개**로 묶는다.
 static const struct { const char *name; int ar; } NEST_CALL_BUILTIN[] = {
 #define X(n, w, a) { #n, a },

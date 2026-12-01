@@ -51,6 +51,7 @@ typedef struct {
     bool        eflt;   // TK_SLICE: 원소가 부동인가
     proven_u8   erow;   // TK_SLICE: 원소가 **줄**(`slice (array T M)`, RFC-0132 §13.10) — ebits 등은 줄 안 원소의 것. ★ RFC-0155 §8-6 — 수는 겹의 깊이:
                         //   1 = 줄 안이 원소 · 2 = 줄이 다시 줄의 배열 … `idx` · `for` 는 하나씩 줄인다(0 이 되면 원소의 슬라이스)
+    proven_u32  erowh;  // TK_SLICE: 줄의 모양(겹마다의 길이) — 0 = 모름. 한 겹 벗기면 모름이 된다(2026-12-02)
     // ★★★ **틀 인자는 타입의 일부다** (X-0009 · 2026-08-15). `gv u32 …` 와 `gv u8 …` 은
     //   지금까지 **둘 다 그냥 TK_NAMED** 였다 — 머리 이름도, 인자도 안 실려서 바인딩에서
     //   서로 통과했고, 같은 저장소를 다른 원소폭으로 읽으며 **조용히 틀린 값**을 냈다.
@@ -383,6 +384,17 @@ static proven_u8 tc_row_depth(const low_cst_t *rt, proven_u8str_view_t *leaf) {
     proven_u8 d = tc_row_depth(rt->kids[1], leaf);
     return d && d < 200 ? (proven_u8)(d + 1) : 0;
 }
+// 줄의 모양 — 겹마다의 길이를 섞은 수. 길이가 수가 아니면(틀의 이름) 0 = 모름.
+static proven_u32 tc_row_shape(const low_cst_t *rt) {
+    while (rt && rt->kind == LOW_CST_GROUP && rt->nkids == 1) rt = rt->kids[0];
+    if (!rt || rt->kind != LOW_CST_FORM || rt->nkids != 3 || rt->kids[2]->kind != LOW_CST_ATOM || rt->kids[2]->tok.kind != LOW_TOK_NUMBER) return 0;
+    proven_u64 v = 0, vh = 0; bool neg = false;
+    if (!num_value_w(rt->kids[2]->tok.lex, &v, &neg, &vh) || neg || vh) return 0;
+    proven_u32 in = 7;
+    if (rt->kids[1]->kind != LOW_CST_ATOM && !(in = tc_row_shape(rt->kids[1]))) return 0;
+    proven_u32 h = (proven_u32)((v * 2654435761ull) ^ (v >> 32)) + in * 16777619u + 1u;
+    return h ? h : 1;
+}
 static ty_t ty_of_number(proven_u8str_view_t v) {
     if (low_num_is_float(v)) {   // D3: 부동 리터럴도 comptime 무타입 — 값은 적합 검사용으로 들고 간다
         return (ty_t){ .k = TK_FLOAT, .lit = true, .fval = low_num_to_double(v) };
@@ -443,7 +455,7 @@ static ty_t ty_join(ty_t t, ty_t u) { return ty_sub(t, u) ? u : t; }
 // conservative: never flag when either side is unknown/named; then kind, then
 // (integers/floats) literal fit / ⊑ 확대 판정 (D2: 암묵 변환은 ⊑ 를 따를 때만).
 typedef enum { TC_OK, TC_KIND, TC_WIDTH, TC_SIGN, TC_NOMINAL, TC_RANGE, TC_LANES,
-               TC_INSTANCE, TC_STRUCT, TC_WRAP, TC_PAYLOAD, TC_UNKNOWN, TC_W128, TC_LITRANGE } tc_reason_t;   // TC_WRAP: option ↔ result   // TC_STRUCT: 서로 다른 명명 타입(X-0010)   // ★ TC_INSTANCE: 같은 틀의 **다른 인스턴스**(X-0009)
+               TC_INSTANCE, TC_STRUCT, TC_WRAP, TC_PAYLOAD, TC_UNKNOWN, TC_W128, TC_LITRANGE, TC_ELEM } tc_reason_t;   // TC_WRAP: option ↔ result   // TC_STRUCT: 서로 다른 명명 타입(X-0010)   // ★ TC_INSTANCE: 같은 틀의 **다른 인스턴스**(X-0009)
 // RFC-0055 D7: 리터럴은 선언된 **범위**에 들어야 한다 — 폭이 아니라 범위가 계약이다.
 static bool lit_in_rng(ty_t lit, ty_t decl) {
     if (!decl.has_rng || !lit.lit) return true;
@@ -609,6 +621,8 @@ static tc_reason_t compat_known(ty_t decl, ty_t actual) {
     //   `slice u8`). 이름 붙은 자리(`cstr` · 텍스트 타입 · 별칭)와 슬라이스 자리는 그대로 두고, 수 · bool · 벡터 · 감싸개 자리만 막는다.
     if (actual.slit && actual.rk == 0 && (decl.k == TK_INT || decl.k == TK_FLOAT || decl.k == TK_BOOL || decl.k == TK_VEC ||
                                          decl.k == TK_MASK || decl.k == TK_UNIT || decl.k == TK_WRAPPED)) return TC_KIND;
+    if (decl.k == TK_WRAPPED && actual.k == TK_WRAPPED && decl.pk == TK_SLICE && actual.pk == TK_SLICE && decl.ebits && actual.ebits &&
+        (decl.ebits != actual.ebits || decl.eflt != actual.eflt || decl.esign != actual.esign || decl.enom != actual.enom)) return TC_ELEM;   // 알맹이 슬라이스
     if (decl.k == TK_UNKNOWN || actual.k == TK_UNKNOWN || decl.k == TK_NAMED || actual.k == TK_NAMED) return TC_OK;
     if (decl.k != actual.k) return TC_KIND;
     // ★ RFC-0155 §8-6 (2026-10-30) — 겹 깊이가 다른 줄의 슬라이스는 다른 타입이다(`array 2 array 3 array 4 u8` 을 `array 3 array 4 u8` 자리에).
@@ -616,6 +630,19 @@ static tc_reason_t compat_known(ty_t decl, ty_t actual) {
     if (decl.k == TK_SLICE && actual.k == TK_SLICE && decl.ebits && actual.ebits && decl.erow != actual.erow) return TC_KIND;
     if (decl.k == TK_SLICE && decl.ebits && actual.ebits && !decl.eflt && !actual.eflt && !decl.erow && !actual.erow &&
         decl.ebits == actual.ebits && decl.enom != actual.enom) return TC_NOMINAL;   // RFC-0149 L4 — `slice usize` ≠ `slice u64`
+    // ★★★ 2026-12-02 (결함 노트 slice-argument-element-width · 소유자 «고치고») — **원소 타입이 다른 슬라이스는 다른 타입이다.** 전에는 원소를
+    //   견주지 않아 `slice u32` 값이 `slice u8` 자리에 들었고, VM 은 u32 로 네이티브는 바이트로 읽어 답이 갈렸다. 달리 보려면 `view_array` 를 적는다.
+    if (decl.k == TK_SLICE && actual.k == TK_SLICE) {
+        if (decl.ebits && actual.ebits) {
+            if (decl.ebits != actual.ebits || decl.eflt != actual.eflt) return TC_ELEM;
+            if (!decl.eflt && decl.esign != actual.esign) return TC_ELEM;
+            if (decl.erow && (decl.enom != actual.enom || (decl.erowh && actual.erowh && decl.erowh != actual.erowh))) return TC_ELEM;
+        }
+        // 선언한 이름(구조체 · 열거 · newtype · 액터)의 원소 — 틀의 타입 이름은 선언이 아니므로 여기 걸리지 않는다
+        proven_u8str_view_t dn = decl.nname.size ? tc_canon_name(decl.nname) : decl.nname, an = actual.nname.size ? tc_canon_name(actual.nname) : actual.nname;
+        bool dd = dn.size && tc_is_declared_tname(dn), ad = an.size && tc_is_declared_tname(an);
+        if ((decl.ebits && ad) || (actual.ebits && dd) || (dd && ad && !proven_u8str_view_eq(dn, an))) return TC_ELEM;
+    }
     if (decl.k == TK_INT) {
         if (actual.lit) {                                                   // D3: 리터럴은 comptime 무타입
             if (actual.valhi && decl.bits != 128) return TC_LITRANGE;       // ★ RFC-0151 — 64 비트를 넘는 수는 128 비트 자리에만
@@ -747,6 +774,9 @@ static bool tc_param_cap_kind(const low_cst_t *def, proven_u8str_view_t name, pr
 static void tc_flag(tc_ctx_t *c, tc_reason_t r, const char *code, const char *msg, proven_u32 line) {
     if (r == TC_OK) return;
     if (r == TC_WIDTH)        tc_emit(c, "E-TYPE-WIDTH", "value does not fit the declared type (a literal out of range, or a narrowing — use narrow / narrow_wrap / narrow_sat / round_to)", line);
+    else if (r == TC_ELEM) tc_emit(c, "E-TYPE-ELEM", "a slice of one element type stands where a slice of ANOTHER element type is declared — the same bytes would be read "
+                "as different values (canon 6.2.6 (2a)). Give a slice of the declared type, or say that the bytes are to be seen that way: "
+                "`view_array <element type> <byte slice>.`", line);
     else if (r == TC_LITRANGE) tc_emit(c, "E-LIT-RANGE", "this integer literal is wider than 64 bits, and only a 128-bit place (`u128` / `i128`) can hold it — "
                                        "the comptime precision is 128 bits, every other place is at most 64 (RFC-0052 D3 · RFC-0151)", line);
     else if (r == TC_W128)    tc_emit(c, "E-TYPE-WIDTH", "a 128-bit place takes a 128-bit value — widen it by name: `widen u128 <value> .` / `widen i128 <value> .` "
@@ -1037,6 +1067,20 @@ static ty_t tc_slice_of_elem(ty_t e) {
     return sl;
 }
 
+// `view_array <T> <슬라이스>` — 받는 것은 **바이트 슬라이스**다(정본 §6.2 뷰 (1)). 이미 원소가 T 인 슬라이스는 그대로 둔다.
+static void tc_view_operand(tc_ctx_t *c, ty_t sx, ty_t e, proven_u8str_view_t ename, proven_u32 line) {
+    if (sx.k != TK_SLICE) return;
+    bool named = sx.nname.size && tc_is_declared_tname(tc_canon_name(sx.nname));
+    if (!sx.ebits && !named && !sx.erow) return;
+    if (!sx.erow && sx.ebits == 8 && !sx.eflt) return;
+    if (!sx.erow && sx.ebits && e.k != TK_NAMED && e.k != TK_UNKNOWN) {
+        ty_t w = tc_slice_of_elem(e);
+        if (w.ebits == sx.ebits && w.eflt == sx.eflt && w.esign == sx.esign && w.enom == sx.enom) return;
+    }
+    if (named && ename.size && proven_u8str_view_eq(tc_canon_name(sx.nname), tc_canon_name(ename))) return;
+    tc_emit(c, "E-TYPE-ELEM", "`view_array` looks at BYTES — this slice already has elements of another type, and the two back ends would read it "
+            "differently (canon 6.2.13 (1a)). Keep the byte slice and look at it once: `view_array <element type> <byte slice>.`", line);
+}
 // ★★★ **섬의 우선순위는 한 표에서 온다**(정본 §6.3.2 · `ir_prec` 와 같은 수). 아래 갈림은
 //   그 가운데 `and`·`or` 만 쓴다 — 나머지는 지금까지처럼 왼쪽부터 접는 고리가 본다.
 static int tc_prec(const low_cst_t *nd) {
@@ -1373,7 +1417,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 for (proven_size_t q = q0; q < n; q++) {
                     if (k[start + q]->kind != LOW_CST_ATOM) return tk(TK_UNKNOWN);
                     if (rt.k == TK_SLICE && k[start + q]->tok.kind == LOW_TOK_NUMBER) {   // 숫자 칸 = 첨자
-                        if (rt.erow) { rt.erow--; continue; }
+                        if (rt.erow) { rt.erow--; rt.erowh = 0; continue; }
                         if (rt.ebits) { ty_t ev = rt.eflt ? (ty_t){ .k = TK_FLOAT, .bits = rt.ebits } : tc_elem_int(rt.ebits, rt.esign); ev.nominal = rt.enom; rt = ev; continue; }
                         if (rt.nname.size) { ty_t ev = tk(TK_NAMED); ev.nname = rt.nname; rt = ev; continue; }
                         return tk(TK_UNKNOWN);
@@ -1392,7 +1436,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 ty_t rt = tc_infer(c, k[start + 1], env, nenv);
                 // 숫자 칸은 슬라이스의 첨자다(`field s. 0 .` ≡ `idx s. 0 .`)
                 if (rt.k == TK_SLICE && k[start + 2]->tok.kind == LOW_TOK_NUMBER) {
-                    if (rt.erow) { rt.erow--; return rt; }
+                    if (rt.erow) { rt.erow--; rt.erowh = 0; return rt; }
                     if (rt.ebits) { if (rt.eflt) return (ty_t){ .k = TK_FLOAT, .bits = rt.ebits }; ty_t ev = tc_elem_int(rt.ebits, rt.esign); ev.nominal = rt.enom; return ev; }
                     if (rt.nname.size) { ty_t ev = tk(TK_NAMED); ev.nname = rt.nname; return ev; }
                     return tk(TK_UNKNOWN);
@@ -1769,15 +1813,17 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             if (!sig_find(c, h2) && n == 3 && veq(h2, "view_array") && k[start + 1]->kind != LOW_CST_ATOM) {   // ★ RFC-0155 §5.3 — 줄 보기
                 ty_t sx = tc_infer(c, k[start + 2], env, nenv);
                 proven_u8str_view_t lf = { 0 }; proven_u8 dp = tc_row_depth(k[start + 1], &lf);
+                if (dp && !(sx.erow == dp && sx.erowh && sx.erowh == tc_row_shape(k[start + 1]))) tc_view_operand(c, sx, tk(TK_UNKNOWN), (proven_u8str_view_t){ 0 }, k[start]->tok.line);
                 if (dp) {
                     ty_t e = ty_of_word(lf);
-                    if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.is_mut = sx.is_mut; return sl; }
+                    if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.erowh = tc_row_shape(k[start + 1]); sl.is_mut = sx.is_mut; return sl; }
                 }
                 return tk(TK_UNKNOWN);
             }
             if (!sig_find(c, h2) && n == 3 && veq(h2, "view_array") && k[start + 1]->kind == LOW_CST_ATOM) {
-                (void)tc_infer(c, k[start + 2], env, nenv);
+                ty_t vx = tc_infer(c, k[start + 2], env, nenv);
                 ty_t e = ty_of_word(k[start + 1]->tok.lex);
+                tc_view_operand(c, vx, e, k[start + 1]->tok.lex, k[start]->tok.line);
                 if (e.k == TK_INT || e.k == TK_FLOAT) return tc_slice_of_elem(e);
                 { ty_t sl = tk(TK_SLICE); sl.nname = k[start + 1]->tok.lex; return sl; }
             }
@@ -1896,7 +1942,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     }
                 }
                 if (sq.k == TK_SLICE && sq.erow) {           // §13.10 — 줄의 배열의 원소는 그 줄을 보는 슬라이스
-                    ty_t rv = sq; rv.erow--;
+                    ty_t rv = sq; rv.erow--; rv.erowh = 0;
                     return rv;
                 }
                 if (sq.k == TK_SLICE && sq.ebits) {
@@ -1918,14 +1964,15 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             if (veq(h2, "view_array") && n >= 3 && k[start + 1]->kind != LOW_CST_ATOM) {   // ★ RFC-0155 §5.3 — 줄 보기: 원소가 줄이다
                 ty_t sx = tc_infer(c, k[start + 2], env, nenv);
                 proven_u8str_view_t lf = { 0 }; proven_u8 dp = tc_row_depth(k[start + 1], &lf);
+                if (dp && !(sx.erow == dp && sx.erowh && sx.erowh == tc_row_shape(k[start + 1]))) tc_view_operand(c, sx, tk(TK_UNKNOWN), (proven_u8str_view_t){ 0 }, k[start]->tok.line);
                 if (dp) {
                     ty_t e = ty_of_word(lf);
-                    if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.is_mut = sx.is_mut; return sl; }
+                    if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.erowh = tc_row_shape(k[start + 1]); sl.is_mut = sx.is_mut; return sl; }
                 }
             }
             if (veq(h2, "view_array") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM) {
                 ty_t e = ty_of_word(k[start + 1]->tok.lex);
-                for (proven_size_t q = 2; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
+                for (proven_size_t q = 2; q < n; q++) { ty_t vx = tc_infer(c, k[start + q], env, nenv); if (q == 2) tc_view_operand(c, vx, e, k[start + 1]->tok.lex, k[start]->tok.line); }
                 if (e.k == TK_INT || e.k == TK_FLOAT) return tc_slice_of_elem(e);
             }
             if (veq(h2, "subslice")) {
@@ -1939,7 +1986,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                                 "target's `usize`; canon 6.2.6 (3a))", k[start + q]->line ? k[start + q]->line : k[start]->tok.line);
                     }
                 }
-                if (sx.k == TK_SLICE && sx.ebits) return sx;         // 타입 있는 슬라이스는 그대로
+                if (sx.k == TK_SLICE && (sx.ebits || sx.nname.size)) return sx;         // 타입 있는 슬라이스는 그대로(원소가 구조체여도)
                 return tk(TK_SLICE);
             }
             // ★★★★★ **잎 낱말의 결과 타입** (2026-09-10, REQ-0014 · WO-0195).
@@ -2724,7 +2771,7 @@ static ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env,
         proven_u8str_view_t lf = { 0 }; proven_u8 dp = tc_row_depth(nd->kids[2], &lf);
         if (dp) {
             ty_t e = ty_of_word(lf);
-            if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.is_mut = true; return sl; }
+            if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.erowh = tc_row_shape(nd->kids[2]); sl.is_mut = true; return sl; }
         }
         ty_t sl = tk(TK_SLICE); sl.is_mut = true; return sl;
     }
@@ -2897,7 +2944,7 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
                 ty_t e = ty_of_word(lf);
                 if (e.k == TK_INT || e.k == TK_FLOAT) {
                     ty_t sl = tk(TK_SLICE);
-                    sl.ebits = e.bits; sl.esign = e.sign; sl.eflt = (e.k == TK_FLOAT); sl.enom = e.nominal == 1 ? 1 : 0; sl.erow = dp;
+                    sl.ebits = e.bits; sl.esign = e.sign; sl.eflt = (e.k == TK_FLOAT); sl.enom = e.nominal == 1 ? 1 : 0; sl.erow = dp; sl.erowh = tc_row_shape(f->kids[i + 1]);
                     sl.rk = t.rk; sl.is_mut = mut_seen;
                     return sl;
                 }
@@ -3610,7 +3657,7 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                     if (seq.nname.size) { ev = tk(TK_NAMED); ev.nname = seq.nname; } else ev = tk(TK_UNKNOWN);
                 }
                 if (seq.k == TK_UNKNOWN || seq.k == TK_WRAPPED) ev = tk(TK_UNKNOWN);
-                if (seq.k == TK_SLICE && seq.erow) { ev = seq; ev.erow--; }   // §13.10 — 줄마다 도는 변수는 줄 슬라이스
+                if (seq.k == TK_SLICE && seq.erow) { ev = seq; ev.erow--; ev.erowh = 0; }   // §13.10 — 줄마다 도는 변수는 줄 슬라이스
                 else if (seq.k == TK_SLICE && seq.ebits)
                     ev = seq.eflt ? (ty_t){ .k = TK_FLOAT, .bits = seq.ebits }
                                   : tc_elem_int(seq.ebits, seq.esign);

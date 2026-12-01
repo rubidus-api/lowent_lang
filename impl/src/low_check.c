@@ -7299,6 +7299,19 @@ static const char *pf_why(const low_cst_t *f, const low_cst_t *body, proven_u8st
                           const low_cst_t *const *ops, proven_size_t nops, int *line) {
     ck_pf_t c = { 0 }; c.s2 = s2; c.ops = ops; c.nops = nops;
     *line = f->line;
+    for (proven_size_t i = 2; i + 1 < f->nkids; i++) {       // RFC-0163 — `parallel <s> split [min <n>] .`
+        if (!ck_atom_is(f->kids[i], "parallel")) continue;
+        if (i + 2 >= f->nkids || !ck_atom_is(f->kids[i + 2], "split")) return "the clause is `parallel <slice> split .` or `parallel <slice> split min <count> .`";
+        const low_cst_t *a = i + 3 < f->nkids ? f->kids[i + 3] : NULL;
+        if (!a || a->kind != LOW_CST_ATOM || low_is_clause_word(a->tok.lex)) break;
+        const low_cst_t *n = i + 4 < f->nkids ? f->kids[i + 4] : NULL, *z = i + 5 < f->nkids ? f->kids[i + 5] : NULL;
+        bool num = n && n->kind == LOW_CST_ATOM && n->tok.kind == LOW_TOK_NUMBER && n->tok.lex.size <= 18;
+        for (proven_size_t q = 0; num && q < n->tok.lex.size; q++) if (n->tok.lex.ptr[q] < '0' || n->tok.lex.ptr[q] > '9') num = false;
+        if (num && n->tok.lex.ptr[0] == '0') num = false;
+        if (!ck_atom_is(a, "min") || !num || (z && z->kind == LOW_CST_ATOM && !low_is_clause_word(z->tok.lex)))
+            return "`min` takes one count, a plain decimal number of elements above zero — `parallel <slice> split min 50000 .`";
+        break;
+    }
     if (nreds > 1) return "one `reduce` at most";
     if (nreds) { c.acc = reds[0].acc; c.rop = reds[0].op; }
     // ── 머리
@@ -7519,8 +7532,8 @@ static void ck_parallel(low_check_result_t *out, const low_cst_t *f, const low_c
         warn(out, "W-PAR-OK",
              "this loop satisfies the Bernstein conditions and may be split "
              "(DET-1 proves the parallel result is bit-identical to the sequential one — "
-             "docs/proofs/coq/LowentPar.v). An ordinary call still runs it sequentially, which is a VALID "
-             "implementation precisely because of that theorem; the native entry `<op>_par` splits it", f->line);
+             "docs/proofs/coq/LowentPar.v). An ordinary call runs it sequentially, which is a VALID "
+             "implementation precisely because of that theorem; `parallel <op> <arguments>. .` splits the call (RFC-0163)", f->line);
     }
 }
 
@@ -14007,6 +14020,8 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             //   ☞ *요구와 경고가 서로를 부정하면 둘 중 하나는 거짓말이다* — 같은 모양을
             //     `read_volatile` 에서 한 번 고쳤다(WO-0186). 여기가 그 셋째 자리다.
             if (over && !tab[i].body) over = 0;
+            // ★ RFC-0163 — 지은 감싸개(`<op>::parallel`)의 `concurrent` 는 나눔 그 자체다(몸의 부름을 C 백엔드가 나눈다)
+            if (over && low_is_par_wrap(tab[i].name)) over = 0;
             if (over) {
                 // ★★★★ **어느 효과인지 말한다** (2026-09-06). 이 경고는 넉 달 동안
                 //   *"선언한 효과 하나를 안 한다"* 고만 말했다 — 그런데 그 정보(`over`)는

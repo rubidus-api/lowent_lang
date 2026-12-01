@@ -128,6 +128,7 @@ static const low_repair_row_t REPAIR[] = {
     //   "타입을 맞춰라" 의 실물이다 — 변환할 값이 따로 있는 것이 아니다.
     { "E-TYPE-WRAP",           "R-MATCH-TYPE" },
     { "E-TYPE-SIGN",           "R-WIDEN-SIGNED" },
+    { "E-TYPE-ELEM",           "R-USE-VIEW-ARRAY" },     // 선언한 원소의 슬라이스를 주거나, 바이트 슬라이스를 `view_array` 로 본다
     { "E-TYPE-WIDTH",          "R-NARROW-EXPLICIT" },
     { "E-SHIFT-SIGNED",        "R-NARROW-EXPLICIT" },   // 2026-11-08 · 정본 §6.3.5 (4a) — 칸 수를 부호 없는 타입으로 명시적으로 바꾼다
     { "E-LIT-RANGE",           "R-SMALLER-LITERAL" },
@@ -430,6 +431,7 @@ static const low_repair_row_t REPAIR[] = {
     { "E-MMIO-PLAIN",          "R-USE-VOLATILE" },       // `read_volatile` / `write_volatile`
     { "E-MONO-NOTYPE",         "R-ADD-TYPE-ARG" },       // 부르는 자리에 타입을 먼저 적는다
     { "E-NAME-SCOPE",          "R-DECLARE-BEFORE-BLOCK" }, // 블록 앞에서 선언하고 안에서 `set`
+    { "E-PAR-CALL",            "R-DROP-PARALLEL" },        // 나누어 부를 수 없는 op — `parallel` 을 지우면 순차로 부른다(답은 그대로다)
     { "E-PAR-FORM",            "R-DROP-PARALLEL" },        // 나눌 수 있는 꼴이 아니다 — 절을 지우면 순차로 돈다(답은 그대로다)
     { "E-PAR-IDENTITY",        "R-START-FROM-IDENTITY" },  // 항등원에서 시작하고 치우침은 루프 뒤에 한 번
     { "E-PIPE-PRED",           "R-USE-COMPARISON" },     // 물음을 비교로 적는다(`ne x 0`)

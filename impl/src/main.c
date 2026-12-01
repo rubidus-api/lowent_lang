@@ -2816,6 +2816,7 @@ int main(int argc, char **argv) {
                low_enum_layout(&pr, nodes0, heap);         // ★ RFC-0150 §8-31 — 열거의 `layout uN .` 은 갈래가 아니라 폭이다
                low_call_host_strip(&pr, nodes0, heap);     // ★ RFC-0127 ⓒ — 권한 잎은 `call_builtin` 뒤에서만
                low_local_lift(&pr, nodes0, heap, &nforms0);  // ★ RFC-0121 — 몸 안의 fn/proc 을 `<바깥>::<로컬>` 로 끌어올린다
+               low_par_calls(&pr, nodes0, heap, &nforms0);   // ★ RFC-0163 — 나눔의 부름
                low_decl_order(&pr, nodes0, heap, true);   // 옛 모양·타입 생략은 거절(한 단계 전환)
                if (!low_dyn_rewrite(&pr, nodes0, heap)) pr.nforms = 0;   // ★ RFC-0159 ⓑ — `object T` · `object T v` · `dyn x. m.` 을 옮겨 적는다
                low_bind_else_expand(&pr, nodes0, heap); }   // ★ RFC-0135 S1 — 바인딩 `else` 를 숨은 임시 · guard · 꺼내기로

@@ -863,6 +863,21 @@ end .
 > [the accumulator's type], [the same type as the output. An unsigned integer (up to 64 bits); for `min` and `max` a signed integer also],
 > )
 
+(6) **`parallel <op> <argument>. .`** calls that op **divided.** The op shall have a `parallel` clause; otherwise it is refused (`E-PAR-CALL`).
+      The types of the arguments and of the result are those of an ordinary call. This call is the effect `concurrent` (⟦§7.1⟧, ⟦§10.1⟧) and returns when every piece has ended — the call
+      itself is the place that groups the flows (⟦§10.9⟧). A call without `parallel` runs sequentially.
+
+(6a) Into how many pieces it is divided is not fixed. One piece conforms too — on a machine without threads, while another flow is dividing, or for an op
+      that could not be lowered to a form that can be divided. The value does not rely on the number of pieces.
+
+(6b) If the clause writes `min <count>` (`parallel <piece> split min <count> .`), a piece is not made smaller than that count of elements. The count is a decimal
+      literal of 1 or more (`E-PAR-FORM`). If it is not written it is 1.
+
+(6c) `parallel` cannot be the name of an op (`E-NAME-CLAUSE`).
+
+(7) What is the same in a divided call and a sequential call is **the value, and whether it stops**. **Why** it stops may differ — because each piece
+      meets a different violation first.
+
 > [!산문]
 > If running divided is left only as **a declaration**, then when that declaration is wrong the program usually runs fine
 > and one day runs differently. So this language checks what is declared — if it cannot be checked, it does not simply not divide;

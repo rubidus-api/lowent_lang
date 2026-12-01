@@ -260,7 +260,7 @@ use (op 머리)       use <이름> <타입> .     (op 이 깎아 쓰는 얼로�
 output              output <타입> .   |   output <이름> <타입> .     (이름 붙은 결과 — 0 에서 시작하는 지역, §6.4.1 (3e))
 effects             effects <원자>* .
 access              access <이름> <모드> .
-parallel            parallel <이름> <모드> .
+parallel            parallel <이름> <모드> [min <개수>] .
 requires / ensures  requires <조건-폼>* .
 errors              errors <갈래> [<조건-폼>] .  (한 절에 오류 하나)
 tests               tests <이름>* .
@@ -577,7 +577,8 @@ clause         ::= "input" [ "comptime" ] name type "."
                  | "errors" name [ term ] "."
                  | "tests" { name } "."
                  | "satisfies" name "."
-                 | ( "access" | "parallel" ) name name "."
+                 | "access" name name "."
+                 | "parallel" name name [ "min" number ] "."
                  | "asm" name "." { asm-item "." }
                  | other-clause-word { word } "."
 grade          ::= "assume" | "static" | "debug"
@@ -686,6 +687,7 @@ word-form      ::= "field" term segment { segment } "."
                  | "spawn" "actor" path "."
                  | "spawn" "send" term name { term } "." "."
                  | "spawn" name { term } "."
+                 | "parallel" path { term } "."
                  | "try" term { name } "."
                  | "call_builtin" name { term } "."
                  | shaped-form

@@ -1,0 +1,161 @@
+// low_par.c — RFC-0163: 부르는 쪽이 고르는 나눔 `parallel <op> <인자>. .` (2026-12-01 · W-20261201-2000)
+//
+// ★ 새 기계를 짓지 않는다(low_dyn.c 와 같은 길). 나누어 불리는 op 마다 감싸개 하나를 짓고, 부름을 그 감싸개의 보통 부름으로 옮겨 적는다:
+//     [export] proc <op>::parallel <op 의 입력 · 출력 · requires> effects concurrent [atomic] . do return <op> <입력>… . end .
+//   그래서 타입 · 효과 · 권한 · 등급의 검사와 VM 은 아무것도 새로 배우지 않는다. VM 은 감싸개를 그대로 돈다(순차 — 올바른 구현이다, DET-1).
+//   나누는 것은 C 백엔드뿐이다: 감싸개의 몸 안에서 <op> 을 부르는 자리를 조각의 부름으로 바꾼다(low_cbe.c `lw_spar_*`).
+#include "low_mem.h"
+#include "low_cst.h"
+#include "low_cst_priv.h"
+#include <string.h>
+
+typedef struct {
+    low_parser_t p; proven_allocator_t nodes; low_parse_result_t *pr;
+    bool *want;                                  // 폼 자리 → 감싸개를 짓는다
+} pa_t;
+static bool pa_atom(const low_cst_t *n) { return n && n->kind == LOW_CST_ATOM; }
+static bool pa_is(const low_cst_t *n, const char *s) { return pa_atom(n) && n->tok.kind == LOW_TOK_IDENT && low_view_eq_cstr(n->tok.lex, s); }
+static bool pa_opform(const low_cst_t *f) {
+    return f && f->kind == LOW_CST_FORM && f->nkids >= 3 && pa_atom(f->kids[0]) && pa_atom(f->kids[1]) &&
+           (f->kids[0]->tok.kw == LOW_KW_FN || f->kids[0]->tok.kw == LOW_KW_PROC);
+}
+static bool pa_has_clause(const low_cst_t *f) {
+    for (proven_size_t i = 2; i < f->nkids; i++) if (pa_is(f->kids[i], "parallel")) return true;
+    return false;
+}
+static low_cst_t *pa_clone(pa_t *c, const low_cst_t *n) {
+    low_cst_t *m = low_node(&c->p, n->kind, n->tok);
+    if (!m) return NULL;
+    low_cst_t keep = *n; keep.kids = NULL; keep.nkids = 0; *m = keep;
+    if (n->nkids) {
+        m->kids = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * n->nkids, alignof(low_cst_t *)).value.ptr;
+        if (!m->kids) return NULL;
+        for (proven_size_t i = 0; i < n->nkids; i++) if (!(m->kids[i] = pa_clone(c, n->kids[i]))) return NULL;
+        m->nkids = n->nkids;
+    }
+    return m;
+}
+static proven_u8str_view_t pa_suffix(pa_t *c, proven_u8str_view_t a) {
+    proven_u8 *b = (proven_u8 *)c->nodes.alloc_fn(c->nodes.ctx, a.size + 10, 1).value.ptr;
+    if (!b) return a;
+    memcpy(b, a.ptr, a.size); memcpy(b + a.size, "::parallel", 10);
+    return (proven_u8str_view_t){ .ptr = b, .size = a.size + 10 };
+}
+static low_cst_t *pa_word(pa_t *c, const low_cst_t *model, const char *w, low_kw_t kw) {
+    low_token_t t = model->tok;
+    t.kind = LOW_TOK_IDENT; t.kw = kw; t.lex = proven_u8str_view_from_cstr(w); t.aux = (proven_u8str_view_t){ 0 };
+    return low_node(&c->p, LOW_CST_ATOM, t);
+}
+// 몸을 걸으며 `parallel <이름>` 을 `<이름>::parallel` 로 옮겨 적는다
+static void pa_walk(pa_t *c, low_cst_t *n) {
+    if (!n) return;
+    for (proven_size_t i = 0; n->kind != LOW_CST_BLOCK && i + 1 < n->nkids; i++) {
+        low_cst_t *k = n->kids[i], *o = n->kids[i + 1];
+        if (!pa_is(k, "parallel") || !pa_atom(o) || o->tok.kind != LOW_TOK_IDENT) continue;
+        // `let parallel u8 …` — 이름 자리는 부름이 아니다
+        if (i && pa_atom(n->kids[i - 1]) && (n->kids[i - 1]->tok.kw == LOW_KW_LET || n->kids[i - 1]->tok.kw == LOW_KW_VAR)) continue;
+        proven_u8str_view_t last = low_view_after_last(o->tok.lex, '.');
+        bool hit = false;
+        for (proven_size_t q = 0; q < c->pr->nforms; q++) {
+            const low_cst_t *f = c->pr->forms[q];
+            if (pa_opform(f) && proven_u8str_view_eq(f->kids[1]->tok.lex, last) && pa_has_clause(f)) { c->want[q] = true; hit = true; }
+        }
+        if (!hit) {
+            low_pdiag(&c->p, "E-PAR-CALL", "`parallel <op> <arguments>. .` splits a call — the op must carry a `parallel <slice> split .` clause "
+                      "(RFC-0163). Call it without `parallel`, or add the clause to the op", k->tok.line, k->tok.col);
+            continue;
+        }
+        o->tok.lex = pa_suffix(c, o->tok.lex);
+        for (proven_size_t z = i; z + 1 < n->nkids; z++) n->kids[z] = n->kids[z + 1];
+        n->nkids--;
+        if (i == 0) n->tok = n->kids[0]->tok;
+    }
+    for (proven_size_t i = 0; i < n->nkids; i++) pa_walk(c, n->kids[i]);
+}
+static low_cst_t *pa_build(pa_t *c, const low_cst_t *f) {
+    proven_size_t cap = f->nkids * 2 + 8, nk = 0;
+    low_cst_t **k = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * cap, alignof(low_cst_t *)).value.ptr;
+    low_cst_t **r = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * cap, alignof(low_cst_t *)).value.ptr;
+    if (!k || !r) return NULL;
+    proven_size_t nr = 0;
+    k[nk++] = pa_word(c, f->kids[0], "proc", LOW_KW_PROC);
+    k[nk] = pa_clone(c, f->kids[1]); if (!k[nk]) return NULL;
+    k[nk]->tok.lex = pa_suffix(c, f->kids[1]->tok.lex); nk++;
+    r[nr++] = pa_word(c, f->kids[0], "return", LOW_KW_RETURN);
+    r[nr] = pa_clone(c, f->kids[1]); if (!r[nr]) return NULL;
+    nr++;
+    bool atomic = false, put = false;
+    for (proven_size_t i = 2; i + 1 < f->nkids; ) {
+        proven_size_t e = i + 1;
+        while (e + 1 < f->nkids && !(pa_atom(f->kids[e]) && low_is_clause_word(f->kids[e]->tok.lex) && f->kids[e]->tok.kind == LOW_TOK_IDENT)) e++;
+        // 이름 자리의 절 낱말은 없다(E-NAME-CLAUSE)
+        bool eff = pa_is(f->kids[i], "effects"), drop = eff || pa_is(f->kids[i], "parallel") || pa_is(f->kids[i], "reduce") ||
+             pa_is(f->kids[i], "tests") || pa_is(f->kids[i], "lowdoc") || pa_is(f->kids[i], "satisfies") || pa_is(f->kids[i], "schedule");
+        if (eff) for (proven_size_t q = i + 1; q < e; q++) if (pa_is(f->kids[q], "atomic")) atomic = true;
+        if (pa_is(f->kids[i], "input")) {
+            proven_size_t q = i + 1;
+            while (q < e && pa_is(f->kids[q], "comptime")) q++;
+            if (q < e) { if (!(r[nr] = pa_clone(c, f->kids[q]))) return NULL; nr++; }
+        }
+        // 효과는 출력 바로 뒤다(머리의 차례, 정본 §6.4.1)
+        if (!drop) for (proven_size_t q = i; q < e; q++) { if (!(k[nk] = pa_clone(c, f->kids[q]))) return NULL; nk++; }
+        if (pa_is(f->kids[i], "output") && !put) {
+            put = true;
+            k[nk++] = pa_word(c, f->kids[0], "effects", LOW_KW_NONE);
+            k[nk++] = pa_word(c, f->kids[0], "concurrent", LOW_KW_NONE);
+            for (proven_size_t q = 2; q < f->nkids; q++) if (pa_is(f->kids[q], "effects"))
+                for (proven_size_t z = q + 1; z < f->nkids && !(pa_atom(f->kids[z]) && low_is_clause_word(f->kids[z]->tok.lex)); z++) if (pa_is(f->kids[z], "atomic")) atomic = true;
+            if (atomic) k[nk++] = pa_word(c, f->kids[0], "atomic", LOW_KW_NONE);
+        }
+        i = e;
+    }
+    low_cst_t *ret = low_node(&c->p, LOW_CST_FORM, r[0]->tok), *blk = low_node(&c->p, LOW_CST_BLOCK, f->kids[f->nkids - 1]->tok);
+    low_cst_t *op = low_node(&c->p, LOW_CST_FORM, k[0]->tok);
+    if (!ret || !blk || !op) return NULL;
+    ret->kids = r; ret->nkids = nr; ret->closer = LOW_TOK_DOT; ret->line = f->line; ret->col = f->col + 2;
+    blk->kids = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * 2, alignof(low_cst_t *)).value.ptr;
+    if (!blk->kids) return NULL;
+    blk->kids[0] = ret; blk->nkids = 1; blk->line = f->line;
+    for (proven_size_t i = 2; i + 1 < f->nkids; i++)         // 값이 없는 op — 부르고 나서 `return .`
+        if (pa_is(f->kids[i], "output") && pa_is(f->kids[i + 1], "void")) {
+            low_cst_t *fin = low_node(&c->p, LOW_CST_FORM, r[0]->tok);
+            low_cst_t **one = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *), alignof(low_cst_t *)).value.ptr;
+            if (!fin || !one) return NULL;
+            one[0] = r[0]; fin->kids = one; fin->nkids = 1; fin->closer = LOW_TOK_DOT; fin->line = f->line; fin->col = f->col + 2;
+            ret->kids = r + 1; ret->nkids = nr - 1; ret->tok = r[1]->tok;
+            blk->kids[1] = fin; blk->nkids = 2;
+            break;
+        }
+    k[nk++] = blk;
+    low_cst_t keep = *f; keep.kids = k; keep.nkids = nk; keep.tok = k[0]->tok; *op = keep;
+    return op;
+}
+void low_par_calls(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0) {
+    pa_t c = { .p = { .node_alloc = node_alloc, .work = work, .out = pr }, .nodes = node_alloc, .pr = pr };
+    c.want = (bool *)work.alloc_fn(work.ctx, pr->nforms + 1, 1).value.ptr;
+    if (!c.want) return;
+    memset(c.want, 0, pr->nforms + 1);
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        low_cst_t *f = pr->forms[i];
+        if (!f || f->kind != LOW_CST_FORM || f->nkids < 2) continue;
+        if (pa_opform(f) && pa_is(f->kids[1], "parallel"))
+            low_pdiag(&c.p, "E-NAME-CLAUSE", "an op may not be named `parallel` — `parallel <op> <arguments>. .` is a split call (RFC-0163)", f->kids[1]->tok.line, f->kids[1]->tok.col);
+        low_cst_t *b = f->kids[f->nkids - 1];
+        if (b && b->kind == LOW_CST_BLOCK) pa_walk(&c, b);
+    }
+    bool any = false;
+    for (proven_size_t i = 0; i < pr->nforms; i++) if (c.want[i]) any = true;
+    if (any) {
+        proven_array_t nf = PROVEN_ARRAY_INIT(work, low_cst_t *, pr->nforms + 16).value;
+        proven_size_t n0 = nforms0 ? *nforms0 : 0, add0 = 0;
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            (void)PROVEN_ARRAY_PUSH(&nf, low_cst_t *, pr->forms[i]);
+            if (!c.want[i]) continue;
+            low_cst_t *w = pa_build(&c, pr->forms[i]);
+            if (w) { (void)PROVEN_ARRAY_PUSH(&nf, low_cst_t *, w); if (i < n0) add0++; }
+        }
+        pr->forms = (low_cst_t **)nf.data; pr->nforms = nf.len;
+        if (nforms0) *nforms0 += add0;
+    }
+    work.free_fn(work.ctx, c.want);
+}

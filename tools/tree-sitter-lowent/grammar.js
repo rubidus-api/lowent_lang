@@ -35,7 +35,7 @@ module.exports = grammar({
 
   externals: $ => [$.block_comment, $.text_literal, $._error_sentinel],
 
-  conflicts: $ => [[$.clause, $.asm_statement], [$.type_name], [$.applied_type, $.list_literal]],
+  conflicts: $ => [[$.clause, $.asm_statement], [$._word, $.parallel_form], [$.type_name], [$.applied_type, $.list_literal]],
 
 
   rules: {
@@ -211,7 +211,7 @@ module.exports = grammar({
       $.call, $.paren_term,
       $.struct_literal, $.fill_literal, $.list_literal,
       $.island, $.pipe_form,
-      $.field_form, $.method_form, $.dyn_form, $.object_form, $.payload_form, $.send_form, $.spawn_form, $.try_form,
+      $.field_form, $.method_form, $.dyn_form, $.object_form, $.payload_form, $.send_form, $.spawn_form, $.parallel_form, $.try_form,
       $.builtin_call, $.alloc_form, $.pop_form, $.view_form, $.word_list_form, $.shaped_form,
       $.word_value,
     ),
@@ -264,6 +264,8 @@ module.exports = grammar({
       seq($.send_form, $.stop),
       seq(field('op', choice($.name, $.path)), repeat($._term), $.stop),
     )),
+    // RFC-0163 — `parallel <op> <args> .` splits a call of an op that carries the `parallel` clause
+    parallel_form: $ => seq('parallel', field('op', choice($.name, $.path)), repeat1($._term), $.stop),
     try_form: $ => seq('try', $._term, repeat($.name), $.stop),
     builtin_call: $ => seq('call_builtin', field('builtin', $.name), repeat($._term), $.stop),
     alloc_form: $ => seq('alloc_bytes', optional($._term), 'capacity', $._term, $.stop),

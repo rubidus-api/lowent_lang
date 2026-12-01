@@ -431,6 +431,10 @@ end .
 (2) `slice t` points at a range of values of type `t` laid out contiguously, and **carries a start and a length
       together.**
 
+(2a) **Slices whose element types differ are different types.** If a slice that differs in the element's width, sign or being floating, in a named element type (a struct or an enum), or in
+      the shape of its rows stands in the place of a `slice t` — an argument, a binding, a `set`, a return, a field, the content of an `option` or a `result` — translation is refused (`E-TYPE-ELEM`),
+      because the same bytes would be read as different values. To see bytes as another type, write `view_array` (⟦§6.2.13⟧).
+
 (3) The length of a slice is read with `len`. `len s. .` is the number of elements of `s`, and its type is `usize` (⟦§6.2⟧ (3a)).
       The numbers given by `bitset_count` · `stack_count` and `capacity` are `usize` too. `len` used on the capability `cap args` is the number of arguments received.
 
@@ -1439,6 +1443,9 @@ end .
 ## 6.2.13 An eye laid over bytes — views
 
 (1) A byte slice can be read, **without copying**, as if it were an array of another type. This is called a view.
+
+(1a) The `s` of `view_array t s` is a **byte slice**, or a slice whose elements are already `t`. If it is a slice with elements of another type, translation is refused
+      (`E-TYPE-ELEM`).
 
 (2) When a view is obtained, the alignment and length contract is checked. If the contract is broken, the program stops.
 

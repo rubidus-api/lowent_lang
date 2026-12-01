@@ -899,6 +899,8 @@ typedef struct {
     //     정적 Bernstein 검사가 그것을 놓친 것이다.
     //   ★ 청크는 **부분 슬라이스**다 — 같은 버퍼를 가리키므로 쓰기가 그대로 반영된다.
     //     발명할 것이 없다.
+    bool                par_wrap;    // RFC-0163 — 감싸개 `<op>::parallel`: 이 몸 안의 부름을 C 백엔드가 나눈다
+    proven_u64          par_min;     // `parallel s split min <n> .` — 가장 작은 조각의 원소 수(0 = 안 적음)
     bool                is_par;      // `parallel <s> split` 이 선언됐다
     proven_u8           par_param;   // 그 슬라이스 파라미터의 인덱스
     proven_u8           red_op;      // 0=없음 1=add 3=min 4=max 5=bit_and 6=bit_or 7=bit_xor  (reduce 절 — 2 는 mul 이었다, 2026-12-01 에 뺐다)

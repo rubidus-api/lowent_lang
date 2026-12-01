@@ -2687,7 +2687,7 @@ static void ir_call_through_forwarders(low_ir_t *ir) {
     if (getenv("LOW_NO_FORWARD")) return;   // 견줘 보기용 — 옛 길
     proven_size_t *to = low_zalloc(ir->ndefs ? ir->ndefs : 1, sizeof *to);
     if (!to) return;
-    for (proven_size_t i = 0; i < ir->ndefs; i++) to[i] = ir_forward_target(ir, i);
+    for (proven_size_t i = 0; i < ir->ndefs; i++) to[i] = ir->defs[i].par_wrap ? (proven_size_t)-1 : ir_forward_target(ir, i);   // ★ RFC-0163 — 감싸개를 건너뛰면 나누지 않는다
     for (proven_size_t i = 0; i < ir->ndefs; i++) {            // 사슬(D → D′ → T)은 끝까지 따라간다
         proven_size_t t = to[i], hops = 0;
         while (t != (proven_size_t)-1 && to[t] != (proven_size_t)-1 && hops++ < 8) t = to[t];
@@ -4762,6 +4762,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                      ir_int_lit(f->kids[j + 1]->tok.lex, &nv) && nv >= 0 && nv < 256)
                 d->isr_priority = (proven_i32)nv;
         }
+        if (low_is_par_wrap(d->name)) d->par_wrap = true;   // RFC-0163
         // ★★★ R2 — `parallel <s> split .` / `reduce <acc> <op> .`
         for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
             if (!is_atom(f->kids[j]) || !is_atom(f->kids[j + 1])) continue;
@@ -4774,6 +4775,9 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                     if (proven_u8str_view_eq(ph.p[q].name, f->kids[j + 1]->tok.lex)) {
                         d->is_par = true; d->par_param = (proven_u8)q;
                     }
+                proven_i64 pm;
+                if (j + 4 < f->nkids && is_atom(f->kids[j + 3]) && veq(f->kids[j + 3]->tok.lex, "min") && is_atom(f->kids[j + 4]) &&
+                    ir_int_lit(f->kids[j + 4]->tok.lex, &pm) && pm > 0) d->par_min = (proven_u64)pm;
             } else if (veq(f->kids[j]->tok.lex, "reduce") && j + 2 < f->nkids &&
                        is_atom(f->kids[j + 2])) {
                 proven_u8str_view_t ro = f->kids[j + 2]->tok.lex;
@@ -5680,10 +5684,10 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         // ★ **액터 핸들러는 접지 않는다** — 심볼이 **함수 포인터로 디스패치**되므로 두 액터의 같은
         //   이름 핸들러가 한 심볼이 되면 디스패치가 갈린다(put_sym 이 이미 그 사고를 기록해 뒀다).
         //   export/extern 과 같은 이유다: 거기서는 **심볼 자체가 계약**이다.
-        if (!d->lowered || d->is_export || d->is_extern || d->is_test || d->is_actor) continue;
+        if (!d->lowered || d->is_export || d->is_extern || d->is_test || d->is_actor || d->par_wrap) continue;
         for (proven_size_t j = 0; j < i; j++) {
             low_ir_def_t *e = &ir.defs[j];
-            if (!e->lowered || e->is_export || e->is_extern || e->is_test || e->is_actor || e->canon_of) continue;
+            if (!e->lowered || e->is_export || e->is_extern || e->is_test || e->is_actor || e->canon_of || e->par_wrap) continue;
             if (memcmp(d->def_hash, e->def_hash, 32) == 0 &&
                 memcmp(d->iface_hash, e->iface_hash, 32) == 0) { d->canon_of = (void *)e; break; }
         }

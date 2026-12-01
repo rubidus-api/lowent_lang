@@ -260,7 +260,7 @@ use (op head)       use <name> <type> .     (the allocator the op carves from)
 output              output <type> .   |   output <name> <type> .     (a named result — a local starting at 0, §6.4.1 (3e))
 effects             effects <atom>* .
 access              access <name> <mode> .
-parallel            parallel <name> <mode> .
+parallel            parallel <name> <mode> [min <count>] .
 requires / ensures  requires <condition-form>* .
 errors              errors <variant> [<condition-form>] .  (one error per clause)
 tests               tests <name>* .
@@ -576,7 +576,8 @@ clause         ::= "input" [ "comptime" ] name type "."
                  | "errors" name [ term ] "."
                  | "tests" { name } "."
                  | "satisfies" name "."
-                 | ( "access" | "parallel" ) name name "."
+                 | "access" name name "."
+                 | "parallel" name name [ "min" number ] "."
                  | "asm" name "." { asm-item "." }
                  | other-clause-word { word } "."
 grade          ::= "assume" | "static" | "debug"
@@ -685,6 +686,7 @@ word-form      ::= "field" term segment { segment } "."
                  | "spawn" "actor" path "."
                  | "spawn" "send" term name { term } "." "."
                  | "spawn" name { term } "."
+                 | "parallel" path { term } "."
                  | "try" term { name } "."
                  | "call_builtin" name { term } "."
                  | shaped-form

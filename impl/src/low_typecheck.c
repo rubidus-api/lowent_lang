@@ -51,7 +51,7 @@ typedef struct {
     bool        eflt;   // TK_SLICE: 원소가 부동인가
     proven_u8   erow;   // TK_SLICE: 원소가 **줄**(`slice (array T M)`, RFC-0132 §13.10) — ebits 등은 줄 안 원소의 것. ★ RFC-0155 §8-6 — 수는 겹의 깊이:
                         //   1 = 줄 안이 원소 · 2 = 줄이 다시 줄의 배열 … `idx` · `for` 는 하나씩 줄인다(0 이 되면 원소의 슬라이스)
-    proven_u32  erowh;  // TK_SLICE: 줄의 모양(겹마다의 길이) — 0 = 모름. 한 겹 벗기면 모름이 된다(2026-12-02)
+    proven_u32  erowh;  // TK_SLICE: 줄의 모양(겹마다의 길이) — 0 = 모름. 한 겹 벗기면 모름이 된다(2026-12-01)
     // ★★★ **틀 인자는 타입의 일부다** (X-0009 · 2026-08-15). `gv u32 …` 와 `gv u8 …` 은
     //   지금까지 **둘 다 그냥 TK_NAMED** 였다 — 머리 이름도, 인자도 안 실려서 바인딩에서
     //   서로 통과했고, 같은 저장소를 다른 원소폭으로 읽으며 **조용히 틀린 값**을 냈다.
@@ -630,7 +630,7 @@ static tc_reason_t compat_known(ty_t decl, ty_t actual) {
     if (decl.k == TK_SLICE && actual.k == TK_SLICE && decl.ebits && actual.ebits && decl.erow != actual.erow) return TC_KIND;
     if (decl.k == TK_SLICE && decl.ebits && actual.ebits && !decl.eflt && !actual.eflt && !decl.erow && !actual.erow &&
         decl.ebits == actual.ebits && decl.enom != actual.enom) return TC_NOMINAL;   // RFC-0149 L4 — `slice usize` ≠ `slice u64`
-    // ★★★ 2026-12-02 (결함 노트 slice-argument-element-width · 소유자 «고치고») — **원소 타입이 다른 슬라이스는 다른 타입이다.** 전에는 원소를
+    // ★★★ 2026-12-01 (결함 노트 slice-argument-element-width · 소유자 «고치고») — **원소 타입이 다른 슬라이스는 다른 타입이다.** 전에는 원소를
     //   견주지 않아 `slice u32` 값이 `slice u8` 자리에 들었고, VM 은 u32 로 네이티브는 바이트로 읽어 답이 갈렸다. 달리 보려면 `view_array` 를 적는다.
     if (decl.k == TK_SLICE && actual.k == TK_SLICE) {
         if (decl.ebits && actual.ebits) {

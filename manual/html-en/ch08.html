@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8 Expressions — prefix notation and the expr island — Lowent Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif",Georgia,"Noto Serif CJK KR",serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Noto Sans",system-ui,"Noto Sans CJK KR",sans-serif; }
+pre,code,kbd { font-family:"Noto Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 8</span></span><span class="bar-nav"><a class="nb prev" href="ch07.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch09.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../html-ko/ch08.html">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="This book on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- every repository">≡ All repos</a></div><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s8-1"><span class="tf-no">8.1</span>Nothing to memorise in prefix notation</a><a class="lv3" href="#s8-2"><span class="tf-no">8.2</span>The island’s precedence table</a><a class="lv3" href="#s8-3"><span class="tf-no">8.3</span>What the island cannot do</a><a class="lv3" href="#s8-4"><span class="tf-no">8.4</span>Short-circuiting guards conditions</a><a class="lv3" href="#s8-5"><span class="tf-no">8.5</span>Expressions computed at translation time</a><a class="lv3" href="#s8-6"><span class="tf-no">8.6</span>Common mistakes</a><a class="lv3" href="#s8-7"><span class="tf-no">8.7</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>8 Expressions — prefix notation and the <code>expr</code> island</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 3, The surface · the name first, then the arguments</div><div>chapter 4, Numbers · bitwise operations are written as words</div><div>chapter 7, Flow · <code>match</code> must cover every case</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>Why did chapter 3 reject <code>expr a. lt b. lt c. .</code>? What did the diagnostic say to write instead?</p><div class="qa-a"><p><span class="dev-label">A.</span> Chained comparisons read as “a &lt; b and b &lt; c” in mathematics but as <code>(a &lt; b) &lt; c</code> in many languages. Since the same spelling means different things to people and to the machine, it was rejected with <code>E-EXPR-CHAIN</code>. The diagnostic said to write <code>expr (a. lt b.) and (b. lt c.) .</code>. This chapter covers every rule inside that island.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Expressions are the most used part of the grammar. In Lowent, prefix notation is the default and infix is allowed only inside an <code>expr</code> island. You need to understand this two-layer structure to read prefix expressions with their runs of stops, and to know what the island does not allow so you do not get lost. As the last chapter of Part II, it gathers the rules of expressions seen piecemeal so far.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn why prefix notation has no precedence, and the island’s short precedence table. You will pick up that an op call inside the island still closes with its own stop, that there are no unary operators, and that comparisons mixed with <code>and</code> and <code>or</code> are parenthesised. You will also see how short-circuiting <code>and</code> and <code>or</code> keep conditions safe, and <code>size_of</code> and <code>comptime</code>, which are computed at translation time.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>The VM shows <code>in_range(5, 1, 9) = 1</code>. Has the <code>bool</code> become a number?</li></ol></div></div><div></div><h3 id="s8-1">8.1 Nothing to memorise in prefix notation<a class="plink" href="#s8-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>In prefix notation the operation’s name comes first and its arguments follow. The name opens a form and a stop closes it. This shape has no precedence; the stops say everything about what is computed first — the inner form closes first.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/island.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> island .
+<em><span class="tok-c">rem run: score 3 4</span></em>
+<em><span class="tok-c">rem run: score_prefix 3 4</span></em>
+<em><span class="tok-c">rem run: grouped 3 4</span></em>
+<em><span class="tok-c">rem run: in_range 5 1 9</span></em>
+<em><span class="tok-c">rem run: spread 3 9</span></em>
+
+<strong><span class="tok-k">fn</span></strong> score <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le b. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> a. + b. * <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> score_prefix <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le b. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add a. mul b. <span class="tok-n">2</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> grouped <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le b. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> (a. + b.) * <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> in_range <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> lo <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> hi <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> (lo. le x.) and (x. le hi.) . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> spread <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> (max a. b. .) - (min a. b. .) . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run score island.low 3 4
+score(3, 4) = 11
+$ lowentc --run score_prefix island.low 3 4
+score_prefix(3, 4) = 11
+$ lowentc --run grouped island.low 3 4
+grouped(3, 4) = 14
+$ lowentc --run in_range island.low 5 1 9
+in_range(5, 1, 9) = 1
+$ lowentc --run spread island.low 3 9
+spread(3, 9) = 6
+</code></pre></div></div><p><code>add a. mul b. 2 . .</code> in <code>score_prefix</code> and <code>expr a. + b. * 2 .</code> in <code>score</code> are the same expression. The two ops give the same answer, and since the island is translated to prefix, the run-time cost is the same too. The island is <strong>a projection of notation</strong>, not a different operation.</p><p>The reason for words instead of symbols is the same. <code>^</code> is exponentiation in some languages and exclusive or in others. <code>bit_xor</code> means one thing wherever it is read. And words can be read aloud.</p><h3 id="s8-2">8.2 The island’s precedence table<a class="plink" href="#s8-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-19"></span><p>Precedence exists only inside the island, and this table is all of it.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Level</strong></th><th><strong>Operations</strong></th><th><strong>Associativity</strong></th><th><strong>Prefix equivalent</strong></th></tr><tr><td>5</td><td><code>( )</code> grouping</td><td>—</td><td>Only marks grouping; not a value</td></tr><tr><td>4</td><td><code>*</code> <code>/</code></td><td>left</td><td><code>mul</code> · <code>div</code></td></tr><tr><td>3</td><td><code>+</code> <code>-</code></td><td>left</td><td><code>add</code> · <code>sub</code></td></tr><tr><td>2</td><td><code>eq</code> <code>ne</code> <code>lt</code> <code>le</code> <code>gt</code> <code>ge</code></td><td>cannot chain</td><td>the prefix op of the same name</td></tr><tr><td>1b</td><td><code>and</code></td><td>left</td><td><code>and</code> (short-circuit)</td></tr><tr><td>1a</td><td><code>or</code></td><td>left</td><td><code>or</code> (short-circuit)</td></tr></table></div><p class="float-caption">Table 8.1 — Precedence inside an <code>expr</code> island (tightest at the top)</p></figure><p>Parentheses change the order, as in <code>grouped</code>’s <code>expr (a. + b.) * 2 .</code>. Operations not in the table — the remainder <code>mod</code>, bitwise operations, <code>min</code> and <code>max</code> — are written prefix even inside the island. <code>spread</code>’s <code>expr (max a. b. .) - (min a. b. .) .</code> has that shape. A prefix form closes with its own stop, so the parentheses there are decoration.</p><p><code>in_range</code> joins two comparisons with <code>and</code>. By the table, comparisons bind tighter than <code>and</code>, so <code>expr lo. le x. and x. le hi. .</code> means the same without parentheses (the “Common mistakes” section of this chapter shows it). Still, when mixing comparisons with <code>and</code> or <code>or</code>, parenthesise each comparison. The reader no longer needs to recall the table either.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> The VM shows <code>in_range(5, 1, 9) = 1</code>. Has the <code>bool</code> become a number?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> No. The VM’s result line merely <strong>displays</strong> a <code>bool</code> as 0 or 1. Inside a program a <code>bool</code> does not mix with numbers (chapter 4). In the C that native code is emitted as, a <code>bool</code> is also one byte holding 0 or 1.</p></div></div><h3 id="s8-3">8.3 What the island cannot do<a class="plink" href="#s8-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>An op can be called inside the island too. A call is opened by its name and closed by its own stop, so the stops say where <code>twice</code> ends.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/app.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> app .
+<em><span class="tok-c">rem run: bump 3</span></em>
+<em><span class="tok-c">rem run: bump_marked 3</span></em>
+
+<strong><span class="tok-k">fn</span></strong> twice <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul a. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> bump <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">100</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> twice a. . + <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> bump_marked <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">100</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem the parentheses are decoration --- the same 7</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> (twice a. .) + <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run bump app.low 3
+bump(3) = 7
+$ lowentc --run bump_marked app.low 3
+bump_marked(3) = 7
+</code></pre></div></div><p>In <code>expr twice a. . + 1 .</code> the stop after <code>a.</code> closes <code>twice</code>, and the last stop closes the island. To make the call stand out, wrap it in parentheses as <code>bump_marked</code> does — the meaning is the same.</p><p>The island is a world of infix operators, so one thing is missing: unary operators. The island has no operator without a left operand.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/unary_bad.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> unary_bad .
+<em><span class="tok-c">rem expect: E-EXPR-UNARY</span></em>
+
+<strong><span class="tok-k">fn</span></strong> flip <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">i32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> - a. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check unary_bad.low
+unary_bad.low:6:0 E-EXPR-UNARY: an `expr` island has INFIX operators only — there is no unary form. `expr - 5` has nothing on the left of `-`. Write the prefix op instead (`neg 5`, `not b`, `bit_not x`), or give the left operand. The island exists to read like arithmetic; a unary sign would make `a - 5` and `a (- 5)` two readings of the same letters (SPEC-002 §2.5 · RFC-0091)
+</code></pre></div></div><p>To flip a sign, write <code>neg a. .</code> in prefix, or inside the island write <code>expr 0 - a. .</code>. <code>not b. .</code> and <code>bit_not x. .</code> are the same.</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>The island is small because it is unfinished</strong></p><div class="dev-body">Its size is intentional. Infix notation is only worth having <strong>when nobody needs to look up precedence</strong>. The operations in the table work like school arithmetic, so everyone reads them the same way. Adding bitwise or unary operators would add things to look up rather than making code easier to read. The specification states that the island will not grow.</div></div><h3 id="s8-4">8.4 Short-circuiting guards conditions<a class="plink" href="#s8-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-20"></span><p><code>and</code> and <code>or</code> do not compute the right-hand side when the left-hand side already decides the answer. Using that, you can put the condition that makes the right-hand side safe on the left.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/shortcircuit.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> shortcircuit .
+<em><span class="tok-c">rem run: safe_first_is_zero []</span></em>
+<em><span class="tok-c">rem run: safe_first_is_zero [0,4]</span></em>
+<em><span class="tok-c">rem run: ratio_ok 0 0</span></em>
+<em><span class="tok-c">rem run: ratio_ok 10 5</span></em>
+
+<strong><span class="tok-k">fn</span></strong> safe_first_is_zero <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> and gt len xs. . <span class="tok-n">0</span> . eq idx xs. <span class="tok-n">0</span> . <span class="tok-n">0</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> ratio_ok <strong><span class="tok-k">input</span></strong> num <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> den <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> and ne den. <span class="tok-n">0</span> . ge div num. den. . <span class="tok-n">2</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run safe_first_is_zero shortcircuit.low []
+safe_first_is_zero([]) = 0
+  arg0 (written) = []
+$ lowentc --run safe_first_is_zero shortcircuit.low [0,4]
+safe_first_is_zero([0,4]) = 1
+  arg0 (written) = [0,4]
+$ lowentc --run ratio_ok shortcircuit.low 0 0
+ratio_ok(0, 0) = 0
+$ lowentc --run ratio_ok shortcircuit.low 10 5
+ratio_ok(10, 5) = 1
+</code></pre></div></div><p><code>safe_first_is_zero</code> does not compute <code>idx xs. 0 .</code> on an empty slice, because if <code>gt len xs. . 0 .</code> on the left is false, the answer is already false. <code>ratio_ok</code> likewise skips the division when the denominator is 0. This shape suits conditions too small for a <code>guard</code>. If the condition is a fact about the whole op, <code>guard</code> is better (chapter 7).</p><h3 id="s8-5">8.5 Expressions computed at translation time<a class="plink" href="#s8-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Some expressions have values before the program runs.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt .
+<em><span class="tok-c">rem run: table_size</span></em>
+<em><span class="tok-c">rem run: pick</span></em>
+
+<strong><span class="tok-k">fn</span></strong> table_size <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul size_of <strong><span class="tok-t">u32</span></strong> . <span class="tok-n">16</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> pick <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">match</span></strong> <strong><span class="tok-k">comptime</span></strong> add <span class="tok-n">2</span> <span class="tok-n">3</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> <span class="tok-n">0</span> <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> <span class="tok-n">5</span> <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">500</span> . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> _ <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">999</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run table_size compt.low
+table_size() = 64
+$ lowentc --run pick compt.low
+pick() = 500
+</code></pre></div></div><p><code>size_of u32 .</code> gives the number of bytes of one value of that type at translation time. It lets code that takes a type as a parameter compute its costs honestly instead of assuming the widest type (chapter 22). <code>align_of u32 .</code> gives the alignment, and <code>offset_of hdr kind .</code> the byte position where field <code>kind</code> starts in struct <code>hdr</code> — the same numbers the layout of <code>encode</code> · <code>view</code> uses. The byte count of n elements is <code>allocs.array_bytes n. size_of t . .</code>; above the largest <code>idiff</code> it is <code>none</code>.</p><p><code>comptime add 2 3 .</code> marks an expression to be computed at translation time. When the value a <code>match</code> splits on is a translation-time constant, the <code>match</code> folds to the one matching arm and the run-time comparisons disappear. The folded-away arms are still type-checked, unlike code removed with C’s <code>#ifdef</code>, which is not even checked. <code>config &lt;option></code>, which reads the build configuration, is also used as a translation-time constant (chapter 31).</p><p>A <code>comptime</code> expression can also read names: module constants, a local <code>let</code> whose value is known at translation time, <code>machine.*</code>, <code>native_lanes &lt;type></code> and <code>config &lt;option></code>. A local <code>let</code>’s value is known at translation time when it is written as a literal, one such name, <code>native_lanes &lt;type></code> or <code>comptime &lt;expr></code>. A <code>var</code> and an input are not read. A module constant’s value can itself be written as <code>comptime &lt;expr></code>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_names.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_names .
+<em><span class="tok-c">rem run: page_bytes</span></em>
+<em><span class="tok-c">rem run: lanes_twice</span></em>
+
+<em><span class="tok-c">rem a module constant can be written as a `comptime` expression</span></em>
+<strong><span class="tok-k">let</span></strong> KIB <strong><span class="tok-t">u64</span></strong> <span class="tok-n">1024</span> .
+<strong><span class="tok-k">let</span></strong> PAGE <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">comptime</span></strong> mul <span class="tok-n">4</span> KIB. . . .
+
+<strong><span class="tok-k">fn</span></strong> page_bytes <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> extra <strong><span class="tok-t">u64</span></strong> <span class="tok-n">4</span> .
+  <em><span class="tok-c">rem reads a constant and a `let` whose value is known at compile time</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">comptime</span></strong> add PAGE. extra. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> lanes_twice <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem a value asked of the target takes part too</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">comptime</span></strong> mul native_lanes <strong><span class="tok-t">u32</span></strong> . <span class="tok-n">2</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run page_bytes compt_names.low
+page_bytes() = 4100
+$ lowentc --run lanes_twice compt_names.low
+lanes_twice() = 8
+</code></pre></div></div><p>The answer is a constant. The place that receives it measures it like a literal, so an answer that does not fit is refused just as <code>return 600 .</code> is.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_width.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_width .
+<em><span class="tok-c">rem expect: E-TYPE-WIDTH</span></em>
+
+<strong><span class="tok-k">let</span></strong> K <strong><span class="tok-t">u64</span></strong> <span class="tok-n">6</span> .
+
+<strong><span class="tok-k">fn</span></strong> f <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ the answer 600 does not fit `u8` — the same as `return 600 .`</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">comptime</span></strong> mul K. <span class="tok-n">100</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check compt_width.low
+compt_width.low:9:0 E-TYPE-WIDTH: value does not fit the declared type (a literal out of range, or a narrowing — use narrow / narrow_wrap / narrow_sat / round_to)
+</code></pre></div></div><p>A call to a pure <code>fn</code> is something <code>comptime</code> can compute too. The tool really runs that <code>fn</code> at translation time, and only the answer, one number, is left at run time. For now it runs a <code>fn</code> whose inputs and answer are each one integer or <code>bool</code>. A <code>proc</code>, which may have effects, is not run. If the run overflows, breaks a contract or does not end within a set number of steps, it is refused with <code>E-COMPTIME-NONCONST</code>, and the message says why.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_fn.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_fn .
+<em><span class="tok-c">rem run: table_len</span></em>
+<em><span class="tok-c">rem run: small</span></em>
+
+<em><span class="tok-c">rem a pure `fn` can run at compile time</span></em>
+<strong><span class="tok-k">fn</span></strong> fact <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> r <strong><span class="tok-t">u64</span></strong> <span class="tok-n">1</span> .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">u64</span></strong> <span class="tok-n">1</span> .
+  <strong><span class="tok-k">while</span></strong> le i. n. . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> r. mul r. i. . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> r. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a module constant written as its answer</span></em>
+<strong><span class="tok-k">let</span></strong> PERMS <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">comptime</span></strong> fact <span class="tok-n">6</span> . . .
+
+<strong><span class="tok-k">fn</span></strong> table_len <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> PERMS. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> small <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem the answer 120 is a constant, so it fits a `u8` place</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">comptime</span></strong> fact <span class="tok-n">5</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run table_len compt_fn.low
+table_len() = 720
+$ lowentc --run small compt_fn.low
+small() = 120
+</code></pre></div></div><p>A <code>fn</code> that returns an array (chapter 9) runs at translation time too. Its elements are sized numbers. The answer becomes a read-only table baked into the program, so nothing builds the table at run time. Give the answer a name whose length and element type match the <code>fn</code>’s result: <code>let x array &lt;length> &lt;type> comptime f … .</code>. It may be a <code>let</code> in a body or a module constant. The table is read only — writing an element (<code>set</code> · <code>copy</code> · <code>swap</code>) or passing it to a <code>mut</code> input is refused. If you need a copy to change, <code>copy</code> it into a <code>var</code> made with <code>lit array &lt;length> &lt;type> _ .</code>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_table.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_table .
+<em><span class="tok-c">rem run: sq7</span></em>
+<em><span class="tok-c">rem run: cube_sum</span></em>
+
+<em><span class="tok-c">rem a `fn` that returns an array runs at compile time too</span></em>
+<strong><span class="tok-k">fn</span></strong> squares <strong><span class="tok-k">output</span></strong> r <strong><span class="tok-k">array</span></strong> <span class="tok-n">16</span> <strong><span class="tok-t">u16</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. <span class="tok-n">16</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> v <strong><span class="tok-t">u16</span></strong> cast <strong><span class="tok-t">u16</span></strong> i. . .
+    <strong><span class="tok-k">set</span></strong> idx r. i. . mul v. v. . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> r. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> cubes <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> r <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. <span class="tok-n">4</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> v <strong><span class="tok-t">u32</span></strong> add k. cast <strong><span class="tok-t">u32</span></strong> i. . . .
+    <strong><span class="tok-k">set</span></strong> idx r. i. . mul mul v. v. . v. . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> r. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a module constant — one read-only table baked into the program</span></em>
+<strong><span class="tok-k">let</span></strong> SQ <strong><span class="tok-k">array</span></strong> <span class="tok-n">16</span> <strong><span class="tok-t">u16</span></strong> <strong><span class="tok-k">comptime</span></strong> squares . . .
+
+<strong><span class="tok-k">fn</span></strong> sq7 <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u16</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> idx SQ. <span class="tok-n">7</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> cube_sum <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem a `let` in a body works too — 2³+3³+4³+5³</span></em>
+  <strong><span class="tok-k">let</span></strong> t <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u32</span></strong> <strong><span class="tok-k">comptime</span></strong> cubes <span class="tok-n">2</span> . . .
+  <strong><span class="tok-k">return</span></strong> add add idx t. <span class="tok-n">0</span> . idx t. <span class="tok-n">1</span> . . add idx t. <span class="tok-n">2</span> . idx t. <span class="tok-n">3</span> . . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run sq7 compt_table.low
+sq7() = 49
+$ lowentc --run cube_sum compt_table.low
+cube_sum() = 224
+</code></pre></div></div><p>An array’s elements may also be <code>bool</code> or rows (an array of arrays). A <code>fn</code> that returns a slice or a struct runs at translation time too. A slice answer becomes read-only bytes like an array answer, and a struct answer becomes a value of that struct — the same as a <code>lit</code> with the computed value in each field. Besides integers and <code>bool</code>, an input may be a slice whose bytes are fixed at translation time: a quoted string, a <code>text</code> literal, a list of constants, or an array or slice module constant.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_values.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_values .
+<em><span class="tok-c">rem run: hello_len</span></em>
+<em><span class="tok-c">rem run: origin_y</span></em>
+<em><span class="tok-c">rem run: vowels</span></em>
+
+<em><span class="tok-c">rem a `fn` that returns a slice — a piece of its input</span></em>
+<strong><span class="tok-k">fn</span></strong> trim <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> b <strong><span class="tok-t">usize</span></strong> len s. . .
+  <strong><span class="tok-k">while</span></strong> and lt a. b. . eq idx s. a. . <span class="tok-n">32</span> . . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> a. add a. <span class="tok-n">1</span> . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">while</span></strong> and gt b. a. . eq idx s. sub b. <span class="tok-n">1</span> . . <span class="tok-n">32</span> . . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> b. sub b. <span class="tok-n">1</span> . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> subslice s. a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">struct</span></strong> pt <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">i32</span></strong> .
+  y <strong><span class="tok-t">i32</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a `fn` that returns a struct</span></em>
+<strong><span class="tok-k">fn</span></strong> corner <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">i32</span></strong> . <strong><span class="tok-k">output</span></strong> pt .
+  <strong><span class="tok-k">requires</span></strong> le k. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge k. -<span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x k. . y neg k. . . <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a `fn` that counts bytes — it takes a `text` literal</span></em>
+<strong><span class="tok-k">fn</span></strong> count_vowels <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">for</span></strong> c s. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">if</span></strong> or or eq c. <span class="tok-n">97</span> . eq c. <span class="tok-n">101</span> . . or or eq c. <span class="tok-n">105</span> . eq c. <span class="tok-n">111</span> . . eq c. <span class="tok-n">117</span> . . . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> n. add n. <span class="tok-n">1</span> . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">let</span></strong> HELLO <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">comptime</span></strong> trim <span class="tok-s">"</span><span class="tok-s">   hello </span><span class="tok-s">"</span> . . .
+<strong><span class="tok-k">let</span></strong> ORIGIN pt <strong><span class="tok-k">comptime</span></strong> corner <span class="tok-n">3</span> . . .
+
+<strong><span class="tok-k">fn</span></strong> hello_len <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> len HELLO. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> origin_y <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> field ORIGIN. y . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> vowels <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">comptime</span></strong> count_vowels text END
+a quiet morning
+END
+  . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run hello_len compt_values.low
+hello_len() = 5
+$ lowentc --run origin_y compt_values.low
+origin_y() = -3
+$ lowentc --run vowels compt_values.low
+vowels() = 6
+</code></pre></div></div><p>A struct can go in too: a <code>lit</code> with a constant in each field, or the struct answer of a <code>fn</code> run at translation time (the struct needs a byte layout — no slice or array fields). A slice of structs can be an input and an answer. A <code>fn</code> run at translation time builds no new memory, so a slice answer is a piece of its input or a constant. A struct answer with a 128-bit field keeps the upper half too.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_structs.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_structs .
+<em><span class="tok-c">rem run: scaled</span></em>
+<em><span class="tok-c">rem run: rest_x</span></em>
+
+<strong><span class="tok-k">struct</span></strong> pt <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u16</span></strong> .
+  y <strong><span class="tok-t">u16</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a `fn` that takes a struct — a struct goes into a compile-time call</span></em>
+<strong><span class="tok-k">fn</span></strong> scale <strong><span class="tok-k">input</span></strong> p pt . <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u16</span></strong> . <strong><span class="tok-k">output</span></strong> pt .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x mul field p. x . k. . . y mul field p. y . k. . . <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem takes a slice of structs and returns a piece of it — no new storage</span></em>
+<strong><span class="tok-k">fn</span></strong> from <strong><span class="tok-k">input</span></strong> ps <strong><span class="tok-k">slice</span></strong> pt . <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">slice</span></strong> pt .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> subslice ps. k. len ps. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">let</span></strong> P pt <strong><span class="tok-k">comptime</span></strong> scale <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x <span class="tok-n">3</span> . y <span class="tok-n">4</span> . <strong><span class="tok-k">end</span></strong> . <span class="tok-n">10</span> . . .
+<strong><span class="tok-k">let</span></strong> REST <strong><span class="tok-k">slice</span></strong> pt <strong><span class="tok-k">comptime</span></strong> from <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">slice</span></strong> pt <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x <span class="tok-n">5</span> . y <span class="tok-n">6</span> . <strong><span class="tok-k">end</span></strong> . <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x <span class="tok-n">7</span> . y <span class="tok-n">8</span> . <strong><span class="tok-k">end</span></strong> . . <span class="tok-n">1</span> . . .
+
+<em><span class="tok-c">rem 30 + 40</span></em>
+<strong><span class="tok-k">fn</span></strong> scaled <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u16</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add field P. x . field P. y . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem the first element of the piece — 5</span></em>
+<strong><span class="tok-k">fn</span></strong> rest_x <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u16</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> field idx REST. <span class="tok-n">0</span> . x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run scaled compt_structs.low
+scaled() = 70
+$ lowentc --run rest_x compt_structs.low
+rest_x() = 5
+</code></pre></div></div><p>A <code>fn</code> run at translation time is pure, so it allocates no new memory. It can still build a table: the place for the answer comes from outside (the place of an array result), and the slice fields in the answer point at pieces of the input text. The tool keeps those pieces as read-only bytes and makes the fields point there. A struct with slice fields can be an element of a list and of an array result (each slice field is two words, an address and a length). If you do not know the number of lines in advance, give generous room and count the filled lines separately. If the room runs out, the write to the next element stops out of bounds, and translation is refused at that constant’s declaration.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_messages.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_messages .
+<em><span class="tok-c">rem run: lines</span></em>
+<em><span class="tok-c">rem run: thanks_len</span></em>
+
+<strong><span class="tok-k">struct</span></strong> msg <strong><span class="tok-k">do</span></strong>
+  ko <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  en <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem split each `ko,en` line — the slice fields are pieces of the input text</span></em>
+<strong><span class="tok-k">fn</span></strong> parse <strong><span class="tok-k">input</span></strong> txt <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> r <strong><span class="tok-k">array</span></strong> <span class="tok-n">8</span> msg .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> row <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> start <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> comma <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> le i. len txt. . . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">if</span></strong> or eq i. len txt. . . eq idx txt. i. . <span class="tok-n">10</span> . . <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">if</span></strong> gt i. start. . <strong><span class="tok-k">do</span></strong>
+        <strong><span class="tok-k">set</span></strong> idx r. row. . <strong><span class="tok-k">lit</span></strong> msg <strong><span class="tok-k">do</span></strong> ko subslice txt. start. comma. . . en subslice txt. add comma. <span class="tok-n">1</span> . i. . . <strong><span class="tok-k">end</span></strong> . .
+        <strong><span class="tok-k">set</span></strong> row. add row. <span class="tok-n">1</span> . .
+      <strong><span class="tok-k">end</span></strong> .
+      <strong><span class="tok-k">set</span></strong> start. add i. <span class="tok-n">1</span> . .
+    <strong><span class="tok-k">end</span></strong> <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">if</span></strong> eq idx txt. i. . <span class="tok-n">44</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> comma. i. . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> r. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> count_lines <strong><span class="tok-k">input</span></strong> txt <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">for</span></strong> c txt. <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">if</span></strong> eq c. <span class="tok-n">10</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> n. add n. <span class="tok-n">1</span> . . <strong><span class="tok-k">end</span></strong> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> add n. <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> same <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> s. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">let</span></strong> RAW <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">comptime</span></strong> same text END
+안녕,hello
+고마워,thanks
+END
+  . . .
+
+<em><span class="tok-c">rem room for 8 — how many lines were filled is counted separately</span></em>
+<strong><span class="tok-k">let</span></strong> N <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">comptime</span></strong> count_lines RAW. . . .
+<strong><span class="tok-k">let</span></strong> MSGS <strong><span class="tok-k">array</span></strong> <span class="tok-n">8</span> msg <strong><span class="tok-k">comptime</span></strong> parse RAW. . . .
+
+<strong><span class="tok-k">fn</span></strong> lines <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> N. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> thanks_len <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> len field idx MSGS. <span class="tok-n">1</span> . en . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run lines compt_messages.low
+lines() = 2
+$ lowentc --run thanks_len compt_messages.low
+thanks_len() = 6
+</code></pre></div></div><p>To keep the source text of a table in a file instead of in the program, use <code>include_text "&lt;path>"</code>. When translating, the tool reads that file and hands its bytes (<code>slice u8</code>) to a <code>fn</code> run at translation time. The path is read from the folder of this source file, so the same file is read wherever you build. A path outside that folder (absolute, with <code>..</code>, or reached through a link) is refused. <code>include_text</code> goes only in the input place of a <code>fn</code> run at translation time — anywhere else it would look like reading a file while the program runs, so it is refused with <code>E-INCLUDE-PLACE</code>. When the file changes, the <code>fn</code> runs again instead of using a kept answer. In a build with a lockfile (<code>pkg.lock</code>) the file is pinned by its content like a dependency — <code>lowentc --lock-write</code> records an <code>include:&lt;path></code> entry, and a later change stops the build with <code>E-DEP-HASH</code> (chapter 31).</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/compt_include.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> compt_include .
+<em><span class="tok-c">rem run: words</span></em>
+<em><span class="tok-c">rem run: longest</span></em>
+
+<em><span class="tok-c">rem counts the lines</span></em>
+<strong><span class="tok-k">fn</span></strong> count_lines <strong><span class="tok-k">input</span></strong> txt <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">for</span></strong> c txt. <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">if</span></strong> eq c. <span class="tok-n">10</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> n. add n. <span class="tok-n">1</span> . . <strong><span class="tok-k">end</span></strong> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem the length of the longest line</span></em>
+<strong><span class="tok-k">fn</span></strong> longest_line <strong><span class="tok-k">input</span></strong> txt <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> best <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> cur <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">for</span></strong> c txt. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">if</span></strong> eq c. <span class="tok-n">10</span> . <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">if</span></strong> gt cur. best. . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> best. cur. . <strong><span class="tok-k">end</span></strong> .
+      <strong><span class="tok-k">set</span></strong> cur. <span class="tok-n">0</span> .
+    <strong><span class="tok-k">end</span></strong> <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> cur. add cur. <span class="tok-n">1</span> . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> best. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem reads `compt_words.txt` next to this file when translating</span></em>
+<strong><span class="tok-k">let</span></strong> WORDS <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">comptime</span></strong> count_lines include_text <span class="tok-s">"</span><span class="tok-s">compt_words.txt</span><span class="tok-s">"</span> . . . .
+<strong><span class="tok-k">let</span></strong> LONGEST <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">comptime</span></strong> longest_line include_text <span class="tok-s">"</span><span class="tok-s">compt_words.txt</span><span class="tok-s">"</span> . . . .
+
+<strong><span class="tok-k">fn</span></strong> words <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> WORDS. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> longest <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> LONGEST. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run words compt_include.low
+words() = 3
+$ lowentc --run longest compt_include.low
+longest() = 6
+</code></pre></div></div><p>One <code>fn</code> run at translation time must finish within 1,000,000 steps. For a table that takes longer, write <code>build comptime_steps 50000000 .</code> in <code>pkg.low</code> or give <code>--comptime-steps 50000000</code> on the command line (the command line wins). If the environment variable <code>LOWENT_CTFE_CACHE</code> names a folder, the answers are kept there and used again by the next translation. A kept answer is not used if the <code>fn</code>’s definition or its inputs changed, or if the tool version, the target or the step budget differ.</p><h3 id="s8-6">8.6 Common mistakes<a class="plink" href="#s8-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Comparison (level 2) binds tighter than <code>and</code> (level 1b), so mixing them without parentheses has exactly one meaning.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/mixcmp.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mixcmp .
+<em><span class="tok-c">rem run: in_range 3 1 5</span></em>
+<em><span class="tok-c">rem run: in_range 9 1 5</span></em>
+
+<strong><span class="tok-k">fn</span></strong> in_range <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> lo <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> hi <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem comparison binds tighter than `and`, so mixing without parentheses has one meaning</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> lo. le x. and x. le hi. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run in_range mixcmp.low 3 1 5
+in_range(3, 1, 5) = 1
+$ lowentc --run in_range mixcmp.low 9 1 5
+in_range(9, 1, 5) = 0
+</code></pre></div></div><p>Writing the parentheses anyway spares the reader from recalling the table. Below is the same thing written that way.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/mixcmp_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mixcmp_fixed .
+<em><span class="tok-c">rem run: in_range 5 1 9</span></em>
+<em><span class="tok-c">rem run: in_range 12 1 9</span></em>
+
+<strong><span class="tok-k">fn</span></strong> in_range <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> lo <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> hi <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> (lo. le x.) and (x. le hi.) . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run in_range mixcmp_fixed.low 5 1 9
+in_range(5, 1, 9) = 1
+$ lowentc --run in_range mixcmp_fixed.low 12 1 9
+in_range(12, 1, 9) = 0
+</code></pre></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing the remainder as <code>%</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/mistake_percent.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_percent .
+<em><span class="tok-c">rem expect: E-CHAR</span></em>
+
+<strong><span class="tok-k">fn</span></strong> last_digit <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ `%` is not an island operator --- call `mod` in parentheses for the remainder</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> a. % <span class="tok-n">10</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_percent.low
+7:18 E-CHAR: unexpected character
+</code></pre></div></div><p>The island has exactly the operators in the table. <code>%</code> is the remainder in C, but languages disagree on its sign for negative numbers, so the same symbol gives different answers. Lowent’s remainder is the one name <code>mod</code>, and its sign follows the divisor (chapter 4). Inside the island it is still called in prefix form.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/percent_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> percent_fixed .
+<em><span class="tok-c">rem run: last_digit_plus 1234 1</span></em>
+
+<strong><span class="tok-k">fn</span></strong> last_digit_plus <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem operations missing from the table are written prefix inside the island, wrapped in parentheses</span></em>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> (mod a. <span class="tok-n">10</span> .) + k. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run last_digit_plus percent_fixed.low 1234 1
+last_digit_plus(1234, 1) = 5
+</code></pre></div></div></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing powers as <code>^</code>, or using <code>math.pow</code> on integers</p><div class="dev-body"><p><code>^</code> is not an island operator (<code>E-CHAR</code>) — it means power in some languages and exclusive or in others, so it was left out. Square an integer with <code>mul a. a. .</code>. And <code>math.pow</code> is the power of <strong>floating-point</strong> numbers — both inputs are <code>f64</code>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/mistake_pow.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_pow .
+<em><span class="tok-c">rem expect: E-TYPE-ARG</span></em>
+
+<strong><span class="tok-k">use</span></strong> math .
+
+<strong><span class="tok-k">fn</span></strong> square <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ `pow` on an integer; transcendental functions are floating-point only</span></em>
+  <strong><span class="tok-k">return</span></strong> math.pow a. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_pow.low
+mistake_pow.low:9:0 E-TYPE-ARG: call argument type does not match parameter
+mistake_pow.low:9:0 E-TYPE-ARG: call argument type does not match parameter
+mistake_pow.low:9:0 E-TYPE-RETURN: the returned value does not match the op's `output` — expected `u64`, found `f64`
+</code></pre></div></div><p>The canon makes <code>pow</code>, <code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>exp</code>, <code>log</code> and <code>fmod</code> floating-point only (§6.3.9). The ops of <code>math</code> declare their inputs as <code>f64</code>, so an integer is refused with <code>E-TYPE-ARG</code> — the argument type does not match. Until 2026-09-16 it was not: <code>square 5</code> answered 5 instead of 25, and neither translation nor the run said anything — a quiet wrong answer. Write an integer power as multiplication, and convert with <code>cast f64 n. .</code> to compute in floating point.</p></div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/pow_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> pow_fixed .
+<em><span class="tok-c">rem run: square_f 1.5</span></em>
+<em><span class="tok-c">rem run: square_i 5</span></em>
+
+<strong><span class="tok-k">use</span></strong> math .
+
+<strong><span class="tok-k">fn</span></strong> square_f <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">f64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">f64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem `pow` works correctly on floats</span></em>
+  <strong><span class="tok-k">return</span></strong> math.pow a. <span class="tok-n">2.0</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> square_i <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem an integer power is written as multiplication; the name says what it does</span></em>
+  <strong><span class="tok-k">return</span></strong> mul a. a. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run square_f pow_fixed.low 1.5
+square_f(1.5) = 2.25
+$ lowentc --run square_i pow_fixed.low 5
+square_i(5) = 25
+</code></pre></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Nested calls must always be parenthesised</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch08/noparen.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> noparen .
+<em><span class="tok-c">rem run: with_parens 3 4</span></em>
+<em><span class="tok-c">rem run: without_parens 3 4</span></em>
+
+<strong><span class="tok-k">fn</span></strong> with_parens <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add <span class="tok-n">1</span> (mul a. b. .) . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> without_parens <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem without parentheses, `mul` still closes at its own stop --- the same 13</span></em>
+  <strong><span class="tok-k">return</span></strong> add <span class="tok-n">1</span> mul a. b. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run with_parens noparen.low 3 4
+with_parens(3, 4) = 13
+$ lowentc --run without_parens noparen.low 3 4
+without_parens(3, 4) = 13
+</code></pre></div></div><p>Parentheses are decoration. Where an inner call ends is decided by that call’s own stop. So <code>add 1 mul a. b. . .</code> and <code>add 1 (mul a. b. .) .</code> are the same expression. Up to edition 1.7 it was <strong>the number of arguments each op takes</strong> that decided the end, so you had to know an op’s declaration to read an expression. Now the stops are enough — write parentheses only where you want a grouping to stand out in a long expression.</p></div></div><h3 id="s8-7">8.7 This chapter’s syntax at a glance<a class="plink" href="#s8-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>add a. mul b. c. . .</code></td><td>prefix notation — no precedence</td><td>the stops say the whole order of evaluation</td></tr><tr><td><code>expr a. + b. * c. .</code></td><td>infix island — <code>*</code> <code>/</code> bind tighter than <code>+</code> <code>-</code></td><td>only what school arithmetic taught goes infix</td></tr><tr><td><code>expr (a. + b.) * c. .</code></td><td>grouping inside the island</td><td>parentheses group; they are not values</td></tr><tr><td><code>expr (lo. le x.) and (x. le hi.) .</code></td><td>comparisons mixed with logic</td><td>parentheses per comparison — no table to recall</td></tr><tr><td><code>expr twice a. . + 1 .</code></td><td>calling an op inside the island</td><td>a call closes with its own stop — parentheses are decoration</td></tr><tr><td><code>expr mod a. 10 . + k. .</code></td><td>an operation not in the table (<code>mod</code>, bitwise, <code>min</code>)</td><td>the island never grows — call it prefix</td></tr><tr><td><code>expr 0 - a. .</code> · <code>neg a. .</code></td><td>flip the sign</td><td>the island has no unary operators (<code>E-EXPR-UNARY</code>)</td></tr><tr><td><code>and</code> · <code>or</code></td><td>short-circuit — the right side is skipped once the left decides</td><td>put the condition that makes the right side safe first</td></tr><tr><td><code>size_of u32 .</code></td><td>bytes in one value of a type (at compile time)</td><td>generic code counts its cost honestly</td></tr><tr><td><code>comptime add 2 3 .</code></td><td>evaluate at compile time</td><td>folded branches are still type-checked</td></tr></table></div><p class="float-caption">Table 8.2 — Expression syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">The default for expressions is prefix notation, which has no precedence. The <code>expr</code> island allows only arithmetic, comparisons, <code>and</code> and <code>or</code> in infix; op calls inside it close with their own stops, and there are no unary operators. When mixing comparisons with <code>and</code> or <code>or</code>, parenthesise each comparison. Short-circuiting <code>and</code> and <code>or</code> can guard the right-hand side, and <code>size_of</code> and <code>comptime</code> are computed at translation time.</div></div>
+<div class="nav"><a href="ch07.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch09.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

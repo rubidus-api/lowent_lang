@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>20 Allocators and fixed memory — Lowent Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif",Georgia,"Noto Serif CJK KR",serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Noto Sans",system-ui,"Noto Sans CJK KR",sans-serif; }
+pre,code,kbd { font-family:"Noto Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 20</span></span><span class="bar-nav"><a class="nb prev" href="ch19.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch21.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../html-ko/ch20.html">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="This book on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- every repository">≡ All repos</a></div><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s20-1"><span class="tf-no">20.1</span>The three parts of an allocator</a><a class="lv3" href="#s20-2"><span class="tf-no">20.2</span>Cutting borrowed bytes</a><a class="lv3" href="#s20-3"><span class="tf-no">20.3</span>Swapping allocators</a><a class="lv3" href="#s20-4"><span class="tf-no">20.4</span>Default allocators that carve straight from a root</a><a class="lv3" href="#s20-5"><span class="tf-no">20.5</span>Growing and returning a piece — grow and release</a><a class="lv3" href="#s20-6"><span class="tf-no">20.6</span>Taking a list from an allocator</a><a class="lv4" href="#s20-6-1"><span class="tf-no">20.6.1</span>Given back when the block ends</a><a class="lv4" href="#s20-6-2"><span class="tf-no">20.6.2</span>Structs in an allocator too</a><a class="lv3" href="#s20-7"><span class="tf-no">20.7</span>Where the three layers sit in the standard library</a><a class="lv3" href="#s20-8"><span class="tf-no">20.8</span>Who sets the size of the fixed window?</a><a class="lv3" href="#s20-9"><span class="tf-no">20.9</span>Same bits, different reading</a><a class="lv3" href="#s20-10"><span class="tf-no">20.10</span>Common mistakes</a><a class="lv3" href="#s20-11"><span class="tf-no">20.11</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>20 Allocators and fixed memory</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 18, Regions · the fixed window and the heap, the two roots</div><div>chapter 16, Capabilities · capabilities authorise by kind and cost nothing at run time</div><div>chapter 15, Effects · <code>via</code> lets a type argument decide allocation effects</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>In chapter 18, what was rejected when building for a machine without an operating system, and what could still be used?</p><div class="qa-a"><p><span class="dev-label">A.</span> The <code>heap</code> effect, <code>cap heap</code> inputs and <code>region … heap</code> blocks were all rejected with <code>E-HEAP-NOHOST</code>. <code>alloc</code>, which carves from the fixed window that does not grow, could still be used. This chapter covers the <strong>allocators</strong> that hand out space on top of that fixed window, and on top of bytes someone else lent.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">A region is a single policy: “all at once when the block ends”. Real programs want more policies. They want to take one big buffer and cut it from the front, to cut with alignment, to run the same code on the heap and on the fixed window. In Lowent an allocator is not a special language device but <strong>an actor that satisfies a trait</strong>. So user-made allocators and standard ones fit the same slot. As the last chapter of Part V on memory, it lays out the path of fixed memory all the way to machines without an operating system.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn that an allocator is made of three parts: a capability, a policy and state. You will use a bump allocator that cuts borrowed bytes, and confirm that running out of memory is a value. You will pick up how to take an allocator as a type parameter (the <code>use</code> clause) and hand it over from the caller with <code>use</code>, and the default allocators that carve straight from a root, with the rule for capability fields. You will also see how the linker sets the size of the fixed window on machines without an operating system, and <code>bit_cast</code>, which keeps the bits and changes only how they are read.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>Can a bump allocator take back one piece?</li></ol></div></div><div></div><h3 id="s20-1">20.1 The three parts of an allocator<a class="plink" href="#s20-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-48"></span><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Layer</strong></th><th><strong>When it exists</strong></th><th><strong>What it is</strong></th></tr><tr><td>Capability</td><td>only at translation</td><td>May it touch the root? — <code>cap allocator</code> · <code>cap heap</code></td></tr><tr><td>Policy</td><td>at translation (a type)</td><td>By what rule does it carve? — a <strong>type</strong> satisfying the <code>byte_allocator</code> trait</td></tr><tr><td>State</td><td>at run time</td><td>The cursor and backing bytes — a <strong>value</strong> of that type (an actor)</td></tr></table></div><p class="float-caption">Table 20.1 — The three parts of an allocator</p></figure><p>The <code>byte_allocator</code> trait of the standard library’s <code>allocs</code> requires three ops. <code>reserve n</code> cuts off <code>n</code> bytes and gives an <code>option</code>, <code>grow</code> enlarges the last piece in place, and <code>used</code> answers how much has been used. An actor (chapter 25) is an object that holds its own state and is spoken to only with <code>send</code>. Here it is enough to know that it is made with <code>spawn actor</code> and called with <code>send a reserve 3</code>.</p><h3 id="s20-2">20.2 Cutting borrowed bytes<a class="plink" href="#s20-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>The simplest allocator is a <strong>bump</strong> allocator. It keeps one cursor, cuts off as much as requested, and pushes the cursor forward.</p><pre><code data-lang="text">    buf (8 bytes)
+    [ a  a  a │ b  b │ ·  ·  · ]
+      └ the piece reserve 3 gave
+                └ the piece reserve 2 gave
+                       ▲ cursor (used = 5) --- the next reserve cuts from here
+
+asking reserve 4: only 3 bytes are left → none (running short is a value too)</code></pre><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/borrowed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> borrowed .
+<em><span class="tok-c">rem run: carve [0,0,0,0,0,0,0,0]</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> carve <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> room <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> a. init buf. . .
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> a. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">let</span></strong> pv <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value p. . .
+  <strong><span class="tok-k">set</span></strong> idx pv. <span class="tok-n">0</span> . <span class="tok-n">65</span> .
+  <strong><span class="tok-k">let</span></strong> q <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> a. reserve <span class="tok-n">99</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_none q. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">92</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> a. used . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run carve borrowed.low [0,0,0,0,0,0,0,0]
+carve([65,0,0,0,0,0,0,0]) = 3
+  arg0 (written) = [65,0,0,0,0,0,0,0]
+</code></pre></div></div><ul><li><code>spawn actor allocs.bump_bytes</code> makes the allocator, and <code>send a init buf</code> hands it the bytes to cut. This allocator cannot make memory by itself — the discipline of never allocating secretly.</li><li><code>send a reserve 3</code> cuts off 3 bytes. What comes back is not a copy but a slice pointing at part of the original, so <code>set idx pv. 0 . 65 .</code> changes the first byte of the caller’s <code>buf</code>. The argument <code>[65,0,…]</code> the VM shows is the trace.</li><li><code>send a reserve 99</code> gives <code>none</code> because there is not enough space. Not a trap. <strong>Running out of memory is a value</strong>, and the caller checks it.</li></ul><p>This op’s head has neither <code>cap allocator</code> nor <code>alloc</code>; its effect is only <code>state</code>. The caller lent the bytes, and the allocator merely hands them out. The capability draws the line — code without an allocation capability can still allocate fully on bytes someone gave it.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> Can a bump allocator take back one piece?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> It takes back only the last piece (<code>release</code>, trait <code>freeing_allocator</code>). For any other piece it answers <code>false</code> and changes nothing. Pretending to accept an unknown piece would let a double return erase someone else’s space. If the shape is taking and releasing over and over, <code>pool</code> with generational handles is the right tool (chapter 35).</p></div></div><h3 id="s20-3">20.3 Swapping allocators<a class="plink" href="#s20-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Code that uses an allocator need not know which implementation it is. It takes the allocator’s <strong>type</strong> as a translation-time parameter and its <strong>value</strong> with a <code>use</code> clause.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/generic.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> generic .
+<em><span class="tok-c">rem run: with_bump [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]</span></em>
+<em><span class="tok-c">rem run: with_aligned [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> two_from
+  <strong><span class="tok-k">input</span></strong> <strong><span class="tok-k">comptime</span></strong> a <strong><span class="tok-k">type</span></strong> .
+  <strong><span class="tok-k">use</span></strong> al a .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">via</span></strong> a .
+  <strong><span class="tok-k">requires</span></strong> allocs.byte_allocator a. . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">let</span></strong> q <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">5</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some q. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">92</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> al. used . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> with_bump <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> b allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. init buf. . .
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">use</span></strong> b. <strong><span class="tok-t">u64</span></strong> two_from. .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> with_aligned <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> b allocs.bump_aligned <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_aligned . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. init buf. . .
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">use</span></strong> b. <strong><span class="tok-t">u64</span></strong> two_from. .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run with_bump generic.low [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+with_bump([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]) = 8
+  arg0 (written) = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+$ lowentc --run with_aligned generic.low [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+with_aligned([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]) = 13
+  arg0 (written) = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+</code></pre></div></div><ul><li><code>input comptime a type .</code> is the allocator’s type, fixed to a concrete type at translation (chapter 22).</li><li><code>use al a .</code> receives the allocator value of that type under the name <code>al</code>. <code>use</code> is not an input. The caller does not write it in an argument position but in the binding, as <code>let n use b. u64 two_from. .</code>.</li><li><code>requires allocs.byte_allocator a. . .</code> is the condition that <code>a</code> satisfies the trait (chapter 23).</li><li><code>effects state via a .</code> means the effects of the allocator’s <code>reserve</code> are this op’s effects.</li></ul><span id="idx-entry-49"></span><p>Given <code>bump_bytes</code>, the same <code>two_from</code> uses 3 + 5 = 8; given <code>bump_aligned</code>, which aligns start positions to multiples of 8, the second piece starts at 8 and it uses 13. Because the type is fixed at translation, there is no virtual function table and no indirect call. Swapping costs nothing at run time.</p><p>The receiving side and the choosing side use <strong>the same word</strong>. In an op’s head, <code>use al a .</code> says “this op carves from <code>al</code>”; in a binding, <code>let n use b. …</code> says “this call, from <code>b</code>”. The <code>use allocs .</code> that imports a module is told apart by where it stands — an import stands outside declarations, this clause stands between the op’s name and its <code>do</code>. An op writes one <code>use</code> clause (two is <code>E-USING-DUP</code>). The clause in the head has no give-back / keep distinction. <code>keep</code> stands only in a binding (see “Given back when the block ends” below).</p><p>If no source is written, a default is chosen: the binding’s <code>use</code> or <code>keep</code>, the op’s own <code>use</code> name, and otherwise the input or binding of matching type if there is <strong>only one</strong>. With two or more it does not guess and asks you to write it with <code>E-ALLOC-AMBIGUOUS</code>. Defaults do not cross op boundaries — an allocator from the caller never flows in on its own, so <strong>there is no global allocator</strong>.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Order</strong></th><th><strong>Source</strong></th><th><strong>Why here</strong></th></tr><tr><td>1</td><td><code>use &lt;name></code> or <code>keep &lt;name></code> written on the binding</td><td>what you write always wins</td></tr><tr><td>2</td><td>the <strong>only</strong> name of fitting type among this op’s <code>use</code> clauses</td><td>the allocator the op said it takes</td></tr><tr><td>3</td><td>the <strong>only</strong> input or binding of fitting type in this op</td><td>one visible value leaves nothing to confuse</td></tr><tr><td>none</td><td><code>E-ALLOC-NOSOURCE</code></td><td>no global allocator fills the gap</td></tr><tr><td>two or more</td><td><code>E-ALLOC-AMBIGUOUS</code></td><td>no guessing; every candidate is named</td></tr></table></div><p class="float-caption">Table 20.2 — The order that picks an allocator source — the first match from the top</p></figure><p>Fields are not counted. If an allocator hidden inside a struct were used silently, reading the code would not tell you which buffer shrinks.</p><p>With no source at all, the call is refused.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/nosource.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> nosource .
+<em><span class="tok-c">rem expect: E-ALLOC-NOSOURCE</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> one_from
+  <strong><span class="tok-k">input</span></strong> <strong><span class="tok-k">comptime</span></strong> a <strong><span class="tok-k">type</span></strong> .
+  <strong><span class="tok-k">use</span></strong> al a .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">via</span></strong> a .
+  <strong><span class="tok-k">requires</span></strong> allocs.byte_allocator a. . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> al. used . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> caller <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ there is no allocator at all in this op to draw from</span></em>
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-t">u64</span></strong> one_from. .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check nosource.low
+21:13 E-ALLOC-NOSOURCE: this call draws from an allocator, but NO value of a fitting type is visible in this op — no input, no binding, no `use` clause. There is no global allocator: take one as an input, create one here, or declare `use &lt;name> &lt;type> .` on this op (RFC-0112 D8(4))
+nosource.low:19:1 W-EFFECT-OVER: this op DECLARES `state` but never PERFORMS it. A declared effect is a cost the caller must budget for (a pure caller cannot call an `io` op). Drop it, or — if a future version will perform it — say so (RFC-0007)
+</code></pre></div></div><p><code>caller</code> has no input, no spawned actor and no <code>use</code> clause. In another language a global heap would quietly step in here. Lowent asks you to take an allocator as an input, create one here, or write a <code>use</code> clause. Because the call is refused, <code>caller</code> never really uses <code>state</code> either, so <code>W-EFFECT-OVER</code> comes along. It goes away once the first error is fixed.</p><p>The other way round, writing <code>use</code> on the binding of a call that draws from no allocator is refused too.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/usingunused.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> usingunused .
+<em><span class="tok-c">rem expect: E-ALLOC-USING-UNUSED</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">fn</span></strong> twice <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul x. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> caller <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> b allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. init buf. . .
+  <em><span class="tok-c">rem ✘ twice draws from no allocator, yet the binding picks one with use</span></em>
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">use</span></strong> b. <strong><span class="tok-t">u64</span></strong> twice <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check usingunused.low
+15:13 E-ALLOC-USING-UNUSED: this binding says which allocator to use, but the call it initialises does not draw from one (no `use` clause on that op). An object that already carries its allocator — like `vecgen.append` on a vector — does not take the caller's choice (RFC-0112 D8(5))
+</code></pre></div></div><p><code>twice</code> only doubles a number and takes no allocator. A choice that will never be used misleads the reader into thinking <code>twice</code> uses memory. So whatever you write must be used.</p><h3 id="s20-4">20.4 Default allocators that carve straight from a root<a class="plink" href="#s20-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>allocs</code> also provides two allocators that carve straight from a root, under the same trait.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Actor</strong></th><th><strong>State</strong></th><th><strong>Effect of <code>reserve</code></strong></th></tr><tr><td><code>fixed_bytes</code></td><td><code>root cap allocator .</code> · amount used</td><td><code>alloc state</code> — anywhere</td></tr><tr><td><code>heap_bytes</code></td><td><code>root cap heap .</code> · amount used</td><td><code>heap state</code> — only with an operating system</td></tr></table></div><p class="float-caption">Table 20.3 — Default allocators</p></figure><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> fixed .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> fb allocs.fixed_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.fixed_bytes . .
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> fb. reserve <span class="tok-n">64</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some a. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> fb. reserve <span class="tok-n">64</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some b. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> fb. used . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main fixed.low
+main() = 128
+</code></pre></div></div><p><code>fixed_bytes</code>’s state has a <strong>capability field</strong>. A capability is not a run-time value, so the field has no size. Instead a rule comes with it: an actor with a capability field can be spawned only <strong>from an op that holds a capability of the same kind</strong>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/forge.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> forge .
+<em><span class="tok-c">rem expect: E-CAP-FORGE</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> sneaky <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> heap <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> hb allocs.heap_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.heap_bytes . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> hb. used . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check forge.low
+forge.low:8:0 E-CAP-FORGE: this spawns an actor whose state HOLDS a capability (`cap allocator` / `cap heap`), but the op spawning it holds no capability of that kind. A capability field means nothing at run time — it is only real because the place that creates the actor already had the right. Without that, one `spawn` would forge authority out of thin air (RFC-0112 D6). Take the capability as an input of this op
+forge.low:7:1 W-EFFECT-OVER: this op DECLARES `heap` but never PERFORMS it. A declared effect is a cost the caller must budget for (a pure caller cannot call an `io` op). Drop it, or — if a future version will perform it — say so (RFC-0007)
+forge.low:9:0 E-TYPE-NOMINAL: these are NOMINALLY DISTINCT types with the same representation — a `newtype` (or usize/idiff) is not interchangeable with its base or with another newtype. Convert explicitly with `cast &lt;type> &lt;value>` (RFC-0002 §6.3.1)
+</code></pre></div></div><p><code>sneaky</code> tried to spawn <code>heap_bytes</code> without receiving <code>cap heap</code>. If that were allowed, a heap could be conjured in one line where there is no capability. Capabilities are handed over, not picked up.</p><p>Receive the capability and the same thing works.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/heapbytes.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> heapbytes .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">cap</span></strong> heap . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> heap <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> hb allocs.heap_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.heap_bytes . .
+  <em><span class="tok-c">rem the heap hands out 100000 bytes, more than the fixed window (64 KiB by default) holds</span></em>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> hb. reserve <span class="tok-n">100000</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some a. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <em><span class="tok-c">rem return 2 if the amount used is not 100000, and 0 if it is</span></em>
+  <strong><span class="tok-k">guard</span></strong> eq <strong><span class="tok-k">send</span></strong> hb. used . <span class="tok-n">100000</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main heapbytes.low
+main() = 0
+</code></pre></div></div><p><code>main</code> receives <code>cap heap</code> and writes <code>heap</code> in its effects line. So it may spawn <code>heap_bytes</code>, and it gets 100000 bytes, more than the fixed window holds. When the heap runs short it chains another chunk. Built for a machine without an operating system, this file is refused with <code>E-HEAP-NOHOST</code> (chapter 18).</p><h3 id="s20-5">20.5 Growing and returning a piece — <code>grow</code> and <code>release</code><a class="plink" href="#s20-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A bump allocator only moves forward. Even so, <strong>the piece it handed out last</strong> is safe to take back, because nobody has received a place after it. <code>grow</code> enlarges that piece in place, and <code>release</code> (trait <code>freeing_allocator</code>) takes it back.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/growrelease.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> growrelease .
+<em><span class="tok-c">rem run: regrow [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> regrow <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> b allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. init buf. . .
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> b. reserve <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">let</span></strong> pv <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value p. . .
+  <em><span class="tok-c">rem grow the piece just received from 4 to 6 bytes in place</span></em>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> b. grow pv. <span class="tok-n">6</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">92</span> . .
+  <strong><span class="tok-k">let</span></strong> gv <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> q <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> b. reserve <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some q. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">93</span> . .
+  <strong><span class="tok-k">let</span></strong> qv <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value q. . .
+  <em><span class="tok-c">rem gv is not the last piece (qv comes after it), so it is not taken back</span></em>
+  <strong><span class="tok-k">let</span></strong> back1 <strong><span class="tok-t">bool</span></strong> <strong><span class="tok-k">send</span></strong> b. release gv. . .
+  <em><span class="tok-c">rem qv is the last piece, so it is taken back</span></em>
+  <strong><span class="tok-k">let</span></strong> back2 <strong><span class="tok-t">bool</span></strong> <strong><span class="tok-k">send</span></strong> b. release qv. . .
+  <strong><span class="tok-k">let</span></strong> u <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. used . .
+  <strong><span class="tok-k">var</span></strong> d1 <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">if</span></strong> back1. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> d1. <span class="tok-n">1</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">var</span></strong> d2 <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">if</span></strong> back2. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> d2. <span class="tok-n">1</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <em><span class="tok-c">rem pack the amount used, the first answer and the second answer into one three-digit number</span></em>
+  <strong><span class="tok-k">return</span></strong> add mul cast <strong><span class="tok-t">u64</span></strong> u. . <span class="tok-n">100</span> . add mul d1. <span class="tok-n">10</span> . d2. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run regrow growrelease.low [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+regrow([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]) = 601
+  arg0 (written) = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+</code></pre></div></div><span id="idx-entry-50"></span><ul><li><code>send b grow pv 6</code> grows <code>pv</code> from 4 bytes to 6. What it grows is <strong>the piece itself</strong>, not a size. The implementation checks with the core op <code>same_slice a. b. .</code> (same start address and same length?) that <code>pv</code> is exactly the bytes it just handed out. Pass someone else’s buffer of the same length and the answer is <code>none</code>. Recognising a piece by size alone would let two containers overlap without a sound.</li><li>After <code>qv</code> is handed out, <code>gv</code> is no longer the last piece. So <code>release gv</code> is <code>false</code> and changes nothing.</li><li><code>release qv</code> is <code>true</code>. The cursor goes back to 6, so <code>used</code> is 6. The answer 601 reads “used 6 · first answer false · second answer true”.</li></ul><p>Both ops are <strong>an optimisation, not a promise</strong>. If a piece cannot grow, the caller receives a new one and copies, and the answer must be the same. For <code>fixed_bytes</code> and <code>heap_bytes</code>, which carve straight from a root, <code>grow</code> is always <code>none</code>. A root does not know whose piece came last.</p><h3 id="s20-6">20.6 Taking a list from an allocator<a class="plink" href="#s20-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A list written out as values (chapter 9) normally sits in the op’s frame. When it is large, or must outlive the op, take its bytes from an allocator you choose: write <code>use &lt;allocator></code> right after the binding’s name, and say with <code>else</code> what happens when the bytes do not come.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/litalloc.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> litalloc .
+<em><span class="tok-c">rem run: fill 9</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<em><span class="tok-c">rem take a list from the allocator you choose --- bind it if the bytes came, go to `else` if they ran out</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">proc</span></strong> fill <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> back <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">48</span> <strong><span class="tok-t">u8</span></strong> _ . .
+  <strong><span class="tok-k">var</span></strong> bb allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> bb. init back. . .
+  <strong><span class="tok-k">var</span></strong> xs <strong><span class="tok-k">use</span></strong> bb. <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">do</span></strong> <span class="tok-n">0</span> a. . _ <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">set</span></strong> idx xs. <span class="tok-n">3</span> . <span class="tok-n">100</span> .
+  <strong><span class="tok-k">let</span></strong> big <strong><span class="tok-k">use</span></strong> bb. <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">8</span> <strong><span class="tok-t">u64</span></strong> _ . .
+  <strong><span class="tok-k">guard</span></strong> is_none big. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">return</span></strong> add idx xs. <span class="tok-n">0</span> . idx xs. <span class="tok-n">3</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run fill litalloc.low 9
+fill(9) = 109
+</code></pre></div></div><ul><li><code>var xs use bb mut slice u64 lit array 4 u64 … . else return 0 .</code> asks <code>bb</code> for 32 bytes and, if it gets them, fills them like any list and binds them to <code>xs</code>. If the allocator cannot give the bytes, control goes to <code>else</code>, which must leave (binding <code>else</code> is covered in chapter 11).</li><li>To carry the failure along as an <code>option</code>, write the whole type: <code>let big use bb option mut slice u64 lit … .</code> — then check it later with <code>guard</code> or <code>match</code>.</li><li>Filling works as for a frame list: list the elements, or fill chosen cells with <code>do … end</code>.</li><li>The bytes belong to the allocator, so their lifetime follows it. Bytes from the heap may be passed out of the block; bytes from a bump allocator backed by a frame array cannot leave that array’s block (<code>E-LIT-ESCAPE</code>).</li><li>Writing <code>use</code> with neither <code>else</code> nor <code>option</code>, or on a <code>lit vec</code>, is <code>E-LIT-USING</code>.</li></ul><h4 id="s20-6-1">20.6.1 Given back when the block ends<a class="plink" href="#s20-6-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>When the allocator can take pieces back one by one (<code>freeing_allocator</code>), bytes taken with <code>use</code> are given back automatically when the block that declared the name ends. The same happens when the block is left by <code>return</code>, or by <code>break</code> or <code>continue</code> in a loop.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/autorel.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> autorel .
+<em><span class="tok-c">rem run: rounds 10</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<em><span class="tok-c">rem bytes taken in a block are given back when the block ends --- 32 bytes ten times out of 64</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">proc</span></strong> rounds <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> back <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">64</span> <strong><span class="tok-t">u8</span></strong> _ . .
+  <strong><span class="tok-k">var</span></strong> bb allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> bb. init back. . .
+  <strong><span class="tok-k">var</span></strong> s <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. n. . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> t <strong><span class="tok-k">use</span></strong> bb. <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u64</span></strong> i. _ . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">999</span> . .
+    <strong><span class="tok-k">set</span></strong> s. add s. idx t. <span class="tok-n">0</span> . . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> add s. mul cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> bb. used . . <span class="tok-n">1000</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run rounds autorel.low 10
+rounds(10) = 45
+</code></pre></div></div><ul><li>Each time the loop body runs, <code>t</code> takes 32 bytes, and they are given back when the body ends. So the loop runs ten times on 64 backing bytes and <code>used</code> is 0 afterwards. Without the give-back, the third round would run out of bytes and go to <code>else</code>. The answer 45 is the sum of 0 to 9.</li><li>Giving back is <code>send &lt;allocator> release &lt;piece></code>. Whether the bytes are taken back is the allocator’s policy — <code>bump_bytes</code> takes back only the piece it gave last. So when one block takes two, the inner (later) one is given back first.</li><li>After they are given back, the bytes belong to something else. Carrying them out of the block (<code>return t</code>, or storing them in a name further out) is <code>E-LIT-ESCAPE</code>.</li><li>Bytes from an allocator that cannot take pieces back (<code>fixed_bytes</code>, <code>heap_bytes</code>) stay with the allocator.</li><li>To give the bytes back before the block ends, write <code>drop t. .</code>. The block end then does not give them back again. Using <code>t</code> after the <code>drop</code> is <code>E-OWN-MOVED</code>, and a <code>drop</code> in an inner block (one side of an <code>if</code>, say) is <code>E-OWN-JOIN</code>.</li><li>Nothing is given back when the program stops with <code>panic</code>.</li></ul><p>To use the bytes longer than the block, write <code>keep &lt;allocator></code> instead of <code>use &lt;allocator></code>. Then nothing is given back at the end of the block, and the bytes live as long as the allocator. A helper can hand the buffer it built to its caller.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/keepbuf.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> keepbuf .
+<em><span class="tok-c">rem run: handoff</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<em><span class="tok-c">rem with `keep` in place of `use` nothing is given back at the end of the block --- the caller receives the buffer a helper built</span></em>
+<strong><span class="tok-k">proc</span></strong> make_buf <strong><span class="tok-k">input</span></strong> bb <strong><span class="tok-k">mut</span></strong> allocs.bump_bytes . <strong><span class="tok-k">input</span></strong> d <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> t <strong><span class="tok-k">keep</span></strong> bb. <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">2</span> <strong><span class="tok-t">u64</span></strong> <span class="tok-n">7</span> <span class="tok-n">8</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> d. . .
+  <strong><span class="tok-k">return</span></strong> t. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">proc</span></strong> handoff <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> back <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">64</span> <strong><span class="tok-t">u8</span></strong> _ . .
+  <strong><span class="tok-k">var</span></strong> d <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">1</span> <strong><span class="tok-t">u64</span></strong> _ . .
+  <strong><span class="tok-k">var</span></strong> bb allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> bb. init back. . .
+  <strong><span class="tok-k">let</span></strong> s <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> make_buf bb. d. . .
+  <strong><span class="tok-k">return</span></strong> add idx s. <span class="tok-n">1</span> . mul cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> bb. used . . <span class="tok-n">100</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run handoff keepbuf.low
+handoff() = 1608
+</code></pre></div></div><ul><li>The <code>s</code> that <code>make_buf</code> returns is <code>bb</code>’s bytes. It can be used while <code>bb</code> lives; using it longer is refused at translation.</li><li>Giving the bytes back is up to you: <code>send bb release …</code> gives a piece back, or everything goes back when the allocator ends. <code>used</code> is 16, so the answer is 1608.</li><li><code>keep &lt;allocator></code> stands where <code>use &lt;allocator></code> does (right after the name), on a binding that takes a list or struct literal. Anywhere else it is <code>E-USING-FORM</code>.</li></ul><h4 id="s20-6-2">20.6.2 Structs in an allocator too<a class="plink" href="#s20-6-2" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>A struct value is built in an allocator’s bytes with the same spelling. The binding’s type is that struct.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/structalloc.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> structalloc .
+<em><span class="tok-c">rem run: place 5</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">struct</span></strong> pt <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u32</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a struct can be built in an allocator's bytes too --- only a struct with a byte layout</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">proc</span></strong> place <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> back <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">64</span> <strong><span class="tok-t">u8</span></strong> _ . .
+  <strong><span class="tok-k">var</span></strong> bb allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> bb. init back. . .
+  <strong><span class="tok-k">var</span></strong> q <strong><span class="tok-k">use</span></strong> bb. pt <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x <span class="tok-n">7</span> . y a. . <strong><span class="tok-k">end</span></strong> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">set</span></strong> field q. y . add field q. y . <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">return</span></strong> add widen <strong><span class="tok-t">u64</span></strong> field q. x . . mul cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> bb. used . . <span class="tok-n">100</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run place structalloc.low 5
+place(5) = 1607
+</code></pre></div></div><ul><li><code>var q use bb. pt lit pt do … end . else return 0 . .</code> asks <code>bb</code> for <code>size_of pt .</code> bytes (16 here). If it gets them, it fills them with zeros, lays the struct’s layout over them as <code>view</code> does, and writes the fields you gave. <code>used</code> is 16 while <code>q</code> lives, so the answer is 1607.</li><li>Fields are read and written as in any struct (<code>field q. y .</code>, <code>set field q. y . …</code>). The bytes are given back when the block ends, as in the previous section.</li><li>Only a struct with a byte layout is accepted — every field must be a sized number. A struct with a slice, <code>owned</code> or array field has no representation in allocator bytes yet and is <code>E-LIT-UNBUILT</code>.</li></ul><h3 id="s20-7">20.7 Where the three layers sit in the standard library<a class="plink" href="#s20-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Module · name</strong></th><th><strong>Capability</strong></th><th><strong>Policy (type)</strong></th><th><strong>State (value)</strong></th></tr><tr><td><code>allocs.bump_bytes</code> · <code>bump_aligned</code></td><td>none — borrowed bytes</td><td>an actor with <code>byte_allocator</code> · <code>freeing_allocator</code></td><td>backing bytes · cursor</td></tr><tr><td><code>allocs.fixed_bytes</code> · <code>heap_bytes</code></td><td>capability field <code>cap allocator</code> · <code>cap heap</code></td><td><code>byte_allocator</code></td><td>amount used</td></tr><tr><td><code>vecgen.vec t a</code></td><td>none</td><td>takes the allocator type <code>a</code> as a parameter</td><td>element count · buffer — <code>open</code> takes the allocator with <code>use</code></td></tr><tr><td><code>growvec.gvec</code></td><td>none</td><td>a name fixed to <code>vecgen.vec u8 allocs.bump_bytes</code></td><td>same as <code>vecgen</code></td></tr><tr><td><code>pool.block_pool b</code></td><td>none — borrowed bytes</td><td>not an allocator — a struct that takes blocks back one by one through generation handles</td><td>blocks · generation array</td></tr></table></div><p class="float-caption">Table 20.4 — Allocation-related modules — which of capability, policy and state each one carries</p></figure><p>Only the two actors that reach a root hold a capability. Everything else works on bytes someone handed over. So library code that received no capability can still build and grow containers, and to find the code that brings new memory into the program you only look at the ops that received a capability.</p><h3 id="s20-8">20.8 Who sets the size of the fixed window?<a class="plink" href="#s20-8" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>On a machine without an operating system, the fixed window is the memory between two symbols set by the linker. Its size is not baked into the executable. The compiler emits a linker-script fragment, and only the size in that fragment changes per board.</p><pre><code data-lang="text">$ lowentc --emit-ldscript --fixed-bytes 4096 fixed.low
+.lw_fixed (NOLOAD) : ALIGN(8)
+{
+    __lw_fixed_start = .;
+    . = . + 4096;
+    __lw_fixed_end = .;
+}</code></pre><p>To imitate another board on the host, give the VM a window size. <code>fixed.low</code> asks for 64 bytes twice, so shrinking the window to 100 bytes with <code>lowentc --fixed-bytes 100 --run main fixed.low</code> makes the second <code>reserve</code> return <code>none</code> and prints <code>main() = 2</code>. You can see on your development machine where a small machine runs out of memory.</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Embedded code does not allocate dynamically, so it needs no allocator</strong></p><div class="dev-body">The real meaning of “no dynamic allocation” is not to use <strong>a growing heap</strong> and <strong>allocation that hides its failures</strong>. Carving from a window fixed once at boot, returning shortage as a value, and rewinding all at once do not conflict with that discipline. Lowent’s fixed window has its size written by the linker, shortage is <code>none</code>, and the heap effect is blocked at translation. The grammar keeps the rule.</div></div><h3 id="s20-9">20.9 Same bits, different reading<a class="plink" href="#s20-9" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-51"></span><p>Reading the same bytes as a different type comes in two kinds. <code>view</code>, which lays a struct layout over a byte slice, was seen in chapter 13. Keeping the bit pattern between two scalars of the same width and changing only how it is read is <code>bit_cast</code>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/bitcast.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> bitcast .
+<em><span class="tok-c">rem run: reinterpret -1</span></em>
+<em><span class="tok-c">rem run: float_bits 1.0</span></em>
+
+<strong><span class="tok-k">fn</span></strong> reinterpret <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">i32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> bit_cast <strong><span class="tok-t">u32</span></strong> x. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> float_bits <strong><span class="tok-k">input</span></strong> f <strong><span class="tok-t">f64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> bit_cast <strong><span class="tok-t">u64</span></strong> f. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run reinterpret bitcast.low -1
+reinterpret(-1) = 4294967295
+$ lowentc --run float_bits bitcast.low 1.0
+float_bits(1.0) = 4607182418800017408
+</code></pre></div></div><p>The −1 of an <code>i32</code> has every bit set, so read as a <code>u32</code> it is 4294967295. Reading the <code>f64</code> 1.0 as a <code>u64</code> shows its IEEE 754 representation as is. Unlike <code>cast</code>, it does not move the value, so it never stops.</p><p>The target type must be one where <strong>every bit pattern is a valid value</strong>. <code>bool</code> and <code>enum</code> are not.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/bitcast_bool.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> bitcast_bool .
+<em><span class="tok-c">rem expect: E-TYPE-BITCAST</span></em>
+
+<strong><span class="tok-k">fn</span></strong> truthy <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> bit_cast <strong><span class="tok-t">bool</span></strong> a. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check bitcast_bool.low
+bitcast_bool.low:6:0 E-TYPE-BITCAST: bit_cast's target must be a `plain` scalar type — every bit pattern valid, no padding (SPEC-004 §190). bool/enum have trap representations and are NOT plain, so they are outside safe punning
+</code></pre></div></div><p>Reading the <code>u8</code> value 2 as a <code>bool</code> would give a value that is neither true nor false. The path that creates such values is closed.</p><h3 id="s20-10">20.10 Common mistakes<a class="plink" href="#s20-10" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Forgetting <code>init</code> on a bump allocator</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/mistake_noinit.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_noinit .
+<em><span class="tok-c">rem expect: E-ACTOR-UNINIT</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> carve <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <em><span class="tok-c">rem ✘ `send a init buf` is missing --- asks an allocator that has no bytes to hand out</span></em>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> a. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> a. used . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_noinit.low
+mistake_noinit.low:10:0 E-ACTOR-UNINIT: this is the FIRST message sent to an actor that was just spawned, and the handler READS a state field that holds a slice without setting it. A fresh actor's state is all zeroes, and zero is not a slice: the VM stops (`len needs a slice`) while native quietly answers `none` — the two back ends disagree, which means one of them is lying. Send the message that sets it up first (the one whose handler `set`s that field, typically `init`)
+mistake_noinit.low:12:0 E-TYPE-NOMINAL: these are NOMINALLY DISTINCT types with the same representation — a `newtype` (or usize/idiff) is not interchangeable with its base or with another newtype. Convert explicitly with `cast &lt;type> &lt;value>` (RFC-0002 §6.3.1)
+</code></pre></div></div><p><code>bump_bytes</code> does not create memory by itself. Until bytes are attached with <code>send a init buf</code>, it has nothing to hand out. A just-spawned actor’s state fields are all zeroes, and zero is not a slice — reading that field makes the VM and the native build run differently. So translation refuses it (<code>E-ACTOR-UNINIT</code>). Put the <code>init</code> on the line right after spawning the allocator.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Attaching the same bytes to two allocators</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/mistake_sharedbuf.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_sharedbuf .
+<em><span class="tok-c">rem expect: E-EXCL</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> twice <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">var</span></strong> b allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <em><span class="tok-c">rem ✘ the same bytes are given to two allocators --- both hand out the same place</span></em>
+  <strong><span class="tok-k">let</span></strong> c1 <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> a. init buf. . .
+  <strong><span class="tok-k">let</span></strong> c2 <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. init buf. . .
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> a. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">let</span></strong> q <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> b. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some q. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">92</span> . .
+  <strong><span class="tok-k">let</span></strong> pv <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value p. . .
+  <strong><span class="tok-k">let</span></strong> qv <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value q. . .
+  <strong><span class="tok-k">set</span></strong> idx pv. <span class="tok-n">0</span> . <span class="tok-n">65</span> .
+  <strong><span class="tok-k">set</span></strong> idx qv. <span class="tok-n">0</span> . <span class="tok-n">66</span> .
+  <em><span class="tok-c">rem 65 was written, yet 66 comes back</span></em>
+  <strong><span class="tok-k">return</span></strong> idx pv. <span class="tok-n">0</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_sharedbuf.low
+mistake_sharedbuf.low:12:0 E-EXCL: the same WRITABLE place was handed to a SECOND actor. A write borrow is exclusive (§8.4): two actors holding the same bytes both hand them out, so two containers silently overlap and a write through one is read through the other (measured: 65 written, 66 read back). Give each actor its own bytes — `subslice` the buffer into pieces that do not overlap
+</code></pre></div></div><p>The two allocators know nothing of each other. Both cut from the front of <code>buf</code>, so <code>pv</code> and <code>qv</code> become the same place: write 65 and then 66, and reading <code>pv</code> gives 66. The rule that there is only one write borrow (chapter 12) must hold across the actor boundary too, so this is refused with <code>E-EXCL</code> (until 2026-09-16 it passed). Attach separate bytes to each allocator; if one buffer must be shared out, cut two non-overlapping pieces with <code>subslice</code>.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Leaving out <code>use</code> when two allocators fit</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/mistake_ambiguous.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_ambiguous .
+<em><span class="tok-c">rem expect: E-ALLOC-AMBIGUOUS</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> two_from
+  <strong><span class="tok-k">input</span></strong> <strong><span class="tok-k">comptime</span></strong> a <strong><span class="tok-k">type</span></strong> .
+  <strong><span class="tok-k">use</span></strong> al a .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">via</span></strong> a .
+  <strong><span class="tok-k">requires</span></strong> allocs.byte_allocator a. . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> al. used . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> with_two <strong><span class="tok-k">input</span></strong> small <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> big <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> s allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">var</span></strong> g allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> x <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> s. init small. . .
+  <strong><span class="tok-k">let</span></strong> y <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> g. init big. . .
+  <em><span class="tok-c">rem ✘ two allocators of a fitting type are in scope, and the call does not say which</span></em>
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-t">u64</span></strong> two_from. .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_ambiguous.low
+25:13 E-ALLOC-AMBIGUOUS: this call draws from an allocator, and MORE THAN ONE value of a fitting type is in scope — the tool will not guess which one you meant. Say it on the binding: `let &lt;name> use &lt;allocator> &lt;type> …` (RFC-0112 D8(4))
+</code></pre></div></div><p><code>s</code> and <code>g</code> are both <code>bump_bytes</code>, so the tool cannot guess. A guess might carve from the big buffer what should come from the small one, or the other way round, and such a bug stays hidden on a development machine with plenty of memory. So it stops with <code>E-ALLOC-AMBIGUOUS</code> and asks you to say which.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/ambiguous_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> ambiguous_fixed .
+<em><span class="tok-c">rem run: with_two [0,0,0,0] [0,0,0,0,0,0,0,0]</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> two_from
+  <strong><span class="tok-k">input</span></strong> <strong><span class="tok-k">comptime</span></strong> a <strong><span class="tok-k">type</span></strong> .
+  <strong><span class="tok-k">use</span></strong> al a .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">via</span></strong> a .
+  <strong><span class="tok-k">requires</span></strong> allocs.byte_allocator a. . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> al. used . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> with_two <strong><span class="tok-k">input</span></strong> small <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> big <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> s allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">var</span></strong> g allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> x <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> s. init small. . .
+  <strong><span class="tok-k">let</span></strong> y <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> g. init big. . .
+  <em><span class="tok-c">rem name the source on the binding with `use`</span></em>
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">use</span></strong> g. <strong><span class="tok-t">u64</span></strong> two_from. .
+  <strong><span class="tok-k">let</span></strong> m <strong><span class="tok-k">use</span></strong> g. <strong><span class="tok-t">u64</span></strong> two_from. .
+  <strong><span class="tok-k">return</span></strong> m. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run with_two ambiguous_fixed.low [0,0,0,0] [0,0,0,0,0,0,0,0]
+with_two([0,0,0,0], [0,0,0,0,0,0,0,0]) = 6
+  arg0 (written) = [0,0,0,0]
+  arg1 (written) = [0,0,0,0,0,0,0,0]
+</code></pre></div></div><p>The two calls to <code>two_from</code> each carved 3 bytes from the same <code>g</code>, so <code>used</code> is 6. With the source written on every call, you can read which buffer shrinks.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing the clause in an op’s head with the old spelling <code>using</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/mistake_usingold.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_usingold .
+<em><span class="tok-c">rem expect: E-USING-OLD</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> one_from
+  <strong><span class="tok-k">input</span></strong> <strong><span class="tok-k">comptime</span></strong> a <strong><span class="tok-k">type</span></strong> .
+  <em><span class="tok-c">rem ✘ the old spelling --- the clause in the head is `use` too</span></em>
+  using al a .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">via</span></strong> a .
+  <strong><span class="tok-k">requires</span></strong> allocs.byte_allocator a. . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> al. used . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_usingold.low
+9:3 E-USING-OLD: the allocator clause of an op is `use &lt;name> &lt;type> .` — the same word a binding picks its allocator with (`let b use al. …`). Write `use` where this `using` stands (RFC-0147)
+</code></pre></div></div><p>Up to 1.9 the clause in the head was <code>using al a .</code> and only the binding said <code>use</code>. The receiving side and the choosing side used different words, so nothing in the text showed that the two are a pair. Now both are <code>use</code>. The old spelling is refused with <code>E-USING-OLD</code>, and the diagnostic names the letters to change.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Leaving out the root of <code>alloc_bytes</code> outside a region block</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/mistake_noroot.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_noroot .
+<em><span class="tok-c">rem expect: E-ALLOC-NOROOT</span></em>
+
+<strong><span class="tok-k">proc</span></strong> scratch <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ outside a region block, yet no root is named --- the capability `a` must still be written</span></em>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes capacity <span class="tok-n">8</span> . .
+  <strong><span class="tok-k">if</span></strong> is_some g. . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> len some_value g. . . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_noroot.low
+mistake_noroot.low:7:0 E-ALLOC-NOROOT: `alloc_bytes` needs the ROOT it carves from as its first operand, BY NAME — a `cap allocator` or `cap heap` input, a region parameter, an open `region` block, or a capability field of this actor. There is no ambient heap (RFC-0043 D1). The operand may be left out (`alloc_bytes capacity n`) only INSIDE a region block, where the innermost region fills it; a capability is never filled in for you (RFC-0112 D8(7))
+</code></pre></div></div><p>The root may be left out, as in <code>alloc_bytes capacity 8</code>, only <strong>inside a region block</strong>; the innermost region is then the root (chapter 18). A root received as a capability cannot be left out. Write its name: <code>alloc_bytes a. capacity 8</code>. If a root could be reached without a name, reading the head would no longer tell you where the op gets its memory. The <code>capacity</code> in front of the size cannot be dropped either (<code>E-ALLOC-CAPACITY-MARK</code>). That word is what tells the shortened form from the named one.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Leaving out <code>via a</code> in a generic op</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/mistake_novia.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_novia .
+<em><span class="tok-c">rem expect: E-EFFECT</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> one_from
+  <strong><span class="tok-k">input</span></strong> <strong><span class="tok-k">comptime</span></strong> a <strong><span class="tok-k">type</span></strong> .
+  <strong><span class="tok-k">use</span></strong> al a .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <em><span class="tok-c">rem ✘ no `via a` --- the `alloc` the allocator performs is not part of this op's declaration</span></em>
+  <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> allocs.byte_allocator a. . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> al. reserve <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">91</span> . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> al. used . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> with_fixed <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> fb allocs.fixed_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.fixed_bytes . .
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">use</span></strong> fb. <strong><span class="tok-t">u64</span></strong> one_from. .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_novia.low
+mistake_novia.low:13:1 E-EFFECT: this op performs `alloc`, which its `effects` clause does not declare — add it to `effects …`, or stop calling what needs it
+mistake_novia.low:20:1 W-EFFECT-OVER: this op DECLARES `alloc` but never PERFORMS it. A declared effect is a cost the caller must budget for (a pure caller cannot call an `io` op). Drop it, or — if a future version will perform it — say so (RFC-0007)
+mistake_novia.low:16:0 E-TYPE-NOMINAL: these are NOMINALLY DISTINCT types with the same representation — a `newtype` (or usize/idiff) is not interchangeable with its base or with another newtype. Convert explicitly with `cast &lt;type> &lt;value>` (RFC-0002 §6.3.1)
+</code></pre></div></div><p><code>one_from</code> declares only <code>effects state .</code>, but when instantiated with <code>fixed_bytes</code>, <code>reserve</code> performs <code>alloc</code>. <code>via a</code> is what makes “the allocation effects of type <code>a</code> are part of my declaration” true, so each instance gets exact effects. Without it you get <code>E-EFFECT</code>, and since the effect does not reach the caller, <code>with_fixed</code> oddly gets a <code>W-EFFECT-OVER</code> as well. Fixing the first error removes the second.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Spawning another allocator gives you another window</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch20/shared_window.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> shared_window .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem two allocators, but only one fixed window</span></em>
+  <strong><span class="tok-k">var</span></strong> f1 allocs.fixed_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.fixed_bytes . .
+  <strong><span class="tok-k">var</span></strong> f2 allocs.fixed_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.fixed_bytes . .
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> f1. reserve <span class="tok-n">40000</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some a. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <em><span class="tok-c">rem `f2` has used nothing yet, but the window has too little room left</span></em>
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> f2. reserve <span class="tok-n">40000</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some b. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main shared_window.low
+main() = 2
+</code></pre></div></div><p><code>fixed_bytes</code> carves from the <strong>root</strong>. There is one root and one cursor (chapter 18). Once <code>f1</code> takes 40000 bytes, <code>f2</code> gets <code>none</code> even though it has used nothing yet, because the default window (65536 bytes) has too little room left. An allocator’s <code>used</code> is the amount <strong>that allocator</strong> has used, not what is left in the whole window. If you need separate budgets, take one large piece from the window and attach non-overlapping parts of it to several <code>bump_bytes</code>.</p></div></div><h3 id="s20-11">20.11 This chapter’s syntax at a glance<a class="plink" href="#s20-11" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>var a allocs.bump_bytes spawn actor allocs.bump_bytes . .</code></td><td>spawn an allocator (its state)</td><td>state is an actor value — there is no global allocator</td></tr><tr><td><code>send a init buf</code></td><td>attach the bytes to hand out</td><td>an allocator never creates memory behind your back</td></tr><tr><td><code>send a reserve 3</code> · <code>send a used</code></td><td>request a piece (<code>option</code>) · amount used</td><td>shortage is a value, not a trap</td></tr><tr><td><code>input comptime a type .</code></td><td>receive the allocator’s type (policy) at translation time</td><td>swapping costs nothing at run time</td></tr><tr><td><code>use al a .</code></td><td>receive an allocator value of that type — not an input</td><td>it does not sit among the call’s arguments</td></tr><tr><td><code>let n use g. u64 two_from. .</code></td><td>say which allocator this call carves from</td><td>with two or more, nothing is guessed</td></tr><tr><td><code>effects state via a .</code> · <code>requires allocs.byte_allocator a. . .</code></td><td>inherit the type’s effects · trait condition</td><td>exact effects per instance</td></tr><tr><td><code>allocs.fixed_bytes</code> · <code>allocs.heap_bytes</code></td><td>default allocators carving straight from a root</td><td>only an op holding that kind of capability may spawn one — <code>E-CAP-FORGE</code></td></tr><tr><td><code>send b grow pv 6</code> · <code>send b release qv</code></td><td>grows the last piece · takes it back</td><td>checks identity with <code>same_slice</code>, not size</td></tr><tr><td>no source · an unused <code>use</code></td><td><code>E-ALLOC-NOSOURCE</code> · <code>E-ALLOC-USING-UNUSED</code></td><td>no global allocator, and no empty choice</td></tr><tr><td><code>alloc_bytes a. capacity 8</code> · <code>alloc_bytes capacity 8</code> inside a region block</td><td>take bytes from a root · from the innermost region</td><td>a root is written by name — <code>E-ALLOC-NOROOT</code></td></tr><tr><td><code>var xs use bb mut slice u64 lit array 4 u64 … . else …</code></td><td>takes a list from the allocator you choose</td><td>goes to <code>else</code> if it runs out — which must leave</td></tr><tr><td><code>bit_cast u32 x. .</code></td><td>keep the bits, change only how they are read</td><td>never read as <code>bool</code> or <code>enum</code></td></tr></table></div><p class="float-caption">Table 20.5 — Allocator syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">An allocator is a capability, a policy (a type satisfying a trait) and state (an actor value). A bump allocator cuts borrowed bytes and reports shortage as <code>none</code>. Allocators are received with <code>input comptime a type .</code> and <code>use al a .</code>, swapped at no run-time cost, and there is no global allocator. <code>fixed_bytes</code> and <code>heap_bytes</code> are default allocators with capability fields and can be spawned only from ops holding the same kind of capability. The linker sets the size of the fixed window. <code>bit_cast</code> keeps the bits and never reads them as <code>bool</code> or <code>enum</code>.</div></div>
+<div class="nav"><a href="ch19.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch21.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

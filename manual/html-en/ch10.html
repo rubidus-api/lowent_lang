@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 Aggregates — struct and enum — Lowent Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif",Georgia,"Noto Serif CJK KR",serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Noto Sans",system-ui,"Noto Sans CJK KR",sans-serif; }
+pre,code,kbd { font-family:"Noto Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 10</span></span><span class="bar-nav"><a class="nb prev" href="ch09.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch11.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../html-ko/ch10.html">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="This book on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- every repository">≡ All repos</a></div><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s10-1"><span class="tf-no">10.1</span>struct — a collection of named fields</a><a class="lv4" href="#s10-1-1"><span class="tf-no">10.1.1</span>Array fields — a field that holds bytes</a><a class="lv3" href="#s10-2"><span class="tf-no">10.2</span>enum — one of several</a><a class="lv4" href="#s10-2-1"><span class="tf-no">10.2.1</span>Variant numbers and cast</a><a class="lv3" href="#s10-3"><span class="tf-no">10.3</span>Variants are closed with full stops</a><a class="lv3" href="#s10-4"><span class="tf-no">10.4</span>Nothing may contain itself</a><a class="lv3" href="#s10-5"><span class="tf-no">10.5</span>Common mistakes</a><a class="lv3" href="#s10-6"><span class="tf-no">10.6</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>10 Aggregates — <code>struct</code> and <code>enum</code></h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 7, Flow · <code>match</code> must cover every case</div><div>chapter 9, Sequences · a slice carries its length</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>Besides the exhaustiveness check, what did chapter 7 give as the advantage of <code>match</code> over an <code>if</code> chain?</p><div class="qa-a"><p><span class="dev-label">A.</span> What happens when cases grow. Add a variant to an enum and every <code>match</code> over it stops at translation and points to what must be fixed, while an <code>if</code> chain lets the new case slide silently into its last <code>else</code>. This chapter makes such enums.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Numbers and slices alone cannot write shapes like “a point”, “a segment”, or “a circle or a rectangle or a dot”. You need a collection of named fields (<code>struct</code>) and one-of-several (<code>enum</code>) for data to take the shape of the problem. In particular, the pairing of an <code>enum</code> carrying values with <code>match</code> is Lowent’s main replacement for inheritance, and <code>option</code> and <code>result</code> (chapter 11) and traits (chapter 23) all build on it.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn to declare a <code>struct</code>, make one with <code>lit</code> and read it with <code>field</code>, and why there is no glued dot. You will see that the variants of an <code>enum</code> can carry values, how to split them with <code>match</code> while binding those values to names, and why variants must be closed with full stops. You will also learn why a type that contains itself is rejected, and how to link tree structures by number.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>Can a field be named <code>to</code> or <code>in</code>?</li><li>Isn’t linking by number less convenient than linking by pointer?</li></ol></div></div><div></div><h3 id="s10-1">10.1 <code>struct</code> — a collection of named fields<a class="plink" href="#s10-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-23"></span><p>A <code>struct</code> is a collection of named fields, each with its own type. The declaration starts with <code>struct &lt;name></code> — every declaration that builds a type starts with its own word (<code>struct</code> · <code>enum</code> · <code>type</code> · <code>newtype</code>), with no word in front, just like <code>fn</code> and <code>proc</code>. The declaration’s body is <code>do … end</code>, and each field is closed with a full stop.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/points.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> points .
+<em><span class="tok-c">rem run: demo_dist 3 4</span></em>
+<em><span class="tok-c">rem run: demo_move 5</span></em>
+
+<strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">i64</span></strong> .
+  y <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">struct</span></strong> segment <strong><span class="tok-k">do</span></strong>
+  start point .
+  stop point .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> manhattan <strong><span class="tok-k">input</span></strong> s segment . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> dx <strong><span class="tok-t">i64</span></strong> sub field s. stop x . field s. start x . . .
+  <strong><span class="tok-k">let</span></strong> dy <strong><span class="tok-t">i64</span></strong> sub field s. stop y . field s. start y . . .
+  <strong><span class="tok-k">return</span></strong> add abs dx. . abs dy. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> demo_dist <strong><span class="tok-k">input</span></strong> dx <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">input</span></strong> dy <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x add <span class="tok-n">1</span> dx. . . y add <span class="tok-n">1</span> dy. . . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> manhattan <strong><span class="tok-k">lit</span></strong> segment <strong><span class="tok-k">do</span></strong> start a. . stop b. . <strong><span class="tok-k">end</span></strong> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> moved <strong><span class="tok-k">input</span></strong> p point . <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> point .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x add field p. x . k. . . y field p. y . . <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> demo_move <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">10</span> . y <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> q point moved p. k. . .
+  <strong><span class="tok-k">return</span></strong> field q. x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run demo_dist points.low 3 4
+demo_dist(3, 4) = 7
+$ lowentc --run demo_move points.low 5
+demo_move(5) = 15
+</code></pre></div></div><ul><li><code>lit point do x 1 . y 1 . end .</code> makes a value. <strong>Every field must be filled</strong> when making it. No unfilled field quietly becomes 0. To fill the rest with one value, end with <code>_ &lt;value> .</code>: <code>lit point do x 1 . _ 0 . end .</code>.</li><li><code>field s. stop x .</code> reads the <code>stop</code> field of <code>s</code> and the <code>x</code> field inside it. With several steps, it goes down one field at a time from the left.</li><li>A field’s type may be another <code>struct</code>. <code>segment</code> holds two <code>point</code>s.</li><li><code>moved</code> builds and returns a <strong>new value</strong> with one field changed. The original stays as it was.</li></ul><p>There is no glued dot like <code>p.x</code>. Dots are already used for module names (<code>allocs.byte_allocator</code>) and variant names (<code>shape.dot</code>). If looking inside a value were written with a dot too, what <code>a.b</code> means would only be settled after looking up whether <code>a</code> is a value or a module. The <code>field</code> form settles it the moment you read it.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> Can a field be named <code>to</code> or <code>in</code>?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> No. <code>to</code> and <code>in</code> were infix spellings for reading fields in the old grammar (<code>a to b</code>) and are now removed words. A spelling that is a word cannot be a name, so it is rejected with <code>E-VOCAB-REMOVED</code>. That is why this example uses <code>start</code> and <code>stop</code> rather than <code>from</code> and <code>to</code>.</p></div></div><p><code>field</code> is both a place to read and a place to write. A field of a value received as <code>mut</code> is changed with <code>set field p. x . 3 .</code> — reading and writing use the same spelling. The rules for borrowing a value to change it are in chapter 12.</p><h4 id="s10-1-1">10.1.1 Array fields — a field that holds bytes<a class="plink" href="#s10-1-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>When a field’s type is an array with a length, like <code>array 4 u8</code>, its bytes live <strong>inside the record</strong>. <code>field p. body .</code> is a slice that sees those bytes, and <code>set idx field p. body . i. . v. .</code> writes an element.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/arrayfield.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> arrayfield .
+<em><span class="tok-c">rem run: copy_keeps 7</span></em>
+<em><span class="tok-c">rem run: fill_in 3</span></em>
+
+<strong><span class="tok-k">struct</span></strong> pkt <strong><span class="tok-k">do</span></strong>
+  len <strong><span class="tok-t">u8</span></strong> .
+  body <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem an array field's bytes belong to the record --- changing the copy leaves the original alone</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> copy_keeps <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> pkt <strong><span class="tok-k">do</span></strong> len <span class="tok-n">2</span> . body <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u8</span></strong> <span class="tok-n">1</span> a. _ . . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">var</span></strong> q pkt p. .
+  <strong><span class="tok-k">set</span></strong> idx field q. body . <span class="tok-n">0</span> . <span class="tok-n">100</span> .
+  <strong><span class="tok-k">return</span></strong> add widen <strong><span class="tok-t">u64</span></strong> idx field p. body . <span class="tok-n">0</span> . . widen <strong><span class="tok-t">u64</span></strong> idx field q. body . <span class="tok-n">0</span> . . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> stamp <strong><span class="tok-k">input</span></strong> p <strong><span class="tok-k">mut</span></strong> pkt . <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">set</span></strong> idx field p. body . <span class="tok-n">3</span> . v. .
+  <strong><span class="tok-k">set</span></strong> field p. len . <span class="tok-n">4</span> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem writing the array field of a record received `mut` changes the caller's record</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">proc</span></strong> fill_in <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> p <strong><span class="tok-k">lit</span></strong> pkt <strong><span class="tok-k">do</span></strong> len <span class="tok-n">0</span> . body <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u8</span></strong> _ . . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> z <strong><span class="tok-t">u64</span></strong> stamp p. v. . .
+  <strong><span class="tok-k">return</span></strong> add widen <strong><span class="tok-t">u64</span></strong> field p. len . . widen <strong><span class="tok-t">u64</span></strong> idx field p. body . <span class="tok-n">3</span> . . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run copy_keeps arrayfield.low 7
+copy_keeps(7) = 101
+$ lowentc --run fill_in arrayfield.low 3
+fill_in(3) = 7
+</code></pre></div></div><ul><li>A struct is a value. <code>var q pkt p. .</code> copies the array field’s bytes too, so changing <code>q</code> leaves <code>p</code> alone. A struct held in a field is copied along with it.</li><li>Writing a field of a record received <code>mut</code> changes the caller’s record. Writing a record received by value changes only the op’s own copy.</li><li>The elements are sized numbers or <code>bool</code>. A list given to the field must match its element type and length (<code>E-TYPE-FIELD</code>).</li><li>Seen as bytes (<code>view</code>, <code>encode</code>, <code>size_of</code>) it is laid out as in C: the array field sits inside the struct’s bytes, aligned to its element. <code>len u8 . body array 4 u8 . tail u16 .</code> is 8 bytes (<code>body</code> starts at byte 1, <code>tail</code> at byte 6).</li></ul><p>A record bound with <code>let</code> has fields that cannot change either — and that includes the elements of an array field.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/mistake_letfield.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_letfield .
+<em><span class="tok-c">rem expect: E-IMMUTABLE</span></em>
+
+<strong><span class="tok-k">struct</span></strong> pkt <strong><span class="tok-k">do</span></strong>
+  body <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem ✘ writing the array field of a record bound with `let` --- `let` freezes its fields too</span></em>
+<strong><span class="tok-k">fn</span></strong> poke <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> pkt <strong><span class="tok-k">do</span></strong> body <strong><span class="tok-k">lit</span></strong> <strong><span class="tok-k">array</span></strong> <span class="tok-n">4</span> <strong><span class="tok-t">u8</span></strong> _ . . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">set</span></strong> idx field p. body . <span class="tok-n">0</span> . <span class="tok-n">1</span> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_letfield.low
+mistake_letfield.low:11:0 E-IMMUTABLE: this record was bound with `let`, which is IMMUTABLE — its fields (and the bytes of its array fields) cannot be written either. Use `var` if you mean to change it
+</code></pre></div></div><h3 id="s10-2">10.2 <code>enum</code> — one of several<a class="plink" href="#s10-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-24"></span><p>An <code>enum</code> is one of several variants. A variant can carry values, written as <code>&lt;field name> &lt;type></code> pairs.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/shapes.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> shapes .
+<em><span class="tok-c">rem run: demo_area 0</span></em>
+<em><span class="tok-c">rem run: demo_area 1</span></em>
+<em><span class="tok-c">rem run: demo_area 2</span></em>
+
+<strong><span class="tok-k">enum</span></strong> shape <strong><span class="tok-k">do</span></strong>
+  circle r <strong><span class="tok-t">u32</span></strong> .
+  rect w <strong><span class="tok-t">u32</span></strong> h <strong><span class="tok-t">u32</span></strong> .
+  dot .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> area <strong><span class="tok-k">input</span></strong> s shape . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">match</span></strong> s. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> circle r <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> mul <span class="tok-n">3</span> mul r. r. . . . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> rect w h <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> mul w. h. . . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> dot <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> demo_area <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq k. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> area shape.circle <span class="tok-n">2</span> . . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">if</span></strong> eq k. <span class="tok-n">1</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> area shape.rect <span class="tok-n">3</span> <span class="tok-n">5</span> . . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> area shape.dot. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run demo_area shapes.low 0
+demo_area(0) = 12
+$ lowentc --run demo_area shapes.low 1
+demo_area(1) = 15
+$ lowentc --run demo_area shapes.low 2
+demo_area(2) = 0
+</code></pre></div></div><ul><li><code>circle r u32 .</code> carries one value named <code>r</code>, and <code>rect w u32 h u32 .</code> carries two. <code>dot .</code> carries nothing.</li><li>A value is made with the <strong>variant name</strong>, as in <code>shape.circle 2 .</code>.</li><li><code>case rect w h</code> in a <code>match</code> binds the two carried values to <code>w</code> and <code>h</code> when the variant is <code>rect</code>.</li></ul><p>However many variants there are, the <code>match</code> must cover them all. Leaving out <code>dot</code> is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/missing_case.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> missing_case .
+<em><span class="tok-c">rem expect: E-MATCH-INEXHAUSTIVE</span></em>
+
+<strong><span class="tok-k">enum</span></strong> shape <strong><span class="tok-k">do</span></strong>
+  circle r <strong><span class="tok-t">u32</span></strong> .
+  rect w <strong><span class="tok-t">u32</span></strong> h <strong><span class="tok-t">u32</span></strong> .
+  dot .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> corners <strong><span class="tok-k">input</span></strong> s shape . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">match</span></strong> s. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> circle r <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> rect w h <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check missing_case.low
+missing_case.low:12:0 E-MATCH-INEXHAUSTIVE: this `match` does not handle every variant of the enum — add the missing `case` (that exhaustiveness is what a `match` buys you over an if-chain: add a variant later and the compiler finds every place that must change), or add a `case _ .` wildcard to cover the rest
+</code></pre></div></div><p>This check is the greatest value of an <code>enum</code>. When a <code>triangle</code> variant is added later, every <code>match</code> over <code>shape</code>, <code>area</code> and <code>corners</code> included, stops at translation. Nobody has to remember the places to fix.</p><p>To ask only which variant without a <code>match</code>, <code>isa n. num .</code> gives a <code>bool</code>.</p><p>The type a variant holds is <strong>written as one word</strong>. A variant line has no mark between its fields, so a type spelled in several words such as <code>slice u8</code> would leave no way to tell where it ends (<code>E-ENUM-PAYLOAD</code>). It is not a limit on size. A type of several words, or a large value, is held through a struct that has it as a field, named and written by that name.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/payload_struct.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> payload_struct .
+<em><span class="tok-c">rem run: demo 0</span></em>
+<em><span class="tok-c">rem run: demo 1</span></em>
+<em><span class="tok-c">rem run: demo 2</span></em>
+
+<strong><span class="tok-k">struct</span></strong> bytes <strong><span class="tok-k">do</span></strong>
+  b <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">struct</span></strong> pt <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u64</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+  z <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">enum</span></strong> msg <strong><span class="tok-k">do</span></strong>
+  data d bytes .
+  dot p pt .
+  blank .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> weigh <strong><span class="tok-k">input</span></strong> m msg . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">match</span></strong> m. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> data d <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u64</span></strong> len field d. b . . . . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> dot p <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> add add field p. x . field p. y . . field p. z . . . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> blank <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> demo <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq k. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> weigh msg.data <strong><span class="tok-k">lit</span></strong> bytes <strong><span class="tok-k">do</span></strong> b <span class="tok-s">"</span><span class="tok-s">abc</span><span class="tok-s">"</span> . <strong><span class="tok-k">end</span></strong> . . . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">if</span></strong> eq k. <span class="tok-n">1</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> weigh msg.dot <strong><span class="tok-k">lit</span></strong> pt <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . z <span class="tok-n">7</span> . <strong><span class="tok-k">end</span></strong> . . . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> weigh msg.blank. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run demo payload_struct.low 0
+demo(0) = 3
+$ lowentc --run demo payload_struct.low 1
+demo(1) = 10
+$ lowentc --run demo payload_struct.low 2
+demo(2) = 0
+</code></pre></div></div><ul><li><code>data d bytes .</code> holds a struct with a slice in it, and <code>dot p pt .</code> a struct of three fields. Both are written as one word (<code>bytes</code>, <code>pt</code>).</li><li>An enum can take types as parameters too. Write <code>input comptime t type .</code> in the first line of its block and use <code>t</code> where a variant’s carried type goes — <code>enum pick do input comptime t type . has v t . nothing . end .</code>. In a type position write it in parentheses, <code>(pick u64)</code> · <code>(pick (pick u8))</code>; different type arguments are different types. The building word <code>pick.has x.</code> writes no type argument — the type written where the value goes decides (a binding’s type · an op’s <code>output</code> · an argument’s <code>input</code> · the type of the name being <code>set</code> · the type of a struct field built with <code>lit</code>). Anywhere else it is <code>E-ENUM-GENERIC</code>, so bind it to a name first. The values a variant carries must be of its type — giving 300 to a variant that carries a <code>u8</code> is <code>E-TYPE-WIDTH</code>.</li><li>To give this type to an op that takes a type argument, write it in the form of an argument — as <code>u8</code> is given as <code>u8.</code>, this one is <code>get_or pick u8. . c. d. .</code>.</li><li>A variant named <code>some</code> · <code>none</code> · <code>ok</code> · <code>error</code> is still that enum’s variant. In <code>match</code>, <code>case some …</code> picks it when the value being split is that enum.</li></ul><h4 id="s10-2-1">10.2.1 Variant numbers and <code>cast</code><a class="plink" href="#s10-2-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>An enum value is not a number. Putting one as it is into a name, argument or return declared as a number, into arithmetic or an index is refused.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/mistake_enumnum.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_enumnum .
+<em><span class="tok-c">rem expect: E-TYPE-RETURN</span></em>
+
+<strong><span class="tok-k">enum</span></strong> volume <strong><span class="tok-k">do</span></strong>
+  quiet .
+  loud .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> code <strong><span class="tok-k">input</span></strong> v volume . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ an enum value is not a number --- write `cast u8 v. .`</span></em>
+  <strong><span class="tok-k">return</span></strong> v. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_enumnum.low
+mistake_enumnum.low:12:0 E-TYPE-RETURN: the returned value does not match the op's `output` — expected `u8`, found `volume`
+</code></pre></div></div><p>Each variant has a <strong>number</strong>. The first variant is 1 and each next one counts up by one. A number written after a variant’s name becomes that variant’s number, and the following variants count on from it — after <code>ga 11 .</code>, <code>na</code> is 12; after <code>da 101 .</code>, <code>ra</code> is</p><ol><li value="102">Numbers must rise in the order they are written (falling or repeating is <code>E-ENUM-NUMBER</code>). Reading the number, or finding the</li></ol><p>variant for a number, is done with <code>cast</code> (chapter 4).</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/enum_number.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> enum_number .
+<em><span class="tok-c">rem run: code 0</span></em>
+<em><span class="tok-c">rem run: code 2</span></em>
+<em><span class="tok-c">rem run: from_disk 2</span></em>
+<em><span class="tok-c">rem run: is_weapon 12</span></em>
+<em><span class="tok-c">rem run: is_weapon 21</span></em>
+<em><span class="tok-c">rem trap: from_disk 9</span></em>
+
+<strong><span class="tok-k">enum</span></strong> volume <strong><span class="tok-k">do</span></strong>
+  quiet .
+  normal .
+  loud .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> of <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> volume . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq k. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> quiet. . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">if</span></strong> eq k. <span class="tok-n">1</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> normal. . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> loud. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem read a variant's number --- the first variant is 1</span></em>
+<strong><span class="tok-k">fn</span></strong> code <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u8</span></strong> of k. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem turn a number read from a file back into a variant --- a number with no variant stops</span></em>
+<strong><span class="tok-k">fn</span></strong> from_disk <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> v volume cast volume n. . .
+  <strong><span class="tok-k">return</span></strong> eq v. normal. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">enum</span></strong> item <strong><span class="tok-k">do</span></strong>
+  weapon_start <span class="tok-n">10</span> .
+  sword .
+  stick .
+  weapon_end .
+  tool_start <span class="tok-n">20</span> .
+  hammer .
+  tool_end .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem values of one enum are ordered --- one comparison filters the variants between start and end</span></em>
+<strong><span class="tok-k">fn</span></strong> is_weapon <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> it item cast item n. . .
+  <strong><span class="tok-k">return</span></strong> and gt it. weapon_start. . lt it. weapon_end. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run code enum_number.low 0
+code(0) = 1
+$ lowentc --run code enum_number.low 2
+code(2) = 3
+$ lowentc --run from_disk enum_number.low 2
+from_disk(2) = 1
+$ lowentc --run is_weapon enum_number.low 12
+is_weapon(12) = 1
+$ lowentc --run is_weapon enum_number.low 21
+is_weapon(21) = 0
+$ lowentc --run from_disk enum_number.low 9
+== ir diagnostics (1) ==
+0:0 E-VM-CAST: cast to an enum: the number is not the number of any variant of that enum (canon 6.2.16 (5a))
+</code></pre></div></div><ul><li><code>code</code> reads a variant’s number with <code>cast u8</code>. <code>quiet</code> is 1 and <code>loud</code> is 3.</li><li><code>from_disk</code> turns a number read from a file or the wire back into a variant with <code>cast volume</code>. A number that belongs to no variant (9) stops right there — no variant is made up.</li><li><code>is_weapon</code> orders values of one enum. Numbers rise in declaration order, so the variants declared between <code>weapon_start</code> and <code>weapon_end</code> are filtered in one comparison. Values of different enums are not compared.</li><li>An enum with a value-carrying variant takes no numbers and no <code>cast</code> — one number does not say everything the value holds.</li></ul><p>To put an enum inside a byte layout — like the «kind» field of a header that crosses a wire — write its <strong>width</strong> with one line in the enum block, <code>layout u8 .</code> (<code>u8</code> · <code>u16</code> · <code>u32</code> · <code>u64</code>). A field of that enum sits in that many bytes as the variant’s number. A number that does not fit, or a value-carrying variant, is <code>E-ENUM-LAYOUT</code>. How to read it from bytes is <code>try_view</code> in chapter 13.</p><h3 id="s10-3">10.3 Variants are closed with full stops<a class="plink" href="#s10-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A newline is not a closer (chapter 3). So writing variants one per line without full stops runs several variants together into one.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/enum_dot.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> enum_dot .
+<em><span class="tok-c">rem expect: E-ENUM-DOT</span></em>
+
+<strong><span class="tok-k">enum</span></strong> color <strong><span class="tok-k">do</span></strong>
+  red
+  green
+  blue .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check enum_dot.low
+enum_dot.low:6:0 E-ENUM-DOT: this enum variant is not closed with `.`, so the NEXT line was read as part of it — a newline does not close a form (RFC-0103). Close every variant: `red .` · `green .`. Without the dot `red green blue` is ONE variant `red` whose payload field `green` has a type `blue`
+</code></pre></div></div><p><code>red green blue</code> nearly became one variant’s name plus field pairs. The compiler rejects it and tells you to close each variant, as in <code>red .</code>.</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>An <code>enum</code> is a named integer, like C’s enumerations</strong></p><div class="dev-body">C’s <code>enum</code> gives names to integer constants and mixes freely with integers. Lowent’s <code>enum</code> is a <strong>type</strong>. It does not mix with integers, each variant can carry values of a different shape, and splitting it must cover every variant. It is closer to Rust’s <code>enum</code> or the algebraic data types of the ML family.</div></div><h3 id="s10-4">10.4 Nothing may contain itself<a class="plink" href="#s10-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A variant that holds its own type <strong>by value</strong> would have infinite size.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/infinite.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> infinite .
+<em><span class="tok-c">rem expect: E-ENUM-INFINITE</span></em>
+
+<strong><span class="tok-k">enum</span></strong> expr_tree <strong><span class="tok-k">do</span></strong>
+  num v <strong><span class="tok-t">u32</span></strong> .
+  add l expr_tree r expr_tree .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check infinite.low
+6:0 E-ENUM-INFINITE: an enum variant cannot embed its OWN type BY VALUE — the size would be infinite. Recursion must go through indirection: an index into a node arena (e.g. `u32`) or an `owned` box (RFC-0080 §4.2)
+6:0 E-ENUM-INFINITE: an enum variant cannot embed its OWN type BY VALUE — the size would be infinite. Recursion must go through indirection: an index into a node arena (e.g. `u32`) or an `owned` box (RFC-0080 §4.2)
+</code></pre></div></div><p>The same goes for <code>struct</code>. Holding itself as a field, directly or through other types, is rejected with <code>E-STRUCT-CYCLE</code>. When you need a tree-like structure, link it <strong>by number</strong> as the diagnostic suggests. Put the nodes in a slice and point at children by their position in that slice.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/tree.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> tree .
+
+<strong><span class="tok-k">enum</span></strong> node <strong><span class="tok-k">do</span></strong>
+  num v <strong><span class="tok-t">u32</span></strong> .
+  add l <strong><span class="tok-t">u32</span></strong> r <strong><span class="tok-t">u32</span></strong> .
+  mul l <strong><span class="tok-t">u32</span></strong> r <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> eval <strong><span class="tok-k">input</span></strong> nodes <strong><span class="tok-k">slice</span></strong> node . <strong><span class="tok-k">input</span></strong> i <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> n node idx nodes. cast <strong><span class="tok-t">usize</span></strong> i. . . .
+  <strong><span class="tok-k">match</span></strong> n. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> num v <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> v. . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> add l r <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> add eval nodes. l. . eval nodes. r. . . . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> mul l r <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> mul eval nodes. l. . eval nodes. r. . . . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> is_leaf <strong><span class="tok-k">input</span></strong> n node . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> isa n. num . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check tree.low
+== check: ok ==
+</code></pre></div></div><p>The <code>l</code> and <code>r</code> of <code>add l u32 r u32 .</code> are not nodes but positions in <code>nodes</code>. <code>eval</code> finds children by position and recurses. The size is fixed, and the <code>idx</code> that follows a position still gets its bounds check. The storage for such node slices — regions — is covered in chapter 18.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> Isn’t linking by number less convenient than linking by pointer?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> In one way it is. If a node is removed and its number reused, whoever held the old number sees the wrong node. The standard library’s <code>pool</code> catches this at run time with <strong>generational handles</strong> that carry a generation count along with the number (chapter 35). What you gain is large: numbers are safe to copy, can be written straight to a file, and keep nodes together in one slice, which suits the cache.</p></div></div><h3 id="s10-5">10.5 Common mistakes<a class="plink" href="#s10-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Leaving a field out of <code>lit</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/mistake_missfield.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_missfield .
+<em><span class="tok-c">rem expect: E-TYPE-FIELD</span></em>
+
+<strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u64</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> origin_x <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ `y` is not filled in --- `make` must fill every field</span></em>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> field p. x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_missfield.low
+mistake_missfield.low:12:0 E-TYPE-FIELD: a declared field is missing from this `lit` (every field must be given)
+</code></pre></div></div><p>C fills missing struct fields with 0, and some languages insert a default. Lowent rejects it with <code>E-TYPE-FIELD</code>, because the source cannot tell whether the missing field was intended or forgotten. If you want 0, write <code>y 0 .</code> — a written 0 is obviously intended. A misspelt field name produces the same code, saying “no such field”.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Passing a value-less variant as <code>Type.variant</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/mistake_unitvariant.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_unitvariant .
+<em><span class="tok-c">rem run: pick_bare</span></em>
+<em><span class="tok-c">rem run: pick_qualified</span></em>
+
+<strong><span class="tok-k">enum</span></strong> light <strong><span class="tok-k">do</span></strong>
+  red .
+  green .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> code <strong><span class="tok-k">input</span></strong> c light . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">match</span></strong> c. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> red <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> green <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> pick_bare <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem a variant that carries no value is written by its bare name</span></em>
+  <strong><span class="tok-k">return</span></strong> code green. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> pick_qualified <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ in this edition, passing `light.green` stops while running</span></em>
+  <strong><span class="tok-k">return</span></strong> code light.green. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run pick_bare mistake_unitvariant.low
+pick_bare() = 2
+$ lowentc --run pick_qualified mistake_unitvariant.low
+pick_qualified() = 2
+</code></pre></div></div><p>A variant that carries values is built with the type name in front, as in <code>shape.circle 2 .</code>, and this book writes a variant carrying nothing by <strong>its name alone</strong> (<code>green</code>). Both are the same value — <code>pick_bare</code> and <code>pick_qualified</code> both answer 2. Until 2026-09-16 the tool lowered a value-less variant written as <code>light.green</code> to a <strong>different representation</strong> (a record with a tag), so it stopped at run time with <code>E-VM-TYPE</code>. Now both lower to the same index. Prefer the shorter spelling, and qualify where the enum would otherwise be hard to tell.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Comparing two structs with <code>eq</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/mistake_eqstruct.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_eqstruct .
+<em><span class="tok-c">rem expect: E-TYPE-KIND</span></em>
+
+<strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u64</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> same <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> q <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . .
+  <em><span class="tok-c">rem ✘ compares two structs with `eq` --- `eq` compares numbers and booleans</span></em>
+  <strong><span class="tok-k">return</span></strong> eq p. q. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_eqstruct.low
+mistake_eqstruct.low:14:0 E-TYPE-KIND: `eq` / `ne` compare numbers and booleans, not STRUCTS. What "equal" means for a struct differs by type — every field, or only the identifying one? — so the language does not guess: write an op that says it (field by field). This used to pass `--check` and stop at run time with `E-VM-TYPE`
+</code></pre></div></div><p><code>eq</code> compares numbers and booleans. What it means for two structs to be “equal” differs by type — must every field match, or only an identifying one? So it is rejected at translation time with <code>E-TYPE-KIND</code>. Write down what equality means as an op.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/eqstruct_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> eqstruct_fixed .
+<em><span class="tok-c">rem run: same</span></em>
+
+<strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u64</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem spell out field by field what "equal" means --- it differs from type to type</span></em>
+<strong><span class="tok-k">fn</span></strong> point_eq <strong><span class="tok-k">input</span></strong> a point . <strong><span class="tok-k">input</span></strong> b point . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">expr</span></strong> ((field a. x .) eq (field b. x .)) and ((field a. y .) eq (field b. y .)) . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> same <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> q <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> point_eq p. q. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run same eqstruct_fixed.low
+same() = 1
+</code></pre></div></div></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Believing that putting a value under another name makes a copy</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/mistake_alias.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_alias .
+<em><span class="tok-c">rem run: copy_then_change</span></em>
+
+<strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u64</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> copy_then_change <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . .
+  <em><span class="tok-c">rem ✘ meant to make a copy --- in this edition q refers to the same place as p</span></em>
+  <strong><span class="tok-k">var</span></strong> q point p. .
+  <strong><span class="tok-k">set</span></strong> field q. x . <span class="tok-n">99</span> .
+  <em><span class="tok-c">rem p is a let, and yet this gives 99</span></em>
+  <strong><span class="tok-k">return</span></strong> field p. x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run copy_then_change mistake_alias.low
+copy_then_change() = 1
+</code></pre></div></div><p><code>var q point p. .</code> builds <strong>a new value with <code>p</code>’s fields copied</strong>. So changing <code>q</code>’s field to 99 leaves <code>p</code> at 1. A value without ownership is copied; a value with ownership is moved (chapter 19). Until 2026-09-16 the tool made an alias to the same place, and <code>p</code> changed too — the <code>let</code> promise broke there. Lowering now copies the fields.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch10/alias_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> alias_fixed .
+<em><span class="tok-c">rem run: copy_then_change</span></em>
+
+<strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">u64</span></strong> .
+  y <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> copy_then_change <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">1</span> . y <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> . .
+  <em><span class="tok-c">rem when you need a new value, build it with make --- copy the fields one by one</span></em>
+  <strong><span class="tok-k">var</span></strong> q <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x field p. x . . y field p. y . . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">set</span></strong> field q. x . <span class="tok-n">99</span> .
+  <strong><span class="tok-k">return</span></strong> field p. x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run copy_then_change alias_fixed.low
+copy_then_change() = 1
+</code></pre></div></div><p>This is also why <code>moved</code> in this chapter’s first example returns a new value instead of changing a field. Making a new value rather than modifying one sidesteps aliasing altogether.</p></div></div><h3 id="s10-6">10.6 This chapter’s syntax at a glance<a class="plink" href="#s10-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>struct point do x u64 . y u64 . end .</code></td><td>a bundle of named fields</td><td>one line per field, name and type</td></tr><tr><td><code>lit point do x 1 . y 2 . end .</code></td><td>build a value — fill every field</td><td>no field silently becomes 0</td></tr><tr><td><code>field p. x .</code> · <code>field s. stop x .</code></td><td>read a field · walk down several levels</td><td>no glued dot — the meaning is fixed as you read</td></tr><tr><td><code>set field p. x . 3 .</code></td><td>write a field (of a value received <code>mut</code>)</td><td>reading and writing are spelt the same</td></tr><tr><td><code>body array 4 u8 .</code> · <code>set idx field p. body . 0 . 1 .</code></td><td>an array field — the record holds the bytes</td><td>copying copies the bytes too</td></tr><tr><td><code>enum shape do dot . circle r u32 . end .</code></td><td>one of several — variants may carry values</td><td>each variant is closed with a stop</td></tr><tr><td><code>shape.circle 2 .</code> · <code>dot</code></td><td>build a variant that carries a value · one that carries none</td><td>the variant name is the constructor</td></tr><tr><td><code>match s do case circle r . … end</code></td><td>split on variants and bind their values</td><td>every variant must be covered</td></tr><tr><td><code>isa s. circle .</code></td><td>is it that variant (<code>bool</code>)</td><td>for asking without taking values out</td></tr><tr><td><code>ga 11 .</code> · <code>cast u8 v. .</code> · <code>cast volume n. .</code></td><td>variant numbers (from 1, counting on from a written one) · reading one · finding the variant for one</td><td>an enum is not a number — crossing is written</td></tr><tr><td>trees linked by index (<code>l u32</code> · <code>r u32</code>)</td><td>slice indexes instead of containing itself</td><td>the size is fixed and indexes are bounds-checked</td></tr></table></div><p class="float-caption">Table 10.1 — Struct and enum syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">A <code>struct</code> is made with <code>lit</code>, filling every field, and read and written with <code>field</code>. There is no glued dot. The variants of an <code>enum</code> can carry values, are made as <code>&lt;type>.&lt;variant></code>, and are split with a <code>match</code> covering every variant. Variants are closed with full stops. A type holding itself by value has infinite size and is rejected; tree structures are linked by number.</div></div>
+<div class="nav"><a href="ch09.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch11.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

@@ -1,0 +1,17 @@
+module mistake_elemtype .
+rem expect: E-TYPE-ELEM
+
+fn total input xs slice u8 . output u64 .
+do
+  var t u64 0 .
+  for x xs. do
+    set t. add t. widen u64 x. . . .
+  end .
+  return t. .
+end .
+
+export fn f input words slice u32 . output u64 .
+do
+  rem ko: ✘ 원소가 u32 인 슬라이스를 u8 의 자리에 준다 /// en: ✘ gives a slice of u32 where a slice of u8 is declared
+  return total words. . .
+end .

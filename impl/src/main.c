@@ -25,6 +25,7 @@
 
 #include "proven/heap.h"
 #include "low_mem.h"
+#include "low_rvsdg.h"
 // ★ 2026-10-02 (proven v0.6.0 `alloc_check.h`) — 이 처리기의 힙은 모두 한 자리에서 받는다(2026-11-12 부터 low_mem.c 의 `low_heap` —
 //   파일마다 같은 할당기를 쓰게 옮겼다). `make alloccheck` 빌드에서는 블록을 아는 할당기로 감싼다.
 #define lw_heap low_heap
@@ -1869,7 +1870,7 @@ static void print_usage(const char *argv0) {
         "    --fixed-bytes N      VM 의 고정 창 크기 — 다른 보드를 흉내 낸다 (기본: 타깃이 정한다)\n"
         "    --hw none|auto|pclmul,aes,sse2,avx2,asm,vaes  기계 명령의 **범위** (기본 none — 소프트만; auto 는 vaes 까지 담는다)\n"
         "    --absorbs            `unsafe` 를 흡수한 자리를 한 줄씩 낸다 (RFC-0120)\n"
-        "    --emit-h | --emit-ld | --emit-db | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --zones  (C 방출 곁가지)\n"
+        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --zones  (C 방출 곁가지)\n"
         "\n  누가 읽나\n"
         "    --version | -V       도구가 자기 버전을 말한다 — 버그 보고가 재현 가능해진다\n"
         "    --diag-json          진단을 **JSON 한 줄씩**(JSONL) 낸다 — 산문을 정규식으로 뜯지\n"
@@ -2095,6 +2096,8 @@ int main(int argc, char **argv) {
     bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false;
     bool want_emitdb = false;
     bool want_emitproof = false;
+    bool want_emitledger = false;
+    bool want_emitrvsdg = false;
     bool want_emitevents = false;
     const char *doc_out = NULL, *run_op = NULL;
     bool run_batch = false;       // ★ `--run-batch` — 표준 입력의 줄마다 `--run` 한 번(RFC-0146)
@@ -2198,6 +2201,7 @@ int main(int argc, char **argv) {
             }
         }
         else if (strcmp(argv[i], "--no-fast") == 0) low_cbe_set_no_fast(true);
+        else if (strcmp(argv[i], "--no-rvsdg") == 0) low_cbe_set_no_rvsdg(true);
         else if (strcmp(argv[i], "--no-elemsl") == 0) low_cbe_set_no_elemsl(true);
         else if (strcmp(argv[i], "--no-carry") == 0) low_cbe_set_no_carry(true);
         else if (strcmp(argv[i], "--conc-t0") == 0) low_cbe_set_conc_t0(true);
@@ -2215,6 +2219,9 @@ int main(int argc, char **argv) {
         // ★★★ `--emit-proof` — **증명 운반 검사**(RFC-0086). 지운 검사마다 규칙 id 와 그 규칙이
         //   쓴 수를 낸다. 신뢰 대상을 *분석기 수천 줄* 에서 *독립 검증기 수백 줄* 로 줄인다.
         else if (strcmp(argv[i], "--emit-proof") == 0) { want_emitproof = true; }
+        // ★★★ `--emit-ledger` — 검사 원장(RFC-0162 §8-6 · 162-Q6). 요약 해시 + 검사 자리 + 규칙을 한 줄씩 낸다.
+        else if (strcmp(argv[i], "--emit-ledger") == 0) { want_emitledger = true; }
+        else if (strcmp(argv[i], "--emit-rvsdg") == 0) { want_emitrvsdg = true; }
         // ★★★ `--emit-events` — **모델의 입력을 IR 에서 뽑는다**(16장 ⑥′). 차용 이벤트를 낸다.
         //   유계 전수 모델 체크는 **합성한** 열을 돌린다 ⇒ 진짜 프로그램의 열을 같은 모델에
         //   먹이면 모델↔구현 간극이 **이 방출 함수 하나**로 줄어든다.
@@ -2374,7 +2381,7 @@ int main(int argc, char **argv) {
     }
     const char *path = npaths ? paths[0] : NULL;
     // ★★ RFC-0149 §6.14 — 번역까지만 재는 대상(`word16`)은 내지도 돌리지도 않는다. 잰 적 없는 폭의 C 나 답을 내는 것보다 거절이 낫다.
-    if (low_ir_target()->check_only && (want_emitc || run_op || run_batch || want_test || want_ir || want_emitproof || want_emitevents)) {
+    if (low_ir_target()->check_only && (want_emitc || run_op || run_batch || want_test || want_ir || want_emitproof || want_emitledger || want_emitevents)) {
         low_fpf(low_stderr(), "E-CLI-TARGET: `{}` is a check-only target — `--check` translates and checks a text at that address width, "
                         "but nothing is emitted or run for it (no machine of that width has been measured).\n", proven_arg_cstr(low_ir_target()->name));
         return 2;
@@ -3004,6 +3011,20 @@ int main(int argc, char **argv) {
         low_ir_t ir = low_ir_build(heap, &pr);
         int n = low_ir_emit_proof(&ir, low_stdout());
         rc = (n >= 0 && ir.ok) ? 0 : 1;
+    } else if (want_emitledger) {
+        low_ir_t ir = low_ir_build(heap, &pr);
+        int n = low_ir_emit_ledger(&ir, low_stdout());
+        rc = (n >= 0 && ir.ok) ? 0 : 1;
+    } else if (want_emitrvsdg) {
+        low_ir_t ir = low_ir_build(heap, &pr);
+        low_rv_unit_t *rv = low_rv_build(heap, &ir);
+        if (rv) {
+            low_rv_optimize(heap, rv);
+            low_rv_emit_dump(rv, low_stdout());
+            low_rv_free(heap, rv);
+        }
+        low_ir_free(heap, &ir);
+        rc = ir.ok ? 0 : 1;
     } else if (want_ir || want_emitc || run_op || run_batch || want_test || want_ops) {
         // ★ `--ir` 은 **사람이 읽는 덤프**다 — 저자를 향한 경고를 여기서도 켠다.
         //   `--run`/`--emit-c`/`--test` 는 켜지 않는다: 그 출력은 답이거나 C 소스이고,

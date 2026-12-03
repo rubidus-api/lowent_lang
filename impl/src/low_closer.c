@@ -99,7 +99,7 @@ static const char *const CL_T_CTOR[] = { "result","array","vec","matrix","bitset
 static const char *const CL_QUAL[]   = { "mut","owned","ref","mut_ref", NULL };
 static const char *const CL_GRADE[]  = { "assume","static","debug", NULL };
 static const char *const CL_CLAUSE[] = { "input","using","output","effects","errors","tests","satisfies","access","parallel","reduce",
-                                         "lowdoc","vector","priority","inplace","invalidates","absorbs","reference","why","strlen",
+                                         "lowdoc","vector","priority","inplace","invalidates","disjoint","origin","absorbs","reference","why","strlen",
                                          "link","variadic","schedule","cap","state","on","layout","align","mmio","requires","ensures",
                                          "asm", NULL };
 typedef struct { const char *name; const char *shape; } cl_shape_t;
@@ -115,8 +115,8 @@ static const cl_shape_t CL_SHAPES[] = {
 };
 // 파이프 단계: W = op 이름(낱말) · V = 값 · i = `into`. 그 뒤에 값이 더 올 수 있고(`filter gt 2`), `with <값>` 이 올 수 있다.
 static const cl_shape_t CL_STAGES[] = {
-    { "collect", "iV" }, { "count", "" }, { "sort", "" }, { "take", "V" }, { "skip", "V" }, { "filter", "W" }, { "map", "W" },
-    { "any", "W" }, { "all", "W" }, { "enumerate", "W" }, { "fold", "VW" }, { "scan", "VW" }, { "zip", "VW" },
+    { "collect", "iV" }, { "compact", "iV" }, { "count", "" }, { "sort", "" }, { "take", "V" }, { "skip", "V" }, { "filter", "W" }, { "map", "W" },
+    { "any", "W" }, { "all", "W" }, { "enumerate", "W" }, { "fold", "VW" }, { "reduce", "VW" }, { "scan", "VW" }, { "zip", "VW" },
 };
 static const char *cl_lookup(const cl_shape_t *tab, proven_size_t n, const low_token_t *t) {
     for (proven_size_t i = 0; i < n; i++) if (cl_eq(t, tab[i].name)) return tab[i].shape;
@@ -362,17 +362,27 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
         if (!keep) c->del[i + 1] = 1;
         return i + 2;
     }
-    if (cl_eq(t, "pipe")) {
-        proven_size_t j = cl_term(c, i + 1, true, false);
-        if (!cl_kw(c, j, "do")) cl_fail(c, j, "E-FORM-UNEXPECTED", "`pipe <source> do <stages> end .`");
+    bool is_bulk = cl_eq(t, "bulk");
+    bool is_par_bulk = cl_eq(t, "parallel") && cl_word(c, i + 1, "bulk");
+    if (cl_eq(t, "pipe") || is_bulk || is_par_bulk) {
+        proven_size_t j = cl_term(c, is_par_bulk ? i + 2 : i + 1, true, false);
+        if ((is_bulk || is_par_bulk) && cl_word(c, j, "min")) j = cl_term(c, j + 1, true, false);
+        const char *eh = is_par_bulk ? "`parallel bulk <source> [min <count>] do <stages> end .`"
+                                     : (is_bulk ? "`bulk <source> do <stages> end .`" : "`pipe <source> do <stages> end .`");
+        if (!cl_kw(c, j, "do")) cl_fail(c, j, "E-FORM-UNEXPECTED", eh);
         proven_size_t e = cl_mate(c, j), k = j + 1;
         while (k < e) {
             const char *sh = cl_id(c, k) ? cl_lookup(CL_STAGES, CL_N(CL_STAGES), &c->T[k]) : NULL;
             if (!sh) cl_fail(c, k, "E-PIPE-STAGE", "not a pipe stage");
+            bool is_collect = cl_word(c, k, "collect");
             k++;
-            for (; *sh; sh++) {
-                if (*sh == 'V') k = cl_term(c, k, true, false);
-                else k++;
+            if (is_collect && cl_word(c, k, "inplace")) {
+                k++;
+            } else {
+                for (; *sh; sh++) {
+                    if (*sh == 'V') k = cl_term(c, k, true, false);
+                    else k++;
+                }
             }
             while (!cl_dot(c, k) && !cl_word(c, k, "with")) k = cl_term(c, k, true, false);
             if (cl_word(c, k, "with")) {
@@ -636,7 +646,10 @@ static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
     if (kw && cl_eq(t, "do")) cl_fail(c, i, "E-BLOCK-NOHEAD", "a `do … end` block needs a head that owns it — `if … do`, `while … do`, `fn … do`, `lit T do` …");
     if (kw && (cl_eq(t, "end") || cl_eq(t, "case")))
         cl_fail(c, i, "E-FORM-UNEXPECTED", "a statement belongs here");
-    if (!kw && cl_eq(t, "pipe") && !cl_dot(c, i + 1)) return cl_term(c, i, false, false);
+    if (!kw && ((cl_eq(t, "pipe") && !cl_dot(c, i + 1)) ||
+                (cl_eq(t, "bulk") && !cl_dot(c, i + 1)) ||
+                (cl_eq(t, "parallel") && cl_word(c, i + 1, "bulk"))))
+        return cl_term(c, i, false, false);
     return cl_term(c, i, false, true);                   // 호출 문장 — 그 호출의 닫는 점이 문장의 점이다
 }
 
@@ -996,8 +1009,10 @@ static proven_size_t up_open_end(up_t *u, proven_size_t i);
 // 인자 자리의 한 마디 — 서식기가 괄호 없이 찍는 값(`lit … do … end` · 섬 · `send` …)도 받는다. 그것은 제 끝까지가 한 항이다.
 static proven_size_t up_arg(up_t *u, proven_size_t j, proven_size_t e) {
     const low_token_t *t = up_tk(u, j);
-    bool open = t->kind == LOW_TOK_IDENT && ((t->kw != LOW_KW_NONE && (cl_eq(t, "lit") || cl_eq(t, "expr") || cl_eq(t, "send") || cl_eq(t, "spawn") || cl_eq(t, "try") || cl_eq(t, "dyn"))) ||
-                                             (t->kw == LOW_KW_NONE && cl_eq(t, "pipe") && j + 1 < e));
+    bool open = t->kind == LOW_TOK_IDENT &&
+                ((t->kw != LOW_KW_NONE && (cl_eq(t, "lit") || cl_eq(t, "expr") || cl_eq(t, "send") || cl_eq(t, "spawn") || cl_eq(t, "try") || cl_eq(t, "dyn"))) ||
+                 (t->kw == LOW_KW_NONE && ((cl_eq(t, "pipe") || cl_eq(t, "bulk")) && j + 1 < e)) ||
+                 (t->kw == LOW_KW_NONE && cl_eq(t, "parallel") && j + 2 < e && up_word(u, j + 1, "bulk")));
     if (!open) return up_item(u, j);
     proven_size_t x = up_open_end(u, j);
     if (x > e) x = e;
@@ -1020,7 +1035,11 @@ static proven_size_t up_open_end(up_t *u, proven_size_t i) {
     proven_size_t j = i;
     while (j < u->n) {
         if (u->T[j].kind == LOW_TOK_LPAREN) { j = up_mate(u, j) + 1; continue; }
-        if (up_kw(u, j, "do") && up_word(u, i, "pipe") && u->T[i].kw == LOW_KW_NONE) { j = up_mate(u, j) + 1; break; }
+        if (up_kw(u, j, "do") &&
+            (((up_word(u, i, "pipe") || up_word(u, i, "bulk")) && u->T[i].kw == LOW_KW_NONE) ||
+             (up_word(u, i, "parallel") && u->T[i].kw == LOW_KW_NONE && i + 1 < j && up_word(u, i + 1, "bulk")))) {
+            j = up_mate(u, j) + 1; break;
+        }
         if (up_glued(u, j)) { j++; continue; }
         if (up_stop(u, j)) break;
         j++;
@@ -1085,15 +1104,19 @@ static void up_call(up_t *u, proven_size_t h, proven_size_t e) {
         if (cl_eq(t, "true") || cl_eq(t, "false") || cl_eq(t, "none")) up_fail(u);
         up_fail(u);
     }
-    if (cl_eq(t, "pipe")) {
-        proven_size_t j = up_item(u, h + 1);
+    bool pbulk = cl_eq(t, "parallel") && h + 1 < e && up_word(u, h + 1, "bulk");
+    if (cl_eq(t, "pipe") || cl_eq(t, "bulk") || pbulk) {
+        proven_size_t j = up_item(u, pbulk ? h + 2 : h + 1);
+        if ((cl_eq(t, "bulk") || pbulk) && up_word(u, j, "min")) j = up_item(u, j + 1);
         if (!up_kw(u, j, "do")) up_fail(u);
         proven_size_t m = up_mate(u, j), k = j + 1;
         while (k < m) {
             const char *sh = up_id(u, k) ? cl_lookup(CL_STAGES, CL_N(CL_STAGES), &u->T[k]) : NULL;
             if (!sh) up_fail(u);
+            bool is_collect = up_word(u, k, "collect");
             k++;
-            for (; *sh; sh++) { if (*sh == 'V') k = up_item(u, k); else k++; }
+            if (is_collect && up_word(u, k, "inplace")) k++;
+            else for (; *sh; sh++) { if (*sh == 'V') k = up_item(u, k); else k++; }
             while (!up_dot(u, k) && !up_word(u, k, "with")) k = up_item(u, k);
             if (up_word(u, k, "with")) k = up_top(u, k + 1);
             if (!up_dot(u, k)) up_fail(u);
@@ -1277,7 +1300,7 @@ static proven_size_t up_stmt(up_t *u, proven_size_t i) {
     if (kw && !cl_eq(t, "send") && !cl_eq(t, "spawn") && !cl_eq(t, "try") && !cl_eq(t, "lit") && !cl_eq(t, "expr") && !cl_eq(t, "dyn")) up_fail(u);
     // 호출 문장 — 문장의 점이 그 호출의 닫는 점이다(따로 찍지 않는다).
     proven_size_t e = up_open_end(u, i);
-    if (!kw && cl_eq(t, "pipe") && e > i + 1) { up_call(u, i, e); return e; }
+    if (!kw && ((cl_eq(t, "pipe") || cl_eq(t, "bulk")) || (cl_eq(t, "parallel") && i + 1 < e && up_word(u, i + 1, "bulk"))) && e > i + 1) { up_call(u, i, e); return e; }
     if (!up_dot(u, e)) up_fail(u);
     if (e > i + 1) { up_call(u, i, e); u->close[e - 1]--; }
     return e + 1;

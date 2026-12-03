@@ -68,4 +68,15 @@ bool low_smt_refute(const low_smt_sys_t *s, proven_i64 *lam);
 // ★ 증명서를 내기 전에 **여기서 한 번 더 본다**: 검증기가 나중에 잡을 거짓말을 그 자리에서 막는다.
 bool low_smt_check(const low_smt_sys_t *s, const proven_i64 *lam);
 
+// ★ RFC-0164 — 두 인덱스 lo <= i < j < hi 에 대해 a1*i + b1 == a2*j + b2 가
+//   선형 부등식 계에서 모순임을 low_smt_refute 로 증명한다. hi <= lo + 1 이면 즉시 참,
+//   산술 넘침이 있거나 반박 실패 시 false(보수적 모름). lam_out 은 NULL 허용(최대 LOW_SMT_MAXC).
+bool low_smt_noninterf_linear(proven_i64 lo, proven_i64 hi,
+                              proven_i64 a1, proven_i64 b1,
+                              proven_i64 a2, proven_i64 b2,
+                              proven_i64 *lam_out);
+
+// ★ RFC-0164 / RFC-0157 — 알려진 비트(0 마스크 자리)가 하나라도 서로 다르면 겹칠 수 없다.
+bool low_tnum_disjoint(proven_u64 v1, proven_u64 m1, proven_u64 v2, proven_u64 m2);
+
 #endif // LOW_SMT_H

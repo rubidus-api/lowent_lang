@@ -186,6 +186,9 @@ static const low_repair_row_t REPAIR[] = {
     //     수리가 갈리지 않는다 — 지어낸 수리가 아니라 진단이 이미 말하던 것이다.
     { "E-MREF-SLICE",          "R-RETURN-VALUE" },
     { "E-REGION-ESCAPE",       "R-COPY-OUT-OF-REGION" },
+    { "E-REG-WRITE",           "R-DECLARE-ALLOC-REGION" },
+    { "E-REG-ORIGIN",          "R-DECLARE-ORIGIN-PARAM" },
+    { "E-REG-DISJOINT",        "R-SEPARATE-DISJOINT-ARGS" },
 
     // match · enum
     { "E-MATCH-INEXHAUSTIVE",  "R-ADD-MISSING-CASE" },
@@ -435,6 +438,8 @@ static const low_repair_row_t REPAIR[] = {
     { "E-PAR-FORM",            "R-DROP-PARALLEL" },        // 나눌 수 있는 꼴이 아니다 — 절을 지우면 순차로 돈다(답은 그대로다)
     { "E-PAR-IDENTITY",        "R-START-FROM-IDENTITY" },  // 항등원에서 시작하고 치우침은 루프 뒤에 한 번
     { "E-PIPE-PRED",           "R-USE-COMPARISON" },     // 물음을 비교로 적는다(`ne x 0`)
+    { "E-BULK-SOURCE",         "R-MATCH-TYPE" },         // `bulk` 원천/짝을 `slice` 나 `array` 로 바꾼다
+    { "E-BULK-ORDER",          "R-MOVE-BEFORE-TERMINAL" }, // `skip`/`take`/`enumerate` 를 `filter` 앞으로 옮긴다
     { "E-STMT-ELSE",           "R-MOVE-ELSE-INSIDE" },   // `if c . do … else … end`
     { "E-TYPE-REFVAL",         "R-DEREF" },              // `deref <이름>` 으로 읽는다
     { "E-ARRAY-SET",           "R-USE-INDEX" },          // 배열은 다시 묶지 않는다 — `set (index buf i) v`
@@ -563,6 +568,7 @@ static const low_repair_row_t NOREPAIR[] = {
     { "E-TYPE-COLLECT",     "길이 둘이다 — 앞에 좁히는 `map`(어떤 좁힘인지 골라야 한다)을 두거나, 받는 버퍼를 넓힌다" },
     { "W-CONFIG-DEPENDS",   "길이 셋이다 — 그 코드를 의존 옵션으로 감싸거나, 설정 줄을 지우거나, `depends` 를 지운다" },
     { "W-ERRORS-UNRAISED",  "뜻이 둘이다 — 쓸데없는 절이면 지우고, 몸이 그 실패를 내야 했다면 몸을 고친다" },
+    { "W-REG-OVER",         "선언이 과하다 — 쓰지 않는 `alloc(r)` 이나 반환될 수 없는 `origin` 매개변수를 지우거나 본문을 맞춘다" },
     { "W-EXPORT-HIDDEN",    "길이 둘이다 — 타입도 내보내거나, 밖에서 이름할 수 있는 타입으로 서명을 바꾼다" },
     { "W-RESULT-DISCARD",   "길이 셋이다 — 묶어서 살피거나, `try` 로 넘기거나, 버리는 이유를 코드에 적는다" },
     // ★ RFC-0132 T2b-1 (2026-09-29)
@@ -581,6 +587,12 @@ static const low_repair_row_t NOREPAIR[] = {
     { "E-STACK-BUDGET",     "길이 둘이다 — 큰 나열을 할당기에서 받거나, 부르는 길을 나눠 한 번에 스택에 살아 있는 나열을 줄인다" },
     { "E-LINK-NAME",        "길이 둘이다 — `link` 이름을 C 가 받을 수 있는 이름으로 바꾸거나, `link` 를 지워 기본 이름(`lw_<길이>…`)을 쓴다" },
     { "E-LIT-UNBUILT",      "도구가 아직 짓지 않은 모양이다(RFC-0132 T2b-3) — 프로그램에 고칠 것이 아니라 다른 모양으로 적거나 기다린다" },
+    // ★ RFC-0165 (`bulk` · `parallel bulk`) — 어느 대안(스테이지 교체 vs 순차 `pipe` 전환 등)인지는 저자가 정한다
+    { "E-BULK-STAGE",          "길이 둘이다 — `bulk` 가 지원하는 스테이지(`reduce`/`compact` 등)로 고치거나 순차 `pipe` 로 바꾼다. 어느 쪽인지는 저자가 정한다(RFC-0165)" },
+    { "E-BULK-COLLECT-FILTER", "길이 둘이다 — `filter` 뒤에 모으려면 2패스 `compact into` 를 쓰거나 순차 `pipe` 를 쓴다" },
+    { "E-BULK-IMPURE",         "길이 둘이다 — 스테이지/판정 op 을 순수 `fn` 으로 고치거나 순차 `pipe` 로 바꾼다. 어느 쪽인지는 저자가 정한다" },
+    { "E-BULK-MIN",            "길이 둘이다 — 순차 `bulk` 면 `min` 을 지우거나 `parallel bulk` 로 바꾸고, `min` 값이면 1 이상의 정수를 적는다" },
+    { "E-BULK-MAY-TRAP",       "길이 둘이다 — `any`/`all` 의 스테이지·판정 op 에서 트랩 가능 연산을 없애거나 순차 `pipe` 를 쓴다. 어느 쪽인지는 저자의 뜻이다" },
 };
 
 const char *low_repair_for(const char *code) {

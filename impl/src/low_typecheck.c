@@ -1561,26 +1561,58 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             // ★★★ RFC-0148 S5 (2026-10-14) — 결과 타입이 피연산자에서 나오는 낱말들(검사층이 «모름» 으로 답하던 것).
             //   `value_or w d` — `w` 의 알맹이(모르면 `d` 의 타입) · `deref p` — 가리키는 값 · `ref x` / `mut_ref x` — `x` 를 빌린 것 ·
             //   `view_array T b` — 원소가 `T` 인 슬라이스 · `load s i` / `load_masked` · `splat v` — 원소가 정해진 벡터(레인 수는 받는 자리가 정한다).
-            // `pipe <원천> do … <종결자> end` 의 값은 종결자가 낸 값이다(정본 §6.12 (2b)): `count` · `collect into` → `u64`,
-            //   `any` · `all` → `bool`, `fold <초기값> <op>` → 그 op 의 출력.
-            const low_cst_t *pbl = NULL;
-            if (!sig_find(c, h2) && veq(h2, "pipe") && n >= 2) {
-                if (k[start + n - 1]->kind == LOW_CST_BLOCK) pbl = k[start + n - 1];
+            // `pipe` / `bulk` / `parallel bulk` 의 결과 타입 (정본 §6.12 · §6.13):
+            //   `count` · `collect` · `compact` → `u64`, `any` · `all` → `bool`, `fold`/`reduce` → 연산/초기값/원소 타입.
+            const low_cst_t *pbl = NULL, *psrc = NULL;
+            if (!sig_find(c, h2) && (veq(h2, "pipe") || veq(h2, "bulk")) && n >= 2) {
+                if (k[start + n - 1]->kind == LOW_CST_BLOCK) { pbl = k[start + n - 1]; psrc = k[start + 1]; }
                 else if (n == 2 && k[start + 1]->kind == LOW_CST_FORM && k[start + 1]->nkids &&
-                         k[start + 1]->kids[k[start + 1]->nkids - 1]->kind == LOW_CST_BLOCK) pbl = k[start + 1]->kids[k[start + 1]->nkids - 1];
+                         k[start + 1]->kids[k[start + 1]->nkids - 1]->kind == LOW_CST_BLOCK) {
+                    pbl = k[start + 1]->kids[k[start + 1]->nkids - 1];
+                    psrc = (k[start + 1]->nkids >= 2) ? k[start + 1]->kids[0] : NULL;
+                }
+            } else if (!sig_find(c, h2) && veq(h2, "parallel") && n >= 4 &&
+                       k[start + 1]->kind == LOW_CST_ATOM && veq(k[start + 1]->tok.lex, "bulk") &&
+                       k[start + n - 1]->kind == LOW_CST_BLOCK) {
+                pbl = k[start + n - 1];
+                psrc = k[start + 2];
+                if (n >= 6 && k[start + 3]->kind == LOW_CST_ATOM && veq(k[start + 3]->tok.lex, "min"))
+                    (void)tc_infer(c, k[start + 4], env, nenv);
             }
             if (pbl) {
-                if (k[start + n - 1]->kind == LOW_CST_BLOCK) (void)tc_infer(c, k[start + 1], env, nenv);
-                else if (k[start + 1]->nkids >= 2) (void)tc_infer(c, k[start + 1]->kids[0], env, nenv);
+                ty_t src_t = psrc ? tc_infer(c, psrc, env, nenv) : tk(TK_UNKNOWN);
                 const low_cst_t *bl = pbl;
                 const low_cst_t *tf = bl->nkids ? bl->kids[bl->nkids - 1] : NULL;
                 if (tf && tf->kind == LOW_CST_FORM && tf->nkids && tf->kids[0]->kind == LOW_CST_ATOM) {
                     proven_u8str_view_t tw = tf->kids[0]->tok.lex;
-                    if (veq(tw, "count") || veq(tw, "collect")) return tk_int(64, false);
+                    if (veq(tw, "count") || veq(tw, "collect") || veq(tw, "compact")) return tk_int(64, false);
                     if (veq(tw, "any") || veq(tw, "all")) return tk(TK_BOOL);
-                    if (veq(tw, "fold") && tf->nkids >= 3 && tf->kids[2]->kind == LOW_CST_ATOM) {
+                    if ((veq(tw, "fold") || veq(tw, "reduce")) && tf->nkids >= 3 && tf->kids[2]->kind == LOW_CST_ATOM) {
                         const tc_sig_t *fs = sig_find_at(c, tf->kids[2]);
                         if (fs) return fs->ret;
+                        ty_t it = tc_infer(c, tf->kids[1], env, nenv);
+                        if (it.k != TK_UNKNOWN && !it.lit) return it;
+                        for (proven_size_t sj = bl->nkids - 1; sj-- > 0; ) {
+                            const low_cst_t *st = bl->kids[sj];
+                            if (!st || st->kind != LOW_CST_FORM || st->nkids < 2 || st->kids[0]->kind != LOW_CST_ATOM) continue;
+                            proven_u8str_view_t sw = st->kids[0]->tok.lex;
+                            if (veq(sw, "map") || veq(sw, "enumerate")) {
+                                const tc_sig_t *ms = sig_find_at(c, st->kids[1]);
+                                if (ms) return ms->ret;
+                                break;
+                            }
+                            if (veq(sw, "zip") && st->nkids >= 3) {
+                                const tc_sig_t *zs = sig_find_at(c, st->kids[2]);
+                                if (zs) return zs->ret;
+                                break;
+                            }
+                        }
+                        if (src_t.k == TK_NAMED && src_t.ebits) {
+                            ty_t ev = src_t.eflt ? (ty_t){ .k = TK_FLOAT, .bits = src_t.ebits } : tc_elem_int(src_t.ebits, src_t.esign);
+                            ev.nominal = src_t.enom;
+                            return ev;
+                        }
+                        return it;
                     }
                 }
                 if (tf && tf->kind == LOW_CST_ATOM && veq(tf->tok.lex, "count")) return tk_int(64, false);

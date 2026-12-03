@@ -361,6 +361,8 @@ typedef struct {
     //   ★ 트랩 연산·무부호일 때만 싣는다(감기면 항등식이 깨진다).
     proven_i32 divof_s; proven_i64 divof_c;
     proven_i32 dmul_s;  proven_i64 dmul_c;
+    proven_i32 hdiff_l, hdiff_r; proven_i64 hdiff_c;  // (hdiff_r - hdiff_l) / hdiff_c (c >= 2)
+    proven_i32 mid_hi;                                // 이 값은 `lo + floor((hi - lo)/c) < hi` 이다 (아니면 -1)
     proven_i32 row_i, row_q, row_k;   // 이 값은 `i*q + k` 다 (트랩 곱·합) — 아니면 -1
     // ★ W-20261116-0607 (RFC-0157 §8-2 · BTS 02 · 08 §2.6) — **아는 비트**(tnum): 값의 비트 가운데 kv 는 아는 1, km 은 모르는 자리, 나머지는 아는 0.
     //   비트 연산(`and` · `or` · `xor` · `not` · `shr`)은 구간만으로는 결과를 거의 말하지 못한다 — `(a & 0xF0) | 8` 의 아래 네 비트가 1000 이라는
@@ -593,6 +595,7 @@ static void iv_kill_local(ivstate_t *st, proven_size_t sl, bool keep_lenge) {
     st->lerel2[sl]   = -1; st->leoff2[sl] = 0;
     st->vlanesloc[sl] = 0;
     st->divofloc_s[sl] = -1;
+    st->hdiffloc_l[sl] = -1; st->hdiffloc_r[sl] = -1; st->hdiffloc_c[sl] = 0;
     st->prodloc_l[sl] = -1; st->prodloc_r[sl] = -1;
     st->affloc_s[sl] = -1;
     iv_fact_kill(st, sl);           // 그 지역을 읽은 술어 기억도 죽는다
@@ -625,6 +628,9 @@ static void iv_kill_local(ivstate_t *st, proven_size_t sl, bool keep_lenge) {
         //   나눗셈 출처는 이 줄이 없었다 — 원본이 바뀐 뒤에도 `q·c ≤ s` 를 믿을 수 있었다(이번에 곱 출처를 지역에 실으며 찾았다).
         if (st->prodloc_l[k] == (proven_i32)sl || st->prodloc_r[k] == (proven_i32)sl) { st->prodloc_l[k] = -1; st->prodloc_r[k] = -1; }
         if (st->divofloc_s[k] == (proven_i32)sl) st->divofloc_s[k] = -1;
+        if (st->hdiffloc_l[k] == (proven_i32)sl || st->hdiffloc_r[k] == (proven_i32)sl) {
+            st->hdiffloc_l[k] = -1; st->hdiffloc_r[k] = -1; st->hdiffloc_c[k] = 0;
+        }
         if (st->affloc_s[k] == (proven_i32)sl) st->affloc_s[k] = -1;
     }
 }
@@ -787,6 +793,17 @@ static void iv_narrow_len(ivstate_t *st, proven_u8 op, proven_i32 lslot, iv_t rh
     if (lslot < 0 || (proven_size_t)lslot >= IR_MAXLOCALS || !op) return;
     proven_u8 e = taken ? op : iv_negate(op);
     iv_narrow_iv(&st->lenv[lslot], e, rhs);
+}
+static void iv_narrow_len_prod(ivstate_t *st, proven_u8 pred, proven_i32 lslot,
+                                proven_i32 pl, proven_i32 pr, bool taken) {
+    if (lslot < 0 || (proven_size_t)lslot >= IR_MAXLOCALS ||
+        pl < 0 || pr < 0 || (proven_size_t)pl >= IR_MAXLOCALS || (proven_size_t)pr >= IR_MAXLOCALS)
+        return;
+    proven_u8 e = taken ? pred : iv_negate(pred);
+    if (e == IRW_GE || e == IRW_EQ) {
+        st->lenge_p[lslot] = pl;
+        st->lenge_q[lslot] = pr;
+    }
 }
 // ★★ R5 — **관계형 requires 를 진입에서 심는다.** `requires le a b .` 는 상수 범위가 아니어서
 //   iv_apply_requires 가 통째로 버렸다(`ir_int_lit` 이 실패하면 `continue`). 그래서 계약을
@@ -1104,12 +1121,36 @@ static bool iv_row_major_ok(const ivstate_t *st, const ivs_t *idx, proven_i32 ss
     if (idx->row_i < 0 || idx->row_q < 0 || idx->row_k < 0) return false;
     proven_i32 p = st->lenge_p[sslot], q = st->lenge_q[sslot];
     if (p < 0 || q < 0) return false;                       // F1 없음 ⇒ 증명 안 함
-    if (idx->row_q != q) return false;                      // 곱한 것이 열 수(q)여야 한다
     if ((proven_size_t)idx->row_i >= IR_MAXLOCALS || (proven_size_t)idx->row_k >= IR_MAXLOCALS)
         return false;
-    if (st->lerel[idx->row_i] != p || !st->lestr[idx->row_i]) return false;   // F2: i < p (엄격)
-    if (st->lerel[idx->row_k] != q || !st->lestr[idx->row_k]) return false;   // F3: k < q (엄격)
-    if (st->loc[idx->row_i].lo < 0 || st->loc[idx->row_k].lo < 0) return false;  // 음수 아님
+    proven_i32 bp = -1, bq = -1;
+    if (idx->row_q == q) { bp = p; bq = q; }
+    else if (idx->row_q == p) { bp = q; bq = p; }           // p·q = q·p 가환성 (`mul w h` + `y·w + x`)
+    else return false;
+    if (st->lerel[idx->row_i] != bp || !st->lestr[idx->row_i]) return false;  // F2: i < bp (엄격)
+    if (st->lerel[idx->row_k] != bq || !st->lestr[idx->row_k]) return false;  // F3: k < bq (엄격)
+    if (st->loc[idx->row_i].lo < 0 || st->loc[idx->row_k].lo < 0) return false; // 음수 아님
+    return true;
+}
+static bool iv_row_major_2d_info(const ivstate_t *st, const ivs_t *idx, proven_i32 sslot,
+                                 proven_i64 *i_lo, proven_i64 *k_lo,
+                                 proven_i64 *p_lo, proven_i64 *q_lo) {
+    if (sslot < 0 || (proven_size_t)sslot >= IR_MAXLOCALS) return false;
+    if (idx->row_i < 0 || idx->row_q < 0 || idx->row_k < 0) return false;
+    proven_i32 p = st->lenge_p[sslot], q = st->lenge_q[sslot];
+    if (p < 0 || q < 0) return false;
+    proven_i32 bp = -1, bq = -1;
+    if (idx->row_q == q) { bp = p; bq = q; }
+    else if (idx->row_q == p) { bp = q; bq = p; }
+    else return false;
+    if ((proven_size_t)idx->row_i >= IR_MAXLOCALS || (proven_size_t)idx->row_k >= IR_MAXLOCALS) return false;
+    if (st->lerel[idx->row_i] != bp || !st->lestr[idx->row_i]) return false;
+    if (st->lerel[idx->row_k] != bq || !st->lestr[idx->row_k]) return false;
+    if (st->loc[idx->row_i].lo < 0 || st->loc[idx->row_k].lo < 0) return false;
+    *i_lo = st->loc[idx->row_i].lo;
+    *k_lo = st->loc[idx->row_k].lo;
+    *p_lo = st->loc[bp].lo > *i_lo ? st->loc[bp].lo : (*i_lo + 1);
+    *q_lo = st->loc[bq].lo > *k_lo ? st->loc[bq].lo : (*k_lo + 1);
     return true;
 }
 // ═══ SMT 백엔드 — 경계 증명을 **일반 절차**로 (REQ-0004 · 후속 M, 2026-08-05) ═══════════
@@ -1570,12 +1611,12 @@ static proven_size_t g_cert_ext_n = 0;
 
 // ★ SMT 증명서: 계(nv·nc·행들) + 계수. 실을 자리가 없으면 **증명서를 안 낸다**(그리고 그것은
 //   `# proven` 과 증명서 수의 차이로 드러난다 — 조용히 넘어가는 길이 없다).
-static bool cert_put_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w,
-                         const low_smt_sys_t *s, const proven_i64 *lam) {
+static bool cert_put_smt_rule(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule,
+                              const low_smt_sys_t *s, const proven_i64 *lam) {
     proven_size_t need = 2 + s->nc * (s->nv + 1) + s->nc;
     if (g_ncert >= IR_CERT_MAX || g_cert_ext_n + need > IR_CERT_EXT_MAX) { g_cert_drop++; return false; }
     ir_cert_t *c = &g_cert[g_ncert++];
-    c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = "R-SMT-FARKAS";
+    c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = rule;
     c->nf = 0;
     c->ext_at = (proven_u16)g_cert_ext_n;
     proven_size_t at = g_cert_ext_n;
@@ -1590,9 +1631,27 @@ static bool cert_put_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w,
     g_cert_ext_n = at;
     return true;
 }
+static bool cert_put_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w,
+                         const low_smt_sys_t *s, const proven_i64 *lam) {
+    return cert_put_smt_rule(d, pc, w, "R-SMT-FARKAS", s, lam);
+}
+bool ir_cert_emit_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule,
+                      const void *smt_sys, const proven_i64 *lam) {
+    return cert_put_smt_rule(d, pc, w, rule, (const low_smt_sys_t *)smt_sys, lam);
+}
 
 static void cert_put(const low_ir_def_t *d, proven_size_t pc, low_irw_t w,
                      const char *rule, int nf, ...) {
+    if (g_ncert >= IR_CERT_MAX) { g_cert_drop++; return; }
+    ir_cert_t *c = &g_cert[g_ncert++];
+    c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = rule;
+    c->ext_at = 0; c->ext_n = 0;
+    c->nf = (proven_u8)(nf > 6 ? 6 : nf);
+    va_list ap; va_start(ap, nf);
+    for (int k = 0; k < c->nf; k++) c->f[k] = va_arg(ap, proven_i64);
+    va_end(ap);
+}
+void ir_cert_emit(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule, int nf, ...) {
     if (g_ncert >= IR_CERT_MAX) { g_cert_drop++; return; }
     ir_cert_t *c = &g_cert[g_ncert++];
     c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = rule;
@@ -1641,6 +1700,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                          .aff_s = -1, .aff_c = 0, .raff_s = -1, .raff_c = 0,
                          .dif_l = -1, .dif_r = -1, .puns = false, .vlanes = 0,
                          .prod_l = -1, .prod_r = -1, .divof_s = -1, .dmul_s = -1,
+                         .hdiff_l = -1, .hdiff_r = -1, .hdiff_c = 0, .mid_hi = -1,
                          .row_i = -1, .row_q = -1, .row_k = -1 };
     proven_size_t i = b0;
     for (; i < bend; i++) {
@@ -1715,6 +1775,13 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     st->divofloc_c[sl] = stk[sp - 1].divof_c;
                     // ★ 자기 자신을 가리키는 출처는 싣지 않는다 — `set s (div s 6)` 뒤의 s 는 «s / 6» 이 아니다.
                     if (st->divofloc_s[sl] == (proven_i32)sl) st->divofloc_s[sl] = -1;
+                    st->hdiffloc_l[sl] = stk[sp - 1].hdiff_l;
+                    st->hdiffloc_r[sl] = stk[sp - 1].hdiff_r;
+                    st->hdiffloc_c[sl] = stk[sp - 1].hdiff_c;
+                    if (st->hdiffloc_l[sl] == (proven_i32)sl || st->hdiffloc_r[sl] == (proven_i32)sl ||
+                        st->hdiffloc_l[sl] < 0 || st->hdiffloc_r[sl] < 0 || st->hdiffloc_c[sl] < 2) {
+                        st->hdiffloc_l[sl] = -1; st->hdiffloc_r[sl] = -1; st->hdiffloc_c[sl] = 0;
+                    }
                     // ★★ 곱의 출처도 값을 따라간다 (2026-10-04) — `let row be mul i n` 뒤의 `add row k` 가 행우선 규칙에 닿는다.
                     //   전에는 곱을 이름에 담는 순간 출처가 사라져 matmul 을 식을 펴서 적어야 했다.
                     st->prodloc_l[sl] = stk[sp - 1].prod_l; st->prodloc_r[sl] = stk[sp - 1].prod_r;
@@ -1750,6 +1817,10 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                                 iv_put_lerel(st, (proven_i32)sl, src, false, 0);
                             // ★ §8-47 ① — 복사는 언제나 같음이다. 첫 칸이 이미 다른 관계로 찼으면 «sl ≤ src» 를 둘째 칸에 적는다(방금 죽어 비어 있다).
                             if (st->lerel[sl] != src) { st->lerel2[sl] = src; st->leoff2[sl] = 0; }
+                        } else if (stk[sp - 1].mid_hi >= 0 &&
+                                   (proven_size_t)stk[sp - 1].mid_hi < IR_MAXLOCALS &&
+                                   (proven_size_t)stk[sp - 1].mid_hi != sl && st->lerel[sl] < 0) {
+                            iv_put_lerel(st, sl, stk[sp - 1].mid_hi, true, 0);
                         } else if (stk[sp - 1].aff_s >= 0 && stk[sp - 1].aff_c >= 0 &&
                                    (proven_size_t)stk[sp - 1].aff_s < IR_MAXLOCALS &&
                                    (proven_size_t)stk[sp - 1].aff_s != sl) {
@@ -1785,6 +1856,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                            .aff_s = -1, .aff_c = 0, .raff_s = -1, .raff_c = 0,
                            .dif_l = -1, .dif_r = -1, .puns = false, .vlanes = 0,
                            .prod_l = -1, .prod_r = -1, .divof_s = -1, .dmul_s = -1,
+                           .hdiff_l = -1, .hdiff_r = -1, .hdiff_c = 0, .mid_hi = -1,
                            .row_i = -1, .row_q = -1, .row_k = -1 };
         ivs_t ops[3] = { zero_ivs, zero_ivs, zero_ivs };
         if ((proven_size_t)ar > sp) { sp = 0; continue; }
@@ -1839,6 +1911,8 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 res.lenof = ((proven_size_t)in->a < IR_MAXLOCALS) ? st->lenofloc[in->a] : -1;
                 if ((proven_size_t)in->a < IR_MAXLOCALS) {
                     res.divof_s = st->divofloc_s[in->a]; res.divof_c = st->divofloc_c[in->a];
+                    res.hdiff_l = st->hdiffloc_l[in->a]; res.hdiff_r = st->hdiffloc_r[in->a];
+                    res.hdiff_c = st->hdiffloc_c[in->a];
                     res.prod_l = st->prodloc_l[in->a]; res.prod_r = st->prodloc_r[in->a];
                 }
                 break;
@@ -1961,9 +2035,16 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                         if (ops[1].lenlt == ops[0].slot && ops[1].lenoff + (ops[1].lenstr ? 1 : 0) >= 1 && ops[1].v.lo >= 0)
                             cert_put(d, i, IRW_ISTORE, "R-IDX-LENLT", 2,
                                      (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi);
-                        else
-                            cert_put(d, i, IRW_ISTORE, "R-IDX-ROWMAJOR", 2,
-                                     (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi);
+                        else {
+                            proven_i64 i_lo = 0, k_lo = 0, p_lo = 0, q_lo = 0;
+                            if (iv_row_major_2d_info(st, &ops[1], ops[0].slot, &i_lo, &k_lo, &p_lo, &q_lo))
+                                cert_put(d, i, IRW_ISTORE, "R-IDX-ROWMAJOR", 6,
+                                         (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi,
+                                         i_lo, k_lo, p_lo, q_lo);
+                            else
+                                cert_put(d, i, IRW_ISTORE, "R-IDX-LENLT", 2,
+                                         (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi);
+                        }
                     } else if (mark && !ops[1].v.wide &&   // ★ W-20261116-0607 — 상수뿐 아니라 구간도(`i & 3` · `i mod 4` 가 [0, 3]): 가장 큰 값이 길이의 하한보다 작으면 된다
                                ops[1].v.lo >= 0 &&
                                (proven_size_t)ops[0].slot < IR_MAXLOCALS &&
@@ -2050,9 +2131,16 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                         if (ops[1].lenlt == ops[0].slot && ops[1].lenoff + (ops[1].lenstr ? 1 : 0) >= 1 && ops[1].v.lo >= 0)
                             cert_put(d, i, IRW_INDEX, "R-IDX-LENLT", 2,
                                      (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi);
-                        else
-                            cert_put(d, i, IRW_INDEX, "R-IDX-ROWMAJOR", 2,
-                                     (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi);
+                        else {
+                            proven_i64 i_lo = 0, k_lo = 0, p_lo = 0, q_lo = 0;
+                            if (iv_row_major_2d_info(st, &ops[1], ops[0].slot, &i_lo, &k_lo, &p_lo, &q_lo))
+                                cert_put(d, i, IRW_INDEX, "R-IDX-ROWMAJOR", 6,
+                                         (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi,
+                                         i_lo, k_lo, p_lo, q_lo);
+                            else
+                                cert_put(d, i, IRW_INDEX, "R-IDX-LENLT", 2,
+                                         (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi);
+                        }
                     } else if (mark && !ops[1].v.wide &&   // ★ W-20261116-0607 — 상수뿐 아니라 구간도(`i & 3` · `i mod 4` 가 [0, 3]): 가장 큰 값이 길이의 하한보다 작으면 된다
                                ops[1].v.lo >= 0 &&
                                (proven_size_t)ops[0].slot < IR_MAXLOCALS &&
@@ -2182,6 +2270,9 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     //     분기에서 집힌 술어는 `rslot=-1` 이고 `pred` 가 15→18 로 **뒤집혀**
                     //     있었다. 뒤집힌 것이 곧 `not` 을 가리켰다.
                     res.rslot   = ops[0].rslot;
+                    if (ops[0].lenpred >= 0 && ops[0].prod_l >= 0) {
+                        res.prod_l = ops[0].prod_l; res.prod_r = ops[0].prod_r; res.puns = ops[0].puns;
+                    }
                 }
                 res.eid   = ops[0].eid;         // ★ 같은 식이다 — 다만 뒤집혔다
                 res.deps  = ops[0].deps;
@@ -2226,6 +2317,16 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     //   여기까지 오면 좌변이 슬롯도 아핀도 아니라 술어가 버려졌다.
                     res.pred = (proven_u8)in->w; res.slot = -1; res.rhs = ops[1].v;
                     res.dif_l = ops[0].dif_l; res.dif_r = ops[0].dif_r;
+                } else if (ops[0].lenof >= 0 && ops[1].prod_l >= 0 && ops[1].prod_r >= 0) {
+                    res.pred = (proven_u8)in->w; res.lenpred = ops[0].lenof; res.rhs = ops[1].v;
+                    res.prod_l = ops[1].prod_l; res.prod_r = ops[1].prod_r;
+                    res.puns = !(in->a & IR_TY_SIGNED);
+                } else if (ops[1].lenof >= 0 && ops[0].prod_l >= 0 && ops[0].prod_r >= 0 &&
+                           (in->w == IRW_LE || in->w == IRW_EQ)) {
+                    res.pred = (in->w == IRW_LE ? IRW_GE : IRW_EQ);
+                    res.lenpred = ops[1].lenof; res.rhs = ops[0].v;
+                    res.prod_l = ops[0].prod_l; res.prod_r = ops[0].prod_r;
+                    res.puns = !(in->a & IR_TY_SIGNED);
                 } else if (ops[0].lenof >= 0) {
                     // ★ 좌변이 `len g` 다 — 그러면 이 술어는 **g 의 길이**에 관한 것이다.
                     res.pred = (proven_u8)in->w; res.lenpred = ops[0].lenof; res.rhs = ops[1].v;
@@ -2285,6 +2386,10 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                         !(in->a & (IR_POL_WRAP | IR_POL_SAT | 0x40000))) {
                         res.divof_s = ops[0].slot; res.divof_c = cdiv;
                     }
+                    if (in->w == IRW_DIV && !(in->a & (IR_POL_WRAP | IR_POL_SAT | 0x40000)) &&
+                        ops[0].dif_l >= 0 && ops[0].dif_r >= 0 && cdiv >= 2) {
+                        res.hdiff_l = ops[0].dif_r; res.hdiff_r = ops[0].dif_l; res.hdiff_c = cdiv;
+                    }
                     if (in->w == IRW_DIV) {
                         res.v.lo = ops[0].v.lo / cdiv;
                         // ★ 2026-11-12 (W-20261112-0207 · docs/known-defects/iv-div-bound-overflow.md) — `res.v.hi * cdiv` 가 64 비트를 넘으면 C 에서
@@ -2328,6 +2433,11 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                         if (tn_of(&ops[0], &kv_, &km_)) {
                             proven_i64 k_ = ops[1].v.lo;
                             tn_set(&res, kv_ >> k_, km_ >> k_, ops[0].v.hi >= 0 ? (ops[0].v.hi >> k_) : -1);
+                            if (ops[0].dif_l >= 0 && ops[0].dif_r >= 0 && k_ >= 1 && k_ <= 62 &&
+                                !(in->a & (IR_POL_WRAP | IR_POL_SAT | 0x40000))) {
+                                res.hdiff_l = ops[0].dif_r; res.hdiff_r = ops[0].dif_l;
+                                res.hdiff_c = (proven_i64)(1ULL << (unsigned)k_);
+                            }
                         }
                     }
                 }
@@ -2769,39 +2879,77 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     r.lo = 0;
                     if (r.hi > ops[1].dmul_c - 1) { r.hi = ops[1].dmul_c - 1; r.wide = 0; }
                 }
-                if (diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || (ok && iv_in(r, t))) {
+                // ★★ RFC-0162 §2.2/§8-4 (M1) — **이진 탐색 가운데**: `lo + floor((hi - lo) / c)` (`0 <= lo < hi`, `c >= 2`).
+                //   `lo + floor((hi - lo)/c) < hi` 이므로 `hi` 가 타입 범위 안이면 절대 넘치지 않으며,
+                //   `hi <= len(s)` (또는 `hi <= n <= len(s)`) 이면 `mid < len(s)` 가 성립한다.
+                bool mid_bound = false;
+                proven_i64 mb_lo_lo = 0, mb_hi_hi = 0, mb_c = 0;
+                if (in->w == IRW_ADD && !t.sign &&
+                    !(in->a & (IR_POL_WRAP | IR_POL_SAT | IR_POL_CHK))) {
+                    for (int side = 0; side < 2 && !mid_bound; side++) {
+                        const ivs_t *lop = side ? &ops[1] : &ops[0];
+                        const ivs_t *hop = side ? &ops[0] : &ops[1];
+                        proven_i32 sl_lo = lop->slot, hd_l = hop->hdiff_l, hd_r = hop->hdiff_r;
+                        proven_i64 c_ = hop->hdiff_c;
+                        if (sl_lo >= 0 && (proven_size_t)sl_lo < IR_MAXLOCALS &&
+                            hd_l == sl_lo && hd_r >= 0 && (proven_size_t)hd_r < IR_MAXLOCALS &&
+                            c_ >= 2 && st->lerel[sl_lo] == hd_r && st->lestr[sl_lo] &&
+                            st->loc[sl_lo].lo >= 0 &&
+                            ((t.bits == 64) || (!st->loc[hd_r].wide && iv_in(st->loc[hd_r], t)))) {
+                            mid_bound = true;
+                            mb_lo_lo = st->loc[sl_lo].lo;
+                            mb_hi_hi = st->loc[hd_r].hi;
+                            mb_c = c_;
+                            res.mid_hi = hd_r;
+                            if (r.lo < mb_lo_lo) r.lo = mb_lo_lo;
+                            if (!st->loc[hd_r].wide && st->loc[hd_r].hi > 0 && st->loc[hd_r].hi - 1 < r.hi) {
+                                r.hi = st->loc[hd_r].hi - 1; r.wide = 0;
+                            }
+                            proven_i32 ls = st->lenlt[hd_r];
+                            proven_i64 lm = (ls >= 0 && (proven_size_t)ls < IR_MAXLOCALS) ? iv_margin(st, (proven_size_t)hd_r, ls) : -1;
+                            if (ls < 0 || lm < 0) {
+                                proven_i32 q_ = st->lerel[hd_r];
+                                if (q_ >= 0 && (proven_size_t)q_ < IR_MAXLOCALS && st->lenlt[q_] >= 0) {
+                                    proven_i64 mq_ = iv_margin(st, (proven_size_t)q_, st->lenlt[q_]);
+                                    if (mq_ >= 0) {
+                                        ls = st->lenlt[q_];
+                                        lm = iv_lemargin(st, (proven_size_t)hd_r, q_) + mq_;
+                                    }
+                                }
+                            }
+                            if (ls >= 0 && lm >= 0) {
+                                res.lenlt = ls; res.lenstr = 1; res.lenoff = lm;
+                            }
+                        }
+                    }
+                }
+                if (diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || mid_bound || (ok && iv_in(r, t))) {
                     if (mark) {
                         in->a |= IR_POL_PROVEN; (*proven)++;
-                        // R-ARITH-RANGE: 두 피연산자 구간을 이 연산으로 합친 결과가
-                        //   **선언 타입 범위 안**이다 ⇒ 넘칠 수 없다(`radd_no_check`, Qed).
-                        //   ★ 검증기가 **산술을 다시 한다** — lo/hi 를 직접 계산해 견준다.
-                        //     `sub` 의 차분 제약으로 lo 를 끌어올린 경우는 재도출이 불가능하므로
-                        //     규칙 이름을 갈라 적는다(R-SUB-DIFF) — 그래야 검증기가 거짓말을 안 한다.
-                        // ★★★ **근거가 다르면 이름을 갈라야 한다** (2026-08-17, 검증기가 잡았다).
-                        //   무부호 뺄셈의 새 근거는 *"x − y ≤ x ≤ MAX"* 라 **상한 산술을 안 본다.**
-                        //   그런데 `R-SUB-DIFF` 의 검증기는 *상한을 다시 계산*한다 — 같은 이름에
-                        //   다른 근거를 실었더니 vm_regex 두 자리에서 **즉시 거짓이 됐다**
-                        //   (`상한 2^64−1 이 타입 상한을 넘는다`). 검증기가 옳았다.
-                        //   ⇒ 셋으로 가른다: 구간이 언더플로를 보이면 **완전 검증 가능**,
-                        //     관계 사실에 기대면 하한만 미검증, 옛 경로는 그대로.
                         bool diff_used = (in->w == IRW_SUB &&
                             ops[0].slot >= 0 && (proven_size_t)ops[0].slot < IR_MAXLOCALS &&
                             ops[1].slot >= 0 && (proven_size_t)ops[1].slot < IR_MAXLOCALS &&
                             st->lerel[ops[1].slot] == ops[0].slot);
-                        const char *rule = diff_int ? "R-SUB-NOUNDER"
-                                         : diff_rel ? "R-SUB-DIFF-REL"
-                                         : add_len  ? "R-ADD-LENLT"
-                                         : add_rel  ? "R-ADD-LEREL"
-                                         : mul_cap  ? "R-MUL-CAP"
-                                         : row_cap  ? "R-ROW-CAP"
-                                         : modid    ? "R-MOD-IDENT"
-                                         : diff_used ? "R-SUB-DIFF" : "R-ARITH-RANGE";
-                        cert_put(d, i, in->w, rule, 6,
-                                 (proven_i64)ops[0].v.lo, (proven_i64)ops[0].v.hi,
-                                 (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi,
-                                 (proven_i64)t.bits, (proven_i64)(t.sign ? 1 : 0));
+                        if (mid_bound && !(diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || (ok && iv_in(r, t)))) {
+                            cert_put(d, i, in->w, "R-MID-BOUND", 5,
+                                     mb_lo_lo, mb_hi_hi, mb_c,
+                                     (proven_i64)t.bits, (proven_i64)(t.sign ? 1 : 0));
+                        } else {
+                            const char *rule = diff_int ? "R-SUB-NOUNDER"
+                                             : diff_rel ? "R-SUB-DIFF-REL"
+                                             : add_len  ? "R-ADD-LENLT"
+                                             : add_rel  ? "R-ADD-LEREL"
+                                             : mul_cap  ? "R-MUL-CAP"
+                                             : row_cap  ? "R-ROW-CAP"
+                                             : modid    ? "R-MOD-IDENT"
+                                             : diff_used ? "R-SUB-DIFF" : "R-ARITH-RANGE";
+                            cert_put(d, i, in->w, rule, 6,
+                                     (proven_i64)ops[0].v.lo, (proven_i64)ops[0].v.hi,
+                                     (proven_i64)ops[1].v.lo, (proven_i64)ops[1].v.hi,
+                                     (proven_i64)t.bits, (proven_i64)(t.sign ? 1 : 0));
+                        }
                     }
-                    res.v = (ok && iv_in(r, t)) ? r : iv_ty(t);   // 상한을 못 담으면 모른다고 둔다
+                    res.v = (mid_bound || (ok && iv_in(r, t))) ? r : iv_ty(t);   // 상한을 못 담으면 모른다고 둔다
                 } else {
                     res.v = iv_ty(t);
                     // ★★★ **마지막 수단으로 SMT** — 특수 경우(부록 E·F)가 못 넘은 자리만 온다.
@@ -3076,6 +3224,7 @@ static void iv_counter_bounds(const low_ir_def_t *d, iv_indvar_t *iv, const ivst
         e0.lenge_p[i] = -1; e0.lenge_q[i] = -1;
         e0.slenle_t[i] = -1; e0.slenle_str[i] = 0;
         e0.divofloc_s[i] = -1; e0.divofloc_c[i] = 0;
+        e0.hdiffloc_l[i] = -1; e0.hdiffloc_r[i] = -1; e0.hdiffloc_c[i] = 0;
         e0.prodloc_l[i] = -1; e0.prodloc_r[i] = -1;
         e0.affloc_s[i] = -1; e0.affloc_c[i] = 0;
         // ★★★★★ **길이에는 상한이 있다** (2026-08-27, WO-0131 — 소유자 결정).
@@ -3192,6 +3341,17 @@ static void iv_counter_bounds(const low_ir_def_t *d, iv_indvar_t *iv, const ivst
                                                                  ent[_t].divofloc_c[_i] != (S).divofloc_c[_i])) { \
                                 ent[_t].divofloc_s[_i] = -1; changed = true;               \
                             }                                                              \
+                            if (ent[_t].hdiffloc_l[_i] != -1 && (ent[_t].hdiffloc_l[_i] != (S).hdiffloc_l[_i] || \
+                                                                 ent[_t].hdiffloc_r[_i] != (S).hdiffloc_r[_i] || \
+                                                                 ent[_t].hdiffloc_c[_i] != (S).hdiffloc_c[_i])) { \
+                                ent[_t].hdiffloc_l[_i] = -1; ent[_t].hdiffloc_r[_i] = -1;  \
+                                ent[_t].hdiffloc_c[_i] = 0; changed = true;                \
+                            }                                                              \
+                            if (ent[_t].lenge_p[_i] != -1 && (ent[_t].lenge_p[_i] != (S).lenge_p[_i] || \
+                                                              ent[_t].lenge_q[_i] != (S).lenge_q[_i])) { \
+                                ent[_t].lenge_p[_i] = -1; ent[_t].lenge_q[_i] = -1;        \
+                                changed = true;                                            \
+                            }                                                              \
                             /* ★ §8-23 — 슬라이스끼리의 길이 사실도 이제 본문에서 심는다(가드).  \
                                그러니 합류에서 **두 경로가 같을 때만** 산다. 엄격은 둘 다일 때만. */ \
                             if (ent[_t].slenle_t[_i] != (S).slenle_t[_i] && ent[_t].slenle_t[_i] != -1) { \
@@ -3301,8 +3461,13 @@ static void iv_counter_bounds(const low_ir_def_t *d, iv_indvar_t *iv, const ivst
                 iv_narrow_len(&ft, pr.pred, pr.lenpred, pr.rhs, true);
                 iv_narrow_dif(&tk, pr.pred, pr.dif_l, pr.dif_r, pr.rhs, false);  // ★ 두 지역의 차분도
                 iv_narrow_dif(&ft, pr.pred, pr.dif_l, pr.dif_r, pr.rhs, true);
-                iv_narrow_prod(&tk, pr.pred, pr.prod_l, pr.prod_r, pr.rhs, pr.rslot, pr.puns, false);  // ★ 곱의 인자도
-                iv_narrow_prod(&ft, pr.pred, pr.prod_l, pr.prod_r, pr.rhs, pr.rslot, pr.puns, true);
+                if (pr.lenpred >= 0) {
+                    iv_narrow_len_prod(&tk, pr.pred, pr.lenpred, pr.prod_l, pr.prod_r, false);
+                    iv_narrow_len_prod(&ft, pr.pred, pr.lenpred, pr.prod_l, pr.prod_r, true);
+                } else {
+                    iv_narrow_prod(&tk, pr.pred, pr.prod_l, pr.prod_r, pr.rhs, pr.rslot, pr.puns, false);  // ★ 곱의 인자도
+                    iv_narrow_prod(&ft, pr.pred, pr.prod_l, pr.prod_r, pr.rhs, pr.rslot, pr.puns, true);
+                }
                 // ★ 술어 기억: 이 경로에서 그 **식**이 참인가 거짓인가.
                 //   BRZ 는 조건이 거짓일 때 점프한다. pneg 를 풀어서 원래 식의 진리값으로 적는다.
                 iv_fact_add(&tk, pr.eid, pr.deps, false != pr.pneg, pr.ifrom, pr.ito);

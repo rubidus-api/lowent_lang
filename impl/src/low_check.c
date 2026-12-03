@@ -295,6 +295,7 @@ static unsigned decl_effect(const low_cst_t *op, bool *found) {
         if (op->kids[i]->kind != LOW_CST_ATOM || !veq(op->kids[i]->tok.lex, "effects")) continue;
         *found = true;
         for (proven_size_t j = i + 1; j < op->nkids; j++) {
+            if (op->kids[j]->kind == LOW_CST_GROUP) continue;
             if (op->kids[j]->kind != LOW_CST_ATOM) break;
             if (ck_clause_word(op->kids[j]->tok.lex)) break;      // 다음 절
             // ★★★★ RFC-0112 D7 — `via <타입>`: 그 타입이 **할당 계열 효과**를 더 적었으면 그것까지 선언이다.
@@ -790,6 +791,10 @@ static unsigned walk_effects_in(const low_cst_t *nd, const low_opinfo_t *tab, pr
         if (ck_group_members(nd) >= 2) e &= ~(unsigned)EFF_CONCURRENT;
         return e;
     }
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && nd->kids[0]->kind == LOW_CST_ATOM &&
+        nd->kids[0]->tok.kw == LOW_KW_NONE && veq(nd->kids[0]->tok.lex, "parallel") &&
+        nd->kids[1]->kind == LOW_CST_ATOM && veq(nd->kids[1]->tok.lex, "bulk"))
+        e |= EFF_CONCURRENT;
     // ★★★ **빌트인의 효과를 머리 자리에서만 세고 있었다.**
     //
     //   `if (FORM) e |= builtin_effect(kids[0])` — 즉 **문장의 머리일 때만.**
@@ -847,6 +852,10 @@ static unsigned walk_effects_in(const low_cst_t *nd, const low_opinfo_t *tab, pr
     //   ☞ 이것은 위 244 의 교훈과 **같은 병의 두 번째 얼굴**이다(효과 낱말이 사용자 op 이름과
     //     겹치는 경우). 거기서는 빌트인 휴리스틱을 껐고, 여기서는 **문법 자리**를 존중한다.
     for (proven_size_t i = 0; i < nd->nkids; i++) {
+        if (i + 1 < nd->nkids && nd->kids[i]->kind == LOW_CST_ATOM && nd->kids[i]->tok.kw == LOW_KW_NONE &&
+            veq(nd->kids[i]->tok.lex, "parallel") && nd->kids[i + 1]->kind == LOW_CST_ATOM &&
+            veq(nd->kids[i + 1]->tok.lex, "bulk"))
+            e |= EFF_CONCURRENT;
         if (i + 1 < nd->nkids && nd->kids[i]->kind == LOW_CST_ATOM &&
             nd->kids[i]->tok.kw == LOW_KW_NONE && veq(nd->kids[i]->tok.lex, "order") &&
             nd->kids[i + 1]->kind == LOW_CST_ATOM) {
@@ -1516,10 +1525,110 @@ static bool ck_reads_name(const low_cst_t *nd, proven_u8str_view_t name) {
 //   ★ nonassoc_shape_matters (Qed): 결합적이지 않으면 **모양이 결과를 바꾼다.**
 //   부동소수 덧셈은 결합적이지 않다 ⇒ 쪼개면 결과가 스케줄에 의존한다 ⇒ **거부한다.**
 static bool ck_assoc_op(proven_u8str_view_t v) {
-    // ★ 2026-12-01 (결함 노트 parallel-split-answer-differs) — `mul` 을 뺐다: 멈추는 곱은 묶는 차례에 따라 멈추기도 하고
-    //   0 이 되기도 한다((2^40 · 2^40) · 0 은 멈추고 2^40 · (2^40 · 0) 은 0). 부호 없는 `add` 는 묶음과 상관없이 같은 합에서 멈춘다.
-    return veq(v, "add") || veq(v, "min") || veq(v, "max") ||
+    // ★ 2026-12-01 (결함 노트 parallel-split-answer-differs · RFC-0163-A · RFC-0165) — `mul` 을 뺐다: 멈추는 곱은 묶는 차례에 따라 멈추기도 하고
+    //   0 이 되기도 한다((2^40 · 2^40) · 0 은 멈추고 2^40 · (2^40 · 0) 은 0). 부호 없는 `add` 와 돌아가는 `wrap_add`/`wrap_mul` 은 결합적이다.
+    return veq(v, "add") || veq(v, "wrap_add") || veq(v, "wrap_mul") ||
+           veq(v, "min") || veq(v, "max") ||
            veq(v, "bit_and") || veq(v, "bit_or") || veq(v, "bit_xor");
+}
+static bool ck_type_word_scalar(proven_u8str_view_t w);
+static void ck_collect_group_atoms(const low_cst_t *nd, proven_u8str_view_t *out,
+                                   proven_size_t *n, proven_size_t max) {
+    if (!nd || *n >= max) return;
+    if (nd->kind == LOW_CST_ATOM) {
+        if (nd->tok.kind == LOW_TOK_IDENT && nd->tok.kw == LOW_KW_NONE) out[(*n)++] = nd->tok.lex;
+        return;
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++) ck_collect_group_atoms(nd->kids[i], out, n, max);
+}
+static int ck_param_idx_of(const low_op_header_t *h, proven_u8str_view_t name) {
+    for (proven_size_t q = 0; q < h->np; q++)
+        if (proven_u8str_view_eq(h->p[q].name, name)) return (int)q;
+    return -1;
+}
+static bool ck_param_is_scalar_only(const low_cst_t *f, proven_u8str_view_t name) {
+    low_op_header_t h = low_op_header(f);
+    int q = ck_param_idx_of(&h, name);
+    if (q < 0) return false;
+    const low_param_t *p = &h.p[q];
+    if (p->is_view || p->is_mut || p->is_uptr || p->core >= f->nkids || !ck_atom(f->kids[p->core])) return false;
+    return p->core + 1 == p->te && ck_type_word_scalar(f->kids[p->core]->tok.lex) &&
+           !veq(f->kids[p->core]->tok.lex, "self");
+}
+static bool ck_output_is_scalar_or_void(const low_cst_t *f) {
+    low_op_header_t h = low_op_header(f);
+    if (h.out_s >= h.out_e) return true;
+    proven_size_t s = h.out_s;
+    if (s + 1 < h.out_e && ck_atom(f->kids[s]) && ck_atom(f->kids[s + 1]) &&
+        !veq(f->kids[s]->tok.lex, "slice") && !veq(f->kids[s]->tok.lex, "option") &&
+        !veq(f->kids[s]->tok.lex, "result") && !veq(f->kids[s]->tok.lex, "mut") &&
+        !veq(f->kids[s]->tok.lex, "owned") && !veq(f->kids[s]->tok.lex, "view") &&
+        !veq(f->kids[s]->tok.lex, "ref") && !veq(f->kids[s]->tok.lex, "mut_ref") &&
+        !veq(f->kids[s]->tok.lex, "array") && !veq(f->kids[s]->tok.lex, "vec"))
+        s++;   // named output <name> <type>
+    if (s + 1 == h.out_e && ck_atom(f->kids[s])) {
+        proven_u8str_view_t t = f->kids[s]->tok.lex;
+        return veq(t, "void") || (ck_type_word_scalar(t) && !veq(t, "self"));
+    }
+    return false;
+}
+static bool ck_has_disjoint(const low_cst_t *form, proven_u8str_view_t a, proven_u8str_view_t b) {
+    if (!form) return false;
+    for (proven_size_t i = 2; i < form->nkids; i++) {
+        if (form->kids[i]->kind == LOW_CST_BLOCK) break;
+        if (!ck_atom(form->kids[i]) || !veq(form->kids[i]->tok.lex, "disjoint")) continue;
+        if (i + 2 < form->nkids && ck_atom(form->kids[i + 1]) && ck_atom(form->kids[i + 2]) &&
+            !ck_clause_word(form->kids[i + 1]->tok.lex) && !ck_clause_word(form->kids[i + 2]->tok.lex)) {
+            proven_u8str_view_t x = form->kids[i + 1]->tok.lex, y = form->kids[i + 2]->tok.lex;
+            if ((proven_u8str_view_eq(x, a) && proven_u8str_view_eq(y, b)) ||
+                (proven_u8str_view_eq(x, b) && proven_u8str_view_eq(y, a)))
+                return true;
+        }
+    }
+    return false;
+}
+static void ck_parse_origin_mask(const low_cst_t *f, const low_op_header_t *h,
+                                 unsigned long long *mask_out, bool *has_origin) {
+    *mask_out = 0; *has_origin = false;
+    if (!f || !h) return;
+    for (proven_size_t i = 2; i < f->nkids; i++) {
+        if (f->kids[i]->kind == LOW_CST_BLOCK) break;
+        if (!ck_atom(f->kids[i]) || !veq(f->kids[i]->tok.lex, "origin")) continue;
+        *has_origin = true;
+        for (proven_size_t j = i + 1; j < f->nkids; j++) {
+            if (f->kids[j]->kind != LOW_CST_ATOM || ck_clause_word(f->kids[j]->tok.lex)) break;
+            int idx = ck_param_idx_of(h, f->kids[j]->tok.lex);
+            if (idx >= 0 && idx < 63) *mask_out |= (1ull << (unsigned)idx);
+        }
+    }
+}
+static void ck_parse_scoped_eff(const low_cst_t *f, const low_op_header_t *h,
+                                unsigned long long *alloc_mask, bool *has_unscoped_alloc,
+                                unsigned long long *state_mask, bool *has_unscoped_state) {
+    *alloc_mask = 0; *has_unscoped_alloc = false;
+    *state_mask = 0; *has_unscoped_state = false;
+    if (!f || !h) return;
+    for (proven_size_t i = h->eff_s; i < h->eff_e && i < f->nkids; i++) {
+        if (!ck_atom(f->kids[i])) continue;
+        proven_u8str_view_t a = f->kids[i]->tok.lex;
+        bool is_al = veq(a, "alloc"), is_st = veq(a, "state");
+        if (!is_al && !is_st) continue;
+        if (i + 1 < h->eff_e && f->kids[i + 1]->kind == LOW_CST_GROUP) {
+            proven_u8str_view_t ps[16]; proven_size_t np = 0;
+            ck_collect_group_atoms(f->kids[i + 1], ps, &np, 16);
+            for (proven_size_t q = 0; q < np; q++) {
+                int idx = ck_param_idx_of(h, ps[q]);
+                if (idx >= 0 && idx < 63) {
+                    if (is_al) *alloc_mask |= (1ull << (unsigned)idx);
+                    else *state_mask |= (1ull << (unsigned)idx);
+                }
+            }
+            i++;
+        } else {
+            if (is_al) *has_unscoped_alloc = true;
+            else *has_unscoped_state = true;
+        }
+    }
 }
 static void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
                             const low_opinfo_t *tab, proven_size_t nops,
@@ -1551,6 +1660,24 @@ static void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
             proven_u8str_view_t eff[16]; proven_size_t neff = 0;
             bool has_none = false, has_real = false, dup_done = false;
             for (proven_size_t j = i + 1; j < f->nkids; j++) {
+                if (f->kids[j]->kind == LOW_CST_GROUP) {
+                    if (j == i + 1 || f->kids[j - 1]->kind != LOW_CST_ATOM ||
+                        (!veq(f->kids[j - 1]->tok.lex, "alloc") && !veq(f->kids[j - 1]->tok.lex, "state"))) {
+                        emit(out, "E-CONTRACT-UNDEF",
+                             "parenthesized scope `(p)` in `effects` is only allowed after `alloc` or `state`", f->line);
+                        continue;
+                    }
+                    proven_u8str_view_t ps[16]; proven_size_t np = 0;
+                    ck_collect_group_atoms(f->kids[j], ps, &np, 16);
+                    if (np == 0)
+                        emit(out, "E-CONTRACT-UNDEF",
+                             "`alloc(...)`/`state(...)` requires at least one parameter name", f->line);
+                    for (proven_size_t q = 0; q < np; q++)
+                        if (!ck_is_param_name(f, ps[q]))
+                            emit(out, "E-CONTRACT-UNDEF",
+                                 "`alloc(...)`/`state(...)` names something that is not a parameter of this op", f->line);
+                    continue;
+                }
                 if (f->kids[j]->kind != LOW_CST_ATOM) break;
                 proven_u8str_view_t a = f->kids[j]->tok.lex;
                 if (ck_clause_word(a)) break;
@@ -1561,15 +1688,19 @@ static void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
                          "atomic/unsafe/device/page_fault/blocking/cancel/detach/panic/state) — "
                          "a typo here silently declares the op PURE", f->line);
                 if (veq(a, "none")) has_none = true; else has_real = true;
-                for (proven_size_t k = 0; k < neff && !dup_done; k++)
-                    if (proven_u8str_view_eq(eff[k], a)) {
-                        emit(out, "E-EFFECT-DUP",
-                             "an effect atom appears more than once in the `effects` clause — the row "
-                             "is a SET, not a list. A repeat says nothing the first one didn't, and "
-                             "the reader has to decide it's noise (RFC-0057 E3)", f->line);
-                        dup_done = true;
-                    }
-                if (neff < 16) eff[neff++] = a;
+                bool scoped_atom = (veq(a, "alloc") || veq(a, "state")) &&
+                                   j + 1 < f->nkids && f->kids[j + 1]->kind == LOW_CST_GROUP;
+                if (!scoped_atom) {
+                    for (proven_size_t k = 0; k < neff && !dup_done; k++)
+                        if (proven_u8str_view_eq(eff[k], a)) {
+                            emit(out, "E-EFFECT-DUP",
+                                 "an effect atom appears more than once in the `effects` clause — the row "
+                                 "is a SET, not a list. A repeat says nothing the first one didn't, and "
+                                 "the reader has to decide it's noise (RFC-0057 E3)", f->line);
+                            dup_done = true;
+                        }
+                    if (neff < 16) eff[neff++] = a;
+                }
             }
             if (has_none && has_real)
                 emit(out, "E-EFFECT-NONE-MIX",
@@ -1731,6 +1862,34 @@ static void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
                          "(`shared_read` and `write_only` ARE enforced: they are read/write "
                          "discipline, not scheduling)", f->line);
             }
+        } else if (veq(w, "disjoint")) {
+            proven_size_t n = 0; proven_u8str_view_t nm2[2] = { { 0 }, { 0 } }; bool bad = false;
+            for (proven_size_t j = i + 1; j < f->nkids; j++) {
+                if (f->kids[j]->kind == LOW_CST_BLOCK) break;
+                if (f->kids[j]->kind != LOW_CST_ATOM) { bad = true; break; }
+                if (ck_clause_word(f->kids[j]->tok.lex)) break;
+                if (f->kids[j]->tok.kind != LOW_TOK_IDENT) { bad = true; break; }
+                if (n < 2) nm2[n] = f->kids[j]->tok.lex;
+                n++;
+            }
+            if (bad || n != 2 || !ck_is_param_name(f, nm2[0]) || !ck_is_param_name(f, nm2[1]) ||
+                proven_u8str_view_eq(nm2[0], nm2[1]) ||
+                ck_param_is_scalar_only(f, nm2[0]) || ck_param_is_scalar_only(f, nm2[1]))
+                emit(out, "E-REG-DISJOINT",
+                     "a `disjoint` clause names two distinct non-scalar storage parameters (`disjoint a b .`) (RFC-0170)", f->line);
+        } else if (veq(w, "origin")) {
+            proven_size_t n = 0; bool bad = false;
+            for (proven_size_t j = i + 1; j < f->nkids; j++) {
+                if (f->kids[j]->kind == LOW_CST_BLOCK) break;
+                if (f->kids[j]->kind != LOW_CST_ATOM) { bad = true; break; }
+                if (ck_clause_word(f->kids[j]->tok.lex)) break;
+                if (f->kids[j]->tok.kind != LOW_TOK_IDENT || !ck_is_param_name(f, f->kids[j]->tok.lex) ||
+                    ck_param_is_scalar_only(f, f->kids[j]->tok.lex)) { bad = true; break; }
+                n++;
+            }
+            if (bad || n == 0 || ck_output_is_scalar_or_void(f))
+                emit(out, "E-REG-ORIGIN",
+                     "an `origin` clause requires a slice/view/aggregate output and at least one non-scalar input parameter (`origin p .`) (RFC-0170)", f->line);
         } else if (veq(w, "parallel") && i + 1 < f->nkids && f->kids[i + 1]->kind == LOW_CST_ATOM) {
             if (!ck_is_param(f, f->kids[i + 1]->tok.lex))
                 emit(out, "E-CONTRACT-UNDEF",
@@ -1942,6 +2101,7 @@ static proven_size_t ck_clause_words(const low_cst_t *head, const low_cst_t *con
     for (proven_size_t i = 1; i + 0 < head->nkids && n < max; i++)
         if (ck_atom(head->kids[i]) && veq(head->kids[i]->tok.lex, w))
             for (proven_size_t j = i + 1; j < head->nkids && n < max; j++) {
+                if (head->kids[j]->kind == LOW_CST_GROUP) continue;
                 if (!ck_atom(head->kids[j]) || low_is_clause_word(head->kids[j]->tok.lex)) break;
                 out[n++] = head->kids[j]->tok.lex;
             }
@@ -1949,6 +2109,7 @@ static proven_size_t ck_clause_words(const low_cst_t *head, const low_cst_t *con
         const low_cst_t *f = cl[c];
         if (!f->nkids || !ck_atom(f->kids[0]) || !veq(f->kids[0]->tok.lex, w)) continue;
         for (proven_size_t j = 1; j < f->nkids && n < max; j++) {
+            if (f->kids[j]->kind == LOW_CST_GROUP) continue;
             if (!ck_atom(f->kids[j])) break;
             out[n++] = f->kids[j]->tok.lex;
         }
@@ -2241,6 +2402,100 @@ static void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *
                              "safe or unsafe)", line);
                         break;
                     }
+                }
+                // ── RFC-0170: `origin` · `disjoint` · 영역 한정 `effects` 서브타이핑 ──
+                {
+                    proven_u8str_view_t tpn[LOW_HDR_MAXP]; proven_size_t ntpn = 0;
+                    const low_cst_t *hs[65]; hs[0] = req[r].head;
+                    for (proven_size_t c = 0; c < req[r].nclauses && c < 64; c++) hs[c + 1] = req[r].clauses[c];
+                    proven_size_t nhs = 1 + (req[r].nclauses < 64 ? req[r].nclauses : 64);
+                    for (proven_size_t tcf = 0; tcf < nhs; tcf++) {
+                        const low_cst_t *f_ = hs[tcf];
+                        proven_size_t st_ = (tcf == 0) ? 1 : 0;
+                        for (proven_size_t i = st_; i < f_->nkids && ntpn < LOW_HDR_MAXP; i++) {
+                            if (!ck_atom(f_->kids[i]) || !veq(f_->kids[i]->tok.lex, "input")) continue;
+                            proven_size_t j = i + 1;
+                            while (j < f_->nkids && ck_atom(f_->kids[j]) && veq(f_->kids[j]->tok.lex, "comptime")) j++;
+                            if (j < f_->nkids && ck_atom(f_->kids[j])) tpn[ntpn++] = f_->kids[j]->tok.lex;
+                        }
+                    }
+                    bool shifted = (recv_implicit && ntpn > 0 && ih.np + 1 == ntpn);
+                    // 1) origin: trait 이 제한하면 impl 은 더 넓거나 생략 불가
+                    proven_u8str_view_t to[16];
+                    proven_size_t nto = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses, "origin", to, 16);
+                    if (nto > 0) {
+                        unsigned long long tmask = 0, imask = 0; bool ihas = false;
+                        for (proven_size_t oq = 0; oq < nto; oq++)
+                            for (proven_size_t k = 0; k < ntpn; k++)
+                                if (proven_u8str_view_eq(tpn[k], to[oq])) {
+                                    proven_size_t adj = shifted ? (k ? k - 1 : 63) : k;
+                                    if (adj < 63) tmask |= (1ull << adj);
+                                }
+                        ck_parse_origin_mask(impl, &ih, &imask, &ihas);
+                        if (!ihas || (imask & ~tmask) != 0)
+                            emit(out, "E-TRAIT-SIG",
+                                 "the implementation's `origin` is absent or wider than what the trait declares (RFC-0170)", line);
+                    }
+                    // 2) disjoint: impl 이 trait 에 없는 `disjoint` 전제를 추가 요구 불가
+                    proven_u8str_view_t td[32];
+                    proven_size_t ntd = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses, "disjoint", td, 32);
+                    for (proven_size_t i = 2; i < impl->nkids; i++) {
+                        if (impl->kids[i]->kind == LOW_CST_BLOCK) break;
+                        if (!ck_atom(impl->kids[i]) || !veq(impl->kids[i]->tok.lex, "disjoint")) continue;
+                        if (i + 2 >= impl->nkids || !ck_atom(impl->kids[i + 1]) || !ck_atom(impl->kids[i + 2])) continue;
+                        int ia = ck_param_idx_of(&ih, impl->kids[i + 1]->tok.lex);
+                        int ib = ck_param_idx_of(&ih, impl->kids[i + 2]->tok.lex);
+                        if (ia < 0 || ib < 0) continue;
+                        proven_size_t ta = (proven_size_t)ia + (shifted ? 1u : 0u);
+                        proven_size_t tb = (proven_size_t)ib + (shifted ? 1u : 0u);
+                        bool t_has = false;
+                        if (ta < ntpn && tb < ntpn)
+                            for (proven_size_t dq = 0; dq + 1 < ntd; dq += 2)
+                                if ((proven_u8str_view_eq(td[dq], tpn[ta]) && proven_u8str_view_eq(td[dq + 1], tpn[tb])) ||
+                                    (proven_u8str_view_eq(td[dq], tpn[tb]) && proven_u8str_view_eq(td[dq + 1], tpn[ta])))
+                                    t_has = true;
+                        if (!t_has)
+                            emit(out, "E-TRAIT-SIG",
+                                 "the implementation requires a `disjoint` constraint that the trait does not declare (RFC-0170)", line);
+                    }
+                    // 3) scoped effects alloc(r)
+                    unsigned long long ta_m = 0, ia_m = 0, ts_m = 0, is_m = 0;
+                    bool tu_a = false, iu_a = false, tu_s = false, iu_s = false;
+                    for (proven_size_t ecf = 0; ecf < nhs; ecf++) {
+                        const low_cst_t *f_ = hs[ecf];
+                        proven_size_t st_ = (ecf == 0) ? 1 : 0;
+                        for (proven_size_t i = st_; i < f_->nkids; i++) {
+                            if (!ck_atom(f_->kids[i]) || !veq(f_->kids[i]->tok.lex, "effects")) continue;
+                            for (proven_size_t j = i + 1; j < f_->nkids; j++) {
+                                if (f_->kids[j]->kind != LOW_CST_ATOM) break;
+                                if (low_is_clause_word(f_->kids[j]->tok.lex)) break;
+                                bool is_al = veq(f_->kids[j]->tok.lex, "alloc"), is_st = veq(f_->kids[j]->tok.lex, "state");
+                                if (!is_al && !is_st) continue;
+                                if (j + 1 < f_->nkids && f_->kids[j + 1]->kind == LOW_CST_GROUP) {
+                                    proven_u8str_view_t ps[16]; proven_size_t np = 0;
+                                    ck_collect_group_atoms(f_->kids[j + 1], ps, &np, 16);
+                                    for (proven_size_t pq = 0; pq < np; pq++)
+                                        for (proven_size_t k = 0; k < ntpn; k++)
+                                            if (proven_u8str_view_eq(tpn[k], ps[pq])) {
+                                                proven_size_t adj = shifted ? (k ? k - 1 : 63) : k;
+                                                if (adj < 63) {
+                                                    if (is_al) ta_m |= (1ull << adj);
+                                                    else ts_m |= (1ull << adj);
+                                                }
+                                            }
+                                    j++;
+                                } else if (is_al) tu_a = true;
+                                else tu_s = true;
+                            }
+                        }
+                    }
+                    ck_parse_scoped_eff(impl, &ih, &ia_m, &iu_a, &is_m, &iu_s);
+                    if (!tu_a && ta_m != 0 && (iu_a || (ia_m & ~ta_m) != 0))
+                        emit(out, "E-TRAIT-EFFECT",
+                             "the implementation allocates outside the trait's scoped `alloc(...)` parameter(s) (RFC-0170)", line);
+                    if (!tu_s && ts_m != 0 && (iu_s || (is_m & ~ts_m) != 0))
+                        emit(out, "E-TRAIT-EFFECT",
+                             "the implementation mutates outside the trait's scoped `state(...)` parameter(s) (RFC-0170)", line);
                 }
             }
         }
@@ -4653,7 +4908,7 @@ static const char *ck_rank_name(int r) {
         case 0: return "`satisfies`/`lowdoc`"; case 1: return "`vector`/`priority`"; case 2: return "a `comptime` input";
         case 3: return "a capability/region input"; case 4: return "`use`"; case 5: return "a data input";
         case 6: return "`output`"; case 7: return "`effects`"; case 8: return "`link`/`variadic`"; case 9: return "`asm`";
-        case 10: return "`access`/`inplace`/`invalidates`/`parallel`/`reduce`"; case 11: return "`requires`"; case 12: return "`ensures`";
+        case 10: return "`access`/`inplace`/`invalidates`/`disjoint`/`origin`/`parallel`/`reduce`"; case 11: return "`requires`"; case 12: return "`ensures`";
         case 13: return "`errors`"; case 14: return "`tests`"; case 15: return "`schedule`"; default: return "a clause";
     }
 }
@@ -4664,7 +4919,8 @@ static void ck_clause_order_one(low_check_result_t *out, const low_cst_t *f, pro
     for (proven_size_t i = from; i < f->nkids; i++) {
         if (f->kids[i]->kind != LOW_CST_ATOM || !low_is_clause_word(f->kids[i]->tok.lex)) continue;
         proven_size_t e = i + 1;
-        while (e < f->nkids && f->kids[e]->kind == LOW_CST_ATOM && !low_is_clause_word(f->kids[e]->tok.lex)) e++;
+        while (e < f->nkids && (f->kids[e]->kind == LOW_CST_GROUP ||
+               (f->kids[e]->kind == LOW_CST_ATOM && !low_is_clause_word(f->kids[e]->tok.lex)))) e++;
         int r = veq(f->kids[i]->tok.lex, "input") ? low_input_rank(f, i, e) : low_clause_rank(f->kids[i]->tok.lex);
         if (r < 0) continue;
         if (r < maxr) {
@@ -4675,7 +4931,7 @@ static void ck_clause_order_one(low_check_result_t *out, const low_cst_t *f, pro
             low_bfmt(buf, sizeof msgs[0][0],
                      "{} comes after {}. An op header has ONE order: `satisfies`/`lowdoc` · `vector`/`priority` · `comptime` inputs · "
                      "capability/region inputs · `use` · data inputs · `output` · `effects` · `link`/`variadic` · `asm` · "
-                     "`access`/`inplace`/`invalidates`/`parallel`/`reduce` · `requires` · `ensures` · `errors` · `tests` (`--fmt` moves the non-input "
+                     "`access`/`inplace`/`invalidates`/`disjoint`/`origin`/`parallel`/`reduce` · `requires` · `ensures` · `errors` · `tests` (`--fmt` moves the non-input "
                      "clauses for you; inputs are call positions, so reorder those and their call sites yourself)",
                      proven_arg_cstr(ck_rank_name(r)), proven_arg_cstr(ck_rank_name(maxr)));
             emit_at(out, "E-CLAUSE-ORDER", buf, f->kids[i]);
@@ -6264,9 +6520,19 @@ static bool ck_r1_flow_mask(const low_opinfo_t *op, unsigned long long *all) {
 }
 static bool ck_r1_summary(const low_opinfo_t *op, ck_r1_sum_t *s) {
     memset(s, 0, sizeof *s);
-    if (!op || !op->body) return false;
+    if (!op) return false;
     low_op_header_t h = low_op_header(op->form);
     if (h.np > 64) return false;
+    {
+        unsigned long long omask = 0; bool has_orig = false;
+        ck_parse_origin_mask(op->form, &h, &omask, &has_orig);
+        if (has_orig) {
+            s->all = omask;
+            s->struct_ok = false;
+            return true;
+        }
+    }
+    if (!op->body) return false;
     s->struct_ok = true;
     bool nonmake = false, mk = false;
     ck_r1_scan(op->body, &h, s, &nonmake, &mk);
@@ -7378,8 +7644,8 @@ static const char *pf_why(const low_cst_t *f, const low_cst_t *body, proven_u8st
         bool u = ck_atom_is(accty, "u8") || ck_atom_is(accty, "u16") || ck_atom_is(accty, "u32") || ck_atom_is(accty, "u64") || ck_atom_is(accty, "usize");
         bool sg = ck_atom_is(accty, "i8") || ck_atom_is(accty, "i16") || ck_atom_is(accty, "i32") || ck_atom_is(accty, "i64");
         if (accty->kind != LOW_CST_ATOM || !pf_is(outty, accty->tok.lex)) return "the accumulator and the output must be the same type";
-        if (!u && !(sg && (veq(c.rop, "min") || veq(c.rop, "max"))))
-            return "the accumulator must be an unsigned integer up to 64 bits (a signed one only for `min` and `max`) — a signed sum can overflow in one grouping and not in another";
+        if (!u && !(sg && (veq(c.rop, "min") || veq(c.rop, "max") || veq(c.rop, "wrap_add") || veq(c.rop, "wrap_mul"))))
+            return "the accumulator must be an unsigned integer up to 64 bits (a signed one only for `min`, `max`, `wrap_add`, and `wrap_mul`) — a signed trapping sum can overflow in one grouping and not in another";
     }
     if (blk->nkids == 0 || !pf_step(&c, blk->kids[blk->nkids - 1])) return "the last statement of the loop must step the index by one, and nothing else may touch it";
     for (proven_size_t i = 0; i + 1 < blk->nkids; i++)
@@ -7435,7 +7701,8 @@ static void ck_parallel(low_check_result_t *out, const low_cst_t *f, const low_c
     //   결합성은 *모양*을, 항등원은 *시작*을 지킨다 — 둘 다 있어야 한 답이다.
     for (proven_size_t q = 0; q < nreds; q++) {
         const char *want = NULL;
-        if (veq(reds[q].op, "add") || veq(reds[q].op, "bit_or") || veq(reds[q].op, "bit_xor")) want = "0";
+        if (veq(reds[q].op, "add") || veq(reds[q].op, "wrap_add") || veq(reds[q].op, "bit_or") || veq(reds[q].op, "bit_xor")) want = "0";
+        else if (veq(reds[q].op, "wrap_mul")) want = "1";
         else if (veq(reds[q].op, "max")) want = "0";
         if (!want) continue;                 // min · bit_and 의 항등원은 폭의 최댓값 — 여기서는 안 본다
         for (proven_size_t i = 0; i < body->nkids; i++) {
@@ -7455,10 +7722,37 @@ static void ck_parallel(low_check_result_t *out, const low_cst_t *f, const low_c
                      "operator, so a split answer is not the sequential one: every piece starts "
                      "again from that value and it is counted once per piece (measured: sequential "
                      "121, native split 621). DET-1 promises a split is bit-identical — that holds "
-                     "only from the identity (`add`/`bit_or`/`bit_xor` → 0, `max` → 0 on an unsigned "
+                     "only from the identity (`add`/`wrap_add`/`bit_or`/`bit_xor` → 0, `wrap_mul` → 1, `max` → 0 on an unsigned "
                      "width). Start from the identity and add the offset once, in the op that calls "
                      "this one", st->line);
             break;
+        }
+    }
+
+    // ★ RFC-0165 D6 ⓑ — `parallel <slice> split` 몸이 `bulk <slice> do … end` 한 번이면 `while` 없이도 적법하다
+    {
+        const low_cst_t *bf = NULL;
+        if (body->nkids == 1 || (body->nkids == 2 && body->kids[1]->kind == LOW_CST_FORM && body->kids[1]->nkids == 1 &&
+                                 ck_atom(body->kids[1]->kids[0]) && body->kids[1]->kids[0]->tok.kw == LOW_KW_RETURN)) {
+            const low_cst_t *s0 = body->kids[0];
+            while (s0 && s0->kind == LOW_CST_GROUP && s0->nkids == 1) s0 = s0->kids[0];
+            if (s0 && s0->kind == LOW_CST_FORM && s0->nkids >= 2 && ck_atom(s0->kids[0]) &&
+                s0->kids[0]->tok.kw == LOW_KW_RETURN) {
+                s0 = s0->kids[1];
+                while (s0 && s0->kind == LOW_CST_GROUP && s0->nkids == 1) s0 = s0->kids[0];
+            }
+            if (s0 && s0->kind == LOW_CST_FORM && s0->nkids >= 3 && ck_atom(s0->kids[0]) &&
+                veq(s0->kids[0]->tok.lex, "bulk") && ck_atom(s0->kids[1]) &&
+                proven_u8str_view_eq(s0->kids[1]->tok.lex, s2))
+                bf = s0;
+        }
+        if (bf) {
+            warn(out, "W-PAR-OK",
+                 "this `bulk` body satisfies the Bernstein conditions and may be split "
+                 "(DET-1 proves the parallel result is bit-identical to the sequential one — "
+                 "docs/proofs/coq/LowentPar.v). An ordinary call runs it sequentially, which is a VALID "
+                 "implementation precisely because of that theorem; `parallel <op> <arguments>. .` splits the call (RFC-0163 · RFC-0165)", f->line);
+            return;
         }
     }
 
@@ -10423,6 +10717,24 @@ static void ck_excl_args_walk2(low_check_result_t *out, const low_cst_t *nd,
                     hit = true; break;
                 }
             }
+            // ★ RFC-0170 — `disjoint a b .`: 읽기 전용 쌍이라도 겹치는 저장소를 넘기면 E-REG-DISJOINT.
+            for (proven_size_t q = 1; q < nd->nkids && !hit; q++) {
+                proven_size_t ai = q - 1;
+                if (ai >= h.np) continue;
+                ck_skey_t kq = ck_skey_seq(c, (const low_cst_t *const *)nd->kids, q, q + 1, 0);
+                if (!kq.root.size) continue;
+                for (proven_size_t r = q + 1; r < nd->nkids; r++) {
+                    proven_size_t bi = r - 1;
+                    if (bi >= h.np) continue;
+                    if (!ck_has_disjoint(op->form, h.p[ai].name, h.p[bi].name)) continue;
+                    ck_skey_t kr = ck_skey_seq(c, (const low_cst_t *const *)nd->kids, r, r + 1, 0);
+                    if (!ck_sk_overlap(kq, kr)) continue;
+                    emit(out, "E-REG-DISJOINT",
+                         "this call passes overlapping storage to parameters marked `disjoint` (RFC-0170)",
+                         nd->kids[0]->tok.line);
+                    hit = true; break;
+                }
+            }
         }
     }
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_excl_args_walk2(out, nd->kids[i], tab, nt, c);
@@ -11941,10 +12253,16 @@ static void ck_collectfull_emit(low_check_result_t *out, proven_u32 line, proven
 static void ck_collectfull_walk(low_check_result_t *out, const low_cst_t *nd,
                                 const low_cst_t *f, const low_op_header_t *h) {
     if (!nd) return;
-    // `pipe xs do … end`(문장: FORM(pipe, xs, BLOCK)) 와 `return pipe xs do … end .`(값: …, ATOM pipe, FORM(xs, BLOCK)) 둘 다
+    // `pipe xs do … end` · `bulk xs do … end` · `parallel bulk xs … do … end` 의 `collect into` 용량 검사 (X-0062)
     const low_cst_t *src = NULL, *blk = NULL;
-    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && ck_atom(nd->kids[0]) && veq(nd->kids[0]->tok.lex, "pipe") &&
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && ck_atom(nd->kids[0]) &&
+        (veq(nd->kids[0]->tok.lex, "pipe") || veq(nd->kids[0]->tok.lex, "bulk")) &&
         nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK) { src = nd->kids[1]; blk = nd->kids[nd->nkids - 1]; }
+    else if (nd->kind == LOW_CST_FORM && nd->nkids >= 4 && ck_atom(nd->kids[0]) &&
+             veq(nd->kids[0]->tok.lex, "parallel") && ck_atom(nd->kids[1]) &&
+             veq(nd->kids[1]->tok.lex, "bulk") && nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK) {
+        src = nd->kids[2]; blk = nd->kids[nd->nkids - 1];
+    }
     for (proven_size_t i = 0; !blk && nd->kind == LOW_CST_FORM && i + 1 < nd->nkids; i++) {
         const low_cst_t *nx = nd->kids[i + 1];
         if (ck_atom(nd->kids[i]) && veq(nd->kids[i]->tok.lex, "pipe") && nx->kind == LOW_CST_FORM && nx->nkids >= 2 &&
@@ -11961,7 +12279,7 @@ static void ck_collectfull_walk(low_check_result_t *out, const low_cst_t *nd,
                 if (veq(sw, "take") && st->nkids >= 2 && ck_uint_literal(st->kids[1], &k)) { if (k < n) n = k; continue; }
                 if (veq(sw, "skip") && st->nkids >= 2 && ck_uint_literal(st->kids[1], &k)) { n = k < n ? n - k : 0; continue; }
                 if (veq(sw, "take") || veq(sw, "skip")) { n = 0; break; }
-                if (veq(sw, "collect") && st->nkids >= 3) {
+                if (veq(sw, "collect") && st->nkids >= 3 && ck_atom(st->kids[1]) && veq(st->kids[1]->tok.lex, "into")) {
                     proven_u64 cap = ck_known_len(f, h, st->kids[2]);
                     if (cap && n > cap) ck_collectfull_emit(out, st->kids[0]->tok.line, n, cap);
                     break;
@@ -12144,15 +12462,345 @@ static bool ck_op_is_fn(const low_opinfo_t *tab, proven_size_t nt, proven_u8str_
         if (proven_u8str_view_eq(tab[i].name, name)) return tab[i].is_calc;
     return false;
 }
+// ── ★★★ RFC-0165 (`bulk` · `parallel bulk`) 정적 검사 ──────────────────────────
+static const low_cst_t *ck_bulk_unwrap(const low_cst_t *n) {
+    while (n && n->kind == LOW_CST_GROUP && n->nkids == 1) n = n->kids[0];
+    return n;
+}
+static bool ck_bulk_slice_root(const low_cst_t *n, proven_u8str_view_t *out) {
+    n = ck_bulk_unwrap(n);
+    if (!n) return false;
+    if (n->kind == LOW_CST_ATOM && n->tok.kind == LOW_TOK_IDENT && n->tok.kw == LOW_KW_NONE) {
+        *out = n->tok.lex; return true;
+    }
+    if (n->kind == LOW_CST_FORM && n->nkids >= 2 && ck_atom(n->kids[0])) {
+        if (veq(n->kids[0]->tok.lex, "subslice")) return ck_bulk_slice_root(n->kids[1], out);
+        if (veq(n->kids[0]->tok.lex, "view_array") && n->nkids >= 3) return ck_bulk_slice_root(n->kids[2], out);
+    }
+    return false;
+}
+static bool ck_bulk_is_actor(const low_parse_result_t *pr, proven_u8str_view_t nm) {
+    if (!pr || !nm.size) return false;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *d = pr->forms[i];
+        if (d && d->kind == LOW_CST_FORM && d->nkids >= 2 && ck_atom(d->kids[0]) &&
+            d->kids[0]->tok.kw == LOW_KW_ACTOR && ck_atom(d->kids[1]) &&
+            proven_u8str_view_eq(d->kids[1]->tok.lex, nm))
+            return true;
+    }
+    return false;
+}
+static bool ck_bulk_scalar_word(proven_u8str_view_t w) {
+    return veq(w, "u8") || veq(w, "u16") || veq(w, "u32") || veq(w, "u64") || veq(w, "usize") ||
+           veq(w, "i8") || veq(w, "i16") || veq(w, "i32") || veq(w, "i64") || veq(w, "isize") ||
+           veq(w, "f32") || veq(w, "f64") || veq(w, "bool") || veq(w, "task") || veq(w, "chan");
+}
+static void ck_bulk_scan_ty_words(low_cst_t *const *k, proven_size_t lo, proven_size_t hi,
+                                  const low_parse_result_t *pr, proven_u8str_view_t *elem_ty,
+                                  bool *is_seq, bool *is_bad) {
+    for (proven_size_t q = lo; q < hi; q++) {
+        if (!ck_atom(k[q])) continue;
+        proven_u8str_view_t w = k[q]->tok.lex;
+        if (veq(w, "mut") || veq(w, "owned") || veq(w, "view")) continue;
+        if (veq(w, "slice")) {
+            *is_seq = true;
+            if (q + 1 < hi && ck_atom(k[q + 1])) *elem_ty = k[q + 1]->tok.lex;
+            return;
+        }
+        if (veq(w, "array")) {
+            *is_seq = true;
+            if (q + 2 < hi && ck_atom(k[q + 2])) *elem_ty = k[q + 2]->tok.lex;
+            return;
+        }
+        if (ck_bulk_is_actor(pr, w) || ck_bulk_scalar_word(w) || veq(w, "ref") || veq(w, "mut_ref")) {
+            *is_bad = true; return;
+        }
+        return;
+    }
+}
+static void ck_bulk_find_bind_ty(const low_cst_t *nd, proven_u8str_view_t nm, const low_parse_result_t *pr,
+                                 proven_u8str_view_t *elem_ty, bool *is_seq, bool *is_bad) {
+    if (!nd || *is_seq || *is_bad) return;
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && ck_atom(nd->kids[0]) &&
+        (nd->kids[0]->tok.kw == LOW_KW_LET || nd->kids[0]->tok.kw == LOW_KW_VAR) &&
+        ck_atom(nd->kids[1]) && proven_u8str_view_eq(nd->kids[1]->tok.lex, nm)) {
+        proven_size_t be = nd->nkids;
+        for (proven_size_t z = 2; z < nd->nkids; z++)
+            if (ck_atom(nd->kids[z]) && nd->kids[z]->tok.kw == LOW_KW_BE) { be = z; break; }
+        ck_bulk_scan_ty_words(nd->kids, 2, be, pr, elem_ty, is_seq, is_bad);
+        if (!*is_seq && !*is_bad && be + 1 < nd->nkids) {
+            const low_cst_t *rhs = ck_bulk_unwrap(nd->kids[be + 1]);
+            if (rhs && rhs->kind == LOW_CST_FORM && rhs->nkids && ck_atom(rhs->kids[0])) {
+                if (rhs->kids[0]->tok.kw == LOW_KW_SPAWN) *is_bad = true;
+                else if (veq(rhs->kids[0]->tok.lex, "lit") || veq(rhs->kids[0]->tok.lex, "subslice") ||
+                         veq(rhs->kids[0]->tok.lex, "view_array") || veq(rhs->kids[0]->tok.lex, "include_text"))
+                    *is_seq = true;
+            } else if (rhs && rhs->kind == LOW_CST_ATOM && rhs->tok.kind == LOW_TOK_STRING)
+                *is_seq = true;
+        }
+        return;
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++) ck_bulk_find_bind_ty(nd->kids[i], nm, pr, elem_ty, is_seq, is_bad);
+}
+static void ck_bulk_check_source(low_check_result_t *out, const low_cst_t *src, const low_cst_t *f,
+                                 const low_op_header_t *h, const low_parse_result_t *pr,
+                                 proven_u8str_view_t *elem_ty, proven_u32 line) {
+    const low_cst_t *u = ck_bulk_unwrap(src);
+    if (!u) return;
+    if (u->kind == LOW_CST_ATOM) {
+        if (u->tok.kind == LOW_TOK_NUMBER || u->tok.kw == LOW_KW_TRUE || u->tok.kw == LOW_KW_FALSE || u->tok.kw == LOW_KW_NONEVAL) {
+            emit(out, "E-BULK-SOURCE", "`bulk` requires a finite `slice` or `array` source — scalars and `pull` actor handles cannot be split (RFC-0165)", line);
+            return;
+        }
+        if (u->tok.kind == LOW_TOK_IDENT && u->tok.kw == LOW_KW_NONE) {
+            bool is_seq = false, is_bad = false;
+            for (proven_size_t q = 0; q < h->np; q++) {
+                if (proven_u8str_view_eq(h->p[q].name, u->tok.lex)) {
+                    ck_bulk_scan_ty_words(f->kids, h->p[q].core, h->p[q].te, pr, elem_ty, &is_seq, &is_bad);
+                    break;
+                }
+            }
+            if (!is_seq && !is_bad && h->body) ck_bulk_find_bind_ty(h->body, u->tok.lex, pr, elem_ty, &is_seq, &is_bad);
+            if (is_bad)
+                emit(out, "E-BULK-SOURCE", "`bulk` requires a finite `slice` or `array` source — scalars and `pull` actor handles cannot be split (RFC-0165)", line);
+        }
+    }
+}
+static bool ck_bulk_target_writable(const low_cst_t *tgt, const low_op_header_t *h,
+                                    const ck_bind_t *binds, proven_size_t nb, const low_cst_t *body) {
+    const low_cst_t *u = ck_bulk_unwrap(tgt);
+    if (u && u->kind == LOW_CST_ATOM && u->tok.kind == LOW_TOK_STRING) return false;
+    if (u && ck_lit_len(ck_let_value(body, u->tok.lex))) return false;
+    proven_u8str_view_t root = { 0 };
+    if (!ck_bulk_slice_root(tgt, &root)) return true;
+    for (proven_size_t q = 0; q < h->np; q++) {
+        if (proven_u8str_view_eq(h->p[q].name, root)) return h->p[q].is_mut;
+    }
+    if (ck_name_bytes_ro(binds, nb, root)) return false;
+    return true;
+}
+static const low_opinfo_t *ck_bulk_find_op(const low_opinfo_t *tab, proven_size_t nt, proven_u8str_view_t nm) {
+    for (proven_size_t i = 0; i < nt; i++) if (proven_u8str_view_eq(tab[i].name, nm)) return &tab[i];
+    return NULL;
+}
+static proven_u8str_view_t ck_bulk_op_ret(const low_opinfo_t *oi) {
+    if (!oi || !oi->form) return (proven_u8str_view_t){ 0 };
+    low_op_header_t gh = low_op_header(oi->form);
+    if (gh.out_s && gh.out_s < oi->form->nkids && ck_atom(oi->form->kids[gh.out_s]))
+        return oi->form->kids[gh.out_s]->tok.lex;
+    return (proven_u8str_view_t){ 0 };
+}
+static void ck_bulk_walk(low_check_result_t *out, const low_cst_t *nd,
+                         const low_cst_t *f, const low_op_header_t *h,
+                         const ck_bind_t *binds, proven_size_t nb,
+                         const low_opinfo_t *tab, proven_size_t nt,
+                         const low_parse_result_t *pr) {
+    if (!nd) return;
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && ck_atom(nd->kids[0]) &&
+        veq(nd->kids[0]->tok.lex, "pipe") && nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK) {
+        const low_cst_t *blk = nd->kids[nd->nkids - 1];
+        for (proven_size_t s = 0; s < blk->nkids; s++) {
+            const low_cst_t *st = blk->kids[s];
+            if (!st || st->kind != LOW_CST_FORM || !st->nkids || !ck_atom(st->kids[0])) continue;
+            proven_u8str_view_t sw = st->kids[0]->tok.lex;
+            if (veq(sw, "compact") || veq(sw, "reduce") ||
+                (veq(sw, "collect") && st->nkids >= 2 && ck_atom(st->kids[1]) && veq(st->kids[1]->tok.lex, "inplace")))
+                emit(out, "E-PIPE-STAGE",
+                     "`compact`, `reduce`, and `collect inplace` belong to `bulk` / `parallel bulk`, not sequential `pipe` (RFC-0165)",
+                     st->kids[0]->tok.line);
+        }
+        return;
+    }
+    bool is_bulk = nd->kind == LOW_CST_FORM && nd->nkids >= 3 && ck_atom(nd->kids[0]) &&
+                   veq(nd->kids[0]->tok.lex, "bulk") && nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK;
+    bool is_pbulk = nd->kind == LOW_CST_FORM && nd->nkids >= 4 && ck_atom(nd->kids[0]) &&
+                    veq(nd->kids[0]->tok.lex, "parallel") && ck_atom(nd->kids[1]) &&
+                    veq(nd->kids[1]->tok.lex, "bulk") && nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK;
+    if (is_bulk || is_pbulk) {
+        proven_u32 bline = nd->kids[0]->tok.line ? nd->kids[0]->tok.line : nd->line;
+        const low_cst_t *src = is_pbulk ? nd->kids[2] : nd->kids[1];
+        const low_cst_t *blk = nd->kids[nd->nkids - 1];
+        proven_size_t min_start = is_pbulk ? 3 : 2;
+        bool seen_min = false;
+        for (proven_size_t q = min_start; q + 1 < nd->nkids; q++) {
+            if (ck_atom(nd->kids[q]) && veq(nd->kids[q]->tok.lex, "min")) {
+                seen_min = true;
+                if (!is_pbulk)
+                    emit(out, "E-BULK-MIN", "sequential `bulk` takes no `min` threshold — write `parallel bulk <src> min <n> do … end` or delete `min`", nd->kids[q]->tok.line);
+                else {
+                    proven_u64 mv = 0;
+                    if (!ck_uint_literal(nd->kids[q + 1], &mv) || mv == 0)
+                        emit(out, "E-BULK-MIN", "`parallel bulk … min <count>` requires a compile-time integer constant >= 1", nd->kids[q]->tok.line);
+                }
+            }
+        }
+        (void)seen_min;
+        proven_u8str_view_t elem_ty = { 0 };
+        ck_bulk_check_source(out, src, f, h, pr, &elem_ty, bline);
+        proven_u8str_view_t src_elem_ty = elem_ty;
+        proven_u8str_view_t src_root = { 0 }, zip_root = { 0 };
+        (void)ck_bulk_slice_root(src, &src_root);
+        bool seen_term = false, seen_filter = false, has_zip = false;
+        for (proven_size_t s = 0; s < blk->nkids; s++) {
+            const low_cst_t *st = blk->kids[s];
+            proven_u8str_view_t sw = { 0 };
+            proven_u32 sln = st ? st->line : bline;
+            if (st && st->kind == LOW_CST_ATOM) sw = st->tok.lex;
+            else if (st && st->kind == LOW_CST_FORM && st->nkids && ck_atom(st->kids[0])) { sw = st->kids[0]->tok.lex; sln = st->kids[0]->tok.line; }
+            else { emit(out, "E-BULK-STAGE", "unknown stage inside `bulk`", sln); continue; }
+            if (seen_term) {
+                emit(out, "E-PIPE-NO-TERMINAL", "a `bulk` stage may not come AFTER the terminal (RFC-0165)", sln);
+                break;
+            }
+            if (veq(sw, "skip") || veq(sw, "take")) {
+                if (seen_filter) emit(out, "E-BULK-ORDER", "`skip` and `take` cannot come after `filter` in `bulk` — move them before `filter`, or use sequential `pipe`", sln);
+            } else if (veq(sw, "enumerate")) {
+                if (seen_filter) emit(out, "E-BULK-ORDER", "`enumerate` cannot come after `filter` in `bulk` — move it before `filter`, or use sequential `pipe`", sln);
+                if (st->kind == LOW_CST_FORM && st->nkids >= 2 && ck_atom(st->kids[1])) {
+                    const low_opinfo_t *oi = ck_bulk_find_op(tab, nt, st->kids[1]->tok.lex);
+                    if (oi && (!oi->is_calc || (oi->declared & EFF_UNSAFE)))
+                        emit(out, "E-BULK-IMPURE", "`bulk` stage ops must be pure `fn` (`effects none`) — not `proc` or `unsafe`", sln);
+                    proven_u8str_view_t rt = ck_bulk_op_ret(oi);
+                    if (rt.size) elem_ty = rt;
+                }
+            } else if (veq(sw, "zip")) {
+                has_zip = true;
+                proven_u8str_view_t zty = { 0 };
+                if (st->kind == LOW_CST_FORM && st->nkids >= 2) {
+                    ck_bulk_check_source(out, st->kids[1], f, h, pr, &zty, sln);
+                    (void)ck_bulk_slice_root(st->kids[1], &zip_root);
+                }
+                if (st->kind == LOW_CST_FORM && st->nkids >= 3 && ck_atom(st->kids[2])) {
+                    const low_opinfo_t *oi = ck_bulk_find_op(tab, nt, st->kids[2]->tok.lex);
+                    if (oi && (!oi->is_calc || (oi->declared & EFF_UNSAFE)))
+                        emit(out, "E-BULK-IMPURE", "`bulk` stage ops must be pure `fn` (`effects none`) — not `proc` or `unsafe`", sln);
+                    proven_u8str_view_t rt = ck_bulk_op_ret(oi);
+                    if (rt.size) elem_ty = rt;
+                }
+            } else if (veq(sw, "map")) {
+                if (st->kind == LOW_CST_FORM && st->nkids >= 2 && ck_atom(st->kids[1])) {
+                    const low_opinfo_t *oi = ck_bulk_find_op(tab, nt, st->kids[1]->tok.lex);
+                    if (oi && (!oi->is_calc || (oi->declared & EFF_UNSAFE)))
+                        emit(out, "E-BULK-IMPURE", "`bulk` stage ops must be pure `fn` (`effects none`) — not `proc` or `unsafe`", sln);
+                    proven_u8str_view_t rt = ck_bulk_op_ret(oi);
+                    if (rt.size) elem_ty = rt;
+                }
+            } else if (veq(sw, "filter")) {
+                seen_filter = true;
+                if (st->kind == LOW_CST_FORM && st->nkids >= 2 && ck_atom(st->kids[1])) {
+                    const low_opinfo_t *oi = ck_bulk_find_op(tab, nt, st->kids[1]->tok.lex);
+                    if (oi && (!oi->is_calc || (oi->declared & EFF_UNSAFE)))
+                        emit(out, "E-BULK-IMPURE", "`bulk` filter op must be a pure `fn` (`effects none`)", sln);
+                }
+            } else if (veq(sw, "collect")) {
+                seen_term = true;
+                bool is_inpl = st->kind == LOW_CST_FORM && st->nkids >= 2 && ck_atom(st->kids[1]) && veq(st->kids[1]->tok.lex, "inplace");
+                if (seen_filter)
+                    emit(out, "E-BULK-COLLECT-FILTER",
+                         "`collect` cannot follow `filter` in `bulk` — use `compact into <dst> .` for 2-pass filtered collection, or `pipe`", sln);
+                if (is_inpl) {
+                    if (src_elem_ty.size && elem_ty.size && !proven_u8str_view_eq(src_elem_ty, elem_ty))
+                        emit(out, "E-TYPE-COLLECT",
+                             "`collect inplace .` requires the final stage output element type to match the source element type identically (RFC-0165)", sln);
+                    if (!ck_bulk_target_writable(src, h, binds, nb, h->body))
+                        emit(out, "E-TYPE-MUT", "`collect inplace .` requires a mutable source (`mut slice` or `var` array)", sln);
+                    if (has_zip && src_root.size && zip_root.size && proven_u8str_view_eq(src_root, zip_root))
+                        emit(out, "E-EXCL", "in-place `collect inplace .` writes the source while `zip` reads the same buffer — separate the slices", sln);
+                } else if (st->kind == LOW_CST_FORM && st->nkids >= 3) {
+                    const low_cst_t *dst = st->kids[2];
+                    if (!ck_bulk_target_writable(dst, h, binds, nb, h->body))
+                        emit(out, "E-TYPE-MUT", "`collect into <dst>` requires a writable target (`mut slice` or `var` array)", sln);
+                    proven_u8str_view_t dst_root = { 0 };
+                    if (ck_bulk_slice_root(dst, &dst_root)) {
+                        if ((src_root.size && proven_u8str_view_eq(dst_root, src_root)) ||
+                            (zip_root.size && proven_u8str_view_eq(dst_root, zip_root)))
+                            emit(out, "E-EXCL",
+                                 seen_filter
+                                 ? "`collect into` destination overlaps the source — give a separate buffer (§8.12)"
+                                 : "`collect into` destination overlaps the source — write `collect inplace .` for 1:1 in-place update (§8.12 · §6.13)", sln);
+                    }
+                }
+            } else if (veq(sw, "compact")) {
+                seen_term = true;
+                if (st->kind == LOW_CST_FORM && st->nkids >= 3 && ck_atom(st->kids[1]) && veq(st->kids[1]->tok.lex, "into")) {
+                    const low_cst_t *dst = st->kids[2];
+                    if (!ck_bulk_target_writable(dst, h, binds, nb, h->body))
+                        emit(out, "E-TYPE-MUT", "`compact into <dst>` requires a writable target (`mut slice` or `var` array)", sln);
+                    proven_u8str_view_t dst_root = { 0 };
+                    if (ck_bulk_slice_root(dst, &dst_root)) {
+                        if ((src_root.size && proven_u8str_view_eq(dst_root, src_root)) ||
+                            (zip_root.size && proven_u8str_view_eq(dst_root, zip_root)))
+                            emit(out, "E-EXCL", "`compact into` destination cannot overlap the source or `zip` input (§8.12)", sln);
+                    }
+                } else {
+                    emit(out, "E-BULK-STAGE", "`compact` requires `into <dst>`: `compact into out. .`", sln);
+                }
+            } else if (veq(sw, "count")) {
+                seen_term = true;
+            } else if (veq(sw, "any") || veq(sw, "all")) {
+                seen_term = true;
+                if (st->kind == LOW_CST_FORM && st->nkids >= 2 && ck_atom(st->kids[1])) {
+                    const low_opinfo_t *oi = ck_bulk_find_op(tab, nt, st->kids[1]->tok.lex);
+                    if (oi && (!oi->is_calc || (oi->declared & EFF_UNSAFE)))
+                        emit(out, "E-BULK-IMPURE", "`bulk` predicate op must be a pure `fn` (`effects none`)", sln);
+                }
+            } else if (veq(sw, "reduce")) {
+                seen_term = true;
+                if (st->kind != LOW_CST_FORM || st->nkids < 3 || !ck_atom(st->kids[2])) {
+                    emit(out, "E-BULK-STAGE", "`reduce` takes an identity value and an associative operator: `reduce 0 add .`", sln);
+                } else {
+                    const low_cst_t *init = ck_bulk_unwrap(st->kids[1]);
+                    proven_u8str_view_t rop = st->kids[2]->tok.lex;
+                    bool assoc = ck_assoc_op(rop) || veq(rop, "wrap_add") || veq(rop, "wrap_mul");
+                    bool init_flt = false;
+                    if (init && init->kind == LOW_CST_ATOM && init->tok.kind == LOW_TOK_NUMBER) {
+                        for (proven_size_t z = 0; z < init->tok.lex.size; z++)
+                            if (init->tok.lex.ptr[z] == (proven_u8)'.') init_flt = true;
+                    }
+                    bool elem_signed = elem_ty.size >= 2 && elem_ty.ptr[0] == (proven_u8)'i' &&
+                                       elem_ty.ptr[1] >= (proven_u8)'0' && elem_ty.ptr[1] <= (proven_u8)'9';
+                    if (veq(elem_ty, "f32") || veq(elem_ty, "f64") || init_flt)
+                        emit(out, "E-PAR-FLOAT",
+                             "a FLOAT `reduce` cannot be used in `bulk`: float addition/multiplication is not associative (★ nonassoc_shape_matters). Use sequential `pipe` with `fold` or `sum`", sln);
+                    else if (!assoc)
+                        emit(out, "E-PAR-ASSOC",
+                             "this `reduce` operator is not associative (`add`, `wrap_add`, `wrap_mul`, `min`, `max`, `bit_and`, `bit_or`, `bit_xor` are allowed; RFC-0165)", sln);
+                    else if (veq(rop, "add") && elem_signed)
+                        emit(out, "E-PAR-ASSOC",
+                             "signed trapping `add` in `bulk reduce` can trap in one grouping and not in another — use unsigned `add` or wrapping `wrap_add` (RFC-0165)", sln);
+                    if (is_pbulk && init && init->kind == LOW_CST_ATOM && init->tok.kind == LOW_TOK_NUMBER) {
+                        proven_u64 iv = 0;
+                        bool is_num = ck_uint_literal(init, &iv);
+                        if ((veq(rop, "add") || veq(rop, "wrap_add") || veq(rop, "bit_or") || veq(rop, "bit_xor")) && (!is_num || iv != 0))
+                            emit(out, "E-PAR-IDENTITY", "`parallel bulk` `reduce` must start from the identity (`0` for `add`/`wrap_add`/`bit_or`/`bit_xor`)", sln);
+                        else if (veq(rop, "wrap_mul") && (!is_num || iv != 1))
+                            emit(out, "E-PAR-IDENTITY", "`parallel bulk` `reduce … wrap_mul` must start from the identity `1`", sln);
+                        else if (veq(rop, "max") && elem_ty.size && elem_ty.ptr[0] == (proven_u8)'u' && (!is_num || iv != 0))
+                            emit(out, "E-PAR-IDENTITY", "unsigned `parallel bulk` `reduce … max` must start from the identity `0`", sln);
+                    }
+                }
+            } else {
+                emit(out, "E-BULK-STAGE", "stage not supported in `bulk` — `fold`, `scan`, and `sort` belong to sequential `pipe` (RFC-0165)", sln);
+            }
+        }
+        if (!seen_term)
+            emit(out, "E-PIPE-NO-TERMINAL", "`bulk` must end with a terminal (`collect`, `compact`, `count`, `reduce`, `any`, or `all`)", bline);
+        return;
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++)
+        ck_bulk_walk(out, nd->kids[i], f, h, binds, nb, tab, nt, pr);
+}
+
 // 문장 블록만 본다 — 값 리터럴(`lit T do <칸> <값> . end`)의 칸 줄은 문장이 아니다(칸 이름이 `len` 이어도).
 static void ck_value_discard_walk(low_check_result_t *out, const low_cst_t *nd, const low_opinfo_t *tab, proven_size_t nt) {
     if (!nd) return;
     if (nd->kind == LOW_CST_FORM && nd->nkids && ck_atom(nd->kids[0])) {
         low_kw_t hk = nd->kids[0]->tok.kw;
         if (hk == LOW_KW_LIT || hk == LOW_KW_STRUCT || hk == LOW_KW_ENUM || hk == LOW_KW_TRAIT) return;
-        // ★ RFC-0150 Q3 — `pipe … do … end` 의 줄은 문장이 아니라 스테이지다. `map` · `filter` · `fold` 가 저자의 이름이 될 수 있게
-        //   되자, 같은 이름의 `fn` 이 있으면 스테이지 `map dbl .` 를 «값을 버리는 부름» 으로 읽었다.
-        if (hk == LOW_KW_NONE && veq(nd->kids[0]->tok.lex, "pipe")) return;
+        // ★ RFC-0150 Q3 — `pipe … do … end` · `bulk … do … end` · `parallel bulk … do … end` 의 줄은 문장이 아니라 스테이지다.
+        if (hk == LOW_KW_NONE && (veq(nd->kids[0]->tok.lex, "pipe") || veq(nd->kids[0]->tok.lex, "bulk") ||
+                                  (veq(nd->kids[0]->tok.lex, "parallel") && nd->nkids >= 2 && ck_atom(nd->kids[1]) &&
+                                   veq(nd->kids[1]->tok.lex, "bulk")))) return;
     }
     if (nd->kind == LOW_CST_BLOCK) {
         for (proven_size_t i = 0; i < nd->nkids; i++) {
@@ -12171,7 +12819,8 @@ static void ck_value_discard_walk(low_check_result_t *out, const low_cst_t *nd, 
     bool after_lit = false;
     for (proven_size_t i = 0; i < nd->nkids; i++) {
         const low_cst_t *k = nd->kids[i];
-        if (ck_atom(k) && (k->tok.kw == LOW_KW_LIT || (k->tok.kw == LOW_KW_NONE && veq(k->tok.lex, "pipe")))) after_lit = true;
+        if (ck_atom(k) && (k->tok.kw == LOW_KW_LIT || (k->tok.kw == LOW_KW_NONE &&
+                                                        (veq(k->tok.lex, "pipe") || veq(k->tok.lex, "bulk"))))) after_lit = true;
         if (after_lit && k && (k->kind == LOW_CST_BLOCK || k->kind == LOW_CST_FORM)) {   // `T do … end` 은 머리 붙은 블록 FORM 이다
             after_lit = false; continue;
         }
@@ -12192,7 +12841,7 @@ static void o4_atoms(const low_cst_t *nd, const low_cst_t **buf, proven_size_t *
 }
 static bool o4_mutating_word(proven_u8str_view_t w) {
     static const char *M[] = { "bitset_insert", "bitset_remove", "push", "pop", "swap", "store", "store_masked",
-                               "copy", "write_volatile", "call_builtin", "collect", "send", "spawn" };
+                               "copy", "write_volatile", "call_builtin", "collect", "compact", "send", "spawn" };
     for (proven_size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (veq(w, M[i])) return true;
     return w.size > 7 && memcmp(w.ptr, "atomic_", 7) == 0;
 }
@@ -12202,6 +12851,19 @@ static bool o4_is_proc(const low_opinfo_t *tab, proven_size_t nt, proven_u8str_v
 }
 // 이 문장(블록 안쪽 제외)에서 이름 x 가 쓰일 수도 있는가
 static bool o4_stmt_writes(const low_cst_t *st, proven_u8str_view_t x, const low_opinfo_t *tab, proven_size_t nt) {
+    if (st && st->kind == LOW_CST_FORM && st->nkids >= 3 && ck_atom(st->kids[0]) &&
+        (veq(st->kids[0]->tok.lex, "bulk") ||
+         (veq(st->kids[0]->tok.lex, "parallel") && st->nkids >= 4 && ck_atom(st->kids[1]) && veq(st->kids[1]->tok.lex, "bulk"))) &&
+        st->kids[st->nkids - 1]->kind == LOW_CST_BLOCK) {
+        const low_cst_t *blk = st->kids[st->nkids - 1];
+        const low_cst_t *tf = blk->nkids ? blk->kids[blk->nkids - 1] : NULL;
+        proven_u8str_view_t sroot = { 0 };
+        if (tf && tf->kind == LOW_CST_FORM && tf->nkids >= 2 && ck_atom(tf->kids[0]) &&
+            veq(tf->kids[0]->tok.lex, "collect") && ck_atom(tf->kids[1]) && veq(tf->kids[1]->tok.lex, "inplace") &&
+            ck_bulk_slice_root(veq(st->kids[0]->tok.lex, "parallel") ? st->kids[2] : st->kids[1], &sroot) &&
+            proven_u8str_view_eq(sroot, x))
+            return true;
+    }
     const low_cst_t *a[512]; proven_size_t n = 0;
     o4_atoms(st, a, &n, 512);
     if (n >= 512) return true;                       // 다 못 봤으면 «바뀐다» 쪽으로
@@ -12860,6 +13522,236 @@ static void ck_retlaunder_walk(low_check_result_t *out, const low_cst_t *nd,
              "the output type",
              nd->kids[0]->tok.line);
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_retlaunder_walk(out, nd->kids[i], binds, nb, pr);
+}
+
+enum { CK_RG_ENV_MAX = 128 };
+#define CK_ORIG_LOCAL (1ull << 63)
+typedef struct {
+    proven_u8str_view_t names[CK_RG_ENV_MAX];
+    unsigned long long  masks[CK_RG_ENV_MAX];
+    proven_size_t       n;
+} ck_regeff_env_t;
+
+static unsigned long long ck_regeff_lookup(const ck_regeff_env_t *e, proven_u8str_view_t nm) {
+    for (proven_size_t i = e->n; i > 0; i--)
+        if (proven_u8str_view_eq(e->names[i - 1], nm)) return e->masks[i - 1];
+    return 0;
+}
+static void ck_regeff_bind(ck_regeff_env_t *e, proven_u8str_view_t nm, unsigned long long m, bool merge) {
+    for (proven_size_t i = e->n; i > 0; i--)
+        if (proven_u8str_view_eq(e->names[i - 1], nm)) {
+            e->masks[i - 1] = merge ? (e->masks[i - 1] | m) : m;
+            return;
+        }
+    if (e->n < CK_RG_ENV_MAX) { e->names[e->n] = nm; e->masks[e->n] = m; e->n++; }
+}
+static const low_cst_t *ck_unwrap_g1(const low_cst_t *nd) {
+    while (nd && nd->kind == LOW_CST_GROUP && nd->nkids == 1) nd = nd->kids[0];
+    return nd;
+}
+static unsigned long long ck_regeff_expr_mask(const low_cst_t *nd, const ck_regeff_env_t *e,
+                                              const low_opinfo_t *tab, proven_size_t nt);
+static unsigned long long ck_regeff_expr_slice(const low_cst_t *const *kids, proven_size_t from,
+                                               proven_size_t to, const ck_regeff_env_t *e,
+                                               const low_opinfo_t *tab, proven_size_t nt) {
+    if (from < to && ck_atom(kids[from]) && kids[from]->tok.kw == LOW_KW_NONE) {
+        const low_opinfo_t *op = ck_find_callee_at(tab, nt, kids[from]);
+        if (op && op->form) {
+            low_op_header_t ch = low_op_header(op->form);
+            unsigned long long omask = 0; bool has_o = false;
+            ck_parse_origin_mask(op->form, &ch, &omask, &has_o);
+            if (has_o) {
+                unsigned long long m = 0;
+                for (proven_size_t i = from + 1; i < to; i++) {
+                    proven_size_t ai = i - (from + 1);
+                    if (ai < 63 && ((omask >> ai) & 1u))
+                        m |= ck_regeff_expr_mask(kids[i], e, tab, nt);
+                }
+                return m;
+            }
+        }
+    }
+    unsigned long long m = 0;
+    for (proven_size_t i = from; i < to; i++)
+        m |= ck_regeff_expr_mask(kids[i], e, tab, nt);
+    return m;
+}
+static unsigned long long ck_regeff_expr_mask(const low_cst_t *nd, const ck_regeff_env_t *e,
+                                              const low_opinfo_t *tab, proven_size_t nt) {
+    nd = ck_unwrap_g1(nd);
+    if (!nd) return 0;
+    if (nd->kind == LOW_CST_ATOM) {
+        if (nd->tok.kind == LOW_TOK_IDENT && nd->tok.kw == LOW_KW_NONE)
+            return ck_regeff_lookup(e, nd->tok.lex);
+        return 0;
+    }
+    if (nd->kind != LOW_CST_FORM || nd->nkids == 0) {
+        unsigned long long m = 0;
+        for (proven_size_t i = 0; i < nd->nkids; i++) m |= ck_regeff_expr_mask(nd->kids[i], e, tab, nt);
+        return m;
+    }
+    const low_cst_t *hd = nd->kids[0];
+    if (ck_atom(hd)) {
+        if (hd->tok.kw == LOW_KW_NONE &&
+            (veq(hd->tok.lex, "none") || veq(hd->tok.lex, "err") || veq(hd->tok.lex, "len")))
+            return 0;
+        if (hd->tok.kw == LOW_KW_LIT || veq(hd->tok.lex, "alloc_bytes") || veq(hd->tok.lex, "stack_new"))
+            return CK_ORIG_LOCAL;
+        if (hd->tok.kw == LOW_KW_NONE && (veq(hd->tok.lex, "subslice") || veq(hd->tok.lex, "slice") ||
+            veq(hd->tok.lex, "view_array") || veq(hd->tok.lex, "some") || veq(hd->tok.lex, "ok"))) {
+            unsigned long long m = 0;
+            for (proven_size_t i = 1; i < nd->nkids; i++) m |= ck_regeff_expr_mask(nd->kids[i], e, tab, nt);
+            return m;
+        }
+        if (hd->tok.kw == LOW_KW_NONE) {
+            const low_opinfo_t *op = ck_find_callee_at(tab, nt, hd);
+            if (op && op->form) {
+                low_op_header_t ch = low_op_header(op->form);
+                unsigned long long omask = 0; bool has_o = false;
+                ck_parse_origin_mask(op->form, &ch, &omask, &has_o);
+                unsigned long long m = 0;
+                for (proven_size_t i = 1; i < nd->nkids; i++) {
+                    if (has_o && (i - 1 >= 63 || !((omask >> (i - 1)) & 1u))) continue;
+                    m |= ck_regeff_expr_mask(nd->kids[i], e, tab, nt);
+                }
+                return m;
+            }
+        }
+    }
+    return ck_regeff_expr_slice((const low_cst_t *const *)nd->kids, ck_atom(hd) ? 1u : 0u, nd->nkids, e, tab, nt);
+}
+static void ck_regeff_walk_stmt(low_check_result_t *out, const low_cst_t *nd,
+                                const low_opinfo_t *tab, proven_size_t nt,
+                                const low_op_header_t *h, const low_cst_t *f,
+                                unsigned long long sc_alloc, unsigned long long *used_alloc,
+                                unsigned long long sc_state, unsigned long long *used_state,
+                                bool has_orig, unsigned long long decl_orig, unsigned long long *used_orig,
+                                ck_regeff_env_t *env) {
+    if (!nd || nd->kind == LOW_CST_ATOM) return;
+    if (nd->kind == LOW_CST_FORM && nd->nkids > 0 && ck_atom(nd->kids[0])) {
+        const low_cst_t *hd = nd->kids[0];
+        low_kw_t kw = hd->tok.kw;
+        if (sc_alloc != 0) {
+            for (proven_size_t pos = 0; pos < nd->nkids; pos++) {
+                const low_cst_t *chd = nd->kids[pos];
+                if (!ck_atom(chd) || chd->tok.kw != LOW_KW_NONE) continue;
+                bool is_prim_al = (veq(chd->tok.lex, "alloc_bytes") || veq(chd->tok.lex, "stack_new"));
+                const low_opinfo_t *op = is_prim_al ? NULL : ck_find_callee_at(tab, nt, chd);
+                if (!is_prim_al && !(op && (op->declared & (EFF_ALLOC | EFF_HEAP)))) continue;
+                proven_size_t endq = is_prim_al ? (pos + 2 < nd->nkids ? pos + 2 : nd->nkids) : nd->nkids;
+                for (proven_size_t q = pos + 1; q < endq; q++) {
+                    const low_cst_t *a = ck_unwrap_g1(nd->kids[q]);
+                    if (!ck_atom(a)) continue;
+                    int pi = ck_param_idx_of(h, a->tok.lex);
+                    if (pi < 0 || pi >= 63) continue;
+                    if (!is_prim_al) {
+                        const low_cst_t *ct = (h->p[pi].core < f->nkids) ? f->kids[h->p[pi].core] : NULL;
+                        if (!ck_atom(ct) || (!veq(ct->tok.lex, "cap") && !veq(ct->tok.lex, "region"))) continue;
+                    }
+                    *used_alloc |= (1ull << (unsigned)pi);
+                    if (!(sc_alloc & (1ull << (unsigned)pi)))
+                        emit(out, "E-REG-WRITE",
+                             "this allocation uses a capability/region parameter not listed in `effects alloc(...)` (RFC-0170)",
+                             chd->tok.line);
+                }
+            }
+        }
+        if (sc_state != 0) {
+            for (proven_size_t pos = 0; pos < nd->nkids; pos++) {
+                const low_cst_t *chd = nd->kids[pos];
+                if (!ck_atom(chd) || chd->tok.kw != LOW_KW_NONE) continue;
+                const low_opinfo_t *op = ck_find_callee_at(tab, nt, chd);
+                if (op && op->form) {
+                    low_op_header_t ch = low_op_header(op->form);
+                    for (proven_size_t q = pos + 1; q < nd->nkids && (q - pos - 1) < ch.np; q++) {
+                        if (!ch.p[q - pos - 1].is_mut) continue;
+                        const low_cst_t *a = ck_unwrap_g1(nd->kids[q]);
+                        if (!ck_atom(a)) continue;
+                        int pi = ck_param_idx_of(h, a->tok.lex);
+                        if (pi >= 0 && pi < 63) {
+                            *used_state |= (1ull << (unsigned)pi);
+                            if (!(sc_state & (1ull << (unsigned)pi)))
+                                emit(out, "E-REG-WRITE",
+                                     "this mutation touches a parameter not listed in `effects state(...)` (RFC-0170)",
+                                     chd->tok.line);
+                        }
+                    }
+                }
+            }
+        }
+        if (has_orig) {
+            if ((kw == LOW_KW_LET || kw == LOW_KW_VAR) && nd->nkids >= 3 && ck_atom(nd->kids[1])) {
+                proven_size_t be = nd->nkids;
+                for (proven_size_t q = 2; q < nd->nkids; q++)
+                    if (ck_atom(nd->kids[q]) && nd->kids[q]->tok.kw == LOW_KW_BE) { be = q; break; }
+                unsigned long long bm = (be + 1 < nd->nkids)
+                    ? ck_regeff_expr_slice((const low_cst_t *const *)nd->kids, be + 1, nd->nkids, env, tab, nt)
+                    : 0;
+                ck_regeff_bind(env, nd->kids[1]->tok.lex, bm, false);
+            } else if (kw == LOW_KW_SET && nd->nkids >= 3 && ck_atom(nd->kids[1])) {
+                unsigned long long bm = ck_regeff_expr_slice((const low_cst_t *const *)nd->kids, 2, nd->nkids, env, tab, nt);
+                ck_regeff_bind(env, nd->kids[1]->tok.lex, bm, true);
+            } else if ((kw == LOW_KW_RETURN || kw == LOW_KW_GIVE) && nd->nkids >= 2) {
+                unsigned long long rm = ck_regeff_expr_slice((const low_cst_t *const *)nd->kids, 1, nd->nkids, env, tab, nt);
+                if ((rm & ~decl_orig) != 0)
+                    emit(out, "E-REG-ORIGIN",
+                         "this return value may originate from storage outside the declared `origin` parameter(s) (RFC-0170)",
+                         hd->tok.line);
+                *used_orig |= (rm & decl_orig);
+            }
+        }
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++)
+        ck_regeff_walk_stmt(out, nd->kids[i], tab, nt, h, f,
+                            sc_alloc, used_alloc, sc_state, used_state,
+                            has_orig, decl_orig, used_orig, env);
+}
+static void ck_regeff_body_check(low_check_result_t *out, const low_cst_t *f, const low_cst_t *body,
+                                 const low_opinfo_t *tab, proven_size_t nt) {
+    if (!f || !body) return;
+    low_op_header_t h = low_op_header(f);
+    if (h.np >= 63) return;
+    bool is_gen = false;
+    for (proven_size_t q = 0; q < h.np; q++) if (h.p[q].is_comptime) is_gen = true;
+
+    unsigned long long sc_alloc = 0, sc_state = 0, decl_orig = 0;
+    bool un_alloc = false, un_state = false, has_orig = false;
+    ck_parse_scoped_eff(f, &h, &sc_alloc, &un_alloc, &sc_state, &un_state);
+    ck_parse_origin_mask(f, &h, &decl_orig, &has_orig);
+    if (un_alloc) sc_alloc = 0;
+    if (un_state) sc_state = 0;
+    if (!sc_alloc && !sc_state && !has_orig) return;
+
+    unsigned long long used_alloc = 0, used_state = 0, used_orig = 0;
+    if (sc_state != 0) {
+        for (proven_size_t q = 0; q < h.np; q++) {
+            if (!h.p[q].is_mut) continue;
+            if (ck_writes_place(body, h.p[q].name) || ck_writes_name(body, h.p[q].name)) {
+                used_state |= (1ull << q);
+                if (!(sc_state & (1ull << q)))
+                    emit(out, "E-REG-WRITE",
+                         "this op writes a parameter not listed in `effects state(...)` (RFC-0170)", f->line);
+            }
+        }
+    }
+    ck_regeff_env_t env = { 0 };
+    for (proven_size_t q = 0; q < h.np; q++) {
+        const low_cst_t *ct = (h.p[q].core < f->nkids) ? f->kids[h.p[q].core] : NULL;
+        bool is_sc = (h.p[q].core + 1 == h.p[q].te && ck_atom(ct) && !h.p[q].is_view && !h.p[q].is_mut &&
+                      ck_type_word_scalar(ct->tok.lex) && !veq(ct->tok.lex, "self"));
+        ck_regeff_bind(&env, h.p[q].name, is_sc ? 0ull : (1ull << q), false);
+    }
+    ck_regeff_walk_stmt(out, body, tab, nt, &h, f,
+                        sc_alloc, &used_alloc, sc_state, &used_state,
+                        has_orig, decl_orig, &used_orig, &env);
+    if (!is_gen) {
+        if ((sc_alloc & ~used_alloc) != 0 || (sc_state & ~used_state) != 0)
+            warn_at(out, "W-REG-OVER",
+                    "scoped `effects alloc(...)/state(...)` names a parameter that is never allocated from or written (RFC-0170)", f);
+        if (has_orig && (decl_orig & ~used_orig) != 0)
+            warn_at(out, "W-REG-OVER",
+                    "`origin` names a parameter whose storage cannot reach any return path (RFC-0170)", f);
+    }
 }
 
 low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *pr) {
@@ -13834,6 +14726,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             ck_borrow_lend_walk(&out, h.body, tab0, ops.len, NULL, 0);  // ★ struct 빌려준 자 (RFC-0116 D1)
             ck_view_inval_walk(&out, h.body, tab0, ops.len);            // ★ 무효화된 출처의 뷰 (RFC-0116 D4 I)
             ck_inplace_body_check(&out, f, h.body, tab0, ops.len);      // ★ `inplace` 선언이 참인가 (RFC-0116 B2)
+            ck_regeff_body_check(&out, f, h.body, tab0, ops.len);       // ★ RFC-0170 — `alloc(r)`/`state(s)`/`origin` 본문 정직성
             ck_mutref_of_ro_walk(&out, h.body, binds, nb);   // ★ `let` 은 참조로도 안 바뀐다 (#46)
             ck_mut_literal_bind_walk(&out, h.body);          // ★ 리터럴은 고칠 자리가 아니다 (#84)
             ck_typeholes_walk(&out, h.body, f, &h, pr, tab0, ops.len);  // ★ 실행까지 새던 다섯 (#31·#39·#44·#45)
@@ -13855,7 +14748,8 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             ck_predbool_walk(&out, h.body, tab0, ops.len);         // ★ 판정 op 은 bool (X-0061; 별칭도 X-0065)
             ck_ctxcopy_walk(&out, h.body, tab0, ops.len);          // ★ `with` 문맥은 참조 없는 복사값 (RFC-0121 §6.2)
             {   low_op_header_t hh = low_op_header(f);
-                ck_collectfull_walk(&out, h.body, f, &hh); }        // ★ 받는 자리가 모자란 것을 알면 거절 (X-0062)
+                ck_collectfull_walk(&out, h.body, f, &hh);          // ★ 받는 자리가 모자란 것을 알면 거절 (X-0062)
+                ck_bulk_walk(&out, h.body, f, &hh, binds, nb, tab0, ops.len, pr); }   // ★ RFC-0165 (`bulk` · `parallel bulk`)
             ck_scope_escape(&out, h.body);                   // ★ 블록 안 이름을 밖에서 (#33)
             {   // ★ 같은 쓰기 자리를 두 액터에게 (#54)
                 ck_lent_t lent[64]; proven_size_t nl = 0;

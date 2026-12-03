@@ -23,6 +23,7 @@
 #include <limits.h>
 #include <unistd.h>   // ★ getpid — 번역 때 답 간직의 임시 이름(RFC-0015 §6.4)
 #include "low_version.h"
+#include "low_smt.h"
 #include <stdarg.h>   // ★ 증명 운반 검사(cert_put)의 가변 인자
 #include <math.h>
 #include <stdint.h>
@@ -856,6 +857,748 @@ static bool ir_pipe_has_with(const low_cst_t *ln) {
         return;
 }
 
+// ── ★★★ RFC-0165 (`bulk` · `parallel bulk`) IR 하강 ───────────────────────────────────
+static proven_u8 ir_bulk_ebits(ityp_t el, bool *sflt) {
+    if (sflt) *sflt = false;
+    if (!el.known) return 8;
+    if (el.flt) { if (sflt) *sflt = true; return 255; }
+    switch (el.bits) {
+        case 8:  return el.sign ? 108 : 8;
+        case 16: return el.sign ? 116 : 16;
+        case 32: return el.sign ? 132 : 32;
+        case 64: return el.sign ? 164 : 64;
+        default: return 255;
+    }
+}
+static proven_u8 ir_bulk_esz(ityp_t el) {
+    if (!el.known) return 1;
+    proven_u8 b = (proven_u8)(el.bits / 8);
+    return b ? b : 1;
+}
+static proven_u8 ir_bulk_red_code(proven_u8str_view_t ro) {
+    if (veq(ro, "add")) return 1;
+    if (veq(ro, "min")) return 3;
+    if (veq(ro, "max")) return 4;
+    if (veq(ro, "bit_and")) return 5;
+    if (veq(ro, "bit_or")) return 6;
+    if (veq(ro, "bit_xor")) return 7;
+    if (veq(ro, "wrap_add")) return 8;
+    if (veq(ro, "wrap_mul")) return 9;
+    return 0;
+}
+static void ir_bulk_emit_red_ins(ir_ctx_t *c, proven_u8 rop, ityp_t acc_ty) {
+    proven_i64 am = acc_ty.known ? (IR_TY_KNOWN | (acc_ty.sign ? IR_TY_SIGNED : 0) | (acc_ty.flt ? IR_TY_FLT : 0) | acc_ty.bits) : 0;
+    switch (rop) {
+        case 1: ir_emit(c, IRW_ADD, am); break;
+        case 3: ir_emit(c, IRW_BINM, 1 | ((acc_ty.known && !acc_ty.flt && !acc_ty.sign) ? IR_BINM_UNS : 0)); break;
+        case 4: ir_emit(c, IRW_BINM, 2 | ((acc_ty.known && !acc_ty.flt && !acc_ty.sign) ? IR_BINM_UNS : 0)); break;
+        case 5: ir_emit(c, IRW_BAND, 0); break;
+        case 6: ir_emit(c, IRW_BOR, 0); break;
+        case 7: ir_emit(c, IRW_BXOR, 0); break;
+        case 8: ir_emit(c, IRW_ADD, am | IR_POL_WRAP); break;
+        case 9: ir_emit(c, IRW_MUL, am | IR_POL_WRAP); break;
+        default: ir_emit(c, IRW_ADD, am); break;
+    }
+}
+static proven_u8str_view_t ir_bulk_tyname(ityp_t t) {
+    if (!t.known) return proven_u8str_view_from_cstr("u64");
+    if (t.flt) return proven_u8str_view_from_cstr(t.bits == 32 ? "f32" : "f64");
+    if (t.sign) {
+        return proven_u8str_view_from_cstr(t.bits == 8 ? "i8" : t.bits == 16 ? "i16" : t.bits == 32 ? "i32" : "i64");
+    }
+    return proven_u8str_view_from_cstr(t.bits == 8 ? "u8" : t.bits == 16 ? "u16" : t.bits == 32 ? "u32" : "u64");
+}
+static void ir_bulk_set_slice_param(ir_ctx_t *wc, low_ir_def_t *w, proven_u8 q, ityp_t el, proven_u8 selem, bool is_mut) {
+    w->param_slice |= (1u << q);
+    if (is_mut) w->param_mutw |= (1u << q);
+    bool sflt = false;
+    proven_u8 eb = ir_bulk_ebits(el, &sflt);
+    proven_u8 ez = selem ? (proven_u8)wc->out->structs[selem - 1].total : ir_bulk_esz(el);
+    if (selem) {
+        w->param_ebits[q] = 255;
+        w->param_esz[q] = ez;
+        w->param_selem[q] = selem;
+    } else {
+        w->param_ebits[q] = eb;
+        w->param_esz[q] = ez;
+        if (sflt) w->param_sflt |= (1u << q);
+    }
+    wc->locals[q].elem = el;
+}
+static void ir_bulk_emit_varray(ir_ctx_t *wc, proven_size_t sl, ityp_t el, proven_u8 selem) {
+    proven_u8 ez = selem ? (proven_u8)wc->out->structs[selem - 1].total : ir_bulk_esz(el);
+    if (selem == 0 && ez <= 1 && (!el.known || !el.sign)) return;
+    proven_i64 meta = (proven_i64)ez | (el.flt ? IR_FLT_BIT : 0) | ((el.known && el.sign) ? IR_SGN_BIT : 0) |
+                      (selem ? (IR_STRUCT_BIT | ((proven_i64)(selem - 1) << 20)) : 0);
+    ir_emit(wc, IRW_LOAD, (proven_i64)sl);
+    ir_emit(wc, IRW_VARRAY, meta);
+    ir_emit(wc, IRW_STORE, (proven_i64)sl);
+}
+
+void ir_bulk(ir_ctx_t *c, const low_cst_t *f, bool is_par, bool as_value) {
+    const proven_i64 PU64 = (proven_i64)(IR_TY_KNOWN | 64);
+    proven_size_t b = form_block_index(f);
+    proven_size_t first = is_par ? 2u : 1u;
+    if (b == f->nkids || b <= first) { ir_fail(c, "E-IR-UNSUP", "`bulk` needs a source and a `do … end` block", f->line); return; }
+
+    proven_size_t src_end = b;
+    proven_i64 min_chunk = 0;
+    for (proven_size_t q = first + 1; q + 1 < b; q++) {
+        if (is_atom(f->kids[q]) && veq(f->kids[q]->tok.lex, "min")) {
+            src_end = q;
+            proven_i64 mv = 0;
+            if (is_atom(f->kids[q + 1]) && ir_int_lit(f->kids[q + 1]->tok.lex, &mv) && mv > 0) min_chunk = mv;
+            break;
+        }
+    }
+
+    const low_cst_t *blk = f->kids[b];
+    enum { BST_FILTER, BST_MAP, BST_SKIP, BST_TAKE, BST_ENUM, BST_ZIP };
+    struct {
+        int kind; proven_size_t op; proven_i64 n; proven_size_t off_slot; proven_size_t oth;
+        bool hasctx; proven_size_t ctx; proven_u8 off_param; proven_u8 ctx_param;
+    } st[8];
+    proven_size_t nst = 0;
+
+    enum { BTERM_COUNT = 0, BTERM_COLLECT_INTO = 1, BTERM_COMPACT_INTO = 2, BTERM_REDUCE = 3, BTERM_ANY = 4, BTERM_ALL = 5, BTERM_COLLECT_INPLACE = 6 };
+    int term = -1;
+    proven_size_t term_op = 0;
+    const low_cst_t *term_arg = NULL;
+    proven_u32 tline = f->line;
+    bool term_hasctx = false; proven_size_t term_ctx = 0; proven_u8 term_ctx_param = 0;
+    proven_u8 red_op = 0;
+
+    struct { const low_cst_t *const *kids; proven_size_t from, to, slot; bool isctx; proven_u32 line; } prep[24];
+    proven_size_t nprep = 0;
+    proven_size_t stage_ops[8]; proven_u8 n_stage_ops = 0;
+    bool seen_filter = false;
+    proven_size_t zip_slot = 0;
+    bool has_zip = false;
+    const low_cst_t *red_init_nd = NULL;
+
+    for (proven_size_t z = 0; z < blk->nkids; z++) {
+        const low_cst_t *ln = blk->kids[z];
+        if (!ln || ln->kind != LOW_CST_FORM || !ln->nkids || !is_atom(ln->kids[0])) continue;
+        proven_u8str_view_t h = ln->kids[0]->tok.lex; tline = ln->kids[0]->tok.line;
+        bool ist = veq(h, "take"), isk = veq(h, "skip");
+        if (ist || isk) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` stage may not come AFTER the terminal", tline); return; }
+            if (seen_filter) { ir_fail(c, "E-BULK-ORDER", "`skip`/`take` cannot come after `filter` in `bulk`", tline); return; }
+            if (ir_pipe_has_with(ln)) { ir_fail(c, "E-PIPE-WITH", "`take`/`skip` take no context", tline); return; }
+            proven_i64 nn = 0;
+            if (nst >= 8 || ln->nkids < 2 || !is_atom(ln->kids[1]) || !ir_int_lit(ln->kids[1]->tok.lex, &nn) || nn < 0) {
+                ir_fail(c, "E-BULK-STAGE", "`take`/`skip` needs a non-negative comptime integer count", tline); return;
+            }
+            st[nst].kind = ist ? BST_TAKE : BST_SKIP; st[nst].n = nn;
+            st[nst].hasctx = false; st[nst].off_slot = 0; st[nst].oth = 0;
+            nst++;
+            continue;
+        }
+        bool ise = veq(h, "enumerate"), isz = veq(h, "zip");
+        if (ise || isz) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` stage may not come AFTER the terminal", tline); return; }
+            if (ise && seen_filter) { ir_fail(c, "E-BULK-ORDER", "`enumerate` cannot come after `filter` in `bulk`", tline); return; }
+            proven_size_t need = isz ? 3u : 2u;
+            if (nst >= 8 || ln->nkids < need || !is_atom(ln->kids[need - 1])) {
+                ir_fail(c, "E-FOLD-OP", isz ? "`zip` needs `<other-slice> <op>`" : "`enumerate` needs `<op>`", tline); return;
+            }
+            bool of; proven_size_t oi = ir_def_find_in(c, ln->kids[need - 1]->tok.lex, &of);
+            if (!of) { ir_fail(c, "E-FOLD-OP", "this `bulk` stage names an op that does not exist", tline); return; }
+            proven_size_t wf = 0; bool hw = ir_pipe_with(c, ln, need - 1, &wf, tline); if (c->failed) return;
+            if (c->out->defs[oi].nparams != (hw ? 3u : 2u) || c->out->defs[oi].param_cap) {
+                ir_fail(c, hw ? "E-PIPE-CONTEXT-ARG" : "E-FOLD-OP", "wrong argument count for stage op", tline); return;
+            }
+            if (n_stage_ops < 8) stage_ops[n_stage_ops++] = oi;
+            st[nst].kind = ise ? BST_ENUM : BST_ZIP; st[nst].op = oi; st[nst].hasctx = false;
+            if (c->nlocals >= IR_MAXLOCALS) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+            st[nst].off_slot = c->nlocals++;
+            c->locals[st[nst].off_slot].name = (proven_u8str_view_t){ 0 };
+            c->locals[st[nst].off_slot].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+            st[nst].oth = 0;
+            if (isz) {
+                if (has_zip) { ir_fail(c, "E-BULK-STAGE", "`parallel bulk` supports at most one `zip` stage", tline); return; }
+                if (c->nlocals >= IR_MAXLOCALS || nprep >= 24) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+                has_zip = true; zip_slot = c->nlocals++; c->locals[zip_slot].name = (proven_u8str_view_t){ 0 };
+                st[nst].oth = zip_slot;
+                prep[nprep++] = (typeof(prep[0])){ (const low_cst_t *const *)ln->kids, 1, 2, zip_slot, false, tline };
+            }
+            if (hw) {
+                if (c->nlocals >= IR_MAXLOCALS || nprep >= 24) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+                st[nst].hasctx = true; st[nst].ctx = c->nlocals++; c->locals[st[nst].ctx].name = (proven_u8str_view_t){ 0 };
+                prep[nprep++] = (typeof(prep[0])){ (const low_cst_t *const *)ln->kids, wf, ln->nkids, st[nst].ctx, true, tline };
+            }
+            nst++;
+            continue;
+        }
+        bool isf = veq(h, "filter"), ism = veq(h, "map");
+        if (isf || ism) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` stage may not come AFTER the terminal", tline); return; }
+            if (nst >= 8 || ln->nkids < 2 || !is_atom(ln->kids[1])) { ir_fail(c, "E-FOLD-OP", "`filter`/`map` needs an op NAME", tline); return; }
+            bool of; proven_size_t oi = ir_def_find_in(c, ln->kids[1]->tok.lex, &of);
+            if (!of) { ir_fail(c, "E-FOLD-OP", "this `bulk` stage names an op that does not exist", tline); return; }
+            proven_size_t wf = 0; bool hw = ir_pipe_with(c, ln, 1, &wf, tline); if (c->failed) return;
+            if (c->out->defs[oi].nparams != (hw ? 2u : 1u) || c->out->defs[oi].param_cap) {
+                ir_fail(c, hw ? "E-PIPE-CONTEXT-ARG" : "E-FOLD-OP", "wrong argument count for stage op", tline); return;
+            }
+            if (n_stage_ops < 8) stage_ops[n_stage_ops++] = oi;
+            if (isf) seen_filter = true;
+            st[nst].kind = isf ? BST_FILTER : BST_MAP; st[nst].op = oi; st[nst].hasctx = false;
+            if (hw) {
+                if (c->nlocals >= IR_MAXLOCALS || nprep >= 24) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+                st[nst].hasctx = true; st[nst].ctx = c->nlocals++; c->locals[st[nst].ctx].name = (proven_u8str_view_t){ 0 };
+                prep[nprep++] = (typeof(prep[0])){ (const low_cst_t *const *)ln->kids, wf, ln->nkids, st[nst].ctx, true, tline };
+            }
+            nst++;
+            continue;
+        }
+        if (veq(h, "collect")) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` has one terminal at the end", tline); return; }
+            if (ir_pipe_has_with(ln)) { ir_fail(c, "E-PIPE-WITH", "`collect` takes no context", tline); return; }
+            if (ln->nkids >= 2 && is_atom(ln->kids[1]) && veq(ln->kids[1]->tok.lex, "inplace")) {
+                term = BTERM_COLLECT_INPLACE;
+            } else if (ln->nkids >= 3 && is_atom(ln->kids[1]) && veq(ln->kids[1]->tok.lex, "into")) {
+                term = BTERM_COLLECT_INTO; term_arg = ln->kids[2];
+                if (nprep >= 24) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+                prep[nprep++] = (typeof(prep[0])){ (const low_cst_t *const *)ln->kids, 2, 3, (proven_size_t)-1, false, tline };
+            } else {
+                ir_fail(c, "E-IR-UNSUP", "the collect terminal is `collect into <mut slice>` or `collect inplace`", tline); return;
+            }
+        } else if (veq(h, "compact")) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` has one terminal at the end", tline); return; }
+            if (ir_pipe_has_with(ln)) { ir_fail(c, "E-PIPE-WITH", "`compact` takes no context", tline); return; }
+            if (ln->nkids < 3 || !is_atom(ln->kids[1]) || !veq(ln->kids[1]->tok.lex, "into")) {
+                ir_fail(c, "E-BULK-STAGE", "`compact` requires `into <mut slice>`", tline); return;
+            }
+            term = BTERM_COMPACT_INTO; term_arg = ln->kids[2];
+            if (nprep >= 24) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+            prep[nprep++] = (typeof(prep[0])){ (const low_cst_t *const *)ln->kids, 2, 3, (proven_size_t)-1, false, tline };
+        } else if (veq(h, "count")) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` has one terminal at the end", tline); return; }
+            if (ir_pipe_has_with(ln)) { ir_fail(c, "E-PIPE-WITH", "`count` takes no context", tline); return; }
+            term = BTERM_COUNT;
+        } else if (veq(h, "any") || veq(h, "all")) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` has one terminal at the end", tline); return; }
+            if (ln->nkids < 2 || !is_atom(ln->kids[1])) { ir_fail(c, "E-FOLD-OP", "`any`/`all` needs a predicate op NAME", tline); return; }
+            bool of; proven_size_t oi = ir_def_find_in(c, ln->kids[1]->tok.lex, &of);
+            if (!of) { ir_fail(c, "E-FOLD-OP", "any/all names an op that does not exist", tline); return; }
+            proven_size_t wf = 0; bool hw = ir_pipe_with(c, ln, 1, &wf, tline); if (c->failed) return;
+            if (c->out->defs[oi].nparams != (hw ? 2u : 1u) || c->out->defs[oi].param_cap) {
+                ir_fail(c, hw ? "E-PIPE-CONTEXT-ARG" : "E-FOLD-OP", "wrong argument count for predicate op", tline); return;
+            }
+            if (n_stage_ops < 8) stage_ops[n_stage_ops++] = oi;
+            term = veq(h, "any") ? BTERM_ANY : BTERM_ALL; term_op = oi;
+            if (hw) {
+                if (c->nlocals >= IR_MAXLOCALS || nprep >= 24) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", tline); return; }
+                term_hasctx = true; term_ctx = c->nlocals++; c->locals[term_ctx].name = (proven_u8str_view_t){ 0 };
+                prep[nprep++] = (typeof(prep[0])){ (const low_cst_t *const *)ln->kids, wf, ln->nkids, term_ctx, true, tline };
+            }
+        } else if (veq(h, "reduce")) {
+            if (term >= 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "a `bulk` has one terminal at the end", tline); return; }
+            if (ln->nkids < 3 || !is_atom(ln->kids[2])) { ir_fail(c, "E-BULK-STAGE", "`reduce` takes `<init> <associative-op>`", tline); return; }
+            red_op = ir_bulk_red_code(ln->kids[2]->tok.lex);
+            if (!red_op) { ir_fail(c, "E-PAR-ASSOC", "unsupported associative operator for `bulk` `reduce`", tline); return; }
+            term = BTERM_REDUCE; red_init_nd = ln->kids[1];
+        } else {
+            ir_fail(c, "E-BULK-STAGE", "this stage is not in the closed `bulk` stage vocabulary", tline); return;
+        }
+    }
+    if (term < 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "`bulk` must end with a terminal", tline); return; }
+
+    if ((term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO) && term_arg && is_atom(term_arg)) {
+        proven_u8str_view_t prod = { 0 };
+        for (proven_size_t z = nst; z-- > 0; )
+            if (st[z].kind == BST_MAP || st[z].kind == BST_ENUM || st[z].kind == BST_ZIP) { prod = c->out->defs[st[z].op].out_tyname; break; }
+        if (prod.size) {
+            proven_u8 pw = ir_field_size(prod);
+            bool df; proven_size_t dslot = ir_local_find(c, term_arg->tok.lex, &df);
+            proven_u8 dw = 0;
+            if (df && c->locals[dslot].elem.known) dw = (proven_u8)(c->locals[dslot].elem.bits / 8);
+            if (pw && dw && pw > dw) {
+                ir_fail(c, "E-TYPE-COLLECT", "this `collect`/`compact into` would put a WIDER value into a narrower buffer", tline);
+                return;
+            }
+        }
+    }
+
+    bool need_ou = (term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO);
+    bool need_acc = (term == BTERM_REDUCE || (!is_par && (term == BTERM_ANY || term == BTERM_ALL)));
+    bool need_ij = !is_par;
+    proven_size_t need_n = 3u + (need_ou ? 1u : 0u) + (need_acc ? 1u : 0u) + (need_ij ? 2u : 0u);
+    if (c->nlocals + need_n > IR_MAXLOCALS) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", f->line); return; }
+    proven_size_t sv = c->nlocals++, lo_v = c->nlocals++, hi_v = c->nlocals++;
+    proven_size_t ou = need_ou ? c->nlocals++ : 0;
+    proven_size_t acc = need_acc ? c->nlocals++ : 0;
+    proven_size_t i = need_ij ? c->nlocals++ : 0;
+    proven_size_t j = need_ij ? c->nlocals++ : 0;
+    c->locals[lo_v].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+    c->locals[hi_v].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+    c->locals[sv].name = c->locals[lo_v].name = c->locals[hi_v].name = (proven_u8str_view_t){ 0 };
+    if (need_ou) c->locals[ou].name = (proven_u8str_view_t){ 0 };
+    if (need_acc) c->locals[acc].name = (proven_u8str_view_t){ 0 };
+    if (need_ij) {
+        c->locals[i].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+        c->locals[i].name = c->locals[j].name = (proven_u8str_view_t){ 0 };
+    }
+
+    // Evaluate source
+    ityp_t src_elem = ITY_UNK;
+    proven_u8 src_selem = 0;
+    {
+        proven_size_t sp2 = first;
+        ir_value(c, f->kids, &sp2, src_end);
+        if (c->failed) return;
+        if (!c->tstk_bad && c->tsp > 0 && c->tstk[c->tsp - 1].known) src_elem = c->tstk[c->tsp - 1];
+        if (first + 1 == src_end && is_atom(f->kids[first])) {
+            bool lf; proven_size_t lsl = ir_local_find(c, f->kids[first]->tok.lex, &lf);
+            if (lf && !src_elem.known) src_elem = c->locals[lsl].elem;
+            if (lf && lsl < LOW_MAX_PARAMS && c->out->ndefs > 0) {
+                for (proven_size_t q = 0; q < c->out->ndefs; q++) {
+                    if (proven_u8str_view_eq(c->out->defs[q].name, c->def_name) && lsl < c->out->defs[q].nparams) {
+                        src_selem = c->out->defs[q].param_selem[lsl]; break;
+                    }
+                }
+            }
+        }
+    }
+    c->locals[sv].elem = src_elem;
+    ir_emit(c, IRW_STORE, (proven_i64)sv);
+
+    ityp_t dst_elem = ITY_UNK, zip_elem = ITY_UNK;
+    proven_u8 dst_selem = 0, zip_selem = 0;
+    for (proven_size_t q = 0; q < nprep; q++) {
+        proven_size_t ap = prep[q].from;
+        ir_value(c, (low_cst_t **)prep[q].kids, &ap, prep[q].to);
+        if (c->failed) return;
+        if (ap != prep[q].to) {
+            ir_fail(c, "E-PIPE-WITH", "trailing words after `with <expr>`", prep[q].line); return;
+        }
+        if (prep[q].slot == (proven_size_t)-1) {
+            if (!c->tstk_bad && c->tsp > 0 && c->tstk[c->tsp - 1].known) dst_elem = c->tstk[c->tsp - 1];
+            if (term_arg && is_atom(term_arg)) {
+                bool df; proven_size_t dsl = ir_local_find(c, term_arg->tok.lex, &df);
+                if (df && !dst_elem.known) dst_elem = c->locals[dsl].elem;
+            }
+            c->locals[ou].elem = dst_elem;
+            ir_emit(c, IRW_STORE, (proven_i64)ou);
+        } else {
+            if (has_zip && prep[q].slot == zip_slot && !c->tstk_bad && c->tsp > 0 && c->tstk[c->tsp - 1].known)
+                zip_elem = c->tstk[c->tsp - 1];
+            if (has_zip && prep[q].slot == zip_slot) c->locals[zip_slot].elem = zip_elem;
+            ir_emit(c, IRW_STORE, (proven_i64)prep[q].slot);
+        }
+    }
+    if (term == BTERM_REDUCE && red_init_nd) {
+        ir_node(c, red_init_nd);
+        if (c->failed) return;
+        ir_emit(c, IRW_STORE, (proven_i64)acc);
+    }
+
+    // Determine pipeline output element type (for reduce accumulator typing & collect inplace check)
+    ityp_t cur_elem = src_elem;
+    for (proven_size_t z = 0; z < nst; z++) {
+        if (st[z].kind == BST_MAP || st[z].kind == BST_ENUM || st[z].kind == BST_ZIP) {
+            const low_ir_def_t *od = &c->out->defs[st[z].op];
+            if (od->out_tyname.size) {
+                ityp_t ot = ity_of_word_c(c, od->out_tyname);
+                if (ot.known) cur_elem = ot;
+            }
+        }
+    }
+    if (term == BTERM_COLLECT_INPLACE && src_elem.known && cur_elem.known &&
+        (src_elem.bits != cur_elem.bits || src_elem.sign != cur_elem.sign || src_elem.flt != cur_elem.flt)) {
+        ir_fail(c, "E-TYPE-COLLECT", "`collect inplace .` requires the final element type to match the source element type identically", tline);
+        return;
+    }
+    if (term == BTERM_REDUCE) c->locals[acc].ty = cur_elem;
+
+    // Compute exact clamped loop bounds [lo_v, hi_v) and per-stage offsets before loop
+    ir_emit(c, IRW_CONST, 0); ir_emit(c, IRW_STORE, (proven_i64)lo_v);
+    ir_emit(c, IRW_LOAD, (proven_i64)sv); ir_emit(c, IRW_LEN, 0); ir_emit(c, IRW_STORE, (proven_i64)hi_v);
+    for (proven_size_t z = 0; z < nst; z++) {
+        if (st[z].kind == BST_SKIP) {
+            // avail = hi_v - lo_v; step = min(avail, n); lo_v += step;
+            ir_emit(c, IRW_LOAD, (proven_i64)hi_v); ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_SUB, PU64);
+            ir_emit(c, IRW_CONST, st[z].n); ir_emit(c, IRW_BINM, 1 | IR_BINM_UNS);
+            ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)lo_v);
+        } else if (st[z].kind == BST_TAKE) {
+            // avail = hi_v - lo_v; keep = min(avail, n); hi_v = lo_v + keep;
+            ir_emit(c, IRW_LOAD, (proven_i64)hi_v); ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_SUB, PU64);
+            ir_emit(c, IRW_CONST, st[z].n); ir_emit(c, IRW_BINM, 1 | IR_BINM_UNS);
+            ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)hi_v);
+        } else if (st[z].kind == BST_ENUM) {
+            ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_STORE, (proven_i64)st[z].off_slot);
+        } else if (st[z].kind == BST_ZIP) {
+            ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_STORE, (proven_i64)st[z].off_slot);
+            // hi_v = min(hi_v, lo_v + len(zip)) — capped safely: keep = min(hi_v - lo_v, len(zip)); hi_v = lo_v + keep
+            ir_emit(c, IRW_LOAD, (proven_i64)hi_v); ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_SUB, PU64);
+            ir_emit(c, IRW_LOAD, (proven_i64)st[z].oth); ir_emit(c, IRW_LEN, 0); ir_emit(c, IRW_BINM, 1 | IR_BINM_UNS);
+            ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)hi_v);
+        }
+    }
+
+    if (!is_par) {
+        // ── 순차 `bulk`: 인라인 루프 ──
+        if (term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO) c->locals[j].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+        if (term == BTERM_COUNT || term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO || term == BTERM_COLLECT_INPLACE) {
+            ir_emit(c, IRW_CONST, 0); ir_emit(c, IRW_STORE, (proven_i64)j);
+        } else if (term == BTERM_ANY) {
+            ir_emit(c, IRW_CONST, 0); ir_emit(c, IRW_STORE, (proven_i64)acc);
+        } else if (term == BTERM_ALL) {
+            ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_STORE, (proven_i64)acc);
+        }
+        ir_emit(c, IRW_LOAD, (proven_i64)lo_v); ir_emit(c, IRW_STORE, (proven_i64)i);
+        proven_size_t cond = c->code.len;
+        ir_emit(c, IRW_LOAD, (proven_i64)i); ir_emit(c, IRW_LOAD, (proven_i64)hi_v); ir_emit(c, IRW_LT, PU64);
+        proven_size_t brz = ir_emit(c, IRW_BRZ, 0);
+
+        proven_size_t skips[8], nskip = 0, sc_break[4], nsc = 0;
+        ir_emit(c, IRW_LOAD, (proven_i64)sv); ir_emit(c, IRW_LOAD, (proven_i64)i); ir_emit(c, IRW_INDEX, 0);
+        if (c->nlocals >= IR_MAXLOCALS) { ir_fail(c, "E-IR-UNSUP", "bulk: too many locals", f->line); return; }
+        proven_size_t xv = c->nlocals++; c->locals[xv].name = (proven_u8str_view_t){ 0 };
+        c->locals[xv].ty = cur_elem;
+        ir_emit(c, IRW_STORE, (proven_i64)xv);
+
+        for (proven_size_t z = 0; z < nst; z++) {
+            if (st[z].kind == BST_SKIP || st[z].kind == BST_TAKE) continue;
+            if (st[z].kind == BST_FILTER) {
+                ir_emit(c, IRW_LOAD, (proven_i64)xv);
+                if (st[z].hasctx) ir_emit(c, IRW_LOAD, (proven_i64)st[z].ctx);
+                ir_emit(c, IRW_CALL, (proven_i64)st[z].op);
+                skips[nskip++] = ir_emit(c, IRW_BRZ, 0);
+            } else if (st[z].kind == BST_ENUM) {
+                ir_emit(c, IRW_LOAD, (proven_i64)i); ir_emit(c, IRW_LOAD, (proven_i64)st[z].off_slot); ir_emit(c, IRW_SUB, PU64);
+                ir_emit(c, IRW_LOAD, (proven_i64)xv);
+                if (st[z].hasctx) ir_emit(c, IRW_LOAD, (proven_i64)st[z].ctx);
+                ir_emit(c, IRW_CALL, (proven_i64)st[z].op); ir_emit(c, IRW_STORE, (proven_i64)xv);
+            } else if (st[z].kind == BST_ZIP) {
+                ir_emit(c, IRW_LOAD, (proven_i64)xv);
+                ir_emit(c, IRW_LOAD, (proven_i64)st[z].oth);
+                ir_emit(c, IRW_LOAD, (proven_i64)i); ir_emit(c, IRW_LOAD, (proven_i64)st[z].off_slot); ir_emit(c, IRW_SUB, PU64);
+                ir_emit(c, IRW_INDEX, 0);
+                if (st[z].hasctx) ir_emit(c, IRW_LOAD, (proven_i64)st[z].ctx);
+                ir_emit(c, IRW_CALL, (proven_i64)st[z].op); ir_emit(c, IRW_STORE, (proven_i64)xv);
+            } else if (st[z].kind == BST_MAP) {
+                ir_emit(c, IRW_LOAD, (proven_i64)xv);
+                if (st[z].hasctx) ir_emit(c, IRW_LOAD, (proven_i64)st[z].ctx);
+                ir_emit(c, IRW_CALL, (proven_i64)st[z].op); ir_emit(c, IRW_STORE, (proven_i64)xv);
+            }
+        }
+        if (term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO) {
+            ir_emit_sinkfull_guard(c, ou, j);
+            ir_emit(c, IRW_LOAD, (proven_i64)ou); ir_emit(c, IRW_LOAD, (proven_i64)j); ir_emit(c, IRW_LOAD, (proven_i64)xv);
+            ir_emit(c, IRW_ISTORE, 0);
+            ir_emit(c, IRW_LOAD, (proven_i64)j); ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)j);
+        } else if (term == BTERM_COLLECT_INPLACE) {
+            ir_emit(c, IRW_LOAD, (proven_i64)sv); ir_emit(c, IRW_LOAD, (proven_i64)i); ir_emit(c, IRW_LOAD, (proven_i64)xv);
+            ir_emit(c, IRW_ISTORE, 0);
+            ir_emit(c, IRW_LOAD, (proven_i64)j); ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)j);
+        } else if (term == BTERM_COUNT) {
+            ir_emit(c, IRW_LOAD, (proven_i64)j); ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)j);
+        } else if (term == BTERM_ANY || term == BTERM_ALL) {
+            ir_emit(c, IRW_LOAD, (proven_i64)xv);
+            if (term_hasctx) ir_emit(c, IRW_LOAD, (proven_i64)term_ctx);
+            ir_emit(c, IRW_CALL, (proven_i64)term_op);
+            if (term == BTERM_ALL) ir_emit(c, IRW_NOT, 0);
+            proven_size_t cont = ir_emit(c, IRW_BRZ, 0);
+            ir_emit(c, IRW_CONST, term == BTERM_ANY ? 1 : 0); ir_emit(c, IRW_STORE, (proven_i64)acc);
+            sc_break[nsc++] = ir_emit(c, IRW_BR, 0);
+            ir_at(c, cont)->a = (proven_i64)c->code.len;
+        } else {
+            ir_emit(c, IRW_LOAD, (proven_i64)acc); ir_emit(c, IRW_LOAD, (proven_i64)xv);
+            ir_bulk_emit_red_ins(c, red_op, cur_elem);
+            ir_emit(c, IRW_STORE, (proven_i64)acc);
+        }
+        for (proven_size_t z = 0; z < nskip; z++) ir_at(c, skips[z])->a = (proven_i64)c->code.len;
+        ir_emit(c, IRW_LOAD, (proven_i64)i); ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_ADD, PU64); ir_emit(c, IRW_STORE, (proven_i64)i);
+        ir_emit(c, IRW_BR, (proven_i64)cond);
+        ir_at(c, brz)->a = (proven_i64)c->code.len;
+        for (proven_size_t z = 0; z < nsc; z++) ir_at(c, sc_break[z])->a = (proven_i64)c->code.len;
+        ir_emit(c, IRW_LOAD, (proven_i64)((term == BTERM_REDUCE || term == BTERM_ANY || term == BTERM_ALL) ? acc : j));
+        if (!as_value) ir_emit(c, IRW_DROP, 0);
+        // ★ D6 ⓑ op 의 순차 몸에서도 `any`/`all` 트랩 검사 등록 (parallel 로 불릴 수 있다)
+        for (proven_size_t q = 0; q < c->out->ndefs; q++) {
+            if (proven_u8str_view_eq(c->out->defs[q].name, c->def_name) && c->out->defs[q].par_bulk &&
+                (term == BTERM_ANY || term == BTERM_ALL) && c->out->nbulks < IR_MAXBULKS) {
+                low_ir_bulk_t *bk = &c->out->bulks[c->out->nbulks++];
+                memset(bk, 0, sizeof *bk);
+                bk->def_idx = q; bk->term_kind = (proven_u8)term; bk->check_no_trap = true;
+                bk->n_stage_ops = n_stage_ops;
+                for (proven_u8 s = 0; s < n_stage_ops; s++) bk->stage_ops[s] = stage_ops[s];
+                bk->line = f->line;
+                break;
+            }
+        }
+        return;
+    }
+
+    // ── 병렬 `parallel bulk`: 합성 청크 워커 `<caller>::__bulk_<k>` 생성 ──
+    if (c->out->ndefs >= IR_MAXOPS || c->out->nbulks >= IR_MAXBULKS) {
+        ir_fail(c, "E-IR-LIMIT", "too many bulk regions or ops in this unit", f->line); return;
+    }
+    proven_size_t bid = c->out->nbulks++;
+    proven_size_t widx = c->out->ndefs++;
+    low_ir_def_t *w = &c->out->defs[widx];
+    memset(w, 0, sizeof *w);
+    w->bulk_id = (proven_i32)bid;
+    w->is_calc = true;
+    w->lowered = true;
+    w->isr_vector = -1; w->isr_priority = -1;
+    w->owner_mod = c->def_owner;
+    {
+        char nbuf[160];
+        proven_size_t dn = c->def_name.size > 120 ? 120 : c->def_name.size;
+        memcpy(nbuf, c->def_name.ptr, dn);
+        int nn = snprintf(nbuf + dn, sizeof nbuf - dn, "::__bulk_%zu", (size_t)bid);
+        proven_size_t tot = dn + (nn > 0 ? (proven_size_t)nn : 0);
+        proven_u8 *cp = (proven_u8 *)c->work.alloc_fn(c->work.ctx, tot + 1, 1).value.ptr;
+        if (cp) { memcpy(cp, nbuf, tot); cp[tot] = 0; w->name = (proven_u8str_view_t){ cp, tot }; }
+    }
+
+    low_ir_bulk_t *bk = &c->out->bulks[bid];
+    memset(bk, 0, sizeof *bk);
+    bk->def_idx = widx;
+    bk->term_kind = (proven_u8)term;
+    bk->red_op = (term == BTERM_ANY) ? 10 : (term == BTERM_ALL) ? 11 : red_op;
+    bk->min_chunk = (proven_u64)(min_chunk > 0 ? min_chunk : 0);
+    bk->has_zip = has_zip;
+    bk->has_dst = (term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO);
+    bk->check_no_trap = (term == BTERM_ANY || term == BTERM_ALL);
+    bk->n_stage_ops = n_stage_ops;
+    for (proven_u8 s = 0; s < n_stage_ops; s++) bk->stage_ops[s] = stage_ops[s];
+    bk->line = f->line;
+
+    ir_ctx_t wc = {
+        .work = c->work, .out = c->out, .pr = c->pr,
+        .allow_glued_field = c->allow_glued_field,
+        .def_name = w->name, .def_owner = c->def_owner,
+    };
+    wc.nty_alias = c->nty_alias; memcpy(wc.ty_alias, c->ty_alias, c->nty_alias * sizeof c->ty_alias[0]);
+    memcpy(wc.ty_alias_ty, c->ty_alias_ty, c->nty_alias * sizeof c->ty_alias_ty[0]);
+    wc.code = PROVEN_ARRAY_INIT(c->work, low_ir_ins_t, 64).value;
+
+    // 1. Slice params in worker: src (0), [dst], [zip]
+    proven_u8 wp = 0;
+    bk->src_param = wp;
+    ir_bulk_set_slice_param(&wc, w, wp++, src_elem, src_selem, term == BTERM_COLLECT_INPLACE);
+    if (bk->has_dst) {
+        bk->dst_param = wp;
+        ir_bulk_set_slice_param(&wc, w, wp++, dst_elem, dst_selem, true);
+    }
+    if (has_zip) {
+        bk->zip_param = wp;
+        ir_bulk_set_slice_param(&wc, w, wp++, zip_elem, zip_selem, false);
+    }
+
+    // 2. Scalar/struct `with` context params (captured in caller `ctx`)
+    proven_size_t caller_args[IR_MAXLOCALS]; proven_size_t ncaller_args = 0;
+    caller_args[ncaller_args++] = sv;
+    if (bk->has_dst) caller_args[ncaller_args++] = ou;
+    if (has_zip) caller_args[ncaller_args++] = zip_slot;
+
+    for (proven_size_t z = 0; z < nst; z++) {
+        if (!st[z].hasctx) continue;
+        if (wp >= LOW_MAX_PARAMS) { ir_fail(c, "E-IR-UNSUP", "parallel bulk: too many parameters", f->line); return; }
+        const low_ir_def_t *od = &c->out->defs[st[z].op];
+        proven_u8 cp_idx = od->nparams ? (proven_u8)(od->nparams - 1) : 0;
+        if ((od->param_flt >> cp_idx) & 1u) { w->param_flt |= (1u << wp); wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 64, .flt = true }; }
+        if ((od->param_f32 >> cp_idx) & 1u) { w->param_f32 |= (1u << wp); wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 32, .flt = true }; }
+        if ((od->param_u64 >> cp_idx) & 1u) { w->param_u64 |= (1u << wp); wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 64, .sign = false }; }
+        if ((od->param_struct >> cp_idx) & 1u) {
+            w->param_struct |= (1u << wp); w->param_sidx[wp] = od->param_sidx[cp_idx];
+            wc.locals[wp].cname = wc.locals[wp].tyname = c->out->structs[od->param_sidx[cp_idx]].name;
+        }
+        st[z].ctx_param = wp++;
+        caller_args[ncaller_args++] = st[z].ctx;
+    }
+    if (term_hasctx) {
+        if (wp >= LOW_MAX_PARAMS) { ir_fail(c, "E-IR-UNSUP", "parallel bulk: too many parameters", f->line); return; }
+        const low_ir_def_t *od = &c->out->defs[term_op];
+        proven_u8 cp_idx = od->nparams ? (proven_u8)(od->nparams - 1) : 0;
+        if ((od->param_flt >> cp_idx) & 1u) { w->param_flt |= (1u << wp); wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 64, .flt = true }; }
+        if ((od->param_f32 >> cp_idx) & 1u) { w->param_f32 |= (1u << wp); wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 32, .flt = true }; }
+        if ((od->param_u64 >> cp_idx) & 1u) { w->param_u64 |= (1u << wp); wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 64, .sign = false }; }
+        if ((od->param_struct >> cp_idx) & 1u) {
+            w->param_struct |= (1u << wp); w->param_sidx[wp] = od->param_sidx[cp_idx];
+            wc.locals[wp].cname = wc.locals[wp].tyname = c->out->structs[od->param_sidx[cp_idx]].name;
+        }
+        term_ctx_param = wp++;
+        caller_args[ncaller_args++] = term_ctx;
+    }
+
+    // 3. `enumerate`/`zip` global base offsets (if any)
+    for (proven_size_t z = 0; z < nst; z++) {
+        if (st[z].kind != BST_ENUM && st[z].kind != BST_ZIP) continue;
+        if (wp >= LOW_MAX_PARAMS) { ir_fail(c, "E-IR-UNSUP", "parallel bulk: too many parameters", f->line); return; }
+        w->param_u64 |= (1u << wp);
+        wc.locals[wp].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+        st[z].off_param = wp++;
+        caller_args[ncaller_args++] = st[z].off_slot;
+    }
+
+    // 4. `reduce` init param (always scalar integer matching accumulator)
+    proven_u8 init_param = 0;
+    if (term == BTERM_REDUCE) {
+        if (wp >= LOW_MAX_PARAMS) { ir_fail(c, "E-IR-UNSUP", "parallel bulk: too many parameters", f->line); return; }
+        init_param = wp++;
+        wc.locals[init_param].ty = cur_elem;
+        if (cur_elem.known && !cur_elem.flt && !cur_elem.sign && cur_elem.bits == 64) w->param_u64 |= (1u << init_param);
+        caller_args[ncaller_args++] = acc;
+    }
+
+    // 5. Fixed tail 4 u64 scalars: lo, hi, pass_mode, write_off
+    if (wp + 4 > LOW_MAX_PARAMS) { ir_fail(c, "E-IR-UNSUP", "parallel bulk: too many parameters", f->line); return; }
+    bk->lo_param = wp++; bk->hi_param = wp++; bk->mode_param = wp++; bk->off_param = wp++;
+    w->param_u64 |= (1u << bk->lo_param) | (1u << bk->hi_param) | (1u << bk->mode_param) | (1u << bk->off_param);
+    wc.locals[bk->lo_param].ty = wc.locals[bk->hi_param].ty = wc.locals[bk->mode_param].ty = wc.locals[bk->off_param].ty =
+        (ityp_t){ .known = true, .bits = 64, .sign = false };
+    w->nparams = wp;
+    wc.nlocals = wp;
+
+    // Emit VARRAY prologue for non-u8 slice params in worker
+    ir_bulk_emit_varray(&wc, bk->src_param, src_elem, src_selem);
+    if (bk->has_dst) ir_bulk_emit_varray(&wc, bk->dst_param, dst_elem, dst_selem);
+    if (has_zip) ir_bulk_emit_varray(&wc, bk->zip_param, zip_elem, zip_selem);
+
+    proven_size_t wi = wc.nlocals++, wcnt = wc.nlocals++, wx = wc.nlocals++;
+    wc.locals[wi].ty = (ityp_t){ .known = true, .bits = 64, .sign = false };
+    wc.locals[wx].ty = cur_elem;
+    wc.locals[wcnt].ty = (term == BTERM_REDUCE) ? cur_elem : (ityp_t){ .known = true, .bits = 64, .sign = false };
+    if (term == BTERM_REDUCE) {
+        ir_emit(&wc, IRW_LOAD, (proven_i64)init_param); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    } else if (term == BTERM_ALL) {
+        ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    } else {
+        ir_emit(&wc, IRW_CONST, 0); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    }
+    ir_emit(&wc, IRW_LOAD, (proven_i64)bk->lo_param); ir_emit(&wc, IRW_STORE, (proven_i64)wi);
+    proven_size_t wcond = wc.code.len;
+    ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_LOAD, (proven_i64)bk->hi_param); ir_emit(&wc, IRW_LT, PU64);
+    proven_size_t wbrz = ir_emit(&wc, IRW_BRZ, 0);
+
+    proven_size_t wskips[8], nwskip = 0, wbrk[2], nwbrk = 0;
+    ir_emit(&wc, IRW_LOAD, (proven_i64)bk->src_param); ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_INDEX, 0);
+    ir_emit(&wc, IRW_STORE, (proven_i64)wx);
+    for (proven_size_t z = 0; z < nst; z++) {
+        if (st[z].kind == BST_SKIP || st[z].kind == BST_TAKE) continue;
+        if (st[z].kind == BST_FILTER) {
+            ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+            if (st[z].hasctx) ir_emit(&wc, IRW_LOAD, (proven_i64)st[z].ctx_param);
+            ir_emit(&wc, IRW_CALL, (proven_i64)st[z].op);
+            wskips[nwskip++] = ir_emit(&wc, IRW_BRZ, 0);
+        } else if (st[z].kind == BST_ENUM) {
+            ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_LOAD, (proven_i64)st[z].off_param); ir_emit(&wc, IRW_SUB, PU64);
+            ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+            if (st[z].hasctx) ir_emit(&wc, IRW_LOAD, (proven_i64)st[z].ctx_param);
+            ir_emit(&wc, IRW_CALL, (proven_i64)st[z].op); ir_emit(&wc, IRW_STORE, (proven_i64)wx);
+        } else if (st[z].kind == BST_ZIP) {
+            ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+            ir_emit(&wc, IRW_LOAD, (proven_i64)bk->zip_param);
+            ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_LOAD, (proven_i64)st[z].off_param); ir_emit(&wc, IRW_SUB, PU64);
+            ir_emit(&wc, IRW_INDEX, 0);
+            if (st[z].hasctx) ir_emit(&wc, IRW_LOAD, (proven_i64)st[z].ctx_param);
+            ir_emit(&wc, IRW_CALL, (proven_i64)st[z].op); ir_emit(&wc, IRW_STORE, (proven_i64)wx);
+        } else if (st[z].kind == BST_MAP) {
+            ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+            if (st[z].hasctx) ir_emit(&wc, IRW_LOAD, (proven_i64)st[z].ctx_param);
+            ir_emit(&wc, IRW_CALL, (proven_i64)st[z].op); ir_emit(&wc, IRW_STORE, (proven_i64)wx);
+        }
+    }
+
+    if (term == BTERM_COLLECT_INTO) {
+        // pass_mode == 0 -> sequential/VM sink guard + dst[wcnt++]; else dst[write_off + (wi - lo)]
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->mode_param);
+        proven_size_t par_br = ir_emit(&wc, IRW_BRZ, 0);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->dst_param);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->off_param);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_LOAD, (proven_i64)bk->lo_param); ir_emit(&wc, IRW_SUB, PU64);
+        ir_emit(&wc, IRW_ADD, PU64);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+        ir_emit(&wc, IRW_ISTORE, 0);
+        proven_size_t join_br = ir_emit(&wc, IRW_BR, 0);
+        ir_at(&wc, par_br)->a = (proven_i64)wc.code.len;
+        ir_emit_sinkfull_guard(&wc, bk->dst_param, wcnt);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->dst_param); ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wx); ir_emit(&wc, IRW_ISTORE, 0);
+        ir_at(&wc, join_br)->a = (proven_i64)wc.code.len;
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt); ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_ADD, PU64); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    } else if (term == BTERM_COMPACT_INTO) {
+        // pass_mode == 1 -> count only; pass_mode == 2 -> write at write_off + wcnt; pass_mode == 0 -> sequential guard + write
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->mode_param); ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_EQ, 0);
+        proven_size_t p2chk = ir_emit(&wc, IRW_BRZ, 0);
+        proven_size_t inc1 = ir_emit(&wc, IRW_BR, 0);
+        ir_at(&wc, p2chk)->a = (proven_i64)wc.code.len;
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->mode_param); ir_emit(&wc, IRW_CONST, 2); ir_emit(&wc, IRW_EQ, 0);
+        proven_size_t p0chk = ir_emit(&wc, IRW_BRZ, 0);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->dst_param);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->off_param); ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt); ir_emit(&wc, IRW_ADD, PU64);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wx); ir_emit(&wc, IRW_ISTORE, 0);
+        proven_size_t inc2 = ir_emit(&wc, IRW_BR, 0);
+        ir_at(&wc, p0chk)->a = (proven_i64)wc.code.len;
+        ir_emit_sinkfull_guard(&wc, bk->dst_param, wcnt);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->dst_param); ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wx); ir_emit(&wc, IRW_ISTORE, 0);
+        ir_at(&wc, inc1)->a = (proven_i64)wc.code.len;
+        ir_at(&wc, inc2)->a = (proven_i64)wc.code.len;
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt); ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_ADD, PU64); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    } else if (term == BTERM_COLLECT_INPLACE) {
+        ir_emit(&wc, IRW_LOAD, (proven_i64)bk->src_param); ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+        ir_emit(&wc, IRW_ISTORE, 0);
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt); ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_ADD, PU64); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    } else if (term == BTERM_COUNT) {
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt); ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_ADD, PU64); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    } else if (term == BTERM_ANY || term == BTERM_ALL) {
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+        if (term_hasctx) ir_emit(&wc, IRW_LOAD, (proven_i64)term_ctx_param);
+        ir_emit(&wc, IRW_CALL, (proven_i64)term_op);
+        if (term == BTERM_ALL) ir_emit(&wc, IRW_NOT, 0);
+        proven_size_t cont = ir_emit(&wc, IRW_BRZ, 0);
+        ir_emit(&wc, IRW_CONST, term == BTERM_ANY ? 1 : 0); ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+        wbrk[nwbrk++] = ir_emit(&wc, IRW_BR, 0);
+        ir_at(&wc, cont)->a = (proven_i64)wc.code.len;
+    } else {
+        ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt); ir_emit(&wc, IRW_LOAD, (proven_i64)wx);
+        ir_bulk_emit_red_ins(&wc, red_op, cur_elem);
+        ir_emit(&wc, IRW_STORE, (proven_i64)wcnt);
+    }
+
+    for (proven_size_t z = 0; z < nwskip; z++) ir_at(&wc, wskips[z])->a = (proven_i64)wc.code.len;
+    ir_emit(&wc, IRW_LOAD, (proven_i64)wi); ir_emit(&wc, IRW_CONST, 1); ir_emit(&wc, IRW_ADD, PU64); ir_emit(&wc, IRW_STORE, (proven_i64)wi);
+    ir_emit(&wc, IRW_BR, (proven_i64)wcond);
+    ir_at(&wc, wbrz)->a = (proven_i64)wc.code.len;
+    for (proven_size_t z = 0; z < nwbrk; z++) ir_at(&wc, wbrk[z])->a = (proven_i64)wc.code.len;
+    ir_emit(&wc, IRW_LOAD, (proven_i64)wcnt);
+    ir_emit(&wc, IRW_RET, 0);
+
+    w->code = (low_ir_ins_t *)(void *)wc.code.data;
+    w->ncode = wc.code.len;
+    w->nlocals = wc.nlocals;
+    for (proven_size_t q = 0; q < wc.nlocals && q < sizeof w->loc_meta / sizeof w->loc_meta[0]; q++) {
+        const ityp_t t = wc.locals[q].ty;
+        w->loc_meta[q] = (t.known && !t.flt && (t.bits == 8 || t.bits == 16 || t.bits == 32))
+                       ? (proven_u16)(IR_TY_KNOWN | (t.sign ? IR_TY_SIGNED : 0) | t.bits) : 0;
+    }
+    if (term == BTERM_ANY || term == BTERM_ALL) w->out_tyname = proven_u8str_view_from_cstr("bool");
+    else if (term == BTERM_REDUCE) w->out_tyname = ir_bulk_tyname(cur_elem);
+    else w->out_tyname = proven_u8str_view_from_cstr("u64");
+    bk->out_esz = (proven_u8)(cur_elem.known ? (cur_elem.bits / 8) : 8);
+    bk->out_flt = cur_elem.known && cur_elem.flt;
+    bk->out_sign = cur_elem.known && cur_elem.sign;
+    if (wc.failed) { c->failed = true; return; }
+    {
+        static const low_cst_t dummy_f = { .kind = LOW_CST_FORM };
+        ir_interval(&wc, &dummy_f, w, &c->out->checks_proven, &c->out->checks_total);
+    }
+
+    // Call synthetic worker from caller
+    for (proven_size_t q = 0; q < ncaller_args; q++) ir_emit(c, IRW_LOAD, (proven_i64)caller_args[q]);
+    ir_emit(c, IRW_LOAD, (proven_i64)lo_v);
+    ir_emit(c, IRW_LOAD, (proven_i64)hi_v);
+    ir_emit(c, IRW_CONST, 0);   // pass_mode = 0 (VM & seq fallback)
+    ir_emit(c, IRW_CONST, 0);   // write_off = 0
+    ir_emit(c, IRW_CALL, (proven_i64)widx);
+    if (!as_value) ir_emit(c, IRW_DROP, 0);
+}
+
 static void ir_stmt(ir_ctx_t *c, const low_cst_t *f) {
     // ★ 문장 하나가 곧 form 하나다 — **여기가 수리 id 를 고르는 문맥**이다(2026-08-26).
     //   `ir_node` 의 FORM 분기만으로는 부족했다: 블록 문장은 `ir_block` → `ir_stmt` 로 와서
@@ -897,6 +1640,9 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
     //   실행 순서는 결정적 스케줄러가 정하고, interleaving 오라클이 그 순서 불변을 검사한다.
     //   ★ 아직 없는 것(정직히): `await`(결과 수확) · `cancel_on_error`(취소 전파) · `detach` · child_of region.
     if (kw == LOW_KW_NONE && veq(f->kids[0]->tok.lex, "pipe")) { ir_pipe(c, f, 1, false); return; }
+    if (kw == LOW_KW_NONE && veq(f->kids[0]->tok.lex, "bulk")) { ir_bulk(c, f, false, false); return; }
+    if (kw == LOW_KW_NONE && f->nkids >= 3 && veq(f->kids[0]->tok.lex, "parallel") &&
+        is_atom(f->kids[1]) && veq(f->kids[1]->tok.lex, "bulk")) { ir_bulk(c, f, true, false); return; }
     // ★★★ **어휘 `region` 블록** — `region <이름> <종류> do … end` (SPEC-004 §4.5 도입형태 ①).
     //   명세가 의미를 이미 못 박아 뒀다: **수명 = 스코프**, MVP region 은 **범위 기반 일괄 free**
     //   (객체별 free 없음), arena 는 **bump**. ⇒ 하강은 두 줄이다: 진입에서 범프 커서의 **표식**을
@@ -2574,9 +3320,21 @@ static void ir_excl_entry(ir_ctx_t *c, const low_cst_t *f) {
     for (proven_size_t i = 0; i < h.np; i++) {
         if (!sl[i]) continue;
         for (proven_size_t j = i + 1; j < h.np; j++) {
-            if (!sl[j] || (!h.p[i].is_mut && !h.p[j].is_mut)) continue;
+            bool is_disj = false;
+            for (proven_size_t q = 2; q + 2 < f->nkids; q++) {
+                if (f->kids[q]->kind == LOW_CST_BLOCK) break;
+                if (is_atom(f->kids[q]) && veq(f->kids[q]->tok.lex, "disjoint") &&
+                    is_atom(f->kids[q + 1]) && is_atom(f->kids[q + 2])) {
+                    proven_u8str_view_t x = f->kids[q + 1]->tok.lex, y = f->kids[q + 2]->tok.lex;
+                    if ((proven_u8str_view_eq(x, h.p[i].name) && proven_u8str_view_eq(y, h.p[j].name)) ||
+                        (proven_u8str_view_eq(x, h.p[j].name) && proven_u8str_view_eq(y, h.p[i].name))) {
+                        is_disj = true; break;
+                    }
+                }
+            }
+            if (!sl[j] || (!is_disj && !h.p[i].is_mut && !h.p[j].is_mut)) continue;
             int mode = IR_XCHK_WW;
-            if (!(h.p[i].is_mut && h.p[j].is_mut)) {
+            if (!is_disj && !(h.p[i].is_mut && h.p[j].is_mut)) {
                 proven_u8str_view_t w = h.p[i].is_mut ? h.p[i].name : h.p[j].name, r = h.p[i].is_mut ? h.p[j].name : h.p[i].name;
                 mode = IR_XCHK_WR;
                 for (proven_size_t q = 0; q + 2 < f->nkids; q++) {
@@ -2753,21 +3511,28 @@ static bool ir_xeq(proven_i64 ak, proven_u32 am, proven_u8 av, proven_i64 bk, pr
 // letp(보고용 · 0 이면 안 가른다) = 한 번만 `… subslice` 나 입력 칸 그대로를 받은 지역 칸 · stable = 그 `let` 뒤로 안 바뀌는 칸
 // orig[s] = 지역 칸 s 가 이 op 의 틀 안 나열(`var wb lit array 640 u8 _ . .` — IRW_LBUF · IRW_LBUFC)이나 `alloc_bytes`(IRW_ALLOCB)의 답을 받았으면 그 명령의 자리 + 1(0 = 아니다).
 // lito = 묶기가 모두 문자열 리터럴(IRW_STR)인 지역 칸(`var di slice u8 "…" .` 뒤 `set di. "…" .` — 해시마다 머리가 다른 DigestInfo)
-static int ir_xwhy(const low_ir_def_t *caller, proven_u64 kept, proven_u64 stable, const low_ir_xsite_t *st, const low_ir_xpair_t *p, proven_u64 letp,
-                   const proven_u32 *orig, proven_u64 lito) {
+typedef struct {
+    proven_u8 kind;     // 0=미기록, 1=상수 서로소 구간 [lo0,hi0) vs [lo1,hi1), 2=기타(리터럴/별도저장소/동적[0,k)vs[k,n)/inplace)
+    proven_i64 lo0, hi0, lo1, hi1;
+} ir_xproof_t;
+static int ir_xwhy_p(const low_ir_def_t *caller, proven_u64 kept, proven_u64 stable, const low_ir_xsite_t *st,
+                     const low_ir_xpair_t *p, proven_u64 letp, const proven_u32 *orig, proven_u64 lito,
+                     ir_xproof_t *out_p) {
     if (st->taint) return XW_TAINT;
     if (p->i >= st->nargs || p->j >= st->nargs) return XW_NOSITE;
     const low_ir_xarg_t x = st->a[p->i], y = st->a[p->j];
-    // ★ W-20261105-2304 — 문자열 리터럴(의 조각)은 읽기 전용 바이트다 — 쓰는 조각은 그것을 가리킬 수 없다(low_check.c ck_name_bytes_ro).
-    //   리터럴이 쓰는 자리에 오는 부름은 검사가 거절한다(E-TYPE-ARGMUT). 그러니 짝의 한쪽이 리터럴이면 다른 쪽이 무엇이든 안 겹친다.
-    if ((x.kind == 4 && !(x.via & ~stable)) || (y.kind == 4 && !(y.via & ~stable))) return XW_OK;   // `let` 으로 묶은 리터럴은 그 칸이 한 번만 묶일 때
+    if ((x.kind == 4 && !(x.via & ~stable)) || (y.kind == 4 && !(y.via & ~stable))) {
+        if (out_p) out_p->kind = 2;
+        return XW_OK;
+    }
     if (!x.kind) return XW_UNK + (x.why < 8 ? x.why : 7);
     if (!y.kind) return XW_UNK + (y.why < 8 ? y.why : 7);
-    // ★ W-20261107-0001 — 담는 값이 언제나 리터럴인 칸도 리터럴과 같다(그 칸을 쓸 수 있는 이름으로 다시 묶지 못한다 — low_typecheck.c `set`)
-    if ((x.slot < 64 && ((lito >> x.slot) & 1u) && !(x.via & ~stable)) || (y.slot < 64 && ((lito >> y.slot) & 1u) && !(y.via & ~stable))) return XW_OK;
+    if ((x.slot < 64 && ((lito >> x.slot) & 1u) && !(x.via & ~stable)) || (y.slot < 64 && ((lito >> y.slot) & 1u) && !(y.via & ~stable))) {
+        if (out_p) out_p->kind = 2;
+        return XW_OK;
+    }
     if ((x.via | y.via) & ~stable) return XW_UNSTABLE;
-    if (x.slot == y.slot) {                                        // ⓐ 한 칸 — 같은 부름 안에서는 같은 값이다(taint 가 아니면)
-        // ★ W-20261107-0001 — 감싸는 상수 구간(상수 끝이면 그 구간 · 아니면 enc)이 앞뒤로 갈리면 안 겹친다
+    if (x.slot == y.slot) {
         {
             const bool cx = x.kind == 2 && !x.lom && !x.him, cy = y.kind == 2 && !y.lom && !y.him;
             const bool hx = cx || ((x.kind == 2 || x.kind == 3) && x.enc), hy = cy || ((y.kind == 2 || y.kind == 3) && y.enc);
@@ -2775,61 +3540,79 @@ static int ir_xwhy(const low_ir_def_t *caller, proven_u64 kept, proven_u64 stabl
                 proven_i64 xl = x.elo, xh = x.ehi, yl = y.elo, yh = y.ehi;
                 if (cx) { if (!x.enc || x.lo > xl) xl = x.lo; if (!x.enc || x.hi < xh) xh = x.hi; }
                 if (cy) { if (!y.enc || y.lo > yl) yl = y.lo; if (!y.enc || y.hi < yh) yh = y.hi; }
-                if (xh <= yl || yh <= xl) return XW_OK;
+                if (xh <= yl || yh <= xl) {
+                    if (out_p) {
+                        if (xl < xh && yl < yh) { out_p->kind = 1; out_p->lo0 = xl; out_p->hi0 = xh; out_p->lo1 = yl; out_p->hi1 = yh; }
+                        else out_p->kind = 2;
+                    }
+                    return XW_OK;
+                }
             }
         }
         if (x.kind == 2 && y.kind == 2) {
-            // 빈 조각 · 끝이 앞서는 쪽의 끝 ≤ 다른 쪽의 시작(`[0, k)` 와 `[k, n)` · `[0, n)` 과 `[n, mul n. 2 .)`)
             if (ir_xeq(x.lo, x.lom, x.lov, x.hi, x.him, x.hiv) || ir_xeq(y.lo, y.lom, y.lov, y.hi, y.him, y.hiv) ||
-                ir_xle(x.hi, x.him, x.hiv, y.lo, y.lom, y.lov) || ir_xle(y.hi, y.him, y.hiv, x.lo, x.lom, x.lov)) return XW_OK;
+                ir_xle(x.hi, x.him, x.hiv, y.lo, y.lom, y.lov) || ir_xle(y.hi, y.him, y.hiv, x.lo, x.lom, x.lov)) {
+                if (out_p) {
+                    if (!x.lom && !x.him && !y.lom && !y.him && x.lo < x.hi && y.lo < y.hi &&
+                        (x.hi <= y.lo || y.hi <= x.lo)) {
+                        out_p->kind = 1; out_p->lo0 = x.lo; out_p->hi0 = x.hi; out_p->lo1 = y.lo; out_p->hi1 = y.hi;
+                    } else out_p->kind = 2;
+                }
+                return XW_OK;
+            }
             return p->mode == IR_XCHK_IN && ir_xeq(x.lo, x.lom, x.lov, y.lo, y.lom, y.lov) && ir_xeq(x.hi, x.him, x.hiv, y.hi, y.him, y.hiv)
-                ? XW_OK : (x.lom || x.him || y.lom || y.him) ? XW_SAME_DYN : XW_SAME_OVL;   // 같은 구간 — `inplace` 짝만
+                ? (out_p ? (out_p->kind = 2, XW_OK) : XW_OK) : (x.lom || x.him || y.lom || y.him) ? XW_SAME_DYN : XW_SAME_OVL;
         }
-        if (x.kind == 1 && y.kind == 1) return p->mode == IR_XCHK_IN ? XW_OK : XW_SAME_WHOLE;   // 칸 그대로 둘 — 같은 구간
+        if (x.kind == 1 && y.kind == 1) {
+            if (p->mode == IR_XCHK_IN) { if (out_p) out_p->kind = 2; return XW_OK; }
+            return XW_SAME_WHOLE;
+        }
         return x.kind == 3 || y.kind == 3 ? XW_SAME_DYN : XW_SAME_WHOLE;
     }
-    // ★★ W-20261106-2120 (소유자 «추천대로 해 주세요») — **op 이 스스로 지은 배열**. 틀 안 나열은 선언 자리마다 제 바이트를 갖는다
-    //   (정본 §6.2.6(7) ⓐ · 자리는 op 안에서 늘기만 한다 — low_ir.c ir_lit_fill). 그러니 다른 자리의 나열과도, 부름 전부터 있던 입력과도
-    //   겹칠 수 없다. 칸이 한 번만 묶이고 참조를 주지 않아야 한다(stable) · 입력은 몸이 다시 쓰지 않아야 한다(kept — 다시 쓰면 그 나열을 가리킬 수 있다).
     if (orig && x.slot < 64 && y.slot < 64) {
         const proven_u32 ox = orig[x.slot], oy = orig[y.slot];
         const bool px = x.slot < caller->nparams && ((kept >> x.slot) & 1u), py = y.slot < caller->nparams && ((kept >> y.slot) & 1u);
-        if ((ox && oy && ox != oy) || (ox && py) || (oy && px)) return XW_OK;
+        if ((ox && oy && ox != oy) || (ox && py) || (oy && px)) {
+            if (out_p) out_p->kind = 2;
+            return XW_OK;
+        }
     }
     if (x.slot >= caller->nparams || y.slot >= caller->nparams || x.slot >= 64 || y.slot >= 64) {
         const bool lx = x.slot < caller->nparams || (x.slot < 64 && ((letp >> x.slot) & 1u)), ly = y.slot < caller->nparams || (y.slot < 64 && ((letp >> y.slot) & 1u));
         return lx && ly ? XW_LOCAL_LET : XW_LOCAL;
     }
-    if (!((kept >> x.slot) & 1u) || !((kept >> y.slot) & 1u)) return XW_RESTORED;   // ⓑ 의 칸에 몸이 다시 썼다
+    if (!((kept >> x.slot) & 1u) || !((kept >> y.slot) & 1u)) return XW_RESTORED;
     const int g = ir_xguard(caller, x.slot, y.slot);
-    if (g == IR_XCHK_WW || g == IR_XCHK_WR) return XW_OK;          // 안 겹친다고 견주었다 — 그 안의 조각끼리도 안 겹친다
-    if (g == IR_XCHK_IN) return x.kind == 1 && y.kind == 1 && p->mode == IR_XCHK_IN ? XW_OK : XW_INGUARD;
+    if (g == IR_XCHK_WW || g == IR_XCHK_WR) { if (out_p) out_p->kind = 2; return XW_OK; }
+    if (g == IR_XCHK_IN) {
+        if (x.kind == 1 && y.kind == 1 && p->mode == IR_XCHK_IN) { if (out_p) out_p->kind = 2; return XW_OK; }
+        return XW_INGUARD;
+    }
     return XW_NOGUARD;
 }
 static void ir_excl_skip(low_ir_t *ir) {
     if (getenv("LOW_NO_XSKIP") || !ir->ndefs) return;
     const proven_size_t n = ir->ndefs;
-    // 같은 몸을 접은 def(canon_of)은 한 무리로 본다 — 부름은 무리의 어느 것으로 가도 같은 C 함수에 닿는다
-    // ★ W-20261112-0207 — 이 패스의 작업 배열은 두 아레나에서 받는다(앞 넷은 def 수로 · 뒤 둘은 짝 수로 크기가 정해진다) · 끝에서 한 번에 돌려준다
     low_scratch_t sa_, sb_ = { 0 };
     (void)low_scratch_open(&sa_, low_scratch_need(n, sizeof(proven_size_t)) + low_scratch_need(n + 1, sizeof(proven_size_t)) +
                                  2 * low_scratch_need(n, sizeof(bool)));
     proven_size_t *cls = low_scratch_zalloc(&sa_, n, sizeof *cls), *off = low_scratch_zalloc(&sa_, n + 1, sizeof *off);
     bool *outside = low_scratch_zalloc(&sa_, n, sizeof *outside), *seen = low_scratch_zalloc(&sa_, n, sizeof *seen);
-    // ★ W-20261105-2304 — 짝 표는 def 마다 제 짝 수만큼(off[i] 부터 nxpairs 칸) — 64 짝 한도를 없앴다(x25519.scalarmult 는 90 짝)
     proven_size_t npairs = 0;
     for (proven_size_t i = 0; off && i < n; i++) { off[i] = npairs; npairs += ir->defs[i].nxpairs; }
     if (off) off[n] = npairs;
     const bool why = getenv("LOW_XSKIP_WHY") != NULL;
-    (void)low_scratch_open(&sb_, low_scratch_need(npairs ? npairs : 1, sizeof(bool)) + low_scratch_need(npairs ? npairs : 1, sizeof(proven_u32)));
-    bool *bad = low_scratch_zalloc(&sb_, npairs ? npairs : 1, sizeof *bad);   // 무리마다: 보증이 안 된 짝(대표 def 의 off 부터)
-    // `LOW_XSKIP_WHY=1` — 남긴 짝마다 까닭을 stderr 에 적는다(W-20261104-1857 · 남은 검사 세기). 짝마다 까닭 비트(XW_*)
+    (void)low_scratch_open(&sb_, low_scratch_need(npairs ? npairs : 1, sizeof(bool)) +
+                                 low_scratch_need(npairs ? npairs : 1, sizeof(proven_u32)) +
+                                 low_scratch_need(npairs ? npairs : 1, sizeof(ir_xproof_t)));
+    bool *bad = low_scratch_zalloc(&sb_, npairs ? npairs : 1, sizeof *bad);
     proven_u32 *wm = why ? low_scratch_zalloc(&sb_, npairs ? npairs : 1, sizeof *wm) : NULL;
+    ir_xproof_t *xp = low_scratch_zalloc(&sb_, npairs ? npairs : 1, sizeof *xp);
     #define XP_AT(ct_, q_) (off[(ct_)] + (q_))
     #define XP_IN(ct_, q_) ((q_) < ir->defs[(ct_)].nxpairs)
     #define XW_SET(ct_, q_, r_) do { if (wm && XP_IN(ct_, q_)) wm[XP_AT(ct_, q_)] |= 1u << (r_); } while (0)
     #define XP_BAD(ct_, q_) do { if (XP_IN(ct_, q_)) bad[XP_AT(ct_, q_)] = true; } while (0)
-    if (!cls || !off || !outside || !seen || !bad || (why && !wm)) { low_scratch_close(&sb_); low_scratch_close(&sa_); return; }
+    if (!cls || !off || !outside || !seen || !bad || !xp || (why && !wm)) { low_scratch_close(&sb_); low_scratch_close(&sa_); return; }
     for (proven_size_t i = 0; i < n; i++) {
         cls[i] = i;
         const low_ir_def_t *d = &ir->defs[i];
@@ -2843,7 +3626,7 @@ static void ir_excl_skip(low_ir_t *ir) {
         }
         for (proven_size_t q = 0; q < d->nxpairs; q++)
             if (!ir_xparam_plain(d, d->xpairs[q].i) || !ir_xparam_plain(d, d->xpairs[q].j)) { XP_BAD(cls[i], q); XW_SET(cls[i], q, XW_PLAIN); }
-        for (proven_size_t k = 0; k < d->ncode; k++) {           // 부름이 아닌 길로 닿는 op — 보증이 없다
+        for (proven_size_t k = 0; k < d->ncode; k++) {
             const low_ir_ins_t *in = &d->code[k];
             if (in->w == IRW_FNREF || in->w == IRW_ASEND || in->w == IRW_TSPAWN || in->w == IRW_TASEND || in->w == IRW_EXTERN) {
                 proven_size_t t = IR_CALL_IDX(in->a);
@@ -2854,9 +3637,7 @@ static void ir_excl_skip(low_ir_t *ir) {
     for (proven_size_t i = 0; i < n; i++) {
         const low_ir_def_t *d = &ir->defs[i];
         if (!d->lowered || !d->code) continue;
-        // 입구가 선 뒤 몸이 다시 쓰지 않는 입력 칸(진입의 멱등 정규화 `LOAD s · VARRAY · STORE s` 는 쓰기가 아니다)
         proven_u64 kept = d->nparams >= 64 ? ~0ull : ((1ull << d->nparams) - 1);
-        // ★ W-20261105-2304 — 한 번만 묶이고 참조를 주지 않는 지역 칸(`let` 별칭과 그 끝의 v 가 기댄다)
         proven_u64 once = 0, many = 0, refd = 0, letp = 0, litw = 0, nonlit = 0;
         for (proven_size_t k = 0; k < d->ncode; k++) {
             const low_ir_ins_t *in = &d->code[k];
@@ -2876,15 +3657,12 @@ static void ir_excl_skip(low_ir_t *ir) {
         const proven_u64 pmask = d->nparams >= 64 ? ~0ull : ((1ull << d->nparams) - 1);
         const proven_u64 stable = (kept & pmask) | (once & ~many & ~refd & ~pmask);
         const proven_u64 lito = litw & ~nonlit & ~refd & ~pmask;
-        // ★ W-20261106-2120 — 틀 안 나열을 받은 지역(그것을 그대로 옮겨 담은 지역은 같은 나열이다 — 같은 자리 표를 물려받는다)
         proven_u32 orig[64] = { 0 };
         for (proven_size_t k = 1; k < d->ncode; k++) {
             const low_ir_ins_t *in = &d->code[k];
             if (in->w != IRW_STORE || in->a < (proven_i64)d->nparams || in->a >= 64 || !((stable >> in->a) & 1u)) continue;
             proven_size_t q = k - 1;
             if (d->code[q].w == IRW_VARRAY && q > 0) q--;
-            // ★ W-20261107-0001 — `alloc_bytes` 의 답도 제 바이트다: 뿌리는 준 바이트를 옮기거나 다시 주지 않고, 되감기는 영역이
-            //   끝날 때뿐이다(정본 §8.1(2a) · §8.2(4a)(4c)). 그 `some_value` 를 받은 지역은 같은 자리 표를 물려받는다.
             if (d->code[q].w == IRW_LBUF || d->code[q].w == IRW_LBUFC || d->code[q].w == IRW_ALLOCB) orig[in->a] = (proven_u32)q + 1;
             else if (d->code[q].w == IRW_SOMEVAL && q > 0 && d->code[q - 1].w == IRW_LOAD && d->code[q - 1].a >= (proven_i64)d->nparams &&
                      d->code[q - 1].a < 64) orig[in->a] = orig[d->code[q - 1].a];
@@ -2903,25 +3681,65 @@ static void ir_excl_skip(low_ir_t *ir) {
             while (si < d->nxsites && d->xsites[si].at < k) si++;
             const low_ir_xsite_t *st = (si < d->nxsites && d->xsites[si].at == k && d->xsites[si].nargs == e->nparams) ? &d->xsites[si] : NULL;
             for (proven_size_t q = 0; q < e->nxpairs; q++) {
-                const int r = st ? ir_xwhy(d, kept, stable, st, &e->xpairs[q], letp, orig, lito) : XW_NOSITE;
+                ir_xproof_t cur = { 0 };
+                const int r = st ? ir_xwhy_p(d, kept, stable, st, &e->xpairs[q], letp, orig, lito, &cur) : XW_NOSITE;
                 if (r != XW_OK) { XP_BAD(ct, q); XW_SET(ct, q, r); }
+                else if (XP_IN(ct, q)) {
+                    ir_xproof_t *dstp = &xp[XP_AT(ct, q)];
+                    if (dstp->kind == 0) *dstp = cur;
+                    else if (dstp->kind == 1 && (cur.kind != 1 || cur.lo0 != dstp->lo0 || cur.hi0 != dstp->hi0 || cur.lo1 != dstp->lo1 || cur.hi1 != dstp->hi1))
+                        dstp->kind = 2;
+                }
             }
         }
     }
     for (proven_size_t i = 0; i < n; i++) {
         low_ir_def_t *d = &ir->defs[i];
         const proven_size_t ct = cls[i];
-        if (outside[ct] || !seen[ct] || !d->nxpairs) continue;   // 부름 자리가 하나도 없는 op 은 그대로 둔다(입구 op · 스윕)
+        if (outside[ct] || !seen[ct] || !d->nxpairs) continue;
         for (proven_size_t q = 0; q < d->nxpairs; q++) {
             low_ir_xpair_t *x = &d->xpairs[q];
             if (!XP_IN(ct, q) || bad[XP_AT(ct, q)]) continue;
             const proven_size_t at = x->at;
             if (at < 2 || at + 1 >= d->ncode || d->code[at].w != IRW_XCHK || d->code[at - 2].w != IRW_LOAD || d->code[at - 1].w != IRW_LOAD ||
-                d->code[at + 1].w != IRW_DROP || d->code[at - 2].a != x->i || d->code[at - 1].a != x->j) { XW_SET(ct, q, XW_SHAPE); continue; }   // 모양이 다르면 손대지 않는다
+                d->code[at + 1].w != IRW_DROP || d->code[at - 2].a != x->i || d->code[at - 1].a != x->j) { XW_SET(ct, q, XW_SHAPE); continue; }
             d->code[at - 2].w = IRW_CONST; d->code[at - 2].a = 0;
             d->code[at - 1].w = IRW_DROP;  d->code[at - 1].a = 0;
             d->code[at].w = IRW_CONST;     d->code[at].a = 0;
             x->skipped = true;
+            // ★ RFC-0162 §8-5 · RFC-0164 §8-3 (M2): 지워진 겹침 검사마다 비간섭 증명서를 낸다.
+            const ir_xproof_t m = xp[XP_AT(ct, q)];
+            bool emitted = false;
+            if (m.kind == 1) {
+                proven_i64 w0 = m.hi0 - m.lo0, w1 = m.hi1 - m.lo1;
+                if (m.lo0 >= 0 && m.lo1 >= 0 && w0 > 0 && w0 == w1 && (w0 & (w0 - 1)) == 0 &&
+                    (m.lo0 & (w0 - 1)) == 0 && (m.lo1 & (w0 - 1)) == 0 &&
+                    low_tnum_disjoint((proven_u64)m.lo0, (proven_u64)(w0 - 1),
+                                      (proven_u64)m.lo1, (proven_u64)(w0 - 1))) {
+                    ir_cert_emit(d, at, IRW_XCHK, "R-NONINTERF-TNUM", 4,
+                                 m.lo0, w0 - 1, m.lo1, w0 - 1);
+                    emitted = true;
+                } else if (m.lo0 >= -1000000000LL && m.hi0 <= 1000000000LL &&
+                           m.lo1 >= -1000000000LL && m.hi1 <= 1000000000LL) {
+                    low_smt_sys_t sy;
+                    low_smt_init(&sy, 1);
+                    proven_i64 r0[LOW_SMT_MAXV] = { 1 }, r1[LOW_SMT_MAXV] = { -1 };
+                    bool ok_s = false;
+                    if (m.hi0 <= m.lo1)
+                        ok_s = low_smt_add(&sy, r0, -(m.hi0 - 1)) && low_smt_add(&sy, r1, m.lo1);
+                    else if (m.hi1 <= m.lo0)
+                        ok_s = low_smt_add(&sy, r0, -(m.hi1 - 1)) && low_smt_add(&sy, r1, m.lo0);
+                    proven_i64 lam[LOW_SMT_MAXC] = { 0 };
+                    if (ok_s && low_smt_refute(&sy, lam))
+                        emitted = ir_cert_emit_smt(d, at, IRW_XCHK, "R-NONINTERF-FARKAS", &sy, lam);
+                }
+            }
+            if (!emitted)
+                ir_cert_emit(d, at, IRW_XCHK, "R-NONINTERF-EXCL", 3,
+                             (proven_i64)x->i, (proven_i64)x->j, (proven_i64)x->mode);
+            // d->checks_* 는 RFC-0053 구간 분석 전용(`--erasure`), ir->checks_* 는 `--emit-proof` 전체 증명 수 일치용
+            ir->checks_proven++;
+            ir->checks_total++;
         }
     }
     if (why) for (proven_size_t i = 0; i < n; i++) {             // 무리의 대표(접히지 않은 def)만 — C 함수 하나에 하나
@@ -4736,10 +5554,11 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             opf[nops].f = h; opf[nops].sidx = (int)as; opf[nops].owner = cur_mod; nops++;
         }
     }
-    proven_result_mem_mut_t dm = work.alloc_fn(work.ctx, (nops ? nops : 1) * sizeof(low_ir_def_t), alignof(low_ir_def_t));
+    proven_result_mem_mut_t dm = work.alloc_fn(work.ctx, IR_MAXOPS * sizeof(low_ir_def_t), alignof(low_ir_def_t));
     if (dm.err != PROVEN_OK) { ir.ok = false; return ir; }
     ir.defs = (low_ir_def_t *)(void *)dm.value.ptr;
-    memset(ir.defs, 0, (nops ? nops : 1) * sizeof(low_ir_def_t));
+    memset(ir.defs, 0, IR_MAXOPS * sizeof(low_ir_def_t));
+    for (proven_size_t i = 0; i < IR_MAXOPS; i++) ir.defs[i].bulk_id = -1;
 
     for (proven_size_t i = 0; i < nops; i++) {
         const low_cst_t *f = opf[i].f;
@@ -4778,11 +5597,23 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 proven_i64 pm;
                 if (j + 4 < f->nkids && is_atom(f->kids[j + 3]) && veq(f->kids[j + 3]->tok.lex, "min") && is_atom(f->kids[j + 4]) &&
                     ir_int_lit(f->kids[j + 4]->tok.lex, &pm) && pm > 0) d->par_min = (proven_u64)pm;
+                const low_cst_t *bd = f->kids[f->nkids - 1];
+                if (bd && bd->kind == LOW_CST_BLOCK && bd->nkids >= 1 && bd->nkids <= 2) {
+                    const low_cst_t *s0 = bd->kids[0];
+                    while (s0 && s0->kind == LOW_CST_GROUP && s0->nkids == 1) s0 = s0->kids[0];
+                    if (s0 && s0->kind == LOW_CST_FORM && s0->nkids >= 2 && is_atom(s0->kids[0]) && s0->kids[0]->tok.kw == LOW_KW_RETURN) {
+                        s0 = s0->kids[1];
+                        while (s0 && s0->kind == LOW_CST_GROUP && s0->nkids == 1) s0 = s0->kids[0];
+                    }
+                    if (s0 && s0->kind == LOW_CST_FORM && s0->nkids >= 3 && is_atom(s0->kids[0]) && veq(s0->kids[0]->tok.lex, "bulk"))
+                        d->par_bulk = true;
+                }
             } else if (veq(f->kids[j]->tok.lex, "reduce") && j + 2 < f->nkids &&
                        is_atom(f->kids[j + 2])) {
                 proven_u8str_view_t ro = f->kids[j + 2]->tok.lex;
                 d->red_op = veq(ro, "add") ? 1 : veq(ro, "min") ? 3 : veq(ro, "max") ? 4
-                          : veq(ro, "bit_and") ? 5 : veq(ro, "bit_or") ? 6 : veq(ro, "bit_xor") ? 7 : 0;
+                          : veq(ro, "bit_and") ? 5 : veq(ro, "bit_or") ? 6 : veq(ro, "bit_xor") ? 7
+                          : veq(ro, "wrap_add") ? 8 : veq(ro, "wrap_mul") ? 9 : 0;
             } else if (veq(f->kids[j]->tok.lex, "schedule") &&
                        veq(f->kids[j + 1]->tok.lex, "explore_interleavings")) {
                 // ★★★ RFC-0009 D6 — 이 test 를 interleaving 오라클에 태운다(K-정준 순서).
@@ -5684,10 +6515,10 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         // ★ **액터 핸들러는 접지 않는다** — 심볼이 **함수 포인터로 디스패치**되므로 두 액터의 같은
         //   이름 핸들러가 한 심볼이 되면 디스패치가 갈린다(put_sym 이 이미 그 사고를 기록해 뒀다).
         //   export/extern 과 같은 이유다: 거기서는 **심볼 자체가 계약**이다.
-        if (!d->lowered || d->is_export || d->is_extern || d->is_test || d->is_actor || d->par_wrap) continue;
+        if (!d->lowered || d->is_export || d->is_extern || d->is_test || d->is_actor || d->par_wrap || d->bulk_id >= 0) continue;
         for (proven_size_t j = 0; j < i; j++) {
             low_ir_def_t *e = &ir.defs[j];
-            if (!e->lowered || e->is_export || e->is_extern || e->is_test || e->is_actor || e->canon_of || e->par_wrap) continue;
+            if (!e->lowered || e->is_export || e->is_extern || e->is_test || e->is_actor || e->canon_of || e->par_wrap || e->bulk_id >= 0) continue;
             if (memcmp(d->def_hash, e->def_hash, 32) == 0 &&
                 memcmp(d->iface_hash, e->iface_hash, 32) == 0) { d->canon_of = (void *)e; break; }
         }
@@ -5695,6 +6526,25 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
     ir_call_through_forwarders(&ir);
     ir_excl_skip(&ir);       // ★ W-20261104-1345 — 모든 부름 자리가 보증하는 겹침 검사를 지운다(부름을 고쳐 쓴 뒤 — 받는 쪽이 마지막 것이다)
     ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 마지막 IR 에서 다시 센다(위 패스가 부름을 고쳐 썼다 — 같은 수가 나와야 한다)
+    // ★ RFC-0165 (`any`/`all` 무트랩 자격 검사 · `PROVEN_NO_TRAP`, RFC-0164 공유 고정점)
+    if (ir.nbulks) {
+        static bool notrap[IR_MAXOPS];
+        low_ir_mark_notrap(&ir, notrap);
+        for (proven_size_t b = 0; b < ir.nbulks; b++) {
+            const low_ir_bulk_t *bk = &ir.bulks[b];
+            if (!bk->check_no_trap) continue;
+            for (proven_u8 s = 0; s < bk->n_stage_ops; s++) {
+                proven_size_t oi = bk->stage_ops[s];
+                if (oi < ir.ndefs && notrap[oi]) continue;
+                low_diag_t td = { .sev = LOW_SEV_ERROR, .code = "E-BULK-MAY-TRAP",
+                    .msg = "parallel `bulk` with `any`/`all` requires every stage and predicate `fn` to be proven trap-free (`PROVEN_NO_TRAP`: no division by zero, arithmetic overflow, out-of-bounds index, or `panic`) so short-circuit order never disagrees with sequential execution (RFC-0165)",
+                    .line = bk->line, .col = 0 };
+                (void)proven_array_push(&ir.diags, &td);
+                ir.ok = false;
+                break;
+            }
+        }
+    }
     return ir;
 }
 
@@ -5749,18 +6599,143 @@ int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out) {
     return (int)g_ncert;
 }
 
+static int lowdb_view_cmp(proven_u8str_view_t a, proven_u8str_view_t b) {
+    proven_size_t m = a.size < b.size ? a.size : b.size;
+    for (proven_size_t k = 0; k < m; k++)
+        if (a.ptr[k] != b.ptr[k]) return (a.ptr[k] < b.ptr[k]) ? -1 : 1;
+    return (a.size < b.size) ? -1 : (a.size > b.size) ? 1 : 0;
+}
+
+static void lowdb_collect_calls(const low_ir_t *ir, proven_size_t idx, proven_u8 *seen_synth,
+                                proven_u16 *out_ids, proven_size_t *nout) {
+    if (idx >= ir->ndefs || idx >= IR_MAXOPS) return;
+    const low_ir_def_t *d = &ir->defs[idx];
+    for (proven_size_t k = 0; k < d->ncode; k++) {
+        if (d->code[k].w != IRW_CALL) continue;
+        proven_size_t c = IR_CALL_IDX(d->code[k].a);
+        if (c >= ir->ndefs || c >= IR_MAXOPS) continue;
+        if (ir->defs[c].bulk_id >= 0 || ir->defs[c].par_wrap) {
+            if (!seen_synth[c]) {
+                seen_synth[c] = 1;
+                lowdb_collect_calls(ir, c, seen_synth, out_ids, nout);
+            }
+            continue;
+        }
+        bool dup = false;
+        for (proven_size_t q = 0; q < *nout; q++) if (out_ids[q] == (proven_u16)c) { dup = true; break; }
+        if (!dup && *nout < 128) out_ids[(*nout)++] = (proven_u16)c;
+    }
+}
+
+static void lowdb_compute_tables(const low_ir_t *ir, bool *notrap, proven_u32 *ceff) {
+    low_ir_mark_notrap(ir, notrap);
+    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+        ceff[i] = ir->defs[i].effects;
+        if (ir->defs[i].bulk_id >= 0 || ir->defs[i].par_wrap) ceff[i] |= IR_EFF_CONCURRENT;
+    }
+    for (bool moved = true; moved; ) {
+        moved = false;
+        for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+            const low_ir_def_t *d = &ir->defs[i];
+            for (proven_size_t k = 0; k < d->ncode; k++) {
+                if (d->code[k].w != IRW_CALL) continue;
+                proven_size_t c = IR_CALL_IDX(d->code[k].a);
+                if (c < ir->ndefs && c < IR_MAXOPS && (ceff[i] | ceff[c]) != ceff[i]) {
+                    ceff[i] |= ceff[c]; moved = true;
+                }
+            }
+        }
+    }
+    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++)
+        if (ceff[i] & IR_EFF_CONCURRENT) ceff[i] |= IR_EFF_WAIT;
+}
+
+static void lowdb_def_sum(const low_ir_t *ir, proven_size_t i, const bool *notrap,
+                          const proven_u32 *ceff, char sh[17]) {
+    const low_ir_def_t *d = &ir->defs[i];
+    proven_u32 eff = (i < IR_MAXOPS) ? ceff[i] : d->effects;
+    proven_u8 sum_h[32];
+    proven_u8 buf[128]; proven_size_t p = 0;
+    memcpy(buf + p, "lowdb-sum-v2", 12); p += 12;
+    memcpy(buf + p, d->iface_hash, 32); p += 32;
+    buf[p++] = (proven_u8)(d->is_calc ? 1 : 0);
+    buf[p++] = (proven_u8)((i < IR_MAXOPS && notrap[i]) ? 1 : 0);
+    buf[p++] = (proven_u8)(d->par_bulk ? 2 : d->is_par ? 1 : 0);
+    buf[p++] = d->red_op;
+    buf[p++] = (proven_u8)(d->nparams & 0xffu);
+    memcpy(buf + p, &d->param_mutw, sizeof d->param_mutw); p += sizeof d->param_mutw;
+    memcpy(buf + p, &d->param_slice, sizeof d->param_slice); p += sizeof d->param_slice;
+    memcpy(buf + p, &eff, sizeof eff); p += sizeof eff;
+    low_blake3_256(buf, p, sum_h);
+    hex8(sum_h, sh);
+}
+
 int low_ir_emit_db(const low_ir_t *ir, low_out_t *out) {
     int n = 0;
-    low_puts(out, "lowdb 1\n");
+    static bool notrap[IR_MAXOPS];
+    static proven_u32 ceff[IR_MAXOPS];
+    lowdb_compute_tables(ir, notrap, ceff);
+
+    static const struct { proven_u32 bit; const char *name; } EN[] = {
+        { IR_EFF_ALLOC,      "alloc" },
+        { IR_EFF_ATOMIC,     "atomic" },
+        { IR_EFF_CONCURRENT, "concurrent" },
+        { IR_EFF_DEVICE,     "device" },
+        { IR_EFF_HEAP,       "heap" },
+        { IR_EFF_IO,         "io" },
+        { IR_EFF_PANIC,      "panic" },
+        { IR_EFF_STATE,      "state" },
+        { IR_EFF_UNSAFE,     "unsafe" },
+        { IR_EFF_WAIT,       "wait" },
+    };
+
+    low_puts(out, "lowdb 2\n");
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
         const low_ir_def_t *d = &ir->defs[i];
-        char ih[17], dh[17];
+        if (d->bulk_id >= 0) continue;   // 합성 청크 워커는 내부 산물
+        proven_u32 eff = (i < IR_MAXOPS) ? ceff[i] : d->effects;
+        char ih[17], sh[17], dh[17];
         hex8(d->iface_hash, ih);
+        lowdb_def_sum(ir, i, notrap, ceff, sh);
         low_puts(out, d->is_calc ? "fn " : "proc ");
         low_write(out, d->name.ptr, d->name.size);
-        low_fpf(out, "/{} iface:{}", PROVEN_ARG((size_t)((size_t)d->nparams)), proven_arg_cstr(ih));
+        low_fpf(out, "/{} iface:{} sum:{}", PROVEN_ARG((size_t)((size_t)d->nparams)), proven_arg_cstr(ih), proven_arg_cstr(sh));
         if (d->lowered) { hex8(d->def_hash, dh); low_fpf(out, " def:{}", proven_arg_cstr(dh)); }
-        else low_puts(out, " def:-");          // 하강 못 한 것은 **없다고 적는다**(있는 척 안 한다)
+        else low_puts(out, " def:-");
+        low_fpf(out, " trap:{} par:{} eff:",
+                proven_arg_cstr((i < IR_MAXOPS && notrap[i]) ? "none" : "may"),
+                proven_arg_cstr(d->par_bulk ? "bulk" : d->is_par ? "split" : "none"));
+        if (eff == 0) low_puts(out, "none");
+        else {
+            bool first_e = true;
+            for (proven_size_t e = 0; e < sizeof EN / sizeof EN[0]; e++) {
+                if (!(eff & EN[e].bit)) continue;
+                if (!first_e) low_putc(out, ',');
+                low_puts(out, EN[e].name);
+                first_e = false;
+            }
+        }
+        low_puts(out, " calls:");
+        {
+            static proven_u8 seen_synth[IR_MAXOPS];
+            memset(seen_synth, 0, ir->ndefs < IR_MAXOPS ? ir->ndefs : IR_MAXOPS);
+            proven_u16 cids[128]; proven_size_t ncids = 0;
+            lowdb_collect_calls(ir, i, seen_synth, cids, &ncids);
+            for (proven_size_t a = 1; a < ncids; a++) {
+                proven_u16 key = cids[a]; proven_size_t b2 = a;
+                while (b2 > 0 && lowdb_view_cmp(ir->defs[cids[b2 - 1]].name, ir->defs[key].name) > 0) {
+                    cids[b2] = cids[b2 - 1]; b2--;
+                }
+                cids[b2] = key;
+            }
+            if (ncids == 0) low_puts(out, "none");
+            else {
+                for (proven_size_t q = 0; q < ncids; q++) {
+                    if (q) low_putc(out, ',');
+                    low_write(out, ir->defs[cids[q]].name.ptr, ir->defs[cids[q]].name.size);
+                }
+            }
+        }
         low_putc(out, '\n');
         n++;
     }
@@ -5786,6 +6761,71 @@ static bool ir_check_kept(const low_ir_ins_t *in) {
     if (!ir_check_kind(in)) return false;
     if (in->w == IRW_INDEX || in->w == IRW_ISTORE) return !(in->a & IR_POL_PROVEN);
     return !(in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT | IR_POL_CHK | IR_POL_NZ));
+}
+
+int low_ir_emit_ledger(const low_ir_t *ir, low_out_t *out) {
+    static bool notrap[IR_MAXOPS];
+    static proven_u32 ceff[IR_MAXOPS];
+    lowdb_compute_tables(ir, notrap, ceff);
+
+    proven_size_t nproven = 0, nunproven = 0, ntrusted = 0;
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        if (d->bulk_id >= 0 || !d->lowered || !d->code) continue;
+        for (proven_size_t pc = 0; pc < d->ncode; pc++) {
+            bool matched = false;
+            for (proven_size_t c = 0; c < g_ncert; c++) {
+                if (g_cert[c].pc == pc && proven_u8str_view_eq(g_cert[c].def, d->name)) {
+                    nproven++;
+                    matched = true;
+                }
+            }
+            if (matched) continue;
+            if (ir_check_kind(&d->code[pc]) && (d->code[pc].a & IR_POL_PROVEN)) ntrusted++;
+            else if (ir_check_kept(&d->code[pc]) || d->code[pc].w == IRW_XCHK) nunproven++;
+        }
+    }
+
+    low_puts(out, "lowledger 1\n");
+    low_fpf(out, "# proven {} unproven {} trusted {}\n",
+            PROVEN_ARG((size_t)nproven), PROVEN_ARG((size_t)nunproven), PROVEN_ARG((size_t)ntrusted));
+
+    int rows = 0;
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        if (d->bulk_id >= 0 || !d->lowered || !d->code) continue;
+        char sh[17];
+        lowdb_def_sum(ir, i, notrap, ceff, sh);
+        for (proven_size_t pc = 0; pc < d->ncode; pc++) {
+            bool matched = false;
+            for (proven_size_t c = 0; c < g_ncert; c++) {
+                if (g_cert[c].pc == pc && proven_u8str_view_eq(g_cert[c].def, d->name)) {
+                    low_write(out, d->name.ptr, d->name.size);
+                    low_fpf(out, " {} {} {} proven {}\n",
+                            proven_arg_cstr(sh), PROVEN_ARG((unsigned)pc),
+                            proven_arg_cstr(low_irw_name(g_cert[c].w)),
+                            proven_arg_cstr(g_cert[c].rule));
+                    rows++;
+                    matched = true;
+                }
+            }
+            if (matched) continue;
+            if (ir_check_kind(&d->code[pc]) && (d->code[pc].a & IR_POL_PROVEN)) {
+                low_write(out, d->name.ptr, d->name.size);
+                low_fpf(out, " {} {} {} trusted none\n",
+                        proven_arg_cstr(sh), PROVEN_ARG((unsigned)pc),
+                        proven_arg_cstr(low_irw_name(d->code[pc].w)));
+                rows++;
+            } else if (ir_check_kept(&d->code[pc]) || d->code[pc].w == IRW_XCHK) {
+                low_write(out, d->name.ptr, d->name.size);
+                low_fpf(out, " {} {} {} unproven none\n",
+                        proven_arg_cstr(sh), PROVEN_ARG((unsigned)pc),
+                        proven_arg_cstr(low_irw_name(d->code[pc].w)));
+                rows++;
+            }
+        }
+    }
+    return rows;
 }
 void low_ir_dump(const low_ir_t *ir) {
     low_pf("== stack IR ({} def{}) ==\n", PROVEN_ARG((size_t)((size_t)ir->ndefs)), proven_arg_cstr(ir->ndefs == 1 ? "" : "s"));

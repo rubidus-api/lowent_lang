@@ -298,6 +298,35 @@ end .
       폭이 정해진 씨 타입으로 낸다. 원자 연산은 인터럽트를 막은 동안의 읽고-쓰기로 낸다 — 이 칩들은 코어가 하나다.
       슬라이스 길이의 상한은 2¹⁵ 이다.
 
+```lowent 예제: 대상 기계의 성질로 번역 시점에 갈라 적는다 · 결과: fpu_path(10) = 11
+module ex_machine .
+
+fn endian_tag output u64 .
+do
+  if machine.big_endian. do
+    return 1 .
+  end
+  else do
+    return 0 .
+  end .
+end .
+
+fn fpu_path input a u64 . output u64 .
+do
+  if machine.has_fpu. do
+    return add a. 1 . .
+  end
+  else do
+    return add a. 2 . .
+  end .
+end .
+
+fn word_size output u64 .
+do
+  return machine.addr_bits. .
+end .
+```
+
 
 ## 5.7 이 단위가 무엇인지 밝히는 자리 — `package`
 
@@ -382,6 +411,49 @@ end .
 > 다른 언어의 조건부 컴파일에서는 안 켜진 조합의 코드가 아무에게도 읽히지 않은 채
 > 썩는다. 여기서는 그럴 수 없다 — 접히는 것은 **코드 내기**이지 파싱과 타입 검사가
 > 아니다. 그래서 「그 조합에서는 빌드가 안 된다」는 일이 생기지 아니한다.
+
+```lowent 예제: 빌드 손잡이 선언과 번역 시점 분기 · 결과: tick_rate() = 250
+module ex_config .
+
+build option smp bool default true .
+build option hz choice 100 250 1000 default 250 depends smp .
+build option maxcpu int default 64 .
+
+fn tick_rate output u64 .
+do
+  if config smp . do
+    return config hz . .
+  end .
+  return 100 .
+end .
+
+fn sched_mode output u64 .
+do
+  match config hz . do
+    case 100 do return 1 . end .
+    case 250 do return 2 . end .
+    case 1000 do return 3 . end .
+    case _ do return 0 . end .
+  end .
+  return 0 .
+end .
+
+fn cpus output u64 .
+do
+  return config maxcpu . .
+end .
+```
+
+```lowent-거부: 아무 코드도 읽지 않는 손잡이 · E-OPT-UNUSED
+module ex_config_unused .
+
+build option trace bool default false .
+
+fn answer output u64 .
+do
+  return 42 .
+end .
+```
 
 ## 5.9 정했으되 짓지 않은 도구 — 검증된 판 · 패키지 파일 · 사설 원천 · 큰 빌드의 나눔
 

@@ -899,11 +899,25 @@ typedef struct {
     //     정적 Bernstein 검사가 그것을 놓친 것이다.
     //   ★ 청크는 **부분 슬라이스**다 — 같은 버퍼를 가리키므로 쓰기가 그대로 반영된다.
     //     발명할 것이 없다.
+#define IR_EFF_IO         (1u << 0)
+#define IR_EFF_ALLOC      (1u << 1)
+#define IR_EFF_STATE      (1u << 2)
+#define IR_EFF_PANIC      (1u << 3)
+#define IR_EFF_UNSAFE     (1u << 4)
+#define IR_EFF_HEAP       (1u << 5)
+#define IR_EFF_DEVICE     (1u << 6)
+#define IR_EFF_ATOMIC     (1u << 7)
+#define IR_EFF_WAIT       (1u << 8)
+#define IR_EFF_CONCURRENT (1u << 9)
+
+    proven_u32          effects;     // 선언된 효과 비트마스크 (`lowdb 2` `eff:` 생성용)
     bool                par_wrap;    // RFC-0163 — 감싸개 `<op>::parallel`: 이 몸 안의 부름을 C 백엔드가 나눈다
     proven_u64          par_min;     // `parallel s split min <n> .` — 가장 작은 조각의 원소 수(0 = 안 적음)
     bool                is_par;      // `parallel <s> split` 이 선언됐다
     proven_u8           par_param;   // 그 슬라이스 파라미터의 인덱스
-    proven_u8           red_op;      // 0=없음 1=add 3=min 4=max 5=bit_and 6=bit_or 7=bit_xor  (reduce 절 — 2 는 mul 이었다, 2026-12-01 에 뺐다)
+    proven_u8           red_op;      // 0=없음 1=add 3=min 4=max 5=bit_and 6=bit_or 7=bit_xor 8=wrap_add 9=wrap_mul 10=any 11=all
+    proven_i32          bulk_id;     // -1 = 일반 op, >=0 = parallel bulk 합성 청크 워커 (RFC-0165)
+    bool                par_bulk;    // true = parallel <slice> split 몸이 bulk (RFC-0165 D6)
     // ★★★ RFC-0009 D6 — `schedule explore_interleavings [limit N]` 절이 선언됐다(test 전용).
     //   러너가 이 test 를 **K 개 정준 스케줄 순서**로 돌려 결과 불변을 요구한다(interleaving 오라클).
     bool                sched_explore;
@@ -982,6 +996,23 @@ typedef struct {
     const char *why;              // export 인데 심볼이 안 나오면 **왜** (없으면 NULL)
 } low_ir_plan_t;
 
+#define IR_MAXBULKS 64
+typedef struct {
+    proven_size_t def_idx;       // 워커 def (또는 sequential D6 op 의 def)
+    proven_u8     term_kind;     // 0=count, 1=collect_into, 2=compact_into, 3=reduce, 4=any, 5=all, 6=collect_inplace
+    proven_u8     red_op;        // 1=add,3=min,4=max,5=bit_and,6=bit_or,7=bit_xor,8=wrap_add,9=wrap_mul,10=any,11=all
+    proven_u64    min_chunk;     // parallel bulk min <n> (0=기본)
+    bool          has_zip;
+    bool          has_dst;
+    bool          check_no_trap; // parallel any/all — stage_ops 무트랩 증명 필요 (E-BULK-MAY-TRAP)
+    proven_u8     n_stage_ops;
+    proven_size_t stage_ops[8];
+    proven_u8     src_param, dst_param, zip_param, lo_param, hi_param, mode_param, off_param;
+    proven_u8     out_esz;
+    bool          out_flt, out_sign;
+    proven_u32    line;
+} low_ir_bulk_t;
+
 typedef struct {
     low_ir_def_t       *defs;
     proven_size_t       ndefs;
@@ -1036,6 +1067,8 @@ typedef struct {
     //   한 단위에 모듈 여럿이 링크되므로 줄만으로는 자리를 못 짚는다.
     const char         *files[64];
     proven_size_t       nfiles;
+    low_ir_bulk_t       bulks[IR_MAXBULKS];
+    proven_size_t       nbulks;
     bool                ok;
 } low_ir_t;
 
@@ -1198,8 +1231,13 @@ void low_ir_dump(const low_ir_t *ir);
 //   해시는 여태 계산만 되고 **버려졌다**: 다음 실행이 이전 실행과 대조할 방법이 없었으므로
 //   *"변한 op 만 다시 짓는다"* 는 증분 빌드의 전제가 **검사 불가능**했다.
 int low_ir_emit_db(const low_ir_t *ir, low_out_t *out);
+// ★ 무트랩 판정 고정점 — C 백엔드 `LW_PURE` 와 `parallel bulk` `any`/`all` 자격 검사(PROVEN_NO_TRAP)가 공유한다
+bool low_ir_word_safe(const low_ir_ins_t *in);
+void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap);
 // ★ 증명 운반 검사(RFC-0086): 지운 검사마다 **규칙 id + 쓴 수**를 낸다.
 int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out);
+// ★ 검사 원장(RFC-0162 §8-6 · 162-Q6): 검사 자리마다 `<op> <sum> <pc> <opcode> <proven|unproven|trusted> <rule|none>` 을 낸다.
+int low_ir_emit_ledger(const low_ir_t *ir, low_out_t *out);
 // ★ 저자를 향한 경고(W-CONTRACT-IGNORED 따위)를 켠다 — `--check`·`--ir` 만.
 void low_ir_set_author_warnings(bool on);
 

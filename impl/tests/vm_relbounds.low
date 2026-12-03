@@ -1,0 +1,87 @@
+module vm_relbounds .
+
+rem M1 (RFC-0162 §2.2 / §8-4):
+rem   1) requires eq (len xs) (mul w h) + lt x w + lt y h -> idx xs (add (mul y w) x) 증명
+rem   2) guard ge (len xs) (mul w h) + guard lt x w + guard lt y h -> idx xs (add (mul y w) x) 증명
+rem   3) 이진 탐색 중간값 mid = add lo (div (sub hi lo) 2) -> 덧셈 넘침 & idx xs mid 증명
+
+fn rowmajor_eq input xs slice u64 . input w usize . input h usize . input x usize . input y usize .
+  output u64 .
+  requires eq len xs. . mul w. h. . . .
+  requires lt x. w. . .
+  requires lt y. h. . .
+do
+  return idx xs. add mul y. w. . x. . . .
+end .
+
+fn rowmajor_guard input xs slice u64 . input w usize . input h usize . input x usize . input y usize .
+  output u64 .
+do
+  guard ge len xs. . mul w. h. . . else do return 0 . end .
+  guard lt x. w. . else do return 0 . end .
+  guard lt y. h. . else do return 0 . end .
+  return idx xs. add mul y. w. . x. . . .
+end .
+
+fn binsearch_mid input xs slice u64 . input lo usize . input hi usize . output u64 .
+  requires lt lo. hi. . .
+  requires le hi. len xs. . . .
+do
+  let mid usize add lo. div sub hi. lo. . 2 . . .
+  return idx xs. mid. . .
+end .
+
+fn binsearch_shr input xs slice u64 . input lo usize . input hi usize . output u64 .
+  requires lt lo. hi. . .
+  requires le hi. len xs. . . .
+do
+  let d usize shr sub hi. lo. . 1 . .
+  let mid usize add lo. d. . .
+  return idx xs. mid. . .
+end .
+
+fn neg_missing_guard input xs slice u64 . input w usize . input h usize . input x usize . input y usize .
+  output u64 .
+do
+  guard lt x. w. . else do return 0 . end .
+  guard lt y. h. . else do return 0 . end .
+  return idx xs. add mul y. w. . x. . . .
+end .
+
+fn neg_mid_le input xs slice u64 . input lo usize . input hi usize . output u64 .
+  requires le lo. hi. . .
+  requires le hi. len xs. . . .
+do
+  let mid usize add lo. div sub hi. lo. . 2 . . .
+  return idx xs. mid. . .
+end .
+
+fn binsearch_wide input lo u64 . input hi u64 . output u64 .
+  requires lt lo. hi. . .
+do
+  return add lo. div sub hi. lo. . 2 . . .
+end .
+
+fn run_all output u64 .
+do
+  let a slice u64 lit slice u64 10 20 30 40 50 60 . .
+  let r1 u64 rowmajor_eq a. 3 2 1 1 . .
+  let r2 u64 rowmajor_guard a. 3 2 2 0 . .
+  let r3 u64 binsearch_mid a. 1 5 . .
+  let r4 u64 binsearch_shr a. 1 5 . .
+  let r5 u64 neg_missing_guard a. 3 2 0 1 . .
+  let r6 u64 neg_mid_le a. 1 1 . .
+  let r7 u64 binsearch_wide 100 200 . .
+  return add add add r1. r2. . add r3. r4. . . add add r5. r6. . r7. . . .
+end .
+
+proc noninterf_farkas_pair input x mut slice u64 . input y mut slice u64 . output u64 . effects none . do
+  set idx x. 0 . 7 .
+  set idx y. 0 . 9 .
+  return add idx x. 0 . idx y. 0 . . .
+end .
+
+export proc run_farkas output u64 . effects none . do
+  var wb lit array 8 u64 _ . .
+  return noninterf_farkas_pair subslice wb. 0 3 . subslice wb. 3 7 . . .
+end .

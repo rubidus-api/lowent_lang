@@ -1,0 +1,273 @@
+rem ★ RFC-0165 · RFC-0166 · RFC-0163-A — bulk · parallel bulk · compact 2패스 · collect inplace(skip/take) · wrap_add/wrap_mul · D6
+module vm_bulk .
+
+fn is_even input x u64 . output bool . do
+  return eq mod x. 2 . 0 . .
+end .
+
+fn gt_mid input x u64 . input thr u64 . output bool . do
+  return gt x. thr. . .
+end .
+
+fn add_k input x u64 . input k u64 . output u64 . do
+  return wrap_add x. k. . .
+end .
+
+fn pos_plus_x input pos u64 . input x u64 . output u64 . do
+  return wrap_add pos. x. . .
+end .
+
+fn pair_sum input x u64 . input y u64 . output u64 . do
+  return wrap_add x. y. . .
+end .
+
+fn is_big input x u64 . output bool . do
+  return gt x. 1000000 . .
+end .
+
+fn non_neg input x u64 . output bool . do
+  return ge x. 0 . .
+end .
+
+fn inc_i64 input x i64 . output i64 . do
+  return wrap_add x. 1 . .
+end .
+
+fn par_wrap_scale input s slice i64 . output i64 .
+  parallel s split min 16 .
+  reduce acc wrap_add .
+do
+  var acc i64 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. wrap_add acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+
+export fn d6_bulk_sum input s slice u64 . output u64 .
+  parallel s split min 16 .
+do
+  return bulk s. do
+    map add_k with 3 .
+    reduce 0 add .
+  end . .
+end .
+
+fn run_seq_checks_1 output u64 . do
+  var arr lit array 128 u64 do _ 0 . end . .
+  var out lit array 128 u64 do _ 0 . end . .
+  var i usize 0 .
+  while lt i. 128 . do
+    set idx arr. i. . wrap_add cast u64 i. . 1 . .
+    set i. add i. 1 . .
+  end .
+
+  rem 1) 순차 bulk: skip + take + collect into + reduce
+  let n1 u64 bulk arr. do
+    skip 10 .
+    take 20 .
+    map add_k with 5 .
+    collect into out. .
+  end . .
+  let s1 u64 bulk subslice out. 0 20 . do
+    reduce 0 add .
+  end . .
+
+  rem 2) 순차 bulk: enumerate(filter 앞) + filter + compact into
+  let n2 u64 bulk arr. do
+    skip 2 .
+    take 10 .
+    enumerate pos_plus_x .
+    filter is_even .
+    compact into out. .
+  end . .
+  let s2 u64 bulk subslice out. 0 cast usize n2. . . do
+    reduce 0 wrap_add .
+  end . .
+  return wrap_add wrap_add s1. s2. . wrap_add n1. n2. . . .
+end .
+
+fn run_seq_checks_2 output u64 . do
+  var arr lit array 128 u64 do _ 0 . end . .
+  var alt lit array 128 u64 do _ 0 . end . .
+  var i usize 0 .
+  while lt i. 128 . do
+    set idx arr. i. . wrap_add cast u64 i. . 1 . .
+    set idx alt. i. . wrap_mul cast u64 i. . 2 . .
+    set i. add i. 1 . .
+  end .
+
+  let n3 u64 bulk arr. do
+    skip 1 .
+    take 12 .
+    zip alt. pair_sum .
+    filter gt_mid with 20 .
+    count .
+  end . .
+  let b1 bool bulk arr. do
+    any is_big .
+  end . .
+  let b2 bool bulk arr. do
+    all non_neg .
+  end . .
+  var eb u64 0 .
+  if b1. do set eb. 1 . end .
+  var ea u64 0 .
+  if b2. do set ea. 1 . end .
+
+  rem 3) 빈 슬라이스 / skip 초과
+  let emp slice u64 subslice arr. 0 0 . .
+  let ec u64 bulk emp. do count . end . .
+  let es u64 bulk arr. do skip 500 . reduce 0 add . end . .
+
+  var r u64 0 .
+  set r. wrap_add r. n3. . .
+  set r. wrap_add r. ec. . .
+  set r. wrap_add r. es. . .
+  set r. wrap_add r. eb. . .
+  set r. wrap_add r. ea. . .
+  return r. .
+end .
+
+proc run_par_collect output u64 . effects concurrent . do
+  var arr lit array 256 u64 do _ 0 . end . .
+  var out lit array 256 u64 do _ 0 . end . .
+  var alt lit array 256 u64 do _ 0 . end . .
+  var i usize 0 .
+  while lt i. 256 . do
+    set idx arr. i. . wrap_add cast u64 i. . 1 . .
+    set idx alt. i. . 10 .
+    set i. add i. 1 . .
+  end .
+
+  rem 1) parallel bulk: collect into (skip + take + zip)
+  let c1 u64 parallel bulk arr. min 16 do
+    skip 10 .
+    take 100 .
+    zip alt. pair_sum .
+    collect into out. .
+  end . .
+  let s1 u64 parallel bulk subslice out. 0 100 . min 16 do
+    reduce 0 add .
+  end . .
+
+  rem 2) parallel bulk: filter + map + compact into (2패스 prefix-sum)
+  let c2 u64 parallel bulk arr. min 16 do
+    filter gt_mid with 200 .
+    map add_k with 1 .
+    compact into out. .
+  end . .
+  let s2 u64 parallel bulk subslice out. 0 cast usize c2. . . min 16 do
+    reduce 0 wrap_add .
+  end . .
+
+  rem 3) parallel bulk: collect inplace + skip/take (선택 3 (나))
+  let ci u64 parallel bulk arr. min 16 do
+    skip 4 .
+    take 60 .
+    map add_k with 100 .
+    collect inplace .
+  end . .
+  let s3 u64 parallel bulk arr. min 16 do
+    reduce 0 wrap_add .
+  end . .
+
+  var acc u64 0 .
+  set acc. wrap_add acc. c1. . .
+  set acc. wrap_add acc. s1. . .
+  set acc. wrap_add acc. c2. . .
+  set acc. wrap_add acc. s2. . .
+  set acc. wrap_add acc. ci. . .
+  set acc. wrap_add acc. s3. . .
+  return acc. .
+end .
+
+proc run_par_reduce_and_preds output u64 . effects concurrent . do
+  var arr lit array 256 u64 do _ 0 . end . .
+  var sarr lit array 256 i64 do _ 0 . end . .
+  var i usize 0 .
+  while lt i. 256 . do
+    set idx arr. i. . wrap_add cast u64 i. . 1 . .
+    if eq mod cast u64 i. . 2 . 0 . do
+      set idx sarr. i. . cast i64 i. . .
+    end else do
+      set idx sarr. i. . sub 0 cast i64 i. . . .
+    end .
+    set i. add i. 1 . .
+  end .
+
+  rem 4) parallel bulk: M1/M2 reduce (min, max, bit_xor, wrap_mul, i64 wrap_add) + D5 parallel reduce wrap_add
+  let rmin u64 parallel bulk arr. min 8 do
+    reduce 999999 min .
+  end . .
+  let rmax u64 parallel bulk arr. min 8 do
+    reduce 0 max .
+  end . .
+  let rxor u64 parallel bulk arr. min 8 do
+    reduce 0 bit_xor .
+  end . .
+  let rmul u64 parallel bulk subslice arr. 0 12 . min 2 do
+    reduce 1 wrap_mul .
+  end . .
+  let si_cnt u64 parallel bulk sarr. min 16 do
+    map inc_i64 .
+    collect inplace .
+  end . .
+  let si_sum i64 parallel bulk sarr. min 16 do
+    reduce 0 wrap_add .
+  end . .
+  let par_i64 i64 parallel par_wrap_scale sarr. . .
+
+  var acc u64 0 .
+  set acc. wrap_add acc. rmin. . .
+  set acc. wrap_add acc. rmax. . .
+  set acc. wrap_add acc. rxor. . .
+  set acc. wrap_add acc. rmul. . .
+  set acc. wrap_add acc. si_cnt. . .
+  set acc. wrap_add acc. cast u64 si_sum. . . .
+  set acc. wrap_add acc. cast u64 par_i64. . . .
+  return acc. .
+end .
+
+proc run_par_misc output u64 . effects concurrent . do
+  var arr lit array 256 u64 do _ 0 . end . .
+  var i usize 0 .
+  while lt i. 256 . do
+    set idx arr. i. . wrap_add cast u64 i. . 1 . .
+    set i. add i. 1 . .
+  end .
+
+  rem 5) parallel bulk: 무트랩 any / all + count + D6 parallel <op>
+  let pa bool parallel bulk arr. min 16 do
+    map add_k with 1 .
+    any is_big .
+  end . .
+  let pb bool parallel bulk arr. min 16 do
+    all non_neg .
+  end . .
+  let cnt u64 parallel bulk arr. min 16 do
+    filter is_even .
+    count .
+  end . .
+  let d6 u64 parallel d6_bulk_sum arr. . .
+  let d6s u64 d6_bulk_sum arr. . .
+
+  var acc u64 0 .
+  set acc. wrap_add acc. cnt. . .
+  set acc. wrap_add acc. d6. . .
+  set acc. wrap_add acc. d6s. . .
+  if pa. do set acc. wrap_add acc. 11 . . end .
+  if pb. do set acc. wrap_add acc. 13 . . end .
+  return acc. .
+end .
+
+export proc run_all output u64 . effects concurrent . do
+  let a1 u64 run_seq_checks_1 . .
+  let a2 u64 run_seq_checks_2 . .
+  let b u64 run_par_collect . .
+  let c u64 run_par_reduce_and_preds . .
+  let d u64 run_par_misc . .
+  return wrap_add wrap_add wrap_add a1. a2. . b. . wrap_add c. d. . . .
+end .

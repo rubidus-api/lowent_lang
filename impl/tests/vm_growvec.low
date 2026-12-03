@@ -35,7 +35,7 @@ proc grows input al cap allocator . output u64 . effects state alloc . do
 end .
 
 rem 바이트열 통째로 밀기 · 미리 확보하기.
-proc bulk input al cap allocator . output u64 . effects state alloc . do
+proc bulk_push input al cap allocator . output u64 . effects state alloc . do
   let memo option mut slice u8 alloc_bytes al. capacity 512 . .
   guard is_some memo. . else return 89 . .
   var bump allocs.bump_bytes spawn actor allocs.bump_bytes . .
@@ -61,7 +61,7 @@ rem ★ cap 은 CLI 인자로 못 넘긴다 — 엔트리가 받아서 넘긴다
 proc main input al cap allocator . output u8 . effects state alloc . do
   let a u64 grows al. . .
   guard eq a. 42 . else return narrow u8 a. . . .
-  let b u64 bulk al. . .
+  let b u64 bulk_push al. . .
   guard eq b. 42 . else return narrow u8 b. . . .
   return 42 .
 end .

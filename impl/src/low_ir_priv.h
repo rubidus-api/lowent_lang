@@ -308,6 +308,7 @@ typedef struct {
     //   놓고 나중에 쓴다(`bench_lru`). 값에만 실으면 store/load 한 번에 사라진다 —
     //   `lenlt`·`aff_s` 가 이미 같은 이유로 슬롯 배열을 갖는다.
     proven_i32 divofloc_s[IR_MAXLOCALS]; proven_i64 divofloc_c[IR_MAXLOCALS];
+    proven_i32 hdiffloc_l[IR_MAXLOCALS], hdiffloc_r[IR_MAXLOCALS]; proven_i64 hdiffloc_c[IR_MAXLOCALS];
     proven_i32 prodloc_l[IR_MAXLOCALS], prodloc_r[IR_MAXLOCALS];
     proven_i32 affloc_s[IR_MAXLOCALS]; proven_i64 affloc_c[IR_MAXLOCALS];   // ★ 이 지역은 `지역 s + c` 다(트랩 덧셈, c ≠ 0) — 아니면 -1 (2026-10-04)   // ★ 이 지역은 `지역 l * 지역 r` 이다(트랩 곱) — 아니면 -1 (2026-10-04)
     iv_t lenv[IR_MAXLOCALS];
@@ -457,6 +458,7 @@ extern ir_bmode_t g_bmode;                                                     /
 extern proven_u64 g_iv_stack_full;                                             /* 1회 */
 extern proven_size_t g_ncfg;                                                   /* 1회 */
 void ir_block(ir_ctx_t *c, const low_cst_t *blk);                              /* 1회 */
+void ir_bulk(ir_ctx_t *c, const low_cst_t *f, bool is_par, bool as_value);     /* RFC-0165 (`bulk` · `parallel bulk`) */
 void ir_bset_context(ir_ctx_t *c, const low_cst_t *f, proven_size_t start, proven_size_t end); /* 1회 */
 void ir_contract_entry(ir_ctx_t *c, const low_cst_t *f);                       /* 1회 */
 void ir_def_hashes(proven_allocator_t work, low_ir_t *ir);                     /* 1회 */
@@ -479,6 +481,9 @@ bool is_clause_word(proven_u8str_view_t v);
 
 /* ── low_iv.c 가 내주는 것 — 계약→시험 절이 구간 추론을 읽는다 ────────────── */
 void cert_reset(void);
+void ir_cert_emit(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule, int nf, ...);
+bool ir_cert_emit_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule,
+                      const void *smt_sys, const proven_i64 *lam);
 void ir_interval(ir_ctx_t *c, const low_cst_t *f, low_ir_def_t *d, proven_size_t *proven, proven_size_t *total);
 void iv_apply_named(ir_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *f, iv_t *sig);
 void iv_apply_rel_requires(ir_ctx_t *c, const low_cst_t *f, ivstate_t *e0);

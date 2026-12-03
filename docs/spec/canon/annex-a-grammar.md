@@ -290,7 +290,7 @@ match               match <폼> do <가지>* end [else do <폼>* end] .   (가�
 
 (2a) `fn`/`proc` 머리의 `<절>*` 은 ⟦§6.4.1⟧ (3a) 의 한 차례를 따른다: `satisfies`·`lowdoc` · `vector`·`priority` ·
       comptime 입력 · 권한·영역 입력 · `use` · 데이터 입력 · `output` · `effects` · `link`·`variadic` · `asm` ·
-      `asm`·`absorbs`·`reference`·`why` · `access`·`inplace`·`invalidates`·`parallel`·`reduce` · `requires` · `ensures` · `errors` · `tests` · `schedule` (`E-CLAUSE-ORDER`).
+      `asm`·`absorbs`·`reference`·`why` · `access`·`inplace`·`invalidates`·`disjoint`·`origin`·`parallel`·`reduce` · `requires` · `ensures` · `errors` · `tests` · `schedule` (`E-CLAUSE-ORDER`).
 
 (2b) **블록 선언**(`struct`·`enum`·`trait`·`actor`·`state`·`contract`)의 몸은 `do` 로 열고 `end` 로 닫는다 — `fn` 의 몸과 제어
       블록과 같은 한 규칙이다. `struct <이름> .` 처럼 점으로 열거나 이름 뒤에서 줄만 바꾸는 꼴은 거부된다(`E-STMT-NODO`).
@@ -583,6 +583,7 @@ clause         ::= "input" [ "comptime" ] name type "."
                  | other-clause-word { word } "."
 grade          ::= "assume" | "static" | "debug"
 other-clause-word ::= "reduce" | "lowdoc" | "vector" | "priority" | "inplace" | "invalidates"
+                 | "disjoint" | "origin"
                  | "absorbs" | "reference" | "why" | "strlen" | "link" | "variadic" | "schedule"
 asm-item       ::= ? `asm` 절의 항목 하나 — 낱말과 리터럴의 나열(⟦§6.9⟧) ?
 actor-decl     ::= "actor" name "do" { state-decl | clause | op-decl } "end" "."
@@ -664,7 +665,7 @@ task-group     ::= "task_group" [ name ] block "."
 term           ::= literal | "true" | "false" | "none"
                  | call | paren-term
                  | struct-literal | fill-literal | list-literal
-                 | island | pipe-form | word-form
+                 | island | pipe-form | bulk-form | word-form
 call           ::= ( name | path ) { term } "."
 paren-term     ::= "(" term ")"
 struct-literal ::= "lit" type "do" { field-init } "end" "."
@@ -676,8 +677,9 @@ list-kind      ::= "array" word type | "slice" type | "vec" word type | "matrix"
 island         ::= "expr" island-item { operator island-item } "."
 island-item    ::= term | "(" island-item { operator island-item } ")"
 pipe-form      ::= "pipe" term "do" { stage } "end" "."
+bulk-form      ::= [ "parallel" ] "bulk" term [ "min" number ] "do" { stage } "end" "."
 stage          ::= stage-word { word | term } [ "with" term ] "."
-stage-word     ::= ? 파이프 단계의 낱말 — 닫힌 어휘다(⟦§6.12⟧) ?
+stage-word     ::= ? 파이프·일괄(`bulk`) 단계의 낱말 — 닫힌 어휘다(⟦§6.12⟧ · ⟦§6.13⟧) ?
 word-form      ::= "field" term segment { segment } "."
                  | "method" term { segment } name "." { term } "."
                  | "dyn" term name "." { term } "."

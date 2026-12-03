@@ -1,0 +1,88 @@
+module vm_rvsdg .
+
+rem M5 (RFC-0169): 구조화 RVSDG 중간 표현(IR) 도입 및 --no-rvsdg 동등성 검증.
+rem   1) Anc* DCE: 쓰이지 않는 순수 계산 제거 + 트랩 가능한 나눗셈 보존
+rem   2) RVSDG-CSE: 공통 순수 부분식 병합 + 부동 -0.0 / +0.0 비트 구분 유지
+rem   3) theta LICM: 루프 불변 순수 total 계산 끌어올리기 + STATE_POOL / 0회 가능 div 보호
+rem   4) gamma 상수 접기 · 상호 재귀 RV_PHI · 5,000회 box pool 무트랩
+
+fn even_p input n u64 . output u64 . do
+  if eq n. 0 . do return 1 . end .
+  return odd_p sub n. 1 . . .
+end .
+
+fn odd_p input n u64 . output u64 . do
+  if eq n. 0 . do return 0 . end .
+  return even_p sub n. 1 . . .
+end .
+
+fn dce_and_trap input a u64 . input b u64 . output u64 .
+  requires ge b. 1 . .
+do
+  let unused u64 wrap_add wrap_mul a. 7 . wrap_mul b. 11 . . .
+  let q u64 div a. b. . .
+  return q. .
+end .
+
+fn cse_and_float input a u64 . input b u64 . output u64 . do
+  let x1 u64 wrap_add wrap_mul a. 3 . wrap_add b. 7 . . .
+  let x2 u64 wrap_add wrap_mul a. 3 . wrap_add b. 7 . . .
+  let fp u64 bit_cast u64 0.0 . .
+  let fn_ u64 bit_cast u64 neg 0.0 . . .
+  var sign_diff u64 0 .
+  if ne fp. fn_. . do
+    set sign_diff. 1 .
+  end .
+  return wrap_add wrap_add x1. x2. . sign_diff. . .
+end .
+
+fn licm_and_zero_trip input n u64 . input a u64 . input b u64 . output u64 . do
+  var acc u64 0 .
+  var i u64 0 .
+  while lt i. n. . do
+    let inv u64 wrap_add wrap_mul a. b. . 5 . .
+    set acc. wrap_add acc. inv. . .
+    set i. wrap_add i. 1 . .
+  end .
+  var k u64 0 .
+  while lt k. 0 . do
+    let z u64 div a. 0 . .
+    set acc. wrap_add acc. z. . .
+    set k. wrap_add k. 1 . .
+  end .
+  return acc. .
+end .
+
+fn gamma_fold input x u64 . output u64 . do
+  var r u64 0 .
+  if eq 2 2 . do
+    set r. wrap_add x. 10 . .
+  end else do
+    set r. wrap_add x. 999 . .
+  end .
+  return r. .
+end .
+
+proc pool_loop input n u64 . output u64 . effects none . do
+  var i u64 0 .
+  var last u64 0 .
+  while lt i. n. . do
+    let o option u64 some i. . .
+    if is_some o. . do
+      set last. some_value o. . .
+    end .
+    set i. wrap_add i. 1 . .
+  end .
+  return last. .
+end .
+
+export proc run_all output u64 . effects none . do
+  let r1 u64 dce_and_trap 42 5 . .
+  let r2 u64 cse_and_float 4 2 . .
+  let r3 u64 licm_and_zero_trip 4 3 5 . .
+  let r4 u64 gamma_fold 7 . .
+  let r5 u64 pool_loop 5000 . .
+  let r6 u64 even_p 6 . .
+  let r7 u64 odd_p 7 . .
+  return wrap_add wrap_add wrap_add r1. r2. . wrap_add r3. r4. . . wrap_add r5. wrap_add r6. r7. . . . .
+end .

@@ -14,6 +14,7 @@
 #include "low_ir.h"
 #include "low_blake3.h"
 #include "low_smt.h"
+#include "low_rvsdg.h"
 
 // ★ RFC-0141 §12-4 (2026-11-19) — 이 시험들의 원문은 **파서가 읽는 꼴**이다: `be` 없는 바인딩(`var v u64 1 .`) · 머리의 점 없이
 //   (`if c do`) · 네 머리말(`repeat i u64 n do`). 표면 패스(RFC-0142 의 이름·점, `low_closer`)는 거치지 않는다 — 그 패스가 내 주는
@@ -3808,6 +3809,17 @@ int main(void) {
         proven_i64 neg[LOW_SMT_MAXC] = {0};
         neg[0] = -1; neg[3] = 1;
         check(!low_smt_check(&s, neg), "smt: **음수** 계수는 거절한다 (부등호가 뒤집힌다)");
+
+        proven_i64 nl[LOW_SMT_MAXC];
+        check(low_smt_noninterf_linear(0, 100, 1, 0, 1, 0, nl), "smt noninterf: a[i] vs a[i] disjoint for i<j");
+        check(!low_smt_noninterf_linear(0, 100, 1, 1, 1, 0, nl), "smt noninterf: a[i+1] vs a[j] overlaps (j=i+1)");
+        check(low_smt_noninterf_linear(0, 10, 2, 0, 2, 20, nl), "smt noninterf: 2i vs 2j+20 on [0,10) disjoint");
+        check(low_smt_noninterf_linear(5, 6, 1, 1, 1, 0, nl), "smt noninterf: single-element range [5,6) trivially disjoint");
+        check(!low_smt_noninterf_linear(0, 100, 1, 5000000000000000LL, 1, 0, nl), "smt noninterf: overflow gives up safely (false)");
+
+        check(low_tnum_disjoint(0ULL, ~1ULL, 1ULL, ~1ULL), "tnum disjoint: even vs odd");
+        check(!low_tnum_disjoint(0ULL, ~1ULL, 2ULL, ~1ULL), "tnum disjoint: even vs even may collide");
+        check(!low_tnum_disjoint(0ULL, ~0ULL, 1ULL, ~0ULL), "tnum disjoint: fully unknown masks may collide");
     }
 
     printf("target tree (RFC-0054 §8-6):\n");
@@ -3855,6 +3867,229 @@ int main(void) {
         check(low_ir_set_target("atmega328p") && low_ir_limb_bits() == 16, "target tree: an 8-bit multiplier still gives 16-bit limbs");
         check(low_ir_set_target("cortex_m0") && low_ir_limb_bits() == 16 && low_ir_set_target("x86_64") && low_ir_limb_bits() == 64,
               "target tree: limb widths unchanged elsewhere");
+    }
+
+    printf("regeff clauses (RFC-0170 M4):\n");
+    {
+        #define M4_CHECK_HAS(src, want_code, want_ok) ({ \
+            low_lex_result_t _l = LEX(src); proven_arena_reset(&arena); \
+            low_parse_result_t _p = low_parse(nodes, heap, &_l.tokens); \
+            low_check_result_t _c = low_check(heap, &_p); \
+            bool _found = false; \
+            for (proven_size_t _i = 0; _i < _c.diags.len; _i++) { \
+                const low_diag_t *_d = (const low_diag_t *)proven_array_get(&_c.diags, _i); \
+                if (!strcmp(_d->code, (want_code))) _found = true; \
+            } \
+            bool _res = (_c.ok == (want_ok)) && _found; \
+            proven_array_destroy(&_c.diags); if (_p.forms) heap.free_fn(heap.ctx, _p.forms); \
+            proven_array_destroy(&_p.diags); proven_array_destroy(&_l.tokens); proven_array_destroy(&_l.diags); \
+            _res; })
+
+        check(M4_CHECK_HAS(
+            "fn wrong_ret input a view slice u8 . input b view slice u8 . output view slice u8 . origin b . do "
+            "return a . end",
+            "E-REG-ORIGIN", false),
+            "M4: origin b returning a -> E-REG-ORIGIN");
+        check(M4_CHECK_HAS(
+            "fn local_ret input b view slice u8 . output view slice u8 . origin b . do "
+            "var loc mut slice u8 (lit array u8 4 _) . return (view loc) . end",
+            "E-REG-ORIGIN", false),
+            "M4: origin b returning local array view -> E-REG-ORIGIN");
+        check(M4_CHECK_HAS(
+            "fn f_disj input a slice u8 . input b slice u8 . output u64 . disjoint a b . do "
+            "return cast u64 (idx a 0) . end "
+            "fn caller output u64 . do var buf mut slice u8 (lit array u8 8 _) . "
+            "return (f_disj (subslice buf 0 5) (subslice buf 3 8)) . end",
+            "E-REG-DISJOINT", false),
+            "M4: disjoint called with overlapping subslices -> E-REG-DISJOINT");
+        check(M4_CHECK_HAS(
+            "proc p_write input al1 cap allocator . input al2 cap allocator . output u64 . effects alloc(al1) . do "
+            "let mb option mut slice u8 alloc_bytes al2 capacity 8 . . return 0 . end",
+            "E-REG-WRITE", false),
+            "M4: effects alloc(al1) allocating from al2 -> E-REG-WRITE");
+        check(M4_CHECK_HAS(
+            "fn over_origin input a view slice u8 . input b view slice u8 . output view slice u8 . origin a b . do "
+            "return b . end",
+            "W-REG-OVER", true),
+            "M4: unused parameter in origin -> W-REG-OVER warning");
+        check(M4_CHECK_HAS(
+            "proc over_alloc input al1 cap allocator . output u64 . effects alloc(al1) . do "
+            "return 0 . end",
+            "W-REG-OVER", true),
+            "M4: unused allocator in effects alloc(al1) -> W-REG-OVER warning");
+        check(M4_CHECK_HAS(
+            "trait tr_orig do pick input s self . input b view slice u8 . output view slice u8 . origin b . end "
+            "struct box_t do satisfies tr_orig . x u64 . end "
+            "fn box_t.pick input s box_t . input b view slice u8 . output view slice u8 . origin s b . do "
+            "return b . end",
+            "E-TRAIT-SIG", false),
+            "M4: impl widening origin vs trait -> E-TRAIT-SIG");
+        check(M4_CHECK_HAS(
+            "trait tr_disj do pair input s self . input a slice u8 . input b slice u8 . output u64 . end "
+            "struct box_d do satisfies tr_disj . x u64 . end "
+            "fn box_d.pair input s box_d . input a slice u8 . input b slice u8 . output u64 . disjoint a b . do "
+            "return 0 . end",
+            "E-TRAIT-SIG", false),
+            "M4: impl adding disjoint absent on trait -> E-TRAIT-SIG");
+        check(M4_CHECK_HAS(
+            "trait tr_al do make input s self . input al cap allocator . output u64 . effects alloc(al) . end "
+            "struct box_a do satisfies tr_al . x u64 . end "
+            "proc box_a.make input s box_a . input al cap allocator . output u64 . effects alloc . do "
+            "return 0 . end",
+            "E-TRAIT-EFFECT", false),
+            "M4: impl using unscoped alloc when trait declares alloc(al) -> E-TRAIT-EFFECT");
+        check(M4_CHECK_HAS(
+            "fn pure_alloc input al cap allocator . output u64 . effects alloc(al) . do "
+            "return 0 . end",
+            "E-EFFECT-CALC", false),
+            "M4: fn with effects alloc(al) still refused -> E-EFFECT-CALC");
+        #undef M4_CHECK_HAS
+
+        // Dynamic runtime trap on read-only `disjoint a b .` when slices overlap
+        {
+            const char *src =
+                "fn read_disj input a slice u8 . input b slice u8 . output u64 . disjoint a b . do "
+                "return add (cast u64 (idx a 0)) (cast u64 (idx b 0)) . end "
+                "export fn call_overlap input k usize . output u64 . do "
+                "var buf mut slice u8 (lit array u8 8 _) . "
+                "return (read_disj (subslice buf 0 k) (subslice buf 0 k)) . end";
+            low_lex_result_t l = LEX(src); proven_arena_reset(&arena);
+            low_parse_result_t p = low_parse(nodes, heap, &l.tokens);
+            low_ir_t ir = low_ir_build(heap, &p);
+            if (!ir.ok) {
+                for (proven_size_t z = 0; z < ir.diags.len; z++) {
+                    const low_diag_t *d = (const low_diag_t *)proven_array_get(&ir.diags, z);
+                    printf("    [diag] %s: %s\n", d->code, d->msg);
+                }
+            }
+            check(ir.ok && ir.ndefs == 2, "M4 dynamic disjoint fixture lowers");
+            proven_i64 k4[1] = { 4 };
+            low_ir_run_result_t r = low_ir_run(&ir, proven_u8str_view_from_cstr("call_overlap"),
+                                               k4, 1, heap, &ir.diags);
+            bool excl = false;
+            for (proven_size_t z = 0; z < ir.diags.len; z++) {
+                const low_diag_t *d = (const low_diag_t *)proven_array_get(&ir.diags, z);
+                if (!strcmp(d->code, "E-VM-EXCL")) excl = true;
+            }
+            check(!r.ok && excl, "M4: read-only disjoint dynamic overlap traps -> E-VM-EXCL");
+            low_ir_free(heap, &ir);
+            if (p.forms) heap.free_fn(heap.ctx, p.forms);
+            proven_array_destroy(&p.diags); proven_array_destroy(&l.tokens); proven_array_destroy(&l.diags);
+        }
+
+        // lowdb 2 Early Cutoff: body edit keeps iface_hash, while origin/disjoint/alloc(r) edits change it
+        {
+            const char *src =
+                "fn po1 input a view slice u8 . input b view slice u8 . output view slice u8 . origin a . do return a . end "
+                "fn po2 input a view slice u8 . input b view slice u8 . output view slice u8 . origin a . do "
+                "let _x view slice u8 b . return a . end "
+                "fn po3 input a view slice u8 . input b view slice u8 . output view slice u8 . origin b . do return b . end "
+                "fn pd1 input a slice u8 . input b slice u8 . output u64 . do return 0 . end "
+                "fn pd2 input a slice u8 . input b slice u8 . output u64 . disjoint a b . do return 0 . end "
+                "proc pa1 input al1 cap allocator . input al2 cap allocator . output u64 . effects alloc(al1) . do "
+                "let _g option mut slice u8 (alloc_bytes al1 capacity 8) . return 0 . end "
+                "proc pa2 input al1 cap allocator . input al2 cap allocator . output u64 . effects alloc(al2) . do "
+                "let _g option mut slice u8 (alloc_bytes al2 capacity 8) . return 0 . end";
+            low_lex_result_t l = LEX(src); proven_arena_reset(&arena);
+            low_parse_result_t p = low_parse(nodes, heap, &l.tokens);
+            low_ir_t ir = low_ir_build(heap, &p);
+            check(ir.ok && ir.ndefs == 7, "M4 lowdb2 iface_hash fixture lowers");
+            check(memcmp(ir.defs[0].iface_hash, ir.defs[1].iface_hash, 32) == 0,
+                  "M4 lowdb2: body edit keeps iface_hash");
+            check(memcmp(ir.defs[0].iface_hash, ir.defs[2].iface_hash, 32) != 0,
+                  "M4 lowdb2: origin change updates iface_hash");
+            check(memcmp(ir.defs[3].iface_hash, ir.defs[4].iface_hash, 32) != 0,
+                  "M4 lowdb2: adding disjoint updates iface_hash");
+            check(memcmp(ir.defs[5].iface_hash, ir.defs[6].iface_hash, 32) != 0,
+                  "M4 lowdb2: changing alloc(al1) vs alloc(al2) updates iface_hash");
+            low_ir_free(heap, &ir);
+            if (p.forms) heap.free_fn(heap.ctx, p.forms);
+            proven_array_destroy(&p.diags); proven_array_destroy(&l.tokens); proven_array_destroy(&l.diags);
+        }
+    }
+
+    printf("rvsdg IR (RFC-0169 M5):\n");
+    {
+        const char *src =
+            "fn ev input n u64 . output u64 . do if (eq n 0) do return 1 . end return (od (sub n 1)) . end "
+            "fn od input n u64 . output u64 . do if (eq n 0) do return 0 . end return (ev (sub n 1)) . end "
+            "fn f_dce input a u64 . input b u64 . output u64 . do "
+            "  let u u64 (wrap_add (wrap_mul a 7) (wrap_mul b 11)) . "
+            "  return (div a b) . end "
+            "fn f_cse input a u64 . input b u64 . output u64 . do "
+            "  let x1 u64 (wrap_add (wrap_mul a 3) (wrap_add b 7)) . "
+            "  let x2 u64 (wrap_add (wrap_mul a 3) (wrap_add b 7)) . "
+            "  return (wrap_add x1 x2) . end "
+            "fn f_fz input x f64 . output u64 . do "
+            "  let p1 u64 (bit_cast u64 0.0) . let p2 u64 (bit_cast u64 -0.0) . "
+            "  return (wrap_add p1 p2) . end "
+            "fn f_licm input n u64 . input a u64 . input b u64 . output u64 . do "
+            "  var acc u64 0 . var i u64 0 . "
+            "  while (lt i n) do let inv u64 (wrap_add (wrap_mul a b) 5) . "
+            "    set acc (wrap_add acc inv) . set i (wrap_add i 1) . end "
+            "  return acc . end "
+            "fn f_zero input n u64 . input a u64 . output u64 . do "
+            "  var acc u64 0 . var i u64 0 . "
+            "  while (lt i 0) do let q u64 (div a 0) . "
+            "    set acc (wrap_add acc q) . set i (wrap_add i 1) . end "
+            "  return acc . end "
+            "proc f_pool input n u64 . output u64 . effects none . do "
+            "  var i u64 0 . var out u64 0 . "
+            "  while (lt i n) do let o option u64 (some i) . "
+            "    if (is_some o) do set out (some_value o) . end set i (wrap_add i 1) . end "
+            "  return out . end "
+            "fn f_gfold input x u64 . output u64 . do "
+            "  var r u64 0 . "
+            "  if (eq 2 2) do set r (wrap_add x 10) . end else do set r (wrap_add x 999) . end "
+            "  return r . end "
+            "actor act_cb do state do v u64 . end proc bump do set v (wrap_add v 1) . return . end end";
+        low_lex_result_t l = LEX(src); proven_arena_reset(&arena);
+        low_parse_result_t p = low_parse(nodes, heap, &l.tokens);
+        low_ir_t ir = low_ir_build(heap, &p);
+        check(ir.ok && ir.ndefs == 10, "M5: fixture lowers cleanly");
+        low_rv_unit_t *rv = low_rv_build(heap, &ir);
+        check(rv != NULL, "M5: low_rv_build succeeds");
+        if (rv) {
+            low_rv_optimize(heap, rv);
+            check(rv->nphis >= 1 && rv->defs[0].in_phi && rv->defs[1].in_phi,
+                  "M5: mutual recursion forms RV_PHI SCC");
+            check(rv->defs[2].ok && rv->defs[2].dce_removed > 0 && rv->defs[2].opt_applied &&
+                  !rv->defs[2].prop_notrap,
+                  "M5: Anc* DCE drops dead pure ops while keeping live div");
+            check(rv->defs[3].ok && rv->defs[3].cse_merged > 0 && rv->defs[3].opt_applied,
+                  "M5: dominating CSE merges duplicate pure scalar subexpressions");
+            check(rv->defs[4].ok && rv->defs[4].cse_merged == 0,
+                  "M5: +0.0 and -0.0 FCONST bits stay distinct under CSE");
+            check(rv->defs[5].ok && rv->defs[5].licm_hoisted > 0 && rv->defs[5].opt_applied,
+                  "M5: theta LICM hoists total loop-invariant expression");
+            check(rv->defs[6].ok && rv->defs[6].licm_hoisted == 0,
+                  "M5: theta LICM never hoists trapping div out of 0-trip loop");
+            check(rv->defs[7].ok && rv->defs[7].prop_has_pool && rv->defs[7].licm_hoisted == 0,
+                  "M5: theta LICM never hoists STATE_POOL allocations");
+            check(rv->defs[8].ok && rv->defs[8].gamma_folded > 0 && rv->defs[8].opt_applied,
+                  "M5: constant predicate gamma arm folds away dead branch");
+            check(!rv->defs[9].ok && rv->defs[9].fallback_why != NULL,
+                  "M5: actor handler safely falls back to flat Stack IR");
+            check(low_rv_verify_code(&ir, &ir.defs[5], rv->defs[5].opt_code,
+                                     rv->defs[5].opt_ncode, rv->defs[5].opt_nlocals),
+                  "M5: low_rv_verify_code accepts materialized LICM bytecode");
+
+            /* Corrupt bytecode must be rejected by low_rv_verify_code */
+            low_ir_ins_t bad[2] = {
+                { .w = IRW_BR, .a = 999 },
+                { .w = IRW_RET, .a = 0 }
+            };
+            check(!low_rv_verify_code(&ir, &ir.defs[5], bad, 2, ir.defs[5].nlocals),
+                  "M5: low_rv_verify_code rejects out-of-range branch target");
+            low_ir_ins_t under[1] = { { .w = IRW_RET, .a = 0 } };
+            check(!low_rv_verify_code(&ir, &ir.defs[5], under, 1, ir.defs[5].nlocals),
+                  "M5: low_rv_verify_code rejects stack underflow at RET");
+
+            low_rv_free(heap, rv);
+        }
+        low_ir_free(heap, &ir);
+        if (p.forms) heap.free_fn(heap.ctx, p.forms);
+        proven_array_destroy(&p.diags); proven_array_destroy(&l.tokens); proven_array_destroy(&l.diags);
     }
 
     free(amem);

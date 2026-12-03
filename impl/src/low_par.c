@@ -54,6 +54,8 @@ static void pa_walk(pa_t *c, low_cst_t *n) {
         if (!pa_is(k, "parallel") || !pa_atom(o) || o->tok.kind != LOW_TOK_IDENT) continue;
         // `let parallel u8 …` — 이름 자리는 부름이 아니다
         if (i && pa_atom(n->kids[i - 1]) && (n->kids[i - 1]->tok.kw == LOW_KW_LET || n->kids[i - 1]->tok.kw == LOW_KW_VAR)) continue;
+        // `parallel bulk <src> [min N] do … end` 는 분할 일괄 파이프다 (RFC-0165)
+        if (pa_is(o, "bulk")) continue;
         proven_u8str_view_t last = low_view_after_last(o->tok.lex, '.');
         bool hit = false;
         for (proven_size_t q = 0; q < c->pr->nforms; q++) {
@@ -72,12 +74,36 @@ static void pa_walk(pa_t *c, low_cst_t *n) {
     }
     for (proven_size_t i = 0; i < n->nkids; i++) pa_walk(c, n->kids[i]);
 }
+static const low_cst_t *pa_unwrap(const low_cst_t *n) {
+    while (n && n->kind == LOW_CST_GROUP && n->nkids == 1) n = n->kids[0];
+    return n;
+}
+static bool pa_bulk_body(const low_cst_t *blk, const low_cst_t **out_bulk, bool *out_ret) {
+    if (!blk || blk->kind != LOW_CST_BLOCK || blk->nkids < 1 || blk->nkids > 2) return false;
+    const low_cst_t *s0 = pa_unwrap(blk->kids[0]);
+    if (!s0 || s0->kind != LOW_CST_FORM || s0->nkids < 3) return false;
+    if (blk->nkids == 1 && pa_is(s0->kids[0], "bulk")) { *out_bulk = s0; *out_ret = false; return true; }
+    if (blk->nkids == 1 && pa_atom(s0->kids[0]) && s0->kids[0]->tok.kw == LOW_KW_RETURN && s0->nkids == 2) {
+        const low_cst_t *b = pa_unwrap(s0->kids[1]);
+        if (b && b->kind == LOW_CST_FORM && b->nkids >= 3 && pa_is(b->kids[0], "bulk")) {
+            *out_bulk = b; *out_ret = true; return true;
+        }
+    }
+    if (blk->nkids == 2 && pa_is(s0->kids[0], "bulk")) {
+        const low_cst_t *s1 = blk->kids[1];
+        if (s1 && s1->kind == LOW_CST_FORM && s1->nkids == 1 && pa_atom(s1->kids[0]) && s1->kids[0]->tok.kw == LOW_KW_RETURN) {
+            *out_bulk = s0; *out_ret = false; return true;
+        }
+    }
+    return false;
+}
 static low_cst_t *pa_build(pa_t *c, const low_cst_t *f) {
     proven_size_t cap = f->nkids * 2 + 8, nk = 0;
     low_cst_t **k = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * cap, alignof(low_cst_t *)).value.ptr;
     low_cst_t **r = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * cap, alignof(low_cst_t *)).value.ptr;
     if (!k || !r) return NULL;
     proven_size_t nr = 0;
+    const low_cst_t *min_tok = NULL;
     k[nk++] = pa_word(c, f->kids[0], "proc", LOW_KW_PROC);
     k[nk] = pa_clone(c, f->kids[1]); if (!k[nk]) return NULL;
     k[nk]->tok.lex = pa_suffix(c, f->kids[1]->tok.lex); nk++;
@@ -91,6 +117,10 @@ static low_cst_t *pa_build(pa_t *c, const low_cst_t *f) {
         // 이름 자리의 절 낱말은 없다(E-NAME-CLAUSE)
         bool eff = pa_is(f->kids[i], "effects"), drop = eff || pa_is(f->kids[i], "parallel") || pa_is(f->kids[i], "reduce") ||
              pa_is(f->kids[i], "tests") || pa_is(f->kids[i], "lowdoc") || pa_is(f->kids[i], "satisfies") || pa_is(f->kids[i], "schedule");
+        if (pa_is(f->kids[i], "parallel")) {
+            for (proven_size_t q = i + 1; q + 1 < e; q++)
+                if (pa_is(f->kids[q], "min")) { min_tok = f->kids[q + 1]; break; }
+        }
         if (eff) for (proven_size_t q = i + 1; q < e; q++) if (pa_is(f->kids[q], "atomic")) atomic = true;
         if (pa_is(f->kids[i], "input")) {
             proven_size_t q = i + 1;
@@ -109,23 +139,64 @@ static low_cst_t *pa_build(pa_t *c, const low_cst_t *f) {
         }
         i = e;
     }
-    low_cst_t *ret = low_node(&c->p, LOW_CST_FORM, r[0]->tok), *blk = low_node(&c->p, LOW_CST_BLOCK, f->kids[f->nkids - 1]->tok);
+    low_cst_t *blk = low_node(&c->p, LOW_CST_BLOCK, f->kids[f->nkids - 1]->tok);
     low_cst_t *op = low_node(&c->p, LOW_CST_FORM, k[0]->tok);
-    if (!ret || !blk || !op) return NULL;
-    ret->kids = r; ret->nkids = nr; ret->closer = LOW_TOK_DOT; ret->line = f->line; ret->col = f->col + 2;
+    if (!blk || !op) return NULL;
     blk->kids = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * 2, alignof(low_cst_t *)).value.ptr;
     if (!blk->kids) return NULL;
-    blk->kids[0] = ret; blk->nkids = 1; blk->line = f->line;
-    for (proven_size_t i = 2; i + 1 < f->nkids; i++)         // 값이 없는 op — 부르고 나서 `return .`
-        if (pa_is(f->kids[i], "output") && pa_is(f->kids[i + 1], "void")) {
+    const low_cst_t *src_bulk = NULL; bool bulk_ret = false;
+    bool is_void = false;
+    for (proven_size_t i = 2; i + 1 < f->nkids; i++)
+        if (pa_is(f->kids[i], "output") && pa_is(f->kids[i + 1], "void")) { is_void = true; break; }
+    if (pa_bulk_body(f->kids[f->nkids - 1], &src_bulk, &bulk_ret)) {
+        // ★ RFC-0165 D6 ⓑ — `parallel <slice> split` 몸이 `bulk` 면 감싸개는 `parallel bulk` 로 직접 짠다
+        proven_size_t pbcap = src_bulk->nkids + (min_tok ? 3 : 1);
+        low_cst_t **pbk = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * pbcap, alignof(low_cst_t *)).value.ptr;
+        low_cst_t *pbf = low_node(&c->p, LOW_CST_FORM, src_bulk->tok);
+        if (!pbk || !pbf) return NULL;
+        proven_size_t pbn = 0;
+        pbk[pbn++] = pa_word(c, src_bulk->kids[0], "parallel", LOW_KW_NONE);
+        for (proven_size_t q = 0; q + 1 < src_bulk->nkids; q++) {
+            if (!(pbk[pbn++] = pa_clone(c, src_bulk->kids[q]))) return NULL;
+        }
+        if (min_tok) {
+            pbk[pbn++] = pa_word(c, src_bulk->kids[0], "min", LOW_KW_NONE);
+            if (!(pbk[pbn++] = pa_clone(c, min_tok))) return NULL;
+        }
+        if (!(pbk[pbn++] = pa_clone(c, src_bulk->kids[src_bulk->nkids - 1]))) return NULL;
+        pbf->kids = pbk; pbf->nkids = pbn; pbf->closer = LOW_TOK_EOF;
+        pbf->tok = pbk[0]->tok; pbf->line = src_bulk->line; pbf->col = src_bulk->col;
+        if (bulk_ret) {
+            low_cst_t **rk = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * 2, alignof(low_cst_t *)).value.ptr;
+            low_cst_t *ret = low_node(&c->p, LOW_CST_FORM, r[0]->tok);
+            if (!rk || !ret) return NULL;
+            rk[0] = r[0]; rk[1] = pbf;
+            ret->kids = rk; ret->nkids = 2; ret->closer = LOW_TOK_DOT; ret->line = f->line; ret->col = f->col + 2;
+            blk->kids[0] = ret; blk->nkids = 1; blk->line = f->line;
+        } else {
+            blk->kids[0] = pbf; blk->nkids = 1; blk->line = f->line;
+            if (is_void) {
+                low_cst_t *fin = low_node(&c->p, LOW_CST_FORM, r[0]->tok);
+                low_cst_t **one = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *), alignof(low_cst_t *)).value.ptr;
+                if (!fin || !one) return NULL;
+                one[0] = r[0]; fin->kids = one; fin->nkids = 1; fin->closer = LOW_TOK_DOT; fin->line = f->line; fin->col = f->col + 2;
+                blk->kids[1] = fin; blk->nkids = 2;
+            }
+        }
+    } else {
+        low_cst_t *ret = low_node(&c->p, LOW_CST_FORM, r[0]->tok);
+        if (!ret) return NULL;
+        ret->kids = r; ret->nkids = nr; ret->closer = LOW_TOK_DOT; ret->line = f->line; ret->col = f->col + 2;
+        blk->kids[0] = ret; blk->nkids = 1; blk->line = f->line;
+        if (is_void) {
             low_cst_t *fin = low_node(&c->p, LOW_CST_FORM, r[0]->tok);
             low_cst_t **one = (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *), alignof(low_cst_t *)).value.ptr;
             if (!fin || !one) return NULL;
             one[0] = r[0]; fin->kids = one; fin->nkids = 1; fin->closer = LOW_TOK_DOT; fin->line = f->line; fin->col = f->col + 2;
             ret->kids = r + 1; ret->nkids = nr - 1; ret->tok = r[1]->tok;
             blk->kids[1] = fin; blk->nkids = 2;
-            break;
         }
+    }
     k[nk++] = blk;
     low_cst_t keep = *f; keep.kids = k; keep.nkids = nk; keep.tok = k[0]->tok; *op = keep;
     return op;
@@ -140,6 +211,8 @@ void low_par_calls(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
         if (!f || f->kind != LOW_CST_FORM || f->nkids < 2) continue;
         if (pa_opform(f) && pa_is(f->kids[1], "parallel"))
             low_pdiag(&c.p, "E-NAME-CLAUSE", "an op may not be named `parallel` — `parallel <op> <arguments>. .` is a split call (RFC-0163)", f->kids[1]->tok.line, f->kids[1]->tok.col);
+        if (pa_opform(f) && pa_is(f->kids[1], "bulk"))
+            low_pdiag(&c.p, "E-NAME-CLAUSE", "an op may not be named `bulk` — `bulk <source> do … end` is a bulk pipeline (RFC-0165)", f->kids[1]->tok.line, f->kids[1]->tok.col);
         low_cst_t *b = f->kids[f->nkids - 1];
         if (b && b->kind == LOW_CST_BLOCK) pa_walk(&c, b);
     }

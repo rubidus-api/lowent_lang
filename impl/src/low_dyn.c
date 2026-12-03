@@ -92,7 +92,7 @@ static low_cst_t *dy_word(dy_t *c, const low_cst_t *model, proven_u8str_view_t w
 static bool dy_clause(const low_cst_t *n) {
     return dy_is(n, "input") || dy_is(n, "output") || dy_is(n, "effects") || dy_is(n, "using") || dy_is(n, "errors") ||
            dy_is(n, "requires") || dy_is(n, "ensures") || dy_is(n, "link") || dy_is(n, "satisfies") || dy_is(n, "tests") ||
-           dy_is(n, "access") || dy_is(n, "inplace");
+           dy_is(n, "access") || dy_is(n, "inplace") || dy_is(n, "disjoint") || dy_is(n, "origin");
 }
 static dy_trait_t *dy_find(dy_t *c, proven_u8str_view_t n) {
     n = low_view_after_last(n, '.');             // `object a.shape` — 트레이트는 맨 이름으로 찾는다(한정자는 모듈을 가리킬 뿐)

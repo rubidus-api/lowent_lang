@@ -3,6 +3,7 @@
 #include "low_mem.h"   /* ★ W-20261112-0207 — proven 할당기 */
 #include "low_fmt.h"   /* ★ W-20261112-0207 S2 — proven 포매터(low_bfmt) */
 #include "low_cbe.h"
+#include "low_rvsdg.h"
 #include "low_cbe_prelude.h"
 #define LW_EXPECT_MSG "E-TEST-FAIL: an `expect` is FALSE -- the test failed (this is not a contract violation)"   // ★ 2026-09-27 — 네이티브는 이것을 «requires violated at entry» 로 찍었다
 #define LW_NODEKIDS_MSG "drop ... use: this node still holds a child — move its option (owned ...) fields out first"   /* VM 의 E-VM-NODE-KIDS */
@@ -321,53 +322,10 @@ static void cbe_asm_stmt(low_out_t *out, const low_ir_asm_t *A) {
 }
 
 
-// ★★ **이 op 은 트랩할 수 있는가.**
-//   `pure` 는 *"반환값 말고는 아무 일도 안 한다"* 는 주장이다. 그런데 계약 위반은 **중단**이고,
-//   중단은 **관찰 가능한 일**이다. 결과를 안 쓰는 호출을 컴파일러가 지우면 — **일어났어야 할
-//   패닉이 안 일어난다.** 그러므로 **트랩할 수 있는 op 에는 절대 못 붙인다.**
-//   (증명된 검사는 애초에 방출되지 않으므로 그 자리는 트랩이 아니다 — IR_POL_PROVEN.)
-static bool cbe_word_safe(const low_ir_ins_t *in) {
-    switch (in->w) {
-        case IRW_CONST: case IRW_FCONST: case IRW_LOAD: case IRW_STORE:
-        case IRW_RET:   case IRW_BR:     case IRW_BRZ:
-        case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
-        case IRW_AND: case IRW_OR: case IRW_NOT: case IRW_SELECT:
-        case IRW_LEN: case IRW_COUNT:
-        case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR:
-        case IRW_WRAP_SOME: case IRW_WRAP_NONE:
-            return true;
-        // 산술은 **검사가 증명으로 지워졌을 때만** 안전하다. 그것이 계약이 사 주는 것이다.
-        case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_NEG:
-        case IRW_INDEX:
-            return (in->a & IR_POL_PROVEN) != 0;
-        default:
-            return false;   // ★ 모르면 **트랩할 수 있다**고 본다. 과대근사는 안전하다.
-    }
-}
-
-// 호출을 타고 전파한다 — 트랩하는 op 을 부르는 op 도 트랩한다(고정점).
+// ★★ **이 op 은 트랩할 수 없고 반드시 끝나는가(RFC-0164 · RFC-0165).**
+//   `low_ir.c` 의 `low_ir_mark_notrap` 과 같은 진실을 읽는다 — 증명된 무트랩 + 역방향 분기/재귀 순환 없음.
 static void cbe_mark_pure(const low_ir_t *ir, bool *pure) {
-    for (proven_size_t i = 0; i < ir->ndefs; i++) {
-        const low_ir_def_t *d = &ir->defs[i];
-        pure[i] = d->lowered && d->is_calc && !d->is_test && !d->is_actor && !d->is_extern;
-        if (!pure[i]) continue;
-        for (proven_size_t k = 0; k < d->ncode; k++)
-            if (d->code[k].w != IRW_CALL && !cbe_word_safe(&d->code[k])) { pure[i] = false; break; }
-    }
-    for (bool changed = true; changed; ) {          // 고정점
-        changed = false;
-        for (proven_size_t i = 0; i < ir->ndefs; i++) {
-            if (!pure[i]) continue;
-            const low_ir_def_t *d = &ir->defs[i];
-            for (proven_size_t k = 0; k < d->ncode; k++) {
-                if (d->code[k].w != IRW_CALL) continue;
-                // ★ 호출 낱말의 피연산자에는 **플래그가 섞여 있다**(IR_POL_PROVEN 등).
-                //   그대로 인덱스로 쓰면 **엉뚱한 def** 를 가리킨다. 마스크가 답이다.
-                proven_size_t c = IR_CALL_IDX(d->code[k].a);
-                if (c >= ir->ndefs || !pure[c]) { pure[i] = false; changed = true; break; }
-            }
-        }
-    }
+    low_ir_mark_notrap(ir, pure);
 }
 
 
@@ -787,11 +745,15 @@ static unsigned char g_retrb[512], g_ret_rb;   // ★ 2026-11-01 — 줄의 나�
 // ★★★ **도구는 자기가 못 하는 일을 말해야 한다.** 어떤 op 이 왜 느린 경로에 남았는지
 //   물어볼 수 없으면, 그 목록은 **아무도 줄이지 못한다**(그리고 아무도 재지 않는다).
 static char g_why[512][96];
+static const char *g_rv_why[512];
+static bool g_no_rvsdg;
 static int g_kj, g_kw;   // 종류 추론이 **어디서** 멈췄나
 static char g_sub[64];   // …그리고 **왜**
 static bool g_why_on;
 void low_cbe_why(bool on) { g_why_on = on; }
 const char *low_cbe_why_of(proven_size_t i) { return (i < 512) ? g_why[i] : ""; }
+void low_cbe_set_no_rvsdg(bool v) { g_no_rvsdg = v; }
+const char *low_cbe_rv_why_of(proven_size_t i) { return (i < 512) ? g_rv_why[i] : NULL; }
 // ★★★ **구조체 파라미터의 필드에 쓰는 def** — 액터 핸들러가 정확히 그 모양이다
 //   (`proc inc` 가 인스턴스의 `value` 를 올린다). 태그 경로에서 레코드는 **박스**라
 //   그 쓰기가 **호출자에게 보인다.** 값으로 넘기면 그 쓰기가 **사라진다.**
@@ -4210,6 +4172,7 @@ static void cbe_put_params(low_out_t *out, unsigned m, bool dep) {
 // 파라미터는 `ai·as·af·ar·ab·ao·av`. 한 접두사로 만들려다 `aab` 같은 없는 이름을 냈다(컴파일 실패).
 // ⇒ 두 표를 **그대로** 적는다. 규칙을 짜맞추는 것보다 적어 두는 편이 안전하다.
 static bool cbe_par_ok(const low_ir_t *ir, proven_size_t i);   // RFC-0163
+static bool cbe_bulk_ok(const low_ir_t *ir, proven_size_t i);   // RFC-0165
 static void cbe_put_args(low_out_t *out, unsigned m, bool caller, const char *dep) {   // dep = NULL 이면 안 넘긴다
     static const char *cn[8] = { "ci", "cs", "cf", "car", "cab", "cao", "cav", "crsl" };
     static const char *pn[8] = { "ai", "as", "af", "ar",  "ab",  "ao",  "av", "rsl" };
@@ -6983,6 +6946,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     low_puts(out, cscal ? "      long long crv_ = lw_spar_" : "      lw_r cr_ = {0}; cr_.v = lw_spar_");
                     put_sym(out, ce);
                     low_fpf(out, "({}, {}, {});\n", proven_arg_cstr(cam & LWA_AI ? "ci" : "0"), proven_arg_cstr(cam & LWA_AS ? "cs" : "0"), proven_arg_cstr(cam & LWA_AF ? "cf" : "0"));
+                } else if (ce->bulk_id >= 0 && cbe_bulk_ok(ir, cidx)) {   // ★ RFC-0165 — parallel bulk 합성 워커
+                    low_puts(out, cscal ? "      long long crv_ = lw_sbulk_" : "      lw_r cr_ = {0}; cr_.v = lw_sbulk_");
+                    put_sym(out, ce);
+                    low_fpf(out, "({}, {}, {});\n", proven_arg_cstr(cam & LWA_AI ? "ci" : "0"), proven_arg_cstr(cam & LWA_AS ? "cs" : "0"), proven_arg_cstr(cam & LWA_AF ? "cf" : "0"));
                 } else {
                 low_puts(out, cscal ? "      long long crv_ = lw_s_" : "      lw_r cr_ = lw_s_");
                 put_sym(out, ce); low_puts(out, "(");
@@ -7609,34 +7576,51 @@ static bool cbe_uses_conc(const low_ir_t *ir) {
 //   ★ 나누는 것은 **빠른 판으로 내려간 op** 뿐이다: 태그 경로의 몸은 프로세스에 하나인 풀(상자 · 레코드 …)을 만져 여럿이 함께 돌 수 없다.
 static bool cbe_par_ok(const low_ir_t *ir, proven_size_t i) {
     const low_ir_def_t *d = &ir->defs[i];
-    if (i >= 512 || !sc_tab[i] || !cbe_emittable(d) || !d->is_par || d->canon_of) return false;
+    if (i >= 512 || !sc_tab[i] || !cbe_emittable(d) || !d->is_par || d->canon_of || d->par_bulk) return false;
     if (d->par_param >= d->nparams || !((d->param_slice >> d->par_param) & 1u)) return false;
     if (g_argmask[i] & ~(unsigned)(LWA_AI | LWA_AS | LWA_AF)) return false;
     return cbe_ret_scalar(i) || g_retk[i] == K_INT;
 }
-static void cbe_par_fold(low_out_t *out, const low_ir_def_t *d) {   // x = 앞까지 · y = 조각의 답 → x
+static bool cbe_bulk_ok(const low_ir_t *ir, proven_size_t i) {
+    const low_ir_def_t *d = &ir->defs[i];
+    if (i >= 512 || !sc_tab[i] || !cbe_emittable(d) || d->bulk_id < 0 || d->bulk_id >= (proven_i32)ir->nbulks || d->canon_of) return false;
+    if (g_argmask[i] & ~(unsigned)(LWA_AI | LWA_AS | LWA_AF)) return false;
+    return cbe_ret_scalar(i) || g_retk[i] == K_INT;
+}
+static void cbe_par_fold_op(low_out_t *out, proven_u8 red_op, unsigned bits, bool sgn, bool is_usize) {   // x = 앞까지 · y = 조각의 답 → x
+    const char *ty = sgn ? "long long" : "unsigned long long";
+    low_fpf(out, "{{ {} X = ({})x, Y = ({})y, Z; ", proven_arg_cstr(ty), proven_arg_cstr(ty), proven_arg_cstr(ty));
+    if (!red_op || red_op == 1) {   // reduce 가 없으면 조각의 길이를 더한다
+        low_puts(out, "Z = X + Y; ");
+        if (red_op) {
+            low_puts(out, "if (Z < X");
+            if (bits < 64) low_fpf(out, " || (Z >> {})", PROVEN_ARG((unsigned)bits));
+            else if (is_usize) low_puts(out, " || Z > (unsigned long long)SIZE_MAX");
+            low_puts(out, ") lw_panic(\"integer overflow at the declared width\"); ");
+        }
+    } else if (red_op == 8 || red_op == 9) {
+        low_fpf(out, "unsigned long long u_ = (unsigned long long)X {} (unsigned long long)Y; ",
+                proven_arg_cstr(red_op == 8 ? "+" : "*"));
+        if (bits < 64) {
+            low_fpf(out, "unsigned long long m_ = (1ULL << {}) - 1ULL; u_ &= m_; ", PROVEN_ARG((unsigned)bits));
+            if (sgn) low_fpf(out, "if (u_ & (1ULL << {})) u_ |= ~m_; ", PROVEN_ARG((unsigned)(bits - 1)));
+        }
+        low_fpf(out, "Z = ({})u_; ", proven_arg_cstr(ty));
+    } else
+        low_fpf(out, "Z = {}; ", proven_arg_cstr(red_op == 3 ? "X < Y ? X : Y" : red_op == 4 ? "X > Y ? X : Y"
+                     : red_op == 5 ? "X & Y" : red_op == 6 ? "X | Y" : "X ^ Y"));
+    low_puts(out, "x = (long long)Z; }\n");
+}
+static void cbe_par_fold(low_out_t *out, const low_ir_def_t *d) {
     proven_u8str_view_t ot = d->out_tyname;
     bool sgn = ot.size && ot.ptr[0] == (proven_byte_t)'i';
     unsigned bits = ot.size == 2 ? 8u : (ot.size == 3 && ot.ptr[1] == (proven_byte_t)'1') ? 16u
                   : (ot.size == 3 && ot.ptr[1] == (proven_byte_t)'3') ? 32u : 64u;
-    const char *ty = sgn ? "long long" : "unsigned long long";
-    low_fpf(out, "{{ {} X = ({})x, Y = ({})y, Z; ", proven_arg_cstr(ty), proven_arg_cstr(ty), proven_arg_cstr(ty));
-    if (!d->red_op || d->red_op == 1) {   // reduce 가 없으면 조각의 길이를 더한다
-        low_puts(out, "Z = X + Y; ");
-        if (d->red_op) {
-            low_puts(out, "if (Z < X");
-            if (bits < 64) low_fpf(out, " || (Z >> {})", PROVEN_ARG((unsigned)bits));
-            else if (ot.size == 5 && ot.ptr[0] == (proven_byte_t)'u') low_puts(out, " || Z > (unsigned long long)SIZE_MAX");
-            low_puts(out, ") lw_panic(\"integer overflow at the declared width\"); ");
-        }
-    } else
-        low_fpf(out, "Z = {}; ", proven_arg_cstr(d->red_op == 3 ? "X < Y ? X : Y" : d->red_op == 4 ? "X > Y ? X : Y"
-                     : d->red_op == 5 ? "X & Y" : d->red_op == 6 ? "X | Y" : "X ^ Y"));
-    low_puts(out, "x = (long long)Z; }\n");
+    cbe_par_fold_op(out, d->red_op, bits, sgn, ot.size == 5 && ot.ptr[0] == (proven_byte_t)'u');
 }
 static void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
     bool any = false;
-    for (proven_size_t i = 0; i < ir->ndefs; i++) if (cbe_par_ok(ir, i)) any = true;
+    for (proven_size_t i = 0; i < ir->ndefs; i++) if (cbe_par_ok(ir, i) || cbe_bulk_ok(ir, i)) { any = true; break; }
     if (!any) return;
     low_puts(out,
       "#if !defined(LW_FREESTANDING) && !defined(LW_NOPOSIX)\n"
@@ -7680,8 +7664,11 @@ static void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
         bool sc = cbe_ret_scalar(i), dep = cbe_depparam(i);
         unsigned esz = d->param_esz[d->par_param] ? d->param_esz[d->par_param] : 1u;
         unsigned step = g_no_elemsl ? esz : 1u;      // 슬라이스 칸의 길이가 바이트인 판에서는 원소의 배수로 가른다
+        unsigned cl = low_ir_target()->cache_line ? (unsigned)low_ir_target()->cache_line : 64u;
+        unsigned cl_units = (cl + esz - 1u) / esz;
+        if (!cl_units) cl_units = 1u;
         low_puts(out, "struct lw_pt_"); put_sym(out, d);
-        low_fpf(out, " {{ const long long *ai; const double *af; lw_sl as[{}]; long long r; }};\n", PROVEN_ARG((size_t)ns));
+        low_fpf(out, " {{ _Alignas(64) const long long *ai; const double *af; lw_sl as[{}]; long long r; }};\n", PROVEN_ARG((size_t)ns));
         low_puts(out, "static void lw_pw_"); put_sym(out, d); low_puts(out, "(void *p_) { struct lw_pt_"); put_sym(out, d);
         low_puts(out, " *t = p_; t->r = lw_s_"); put_sym(out, d); low_puts(out, "(");
         { int n = 0;
@@ -7692,18 +7679,150 @@ static void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
         low_puts(out, sc ? "); }\n" : ").v; }\n");
         low_puts(out, "static long long lw_spar_"); put_sym(out, d); low_puts(out, "(const long long *ai, const lw_sl *as, const double *af) {\n");
         low_fpf(out, "    lw_sl s = as[{}]; size_t n = s.n / {}u; int K = lw_pp_k(n, {}u); struct lw_pt_", PROVEN_ARG((size_t)sp), PROVEN_ARG((unsigned)step), PROVEN_ARG((unsigned long long)d->par_min));
-        put_sym(out, d); low_puts(out, " t[64];\n");
+        put_sym(out, d); low_puts(out, " t[64];\n    size_t prev_ = 0;\n");
         low_fpf(out, "    for (int c = 0; c < K; c++) {{ t[c].ai = ai; t[c].af = af; memcpy(t[c].as, as, sizeof t[c].as);\n"
-                     "        size_t lo = (size_t)((unsigned long long)n * (unsigned)c / (unsigned)K), hi = (size_t)((unsigned long long)n * (unsigned)(c + 1) / (unsigned)K);\n"
+                     "        size_t lo = prev_, hi;\n"
+                     "        if (c == K - 1) hi = n;\n"
+                     "        else {{\n"
+                     "            hi = (size_t)((unsigned long long)n * (unsigned)(c + 1) / (unsigned)K);\n"
+                     "            if (K > 1 && {}u > 1u && n >= (size_t)K * {}u) {{\n"
+                     "                hi = ((hi + {}u / 2u) / {}u) * {}u;\n"
+                     "                size_t mn_ = lo + {}u, mx_ = ((n - (size_t)(K - 1 - c) * {}u) / {}u) * {}u;\n"
+                     "                if (hi < mn_) hi = mn_; if (hi > mx_) hi = mx_;\n"
+                     "            }}\n"
+                     "        }}\n"
+                     "        prev_ = hi;\n"
                      "        t[c].as[{}].p = s.p + lo * {}u; t[c].as[{}].n = (hi - lo) * {}u; }}\n",
+                PROVEN_ARG(cl_units), PROVEN_ARG(cl_units),
+                PROVEN_ARG(cl_units), PROVEN_ARG(cl_units), PROVEN_ARG(cl_units),
+                PROVEN_ARG(cl_units), PROVEN_ARG(cl_units), PROVEN_ARG(cl_units), PROVEN_ARG(cl_units),
                 PROVEN_ARG((size_t)sp), PROVEN_ARG((unsigned)esz), PROVEN_ARG((size_t)sp), PROVEN_ARG((unsigned)step));
         low_fpf(out, "    if (K == 1) t[0].as[{}] = s;\n", PROVEN_ARG((size_t)sp));
         low_puts(out, "    lw_pp_run(lw_pw_"); put_sym(out, d); low_puts(out, ", t, sizeof t[0], K);\n    long long x = t[0].r;\n    for (int c = 1; c < K; c++) { long long y = t[c].r; ");
         cbe_par_fold(out, d);
         low_puts(out, "    }\n    return x;\n}\n");
     }
+    // ── RFC-0165 — parallel bulk 합성 워커 병렬 디스패처 (`_Alignas(64)` 캐시 줄 정렬) ──
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        if (!cbe_bulk_ok(ir, i)) continue;
+        const low_ir_def_t *d = &ir->defs[i];
+        const low_ir_bulk_t *bk = &ir->bulks[d->bulk_id];
+        unsigned m = g_argmask[i];
+        bool sc = cbe_ret_scalar(i), dep = cbe_depparam(i);
+        proven_size_t ni = 0, ns = 0, nf = 0;
+        proven_size_t ni_lo = 0, ni_hi = 0, ni_mode = 0, ni_off = 0, ns_dst = 0;
+        for (proven_size_t q = 0; q < d->nparams; q++) {
+            if ((d->param_slice >> q) & 1u) {
+                if (bk->has_dst && q == bk->dst_param) ns_dst = ns;
+                ns++;
+            } else if ((d->param_flt >> q) & 1u) {
+                nf++;
+            } else {
+                if (q == bk->lo_param) ni_lo = ni;
+                else if (q == bk->hi_param) ni_hi = ni;
+                else if (q == bk->mode_param) ni_mode = ni;
+                else if (q == bk->off_param) ni_off = ni;
+                ni++;
+            }
+        }
+        unsigned dstep = 1u, desz = 1u;
+        if (bk->has_dst) {
+            desz = d->param_selem[bk->dst_param]
+                 ? (unsigned)ir->structs[d->param_selem[bk->dst_param] - 1].total
+                 : (d->param_esz[bk->dst_param] ? (unsigned)d->param_esz[bk->dst_param] : 1u);
+            if (!desz) desz = 1u;
+            dstep = g_no_elemsl ? desz : 1u;
+        }
+        unsigned cl_b = low_ir_target()->cache_line ? (unsigned)low_ir_target()->cache_line : 64u;
+        unsigned cl_elems = (cl_b + desz - 1u) / desz;
+        if (!cl_elems) cl_elems = 1u;
+        low_puts(out, "struct lw_bt_"); put_sym(out, d);
+        low_fpf(out, " {{ _Alignas(64) long long ai[{}]; lw_sl as[{}]; const double *af; long long r; }};\n",
+                PROVEN_ARG((size_t)(ni ? ni : 1)), PROVEN_ARG((size_t)(ns ? ns : 1)));
+        low_puts(out, "static void lw_bw_"); put_sym(out, d); low_puts(out, "(void *p_) { struct lw_bt_"); put_sym(out, d);
+        low_puts(out, " *t = p_; t->r = lw_s_"); put_sym(out, d); low_puts(out, "(");
+        { int n = 0;
+          if (m & LWA_AI) low_puts(out, n++ ? ", t->ai" : "t->ai");
+          if (m & LWA_AS) low_puts(out, n++ ? ", t->as" : "t->as");
+          if (m & LWA_AF) low_puts(out, n++ ? ", t->af" : "t->af");
+          if (dep) low_puts(out, n++ ? ", 0" : "0"); }
+        low_puts(out, sc ? "); }\n" : ").v; }\n");
+
+        low_puts(out, "static long long lw_sbulk_"); put_sym(out, d);
+        low_puts(out, "(const long long *ai, const lw_sl *as, const double *af) {\n");
+        low_fpf(out, "    size_t lo = (size_t)ai[{}], hi = (size_t)ai[{}]; size_t eff_n = (hi > lo) ? (hi - lo) : 0;\n",
+                PROVEN_ARG((size_t)ni_lo), PROVEN_ARG((size_t)ni_hi));
+        low_fpf(out, "    int K = lw_pp_k(eff_n, {}u); struct lw_bt_", PROVEN_ARG((unsigned long long)bk->min_chunk));
+        put_sym(out, d); low_puts(out, " t[64];\n");
+        if (bk->term_kind == 1 || bk->term_kind == 2) {
+            low_puts(out, "    if (K == 1) {\n");
+            if (ni) low_fpf(out, "        if (ai) memcpy(t[0].ai, ai, sizeof t[0].ai); else memset(t[0].ai, 0, sizeof t[0].ai);\n");
+            if (ns) low_fpf(out, "        if (as) memcpy(t[0].as, as, sizeof t[0].as); else memset(t[0].as, 0, sizeof t[0].as);\n");
+            low_fpf(out, "        t[0].af = af; t[0].ai[{}] = 0; t[0].ai[{}] = 0;\n",
+                    PROVEN_ARG((size_t)ni_mode), PROVEN_ARG((size_t)ni_off));
+            low_puts(out, "        lw_bw_"); put_sym(out, d); low_puts(out, "(&t[0]); return t[0].r;\n    }\n");
+        }
+        low_puts(out, "    size_t prev_off_ = 0;\n");
+        low_puts(out, "    for (int c = 0; c < K; c++) {\n");
+        if (ni) low_puts(out, "        if (ai) memcpy(t[c].ai, ai, sizeof t[c].ai); else memset(t[c].ai, 0, sizeof t[c].ai);\n");
+        if (ns) low_puts(out, "        if (as) memcpy(t[c].as, as, sizeof t[c].as); else memset(t[c].as, 0, sizeof t[c].as);\n");
+        low_fpf(out, "        t[c].af = af;\n"
+                     "        size_t off_lo_ = prev_off_, off_hi_;\n"
+                     "        if (c == K - 1) off_hi_ = eff_n;\n"
+                     "        else {{\n"
+                     "            off_hi_ = (size_t)((unsigned long long)eff_n * (unsigned)(c + 1) / (unsigned)K);\n"
+                     "            if (K > 1 && {}u > 1u && eff_n >= (size_t)K * {}u) {{\n"
+                     "                off_hi_ = ((off_hi_ + {}u / 2u) / {}u) * {}u;\n"
+                     "                size_t mn_ = off_lo_ + {}u, mx_ = ((eff_n - (size_t)(K - 1 - c) * {}u) / {}u) * {}u;\n"
+                     "                if (off_hi_ < mn_) off_hi_ = mn_; if (off_hi_ > mx_) off_hi_ = mx_;\n"
+                     "            }}\n"
+                     "        }}\n"
+                     "        prev_off_ = off_hi_;\n"
+                     "        size_t clo = lo + off_lo_, chi = lo + off_hi_;\n",
+                PROVEN_ARG(cl_elems), PROVEN_ARG(cl_elems),
+                PROVEN_ARG(cl_elems), PROVEN_ARG(cl_elems), PROVEN_ARG(cl_elems),
+                PROVEN_ARG(cl_elems), PROVEN_ARG(cl_elems), PROVEN_ARG(cl_elems), PROVEN_ARG(cl_elems));
+        low_fpf(out, "        t[c].ai[{}] = (long long)clo; t[c].ai[{}] = (long long)chi;\n",
+                PROVEN_ARG((size_t)ni_lo), PROVEN_ARG((size_t)ni_hi));
+        if (bk->term_kind == 1) {
+            low_fpf(out, "        t[c].ai[{}] = 1; t[c].ai[{}] = (long long)(clo - lo);\n    }}\n",
+                    PROVEN_ARG((size_t)ni_mode), PROVEN_ARG((size_t)ni_off));
+            low_fpf(out, "    size_t dcap = as[{}].n / {}u; if (eff_n > dcap) lw_panic(\"collect into: sink slice is full\");\n",
+                    PROVEN_ARG((size_t)ns_dst), PROVEN_ARG((unsigned)dstep));
+            low_puts(out, "    lw_pp_run(lw_bw_"); put_sym(out, d); low_puts(out, ", t, sizeof t[0], K);\n    return (long long)eff_n;\n");
+        } else if (bk->term_kind == 2) {
+            low_fpf(out, "        t[c].ai[{}] = 1; t[c].ai[{}] = 0;\n    }}\n",
+                    PROVEN_ARG((size_t)ni_mode), PROVEN_ARG((size_t)ni_off));
+            low_puts(out, "    lw_pp_run(lw_bw_"); put_sym(out, d); low_puts(out, ", t, sizeof t[0], K);\n"
+                          "    size_t off = 0;\n"
+                          "    for (int c = 0; c < K; c++) { t[c].ai[");
+            low_fpf(out, "{}", PROVEN_ARG((size_t)ni_off));
+            low_puts(out, "] = (long long)off; off += (size_t)t[c].r; t[c].ai[");
+            low_fpf(out, "{}", PROVEN_ARG((size_t)ni_mode));
+            low_puts(out, "] = 2; }\n");
+            low_fpf(out, "    size_t dcap = as[{}].n / {}u; if (off > dcap) lw_panic(\"collect into: sink slice is full\");\n",
+                    PROVEN_ARG((size_t)ns_dst), PROVEN_ARG((unsigned)dstep));
+            low_puts(out, "    lw_pp_run(lw_bw_"); put_sym(out, d); low_puts(out, ", t, sizeof t[0], K);\n    return (long long)off;\n");
+        } else {
+            low_puts(out, "    }\n");
+            low_puts(out, "    lw_pp_run(lw_bw_"); put_sym(out, d); low_puts(out, ", t, sizeof t[0], K);\n");
+            if (bk->term_kind == 4) {
+                low_puts(out, "    for (int c = 0; c < K; c++) if (t[c].r) return 1;\n    return 0;\n");
+            } else if (bk->term_kind == 5) {
+                low_puts(out, "    for (int c = 0; c < K; c++) if (!t[c].r) return 0;\n    return 1;\n");
+            } else if (bk->term_kind == 3) {
+                unsigned obits = bk->out_esz ? (unsigned)bk->out_esz * 8u : 64u;
+                low_puts(out, "    long long x = t[0].r;\n    for (int c = 1; c < K; c++) { long long y = t[c].r; ");
+                cbe_par_fold_op(out, bk->red_op, obits, bk->out_sign, false);
+                low_puts(out, "    }\n    return x;\n");
+            } else {
+                low_puts(out, "    long long x = 0;\n    for (int c = 0; c < K; c++) x += t[c].r;\n    return x;\n");
+            }
+        }
+        low_puts(out, "}\n");
+    }
 }
-int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
+static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     if (!ir || !out) return -1;
     // ★★★ **겹치는 C 이름으로는 내지 않는다** (단계 W). 계획이 이미 판정해 뒀다.
     //   ☞ 내고 나서 `cc` 가 redefinition 으로 죽는 것보다, **여기서 이름을 대며 멈추는** 것이
@@ -8880,10 +8999,15 @@ int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
                   }
               } }
             // ★ 경계에서 **한 번** 태그 값으로 되돌린다(호출자가 태그 경로일 수 있으니).
-            low_puts(out, cbe_ret_scalar(i) ? "    lw_r r_ = {0}; r_.v = lw_s_" : "    lw_r r_ = lw_s_");
-            put_sym(out, d); low_puts(out, "(");
-            cbe_put_args(out, i < 512 ? g_argmask[i] : LWA_ALL, false, cbe_depparam(i) ? "lw_depth" : NULL);
-            low_puts(out, ");\n");
+            if (d->bulk_id >= 0 && cbe_bulk_ok(ir, i)) {
+                low_puts(out, "    lw_r r_ = {0}; r_.v = lw_sbulk_");
+                put_sym(out, d); low_puts(out, "(ai, as, af);\n");
+            } else {
+                low_puts(out, cbe_ret_scalar(i) ? "    lw_r r_ = {0}; r_.v = lw_s_" : "    lw_r r_ = lw_s_");
+                put_sym(out, d); low_puts(out, "(");
+                cbe_put_args(out, i < 512 ? g_argmask[i] : LWA_ALL, false, cbe_depparam(i) ? "lw_depth" : NULL);
+                low_puts(out, ");\n");
+            }
             { proven_size_t bw = 0;
               for (proven_size_t q = 0; q < d->nparams; q++)
                   if ((d->param_bset >> q) & 1u)
@@ -10049,6 +10173,20 @@ int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
         if (!cbe_emittable(d) || !d->is_par) continue;
         if (d->par_param >= d->nparams || !((d->param_slice >> d->par_param) & 1u)) continue;
         low_puts(out, "static lowv lw_par_"); put_sym(out, d); low_puts(out, "(const lowv *a) {\n");
+        if (d->par_bulk) {
+            const low_ir_def_t *pw = NULL;
+            for (proven_size_t j = 0; j < ir->ndefs; j++) {
+                const low_ir_def_t *q = &ir->defs[j];
+                if (!q->par_wrap || !cbe_emittable(q)) continue;
+                if (q->name.size == d->name.size + 10 &&
+                    memcmp(q->name.ptr, d->name.ptr, d->name.size) == 0 &&
+                    memcmp(q->name.ptr + d->name.size, "::parallel", 10) == 0 &&
+                    ((!d->owner_mod.size && !q->owner_mod.size) || proven_u8str_view_eq(d->owner_mod, q->owner_mod))) {
+                    pw = q; break;
+                }
+            }
+            if (pw) { low_puts(out, "    return lw_op_"); put_sym(out, pw); low_puts(out, "(a);\n}\n"); continue; }
+        }
         if (!cbe_par_ok(ir, i)) { low_puts(out, "    return lw_op_"); put_sym(out, d); low_puts(out, "(a);\n}\n"); continue; }
         proven_size_t ni = 0, ns = 0, nf = 0;
         low_fpf(out, "    long long ai[{}] = {{0}}; lw_sl as[{}] = {{{{0,0}}}}; double af[{}] = {{0}}; (void)ai; (void)as; (void)af;\n",
@@ -10416,4 +10554,55 @@ int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
         }
     }
     return emitted;
+}
+
+/* RFC-0169 (`169-Q1 ⓐ`): lift + optimize Stack IR through RVSDG before C emission unless `--no-rvsdg`. */
+int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
+    if (!ir || !out) return -1;
+    for (proven_size_t i = 0; i < 512; i++) g_rv_why[i] = NULL;
+    if (g_no_rvsdg || ir->ndefs == 0) return cbe_emit_impl(ir, out);
+
+    low_rv_unit_t *rv = low_rv_build(low_heap(), ir);
+    if (!rv) return cbe_emit_impl(ir, out);
+    low_rv_optimize(low_heap(), rv);
+    for (proven_size_t i = 0; i < rv->ndefs && i < 512; i++)
+        g_rv_why[i] = rv->defs[i].ok ? NULL : rv->defs[i].fallback_why;
+
+    bool any_opt = false;
+    for (proven_size_t i = 0; i < rv->ndefs; i++) {
+        if (rv->defs[i].opt_applied) { any_opt = true; break; }
+    }
+    if (!any_opt) {
+        low_rv_free(low_heap(), rv);
+        return cbe_emit_impl(ir, out);
+    }
+
+    low_ir_t opt_ir = *ir;
+    low_ir_def_t *opt_defs = (low_ir_def_t *)low_alloc(ir->ndefs * sizeof(low_ir_def_t));
+    if (!opt_defs) {
+        low_rv_free(low_heap(), rv);
+        return cbe_emit_impl(ir, out);
+    }
+    memcpy(opt_defs, ir->defs, ir->ndefs * sizeof(low_ir_def_t));
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        if (ir->defs[i].canon_of) {
+            proven_ptrdiff_t idx = (const low_ir_def_t *)ir->defs[i].canon_of - ir->defs;
+            if (idx >= 0 && (proven_size_t)idx < ir->ndefs)
+                opt_defs[i].canon_of = &opt_defs[idx];
+        }
+        if (rv->defs[i].opt_applied) {
+            opt_defs[i].code = rv->defs[i].opt_code;
+            opt_defs[i].ncode = rv->defs[i].opt_ncode;
+            opt_defs[i].nlocals = rv->defs[i].opt_nlocals;
+        }
+    }
+    opt_ir.defs = opt_defs;
+    g_planned_for = NULL;
+    g_ir_for_inline = NULL;
+    int r = cbe_emit_impl(&opt_ir, out);
+    g_planned_for = NULL;
+    g_ir_for_inline = NULL;
+    low_free(opt_defs);
+    low_rv_free(low_heap(), rv);
+    return r;
 }

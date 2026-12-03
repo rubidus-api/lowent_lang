@@ -152,6 +152,28 @@ static low_cst_t *low_parse_access(low_parser_t *p, bool headed_ok);
 
 // primary = ATOM [do…end → headed block form, if headed_ok] | "(" form ")" | bare do…end
 //         | ★ HEAD(.name) operand* [.]        — **머리 표시** (RFC-0061)
+static bool low_at_bulk_head(low_parser_t *p) {
+    if (low_curk(p) != LOW_TOK_IDENT || low_curkw(p) != LOW_KW_NONE) return false;
+    if (low_view_eq_cstr(low_cur(p)->lex, "bulk")) return true;
+    return low_view_eq_cstr(low_cur(p)->lex, "parallel") && p->pos + 1 < p->n &&
+           p->toks[p->pos + 1].kind == LOW_TOK_IDENT && p->toks[p->pos + 1].kw == LOW_KW_NONE &&
+           low_view_eq_cstr(p->toks[p->pos + 1].lex, "bulk");
+}
+static bool low_has_do_ahead(const low_parser_t *p) {
+    proven_size_t j = p->pos + 1;
+    int par = 0;
+    while (j < p->n) {
+        const low_token_t *tk = &p->toks[j++];
+        if (tk->kind == LOW_TOK_LPAREN) { par++; continue; }
+        if (tk->kind == LOW_TOK_RPAREN) { if (par == 0) return false; par--; continue; }
+        if (par > 0) continue;
+        if (tk->kind == LOW_TOK_DOT || tk->kind == LOW_TOK_EOF) return false;
+        if (tk->kind == LOW_TOK_IDENT && tk->kw == LOW_KW_END) return false;
+        if (tk->kind == LOW_TOK_IDENT && tk->kw == LOW_KW_DO) return true;
+    }
+    return false;
+}
+
 static low_cst_t *low_parse_primary(low_parser_t *p, bool headed_ok) {
     low_tok_kind_t k = low_curk(p);
 
@@ -286,6 +308,9 @@ static low_cst_t *low_parse_primary(low_parser_t *p, bool headed_ok) {
                   "be lowered. Put its statements where they belong, or give it its head", d->line, d->col);
         return low_parse_block(p);
     }
+
+    if (headed_ok && low_at_bulk_head(p) && low_has_do_ahead(p))
+        return low_parse_block_stmt(p);
 
     if (low_is_atom_tok(k)) {
         low_token_t t = low_adv(p);
@@ -1002,6 +1027,8 @@ static low_cst_t *low_parse_export(low_parser_t *p) {
     if (kw == LOW_KW_NONE && low_curk(p) == LOW_TOK_IDENT &&
         proven_u8str_view_eq(low_cur(p)->lex, proven_u8str_view_from_cstr("pipe")))
         return low_parse_block_stmt(p);
+    if (low_at_bulk_head(p))
+        return low_parse_block_stmt(p);
     // ★★★ 2026-09-15 (소유자 결정: 추천안) — **trait 의 서명에는 `fn`/`proc` 을 적지 않는다.** 순수한지는 서명의 `effects` 줄이
     //   정하고, `fn` 인지 `proc` 인지는 갖추는 쪽이 고른다(정본 §6.11.2 (1b)). 전엔 적으면 `fn` 이 서명의 **이름**으로 읽혀
     //   엉뚱한 `E-TRAIT-MISSING` 이 났다. ⇒ 분명히 말하고, 낱말을 건너 서명으로 읽어 뒤 검사가 제대로 이어지게 한다.
@@ -1276,6 +1303,8 @@ bool low_is_clause_word(proven_u8str_view_t v) {
                                // ★★★★ RFC-0116 D4 I (소유자 결정, 2026-09-22) — `invalidates <입력> .` 은 «이 op 은 그 입력에서
                                //   나온 뷰를 무효로 만든다» 는 **절**이다. 무효화 추적(E-VIEW-INVALIDATED)이 읽는다.
                                "invalidates",
+                               // ★ RFC-0170 — `disjoint <a> <b> .` · `origin <p…> .` 서명 영역-효과 절. 새 키워드 0개.
+                               "disjoint", "origin",
                                // ★★★★★ RFC-0120 (소유자 결정 2026-09-23, «저런 흡수경계가 우리한테도 필요해요») —
                                //   `absorbs machine <이름> .` 는 «처리기가 못 보는 일을 여기서 멈춘다» 는 **절**이다.
                                //   그 op 은 `unsafe` 를 자기 시그니처에 싣지 않고, 몸 안에서 <이름> 이 `cap machine` 이 된다.
@@ -1338,6 +1367,11 @@ static void low_dump_node(const low_cst_t *nd, int depth) {
 // ── formatter (canonical source; naked↔paren round-trip, S2) ──
 static void low_fmt_node(const low_cst_t *nd, bool arg);
 static void low_fmt_stmt(const low_cst_t *nd);
+static void low_fmt_eff_group(const low_cst_t *g) {
+    low_putc(low_stdout(), '(');
+    low_fmt_node(g->nkids ? g->kids[0] : NULL, false);
+    low_putc(low_stdout(), ')');
+}
 
 static bool low_is_else_form(const low_cst_t *k) {
     return k && k->kind == LOW_CST_FORM && k->nkids && k->kids[0]->kind == LOW_CST_ATOM &&
@@ -1380,7 +1414,15 @@ static void low_fmt_trait_blk(const low_cst_t *blk) {
         for (int k = 0; k <= 16; k++)
             for (proven_size_t s = 0; s < ns; s++) {
                 if (key[s] != k) continue;
-                for (proven_size_t z = sat[s]; z < sf[s]->nkids; z++) { low_putc(low_stdout(), ' '); low_fmt_node(sf[s]->kids[z], true); }
+                bool in_eff = low_view_eq_cstr(sf[s]->kids[sat[s]]->tok.lex, "effects");
+                for (proven_size_t z = sat[s]; z < sf[s]->nkids; z++) {
+                    if (in_eff && sf[s]->kids[z]->kind == LOW_CST_GROUP) {
+                        low_fmt_eff_group(sf[s]->kids[z]);
+                        continue;
+                    }
+                    low_putc(low_stdout(), ' ');
+                    low_fmt_node(sf[s]->kids[z], true);
+                }
                 low_puts(low_stdout(), " .");
             }
         low_putc(low_stdout(), ' ');
@@ -1393,7 +1435,7 @@ static void low_fmt_inner(const low_cst_t *nd) {  // emit a FORM's operands
     bool after_then = false;
     // ★ X-0059 — 안에 놓인 선언(actor 몸의 `proc` 따위)도 머리 절마다 점을 찍는다. 파서가 머리의 점을 버리므로
     //   여기서 되살린다: 열린 절은 다음 절 낱말이나 몸 블록 앞에서 닫는다. (맨 위 선언은 low_fmt_decl 이 줄마다 찍는다.)
-    bool decl = (hk == LOW_KW_FN || hk == LOW_KW_PROC || hk == LOW_KW_TEST), dopen = false;
+    bool decl = (hk == LOW_KW_FN || hk == LOW_KW_PROC || hk == LOW_KW_TEST), dopen = false, in_eff = false;
     // ★★ RFC-0141 — 서식기는 값을 괄호로 싸려고(구조를 글자에 싣는다) 안쪽 나무를 받는다: `let x be T v` · `let x using al be …` ·
     //   `for i count T n where c` · `for i range …` · `for i be T v while c next e` · `borrow b be v`. 찍는 것은 **새 표면**이다 —
     //   `be` 는 찍지 않고, `using` 은 `use`/`keep` 으로, 되풀이는 제 머리말로, `where` 는 `if` 로 찍는다.
@@ -1431,6 +1473,11 @@ static void low_fmt_inner(const low_cst_t *nd) {  // emit a FORM's operands
             }
         }
         if (loop && i == 2) continue;
+        if (decl && in_eff && ki->kind == LOW_CST_GROUP) {
+            low_fmt_eff_group(ki);
+            first = false;
+            continue;
+        }
         if (!first) low_putc(low_stdout(), ' ');
         first = false;
         if (loop && i == 0) { low_puts(low_stdout(), loop); continue; }
@@ -1442,7 +1489,8 @@ static void low_fmt_inner(const low_cst_t *nd) {  // emit a FORM's operands
             const low_cst_t *k = nd->kids[i];
             bool cw = k->kind == LOW_CST_ATOM && low_is_clause_word(k->tok.lex);
             if ((cw || k->kind == LOW_CST_BLOCK) && dopen) low_puts(low_stdout(), ". ");
-            if (cw) dopen = true;
+            if (cw) { dopen = true; in_eff = low_view_eq_cstr(k->tok.lex, "effects"); }
+            else if (k->kind == LOW_CST_BLOCK) in_eff = false;
         }
         // ★★ **정규화 층이 `else` 를 guard 의 자식으로 넣었다** — 그런데 표면 문법에서는
         //   `.` 이 조건을 닫고 나서 `else` 가 온다. 서식기는 **표면을 복원해야** 한다:
@@ -1577,6 +1625,9 @@ static bool low_fmt_owns_block(const low_cst_t *nd) {
         default: break;
     }
     return low_view_eq_cstr(h->lex, "task_group") || low_view_eq_cstr(h->lex, "pipe") ||
+           low_view_eq_cstr(h->lex, "bulk") ||
+           (low_view_eq_cstr(h->lex, "parallel") && nd->nkids >= 2 && nd->kids[1]->kind == LOW_CST_ATOM &&
+            low_view_eq_cstr(nd->kids[1]->tok.lex, "bulk")) ||
            low_view_eq_cstr(h->lex, "region") || low_view_eq_cstr(h->lex, "borrow");
 }
 static void low_fmt_stmt(const low_cst_t *nd) {
@@ -1676,7 +1727,7 @@ static void low_fmt_decl_head(const low_cst_t *f, proven_size_t to, bool doblk) 
     low_fmt_node(f->kids[1], false);                 // 이름
     // RFC-0103 ⓐ — 머리를 개행이 닫고 있었다. X-0058 — 몸이 C 에 있는 extern 은 절을 `do … end` 에 담는다.
     low_puts(low_stdout(), doblk ? " do\n" : "\n");   // RFC-0113 R6 (3) — op 이름 뒤에는 점이 없다
-    bool open_clause = false;
+    bool open_clause = false, in_eff = false;
     proven_size_t ord[f->nkids];
     proven_size_t nord = low_fmt_hdr_order(f, 2, to, ord);
     for (proven_size_t oi = 0; oi < nord; oi++) {
@@ -1686,6 +1737,10 @@ static void low_fmt_decl_head(const low_cst_t *f, proven_size_t to, bool doblk) 
             if (open_clause) low_puts(low_stdout(), " .\n");  // 앞 절을 닫는다
             low_fmt_ind(1);
             open_clause = true;
+            in_eff = low_view_eq_cstr(k->tok.lex, "effects");
+        } else if (in_eff && k->kind == LOW_CST_GROUP) {
+            low_fmt_eff_group(k);
+            continue;
         } else if (open_clause) {
             low_putc(low_stdout(), ' ');
         } else {
@@ -1774,7 +1829,7 @@ int low_clause_rank(proven_u8str_view_t w) {
         { "satisfies", 0 }, { "lowdoc", 0 }, { "vector", 1 }, { "priority", 1 },
         { "using", 4 }, { "output", 6 }, { "effects", 7 }, { "link", 8 }, { "variadic", 8 }, { "asm", 9 },
         { "absorbs", 9 }, { "reference", 9 }, { "why", 9 },   // ★ 흡수 경계 — 구현 방식 무리(asm 옆), RFC-0120
-        { "access", 10 }, { "inplace", 10 }, { "invalidates", 10 }, { "parallel", 10 }, { "reduce", 10 },   // ★ inplace — 입력의 메모리를 어떻게 만지나(RFC-0116 D2 B1)
+        { "access", 10 }, { "inplace", 10 }, { "invalidates", 10 }, { "disjoint", 10 }, { "origin", 10 }, { "parallel", 10 }, { "reduce", 10 },   // ★ inplace · disjoint · origin — 입력의 메모리를 어떻게 만지나(RFC-0116 · RFC-0170)
         { "requires", 11 }, { "ensures", 12 }, { "errors", 13 }, { "tests", 14 }, { "schedule", 15 },
     };
     for (proven_size_t i = 0; i < sizeof T / sizeof T[0]; i++)
@@ -1854,6 +1909,9 @@ low_op_header_t low_op_header(const low_cst_t *f) {
                    (f->kids[e]->kind == LOW_CST_ATOM && !low_is_clause_word(f->kids[e]->tok.lex)))) e++;
             h.out_s = i + 1; h.out_e = e;
         } else if (low_view_eq_cstr(w, "effects")) {
+            // ★ RFC-0170 — `effects alloc(r) state(s) .` 안의 괄호 마디는 절을 끊지 않는다.
+            while (e < f->nkids && (f->kids[e]->kind == LOW_CST_GROUP ||
+                   (f->kids[e]->kind == LOW_CST_ATOM && !low_is_clause_word(f->kids[e]->tok.lex)))) e++;
             h.eff_s = i + 1; h.eff_e = e;
         } else if (low_view_eq_cstr(w, "variadic")) {
             h.is_variadic = true;   // ★ 가변인자 C 호출 (RFC-0063 §5)

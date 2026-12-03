@@ -167,3 +167,41 @@ bool low_smt_refute(const low_smt_sys_t *s, proven_i64 *lam) {
     }
     return false;
 }
+
+bool low_smt_noninterf_linear(proven_i64 lo, proven_i64 hi,
+                              proven_i64 a1, proven_i64 b1,
+                              proven_i64 a2, proven_i64 b2,
+                              proven_i64 *lam_out) {
+    if (lo >= hi) return true;
+    proven_i64 hi1 = hi - 1;
+    if (hi1 <= lo) return true;
+    if (lo < -SMT_LIM || lo > SMT_LIM || hi1 < -SMT_LIM || hi1 > SMT_LIM ||
+        a1 < -SMT_LIM || a1 > SMT_LIM || a2 < -SMT_LIM || a2 > SMT_LIM ||
+        b1 < -SMT_LIM || b1 > SMT_LIM || b2 < -SMT_LIM || b2 > SMT_LIM)
+        return false;
+    proven_i64 d12 = 0, d21 = 0;
+    if (!sm_add(b1, -b2, &d12) || !sm_add(b2, -b1, &d21)) return false;
+
+    low_smt_sys_t s;
+    low_smt_init(&s, 2);
+    proven_i64 c0[LOW_SMT_MAXV] = { -1, 0 };
+    proven_i64 c1[LOW_SMT_MAXV] = { 1, -1 };
+    proven_i64 c2[LOW_SMT_MAXV] = { 0, 1 };
+    proven_i64 c3[LOW_SMT_MAXV] = { a1, -a2 };
+    proven_i64 c4[LOW_SMT_MAXV] = { -a1, a2 };
+    if (!low_smt_add(&s, c0, lo) ||
+        !low_smt_add(&s, c1, 1) ||
+        !low_smt_add(&s, c2, -hi1) ||
+        !low_smt_add(&s, c3, d12) ||
+        !low_smt_add(&s, c4, d21))
+        return false;
+
+    proven_i64 lam[LOW_SMT_MAXC] = { 0 };
+    if (!low_smt_refute(&s, lam)) return false;
+    if (lam_out) memcpy(lam_out, lam, sizeof(lam));
+    return true;
+}
+
+bool low_tnum_disjoint(proven_u64 v1, proven_u64 m1, proven_u64 v2, proven_u64 m2) {
+    return ((v1 ^ v2) & (~m1 & ~m2)) != 0;
+}

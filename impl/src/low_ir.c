@@ -4454,11 +4454,12 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
             // ★ **`pipe` 라는 지역 뒤의 `pipe` 블록** (RFC-0150 §8-20, 2026-10-21). 블록 머리 `pipe` 는 지역 이름으로 풀려
             //   있다 — 그런데 그 지역이 있으면 뒤의 `pipe xs. do … end` 가 지역으로 읽혀 «extra operands» 로 떨어졌다
             //   (`borrow`·`region` 은 문장 머리라 그렇지 않았다). 원천과 `do … end` 가 뒤따르면 그것은 블록이다.
-            if (isloc && veq(nd->tok.lex, "pipe")) {
+            if (isloc && (veq(nd->tok.lex, "pipe") || veq(nd->tok.lex, "bulk"))) {
                 const low_cst_t *nx = *pos < end ? k[*pos] : NULL;
                 if ((nd->kind == LOW_CST_FORM && nd->nkids && nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK) ||
                     (nx && nx->kind == LOW_CST_FORM && nx->nkids && nx->kids[nx->nkids - 1]->kind == LOW_CST_BLOCK) ||
-                    (nx && nx->kind == LOW_CST_GROUP && *pos + 1 < end && k[*pos + 1] && k[*pos + 1]->kind == LOW_CST_BLOCK))
+                    (nx && nx->kind == LOW_CST_GROUP && *pos + 1 < end && k[*pos + 1] && k[*pos + 1]->kind == LOW_CST_BLOCK) ||
+                    (*pos < end && k[end - 1] && k[end - 1]->kind == LOW_CST_BLOCK))
                     isloc = false;
             }
             if (isloc) { ir_emit(c, IRW_LOAD, (proven_i64)slot); return; }
@@ -4890,6 +4891,18 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 }
                 if (nd->kind == LOW_CST_FORM) { ir_pipe(c, nd, 1, true); return; }
                 ir_fail(c, "E-IR-UNSUP", "`pipe` needs a source and a `do … end` block", nd->line); return;
+            }
+            if (veq(nd->tok.lex, "bulk") ||
+                (veq(nd->tok.lex, "parallel") && *pos < end && is_atom(k[*pos]) && veq(k[*pos]->tok.lex, "bulk"))) {
+                bool is_par = veq(nd->tok.lex, "parallel");
+                if (*pos < end && k[end - 1] && k[end - 1]->kind == LOW_CST_BLOCK) {
+                    low_cst_t tmp = { .kind = LOW_CST_FORM, .kids = (low_cst_t **)&k[*pos - 1],
+                                      .nkids = end - (*pos - 1), .line = nd->line };
+                    *pos = end;
+                    ir_bulk(c, &tmp, is_par, true);
+                    return;
+                }
+                ir_fail(c, "E-IR-UNSUP", "`bulk` needs a source and a `do … end` block", nd->line); return;
             }
             // ★★★ **총체형 `pop`** (RFC-0016 §160) — `pop <stack>` → option T (비었으면 none).
             //   ★ arity 표에 넣으면 안 된다: `pop s into v`(부분형, while 조건)가 **같은 이름의 다른 모양**이라
@@ -7035,12 +7048,17 @@ static void hput_u32(hbuf_t *h, proven_u32 v) { hput(h, &v, 4); }
 // iface-hash: kind + per-param type words + return type words + effects atoms
 // ★ 효과 어휘는 **하나**다 — low_check.h 의 요약과 같은 비트를 쓴다(두 벌이면 갈린다).
 static unsigned ir_effect_bit(proven_u8str_view_t v) {
-    if (veq(v, "io")) return 1u;
-    if (veq(v, "alloc")) return 2u;
-    if (veq(v, "state")) return 4u;
-    if (veq(v, "panic")) return 8u;
-    if (veq(v, "unsafe")) return 16u;
-    return 0u;   // none, 또는 아직 원시어가 없는 효과
+    if (veq(v, "io")) return IR_EFF_IO;
+    if (veq(v, "alloc")) return IR_EFF_ALLOC;
+    if (veq(v, "state")) return IR_EFF_STATE;
+    if (veq(v, "panic")) return IR_EFF_PANIC;
+    if (veq(v, "unsafe")) return IR_EFF_UNSAFE;
+    if (veq(v, "heap")) return IR_EFF_HEAP;
+    if (veq(v, "device")) return IR_EFF_DEVICE;
+    if (veq(v, "atomic")) return IR_EFF_ATOMIC;
+    if (veq(v, "wait")) return IR_EFF_WAIT;
+    if (veq(v, "concurrent")) return IR_EFF_CONCURRENT;
+    return 0u;   // none
 }
  void ir_iface_hash(proven_allocator_t work, const low_cst_t *f, low_ir_def_t *d) {
     hbuf_t h = { .bytes = PROVEN_ARRAY_INIT(work, proven_u8, 64).value };
@@ -7067,7 +7085,9 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
         //     한 번 더 도는 손해뿐이고, 반대(다른 뜻이 같은 해시)는 캐시가 거짓말을 한다.
         //     (effects 는 아래에서 정규화한다 — 그쪽은 **집합**이라고 문법이 말하기 때문이다.)
         bool is_ctr = veq(w, "requires") || veq(w, "ensures") || veq(w, "errors");
-        if (!is_input && !is_output && !is_effects && !is_ctr) continue;
+        bool is_reg = veq(w, "access") || veq(w, "inplace") || veq(w, "invalidates") ||
+                      veq(w, "disjoint") || veq(w, "origin");
+        if (!is_input && !is_output && !is_effects && !is_ctr && !is_reg) continue;
         // ★★★ RFC-0012(내용주소화) × RFC-0057(정규화된 요약) —
         //   `effects` 는 **집합**이다. 그런데 절의 **원문 텍스트**를 해싱하고 있었다:
         //       effects io alloc  →  h:cb42ef12…
@@ -7075,10 +7095,10 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
         //   ⇒ 내용주소화가 **의미가 아니라 철자**를 주소화했다. 그러면 캐시가 갈리고,
         //     "같은 인터페이스" 라는 말이 아무것도 뜻하지 않는다.
         //   ⇒ 효과는 **정규화된 순서**로(비트 오름차순) 해싱한다. 나머지 절은 그대로.
-        const char *tag = is_input ? "P" : is_output ? "R" : is_effects ? "E" : "C";
+        const char *tag = is_input ? "P" : is_output ? "R" : is_effects ? "E" : is_ctr ? "C" : "X";
         hput(&h, tag, 1);
-        if (is_ctr) {
-            hput_view(&h, w);                       // 어느 계약 절인가(requires/ensures/errors)
+        if (is_ctr || is_reg) {
+            hput_view(&h, w);                       // 어느 절인가(requires/ensures/errors/disjoint/origin…)
             for (proven_size_t j = i + 1; j < f->nkids; j++) {
                 if (!is_atom(f->kids[j])) break;
                 if (is_clause_word(f->kids[j]->tok.lex)) break;
@@ -7089,10 +7109,23 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
         if (is_effects) {
             unsigned e = 0;
             for (proven_size_t j = i + 1; j < f->nkids; j++) {
+                if (f->kids[j]->kind == LOW_CST_GROUP) {
+                    hput(&h, "(", 1);
+                    const low_cst_t *g = f->kids[j];
+                    for (proven_size_t k = 0; k < g->nkids; k++) {
+                        if (is_atom(g->kids[k])) hput_view(&h, g->kids[k]->tok.lex);
+                        else if (g->kids[k]->kind == LOW_CST_FORM)
+                            for (proven_size_t q = 0; q < g->kids[k]->nkids; q++)
+                                if (is_atom(g->kids[k]->kids[q])) hput_view(&h, g->kids[k]->kids[q]->tok.lex);
+                    }
+                    hput(&h, ")", 1);
+                    continue;
+                }
                 if (!is_atom(f->kids[j])) break;
                 if (is_clause_word(f->kids[j]->tok.lex)) break;
                 e |= ir_effect_bit(f->kids[j]->tok.lex);
             }
+            d->effects |= e;
             proven_u8 eb[4] = { (proven_u8)(e & 0xff), (proven_u8)((e >> 8) & 0xff),
                                 (proven_u8)((e >> 16) & 0xff), (proven_u8)((e >> 24) & 0xff) };
             hput(&h, eb, 4);
@@ -8213,31 +8246,43 @@ static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w) 
                     continue;
                 }
             }
-            if (len_lhs && R && R->kind == LOW_CST_FORM && R->nkids == 3 &&
-                is_atom(R->kids[0]) && veq(R->kids[0]->tok.lex, "mul") &&
-                is_atom(R->kids[1]) && is_atom(R->kids[2])) {
-                if (!ir_grade_kept(is_debug)) { g_bdropped++; if (c->dropped_out) (*c->dropped_out)++; continue; }
-                bool fs; proven_size_t s = ir_local_find(c, L->kids[1]->tok.lex, &fs);
-                if (fs) {
-                    // ★ 순서가 뜻이다: `ge` 는 (좌, 우) 를 이 순서로 먹는다. 처음에 곱을 먼저 밀어
-                    //   `p*q ≥ len s` 를 검사했고 — 반대 방향이라 계약 위반이 안 걸렸다.
-                    ir_emit(c, IRW_LOAD, (proven_i64)s);
-                    ir_emit(c, IRW_LEN, 0);                              // 좌: len s
-                    if (!ir_contract_operand(c, R->kids[1]->tok.lex, R->kids[1]->tok.line) ||
-                        !ir_contract_operand(c, R->kids[2]->tok.lex, R->kids[2]->tok.line)) {
-                        ir_fail(c, "E-REQ-UNSUP", "this `requires ge (len s) (mul p q)` names "
-                                "something the tool cannot load here", f->kids[k]->tok.line);
+            {
+                const low_cst_t *lf_m = NULL, *mf_m = NULL;
+                low_irw_t cmp_m = IRW_GE;
+                if ((veq(opw, "ge") || veq(opw, "eq")) && len_form_l && R && R->kind == LOW_CST_FORM &&
+                    R->nkids == 3 && is_atom(R->kids[0]) && veq(R->kids[0]->tok.lex, "mul") &&
+                    is_atom(R->kids[1]) && is_atom(R->kids[2])) {
+                    lf_m = L; mf_m = R; cmp_m = veq(opw, "eq") ? IRW_EQ : IRW_GE;
+                } else if (veq(opw, "eq") && L && L->kind == LOW_CST_FORM && L->nkids == 3 &&
+                           is_atom(L->kids[0]) && veq(L->kids[0]->tok.lex, "mul") &&
+                           is_atom(L->kids[1]) && is_atom(L->kids[2]) &&
+                           R && R->kind == LOW_CST_FORM && R->nkids == 2 &&
+                           is_atom(R->kids[0]) && veq(R->kids[0]->tok.lex, "len") && is_atom(R->kids[1])) {
+                    lf_m = R; mf_m = L; cmp_m = IRW_EQ;
+                }
+                if (lf_m && mf_m) {
+                    if (!ir_grade_kept(is_debug)) { g_bdropped++; if (c->dropped_out) (*c->dropped_out)++; continue; }
+                    bool fs; proven_size_t s = ir_local_find(c, lf_m->kids[1]->tok.lex, &fs);
+                    if (fs) {
+                        // ★ 순서가 뜻이다: `ge`/`eq` 는 (좌, 우) 를 이 순서로 먹는다.
+                        ir_emit(c, IRW_LOAD, (proven_i64)s);
+                        ir_emit(c, IRW_LEN, 0);                              // 좌: len s
+                        if (!ir_contract_operand(c, mf_m->kids[1]->tok.lex, mf_m->kids[1]->tok.line) ||
+                            !ir_contract_operand(c, mf_m->kids[2]->tok.lex, mf_m->kids[2]->tok.line)) {
+                            ir_fail(c, "E-REQ-UNSUP", "this `requires <cmp> (len s) (mul p q)` names "
+                                    "something the tool cannot load here", f->kids[k]->tok.line);
+                            continue;
+                        }
+                        ir_emit(c, IRW_MUL, (proven_i64)IR_TY_KNOWN | 64);   // 우: p*q — **트랩 곱**이다
+                        ir_emit(c, cmp_m, 0);          // len s >= p*q 또는 len s == p*q
+                        ir_emit(c, IRW_ASSERT, 0);     // 진입 계약 — 절대 제거하지 않는다
                         continue;
                     }
-                    ir_emit(c, IRW_MUL, (proven_i64)IR_TY_KNOWN | 64);   // 우: p*q — **트랩 곱**이다
-                    ir_emit(c, IRW_GE, 0);            // len s ≥ p*q
-                    ir_emit(c, IRW_ASSERT, 0);        // 진입 계약 — 절대 제거하지 않는다
+                    ir_fail(c, "E-REQ-UNSUP", "this `requires <cmp> (len s) (mul p q)` names something the "
+                            "tool cannot load here (v1: a parameter/local for s, p, q)",
+                            f->kids[k]->tok.line);
                     continue;
                 }
-                ir_fail(c, "E-REQ-UNSUP", "this `requires ge (len s) (mul p q)` names something the "
-                        "tool cannot load here (v1: a parameter/local for s, p, q)",
-                        f->kids[k]->tok.line);
-                continue;
             }
             // ★ **덧셈 사슬 비교** — `cmp (add …) <이름|리터럴>` 과 그 거울. 셀 수 있으면 센다.
             {
@@ -8834,4 +8879,69 @@ bool low_ir_out_payload_unsigned(const low_ir_def_t *d) {
     if (!d || !d->out_cname.size || d->out_cname.ptr[0] != (proven_u8)'u') return false;
     return proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr("option")) ||
            proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr("result"));
+}
+
+// ── ★★★ RFC-0164 · RFC-0165 — 공유 무트랩 판정 고정점 (`low_cbe.c` `LW_PURE` + `parallel bulk` `PROVEN_NO_TRAP`) ──
+bool low_ir_word_safe(const low_ir_ins_t *in) {
+    if (!in) return false;
+    switch (in->w) {
+        case IRW_CONST: case IRW_FCONST: case IRW_LOAD: case IRW_STORE: case IRW_DROP:
+        case IRW_RET:   case IRW_BR:     case IRW_BRZ:
+        case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
+        case IRW_AND: case IRW_OR: case IRW_NOT: case IRW_SELECT:
+        case IRW_LEN: case IRW_COUNT:
+        case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR:
+        case IRW_WRAP_SOME: case IRW_WRAP_NONE:
+        case IRW_BAND: case IRW_BOR: case IRW_BXOR: case IRW_BNOT:
+        case IRW_POPCNT: case IRW_BSWAP: case IRW_ROTL: case IRW_ROTR:
+        case IRW_BINM: case IRW_WSHL: case IRW_WSHR:
+            return true;
+        case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_NEG:
+            return (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT | IR_TY_FLT)) != 0;
+        case IRW_DIV: case IRW_MOD: case IRW_INDEX: case IRW_SHL: case IRW_SHR:
+        case IRW_CLZ: case IRW_CTZ:
+            return (in->a & IR_POL_PROVEN) != 0;
+        case IRW_CAST:
+            return (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT)) != 0;
+        default:
+            return false;
+    }
+}
+static bool ir_notrap_dfs(const low_ir_t *ir, proven_size_t i, const bool *loc_ok,
+                          proven_u8 *vis, bool *memo) {
+    if (i >= ir->ndefs || i >= IR_MAXOPS) return false;
+    if (!loc_ok[i]) { vis[i] = 2; memo[i] = false; return false; }
+    if (vis[i] == 2) return memo[i];
+    if (vis[i] == 1) return false;   // 재귀 순환 — 종료 보장이 없다
+    vis[i] = 1;
+    const low_ir_def_t *d = &ir->defs[i];
+    bool ok = true;
+    for (proven_size_t k = 0; k < d->ncode; k++) {
+        if (d->code[k].w != IRW_CALL) continue;
+        proven_size_t c = IR_CALL_IDX(d->code[k].a);
+        if (!ir_notrap_dfs(ir, c, loc_ok, vis, memo)) { ok = false; break; }
+    }
+    vis[i] = 2;
+    memo[i] = ok;
+    return ok;
+}
+
+void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap) {
+    if (!ir || !notrap) return;
+    static bool loc_ok[IR_MAXOPS];
+    static proven_u8 vis[IR_MAXOPS];
+    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        bool ok = d->lowered && d->is_calc && !d->is_test && !d->is_actor && !d->is_extern;
+        for (proven_size_t k = 0; ok && k < d->ncode; k++) {
+            const low_ir_ins_t *in = &d->code[k];
+            if ((in->w == IRW_BR || in->w == IRW_BRZ) && in->a <= (proven_i64)k) ok = false;   // 역방향 분기(루프) 배제
+            else if (in->w != IRW_CALL && !low_ir_word_safe(in)) ok = false;
+        }
+        loc_ok[i] = ok;
+        vis[i] = 0;
+        notrap[i] = false;
+    }
+    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++)
+        notrap[i] = ir_notrap_dfs(ir, i, loc_ok, vis, notrap);
 }

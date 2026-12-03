@@ -1,6 +1,6 @@
 [한국어](README.ko.md) | **English** — **Lowent v1.47.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [Release notes](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.47.0) · [PDF manual(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf) · [PDF manual(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-ko.pdf) · [PDF spec(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-spec-v0.0.32-ko.pdf)
 
-# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light.svg"><img src="docs/assets/icon-light.svg" alt="" width="40" height="40" align="absmiddle"></picture> Lowent
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light.svg"><img src="docs/assets/icon-light.svg" alt="" width="32" height="32" align="absmiddle"></picture> Lowent
 
 > [!WARNING]
 > **Lowent is under active development, and the language design is still changing.**

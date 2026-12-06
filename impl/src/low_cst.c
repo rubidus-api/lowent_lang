@@ -1029,6 +1029,10 @@ static low_cst_t *low_parse_export(low_parser_t *p) {
         return low_parse_block_stmt(p);
     if (low_at_bulk_head(p))
         return low_parse_block_stmt(p);
+    // ★ RFC-0171 — `parallel do <문장>* end` (DET-2). task_group 과 같은 블록-문 스키마 — 어휘 0 증가.
+    if (kw == LOW_KW_NONE && low_curk(p) == LOW_TOK_IDENT && low_view_eq_cstr(low_cur(p)->lex, "parallel") &&
+        p->pos + 1 < p->n && p->toks[p->pos + 1].kind == LOW_TOK_IDENT && p->toks[p->pos + 1].kw == LOW_KW_DO)
+        return low_parse_block_stmt(p);
     // ★★★ 2026-09-15 (소유자 결정: 추천안) — **trait 의 서명에는 `fn`/`proc` 을 적지 않는다.** 순수한지는 서명의 `effects` 줄이
     //   정하고, `fn` 인지 `proc` 인지는 갖추는 쪽이 고른다(정본 §6.11.2 (1b)). 전엔 적으면 `fn` 이 서명의 **이름**으로 읽혀
     //   엉뚱한 `E-TRAIT-MISSING` 이 났다. ⇒ 분명히 말하고, 낱말을 건너 서명으로 읽어 뒤 검사가 제대로 이어지게 한다.
@@ -1624,6 +1628,7 @@ static bool low_fmt_owns_block(const low_cst_t *nd) {
             return true;
         default: break;
     }
+    if (low_view_eq_cstr(h->lex, "parallel") && nd->nkids == 2 && nd->kids[1]->kind == LOW_CST_BLOCK) return true;   // ★ RFC-0171
     return low_view_eq_cstr(h->lex, "task_group") || low_view_eq_cstr(h->lex, "pipe") ||
            low_view_eq_cstr(h->lex, "bulk") ||
            (low_view_eq_cstr(h->lex, "parallel") && nd->nkids >= 2 && nd->kids[1]->kind == LOW_CST_ATOM &&

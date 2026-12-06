@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Lowent v1.47.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [릴리스 노트](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.47.0) · [PDF 매뉴얼(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-ko.pdf) · [PDF 매뉴얼(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf) · [PDF 명세(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-spec-v0.0.32-ko.pdf)
+**한국어** | [English](README.md) — **Lowent v1.48.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [릴리스 노트](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.48.0) · [PDF 매뉴얼(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-manual-v0.2.0-ko.pdf) · [PDF 매뉴얼(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-manual-v0.2.0-en.pdf) · [PDF 명세(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-spec-v0.0.32-ko.pdf)
 
 # <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light.svg"><img src="docs/assets/icon-light.svg" alt="" width="32" height="32" align="absmiddle"></picture> Lowent (로우엔트)
 
@@ -6,8 +6,8 @@
 > **Lowent 는 아직 개발 중이며, 언어 설계도 계속 바뀌고 있습니다.**
 > 문법, 표준 라이브러리, 진단 코드, 명령줄 옵션이 예고 없이 바뀔 수 있습니다. 아직 호환성을 약속하지 않으며, 실제 서비스에 쓸 단계가 아닙니다.
 
-**매뉴얼:** [웹에서 읽기](https://rubidus-api.github.io/lowent_lang/manual/html-ko/index.html) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-ko.pdf) · [English web](https://rubidus-api.github.io/lowent_lang/manual/html-en/index.html) · [English PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf)  
-**명세:** [웹](https://rubidus-api.github.io/lowent_lang/spec/html/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-spec-v0.0.32-ko.pdf) — **영어판**(옮긴 것이며 한국어판이 정본입니다): [웹](https://rubidus-api.github.io/lowent_lang/spec/html-en/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-spec-v0.0.32-en.pdf)
+**매뉴얼:** [웹에서 읽기](https://rubidus-api.github.io/lowent_lang/manual/html-ko/index.html) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-manual-v0.2.0-ko.pdf) · [English web](https://rubidus-api.github.io/lowent_lang/manual/html-en/index.html) · [English PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-manual-v0.2.0-en.pdf)  
+**명세:** [웹](https://rubidus-api.github.io/lowent_lang/spec/html/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-spec-v0.0.32-ko.pdf) — **영어판**(옮긴 것이며 한국어판이 정본입니다): [웹](https://rubidus-api.github.io/lowent_lang/spec/html-en/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-spec-v0.0.32-en.pdf)
 
 Lowent 는 **엔트로피가 낮은** 시스템 프로그래밍 언어입니다. 함수의 머리(서명)만 읽어도 그 함수가 무엇을 받고, 무엇을 돌려주고, 바깥 세상에 무엇을 할 수 있는지 알 수 있게 하는 것이 목표입니다. 짐작할 자리가 적은 코드는 사람도 AI 도 틀리지 않고 읽고 고칠 수 있습니다.
 
@@ -361,7 +361,7 @@ end .
 
 ## 지금 어디까지 왔나
 
-Lowent 는 설계 문서에서 끝나지 않고, 실제로 도는 컴파일러와 함께 자라고 있습니다(컴파일러 1.47.0, 언어 개정 1.41).
+Lowent 는 설계 문서에서 끝나지 않고, 실제로 도는 컴파일러와 함께 자라고 있습니다(컴파일러 1.48.0, 언어 개정 1.42).
 
 - **컴파일러 `lowentc`** 는 C23 으로 쓰였고, 외부 의존은 들여온 라이브러리 하나(`proven_c_lib`, MIT)뿐입니다. 네이티브 코드는 C 로 내보내 시스템의 C 컴파일러로 짓습니다. 대상은 `x86_64`·`arm64`·`riscv64`·`mips_be`·`cortex_m`·`cortex_m0`, AVR 칩 `atmega328p`·`atmega2560`(avr-gcc 로 짓고 QEMU 에서 돌린다)·`atmega32u4`·`atmega4809`(짓는 데까지), 그리고 짓기만 하는 `win64`·`cheriot` 입니다. `lowentc --targets` 가 나무로 보여 줍니다.
 - **컴파일할 때 막는 것**: 효과와 권한 위반, 차용·수명 위반, 옮긴 값 재사용, 완결되지 않은 자원, 값을 잃을 수 있는 정수 변환, 모순되거나 죽은 계약.
@@ -379,7 +379,7 @@ Lowent 는 몇 가지를 일부러 포기했습니다. 고르시기 전에 아�
 - **동적 디스패치는 골라 쓰고, 드러납니다.** `object <트레이트>` 타입의 값을 `dyn` 으로 부릅니다(1.42.0 부터). 그렇게 부르는 op 은 `dyn` 효과를 선언해야 하므로 간접 부름이 서명에 보입니다. 한 번 부르는 데 트레이트 경계로 부를 때의 두 배쯤 듭니다(2.6 ns 대 1.2 ns, 잰 값). 여러 타입을 다루는 기본 수단은 여전히 컴파일 시점 제네릭이라, 쓰인 조합마다 코드가 만들어져 바이너리가 커질 수 있습니다.
 - **C 보다 느린 자리가 있습니다.** `pipe` 로 거르고 제곱해 더하는 작은 시험(원소 65,536 개, x86-64, `cc -O2`)에서 원소당 1.1 ns 로, 손으로 쓴 C 는 0.7~0.8 ns 였습니다. 같은 일을 하는 Lowent 반복문과는 같았습니다. 확인한 순수함과 겹치지 않음을 뒤의 C 컴파일러에 알려 더 빠르게 하는 길은 아직 거의 쓰지 않습니다.
 - **`pipe` 는 순차로 돕니다.** 한 명령으로 여러 값을 다루는 SIMD 는 `vec` 로 따로 적습니다.
-- **`parallel` 이 받는 글은 좁고, 빨라진다는 약속은 없습니다.** 나눈 답이 순차의 답과 같다는 것이 글에서 바로 보이는 꼴만 받고 나머지는 거절합니다. 부르는 쪽이 `parallel total data. .` 처럼 적어야 나뉘며, 작은 슬라이스는 나누면 오히려 느립니다.
+- **`parallel` 이 받는 글은 좁고, 빨라진다는 약속은 없습니다.** 나눈 답이 순차의 답과 같다는 것이 글에서 바로 보이는 꼴만 받고 나머지는 거절합니다. 부르는 쪽이 `parallel total data. .` 처럼 적어야 나뉘며, 작은 슬라이스는 나누면 오히려 느립니다. `parallel do … end .` 는 서로 기대지 않는 부름을 나란히 돌리는데, 컴파일러가 트랩 없음을 증명한 순수한 `fn` 의 부름을 `let` 에 묶은 것만 받고 나머지는 거절합니다.
 - **증명서가 다 말하지는 않습니다.** 시험 프로그램에서 지운 검사의 16% 는 전제가 된 사실을 믿습니다.
 - **`object` 는 값을 복사해 담습니다.** 담은 뒤 원래 타입을 되찾는 길은 없습니다.
 - **생태계가 작습니다.** 패키지 저장소가 아직 없고, 편집기 도구(`tools/` 의 문법 강조와 낱말 설명 수준의 언어 서버)는 기초적이며, 표준 라이브러리 밖의 라이브러리도 적습니다.
@@ -501,9 +501,9 @@ cc -O2 -o hello hello.c -lm -lpthread && ./hello main
 
 | 자리 | 무엇 |
 |---|---|
-| [`docs/manual/`](docs/manual/README.md) | **Lowent 매뉴얼** — 책 형식의 안내서입니다(한국어·영어). 언어, 표준 라이브러리(모듈마다 한 쪽), 증명과 그 한계를 다룹니다. [웹](https://rubidus-api.github.io/lowent_lang/manual/html-ko/index.html)·[PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-ko.pdf)로 읽을 수 있고(영어판: [웹](https://rubidus-api.github.io/lowent_lang/manual/html-en/index.html)·[PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-manual-v0.2.0-en.pdf)), 모든 예제는 두 백엔드로 돌려 확인했습니다 |
-| [`docs/spec/canon/`](docs/spec/canon/) | 규범 명세입니다([웹](https://rubidus-api.github.io/lowent_lang/spec/html/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-spec-v0.0.32-ko.pdf)). 매뉴얼과 명세가 어긋나면 명세가 우선합니다 |
-| [`docs/spec/canon-en/`](docs/spec/canon-en/) | 명세의 영어판입니다. 조항과 문단 번호가 같습니다([웹](https://rubidus-api.github.io/lowent_lang/spec/html-en/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.47.0/lowent-spec-v0.0.32-en.pdf)). 옮긴 것이므로 한국어판과 어긋나면 한국어판이 옳습니다 |
+| [`docs/manual/`](docs/manual/README.md) | **Lowent 매뉴얼** — 책 형식의 안내서입니다(한국어·영어). 언어, 표준 라이브러리(모듈마다 한 쪽), 증명과 그 한계를 다룹니다. [웹](https://rubidus-api.github.io/lowent_lang/manual/html-ko/index.html)·[PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-manual-v0.2.0-ko.pdf)로 읽을 수 있고(영어판: [웹](https://rubidus-api.github.io/lowent_lang/manual/html-en/index.html)·[PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-manual-v0.2.0-en.pdf)), 모든 예제는 두 백엔드로 돌려 확인했습니다 |
+| [`docs/spec/canon/`](docs/spec/canon/) | 규범 명세입니다([웹](https://rubidus-api.github.io/lowent_lang/spec/html/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-spec-v0.0.32-ko.pdf)). 매뉴얼과 명세가 어긋나면 명세가 우선합니다 |
+| [`docs/spec/canon-en/`](docs/spec/canon-en/) | 명세의 영어판입니다. 조항과 문단 번호가 같습니다([웹](https://rubidus-api.github.io/lowent_lang/spec/html-en/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.48.0/lowent-spec-v0.0.32-en.pdf)). 옮긴 것이므로 한국어판과 어긋나면 한국어판이 옳습니다 |
 | [`docs/example/`](docs/example/) | 완결된 예제 |
 | [`impl/`](impl/README.md) | 컴파일러 `lowentc` (C23) |
 | [`lib/`](lib/) | 표준 라이브러리 (Lowent 로 작성) |

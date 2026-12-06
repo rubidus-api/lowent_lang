@@ -795,6 +795,8 @@ static unsigned walk_effects_in(const low_cst_t *nd, const low_opinfo_t *tab, pr
         nd->kids[0]->tok.kw == LOW_KW_NONE && veq(nd->kids[0]->tok.lex, "parallel") &&
         nd->kids[1]->kind == LOW_CST_ATOM && veq(nd->kids[1]->tok.lex, "bulk"))
         e |= EFF_CONCURRENT;
+    // ★ RFC-0171 — `parallel do` 의 첫 갈래(펴진 `let` 의 표시, low_par.c)가 그 블록 자리다: 모든 갈래가 끝나야 돌아온다(§10.9 (1))
+    if (nd->kind == LOW_CST_FORM && nd->nkids && nd->kids[0]->kind == LOW_CST_ATOM && low_pardo_effect(&nd->kids[0]->tok)) e |= EFF_CONCURRENT;
     // ★★★ **빌트인의 효과를 머리 자리에서만 세고 있었다.**
     //
     //   `if (FORM) e |= builtin_effect(kids[0])` — 즉 **문장의 머리일 때만.**

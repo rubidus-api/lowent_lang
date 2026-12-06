@@ -543,6 +543,9 @@ static bool rv_can_lift_simple(const low_ir_def_t *d) {
             case IRW_ASEND: case IRW_TASEND: case IRW_DRAIN: case IRW_SCHED:
             case IRW_CANCELSCOPE: case IRW_EXTERN: case IRW_TRY:
                 return false;
+            case IRW_CALL:   // ★ RFC-0171 — `parallel do` 갈래: C 백엔드가 그 꼴(<읽기>* CALL STORE)을 그대로 읽어 나란히 돌린다 — 옮기지 않는다
+                if (d->code[i].a & IR_CALL_PD) return false;
+                break;
             default:
                 break;
         }

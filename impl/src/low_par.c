@@ -232,3 +232,107 @@ void low_par_calls(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
     }
     work.free_fn(work.ctx, c.want);
 }
+
+// ══ ★★★ RFC-0171 — `parallel do <문장>* end .` (DET-2 · 2026-12-06 W-20261206-2240) ═══════════════════════════════════
+//   블록을 펴서 바깥 블록의 문장으로 둔다. 그래서 갈래의 `let` 은 `end` 뒤에서도 보이고, 이름의 자리를 다루는 걸음(타입 ·
+//   소유 · 하강)은 아무것도 새로 배우지 않는다. 갈래라는 것은 `let` 원자의 표시(tok.aux)로만 남는다 — 하강이 그 표시를 읽어
+//   갈래의 부름에 비트를 달고(low_ir.h IR_CALL_PD*), 효과 검사가 그 자리를 `concurrent` 로 센다.
+//   ★ 여기서 거절하는 것은 글자만으로 정해지는 것뿐이다:
+//     · 갈래가 블록 밖으로 나가는 낱말(`return` · `break` · `continue` · `try`) — E-PARDO-ESCAPE
+//     · 갈래가 `let` 이 아니다 — E-PARDO-CONFLICT (처리기가 겹치지 않음을 보일 수 없는 모양 — 정본 §6.5.10.1 (4))
+//   부름의 모양 · 읽고 쓰는 자리 · 무트랩은 하강과 그 뒤가 본다(모드 — 나무 · `--flat` — 에 기대지 않는 자리).
+#define PD_MAXBR 64
+static bool pd_is_pardo(const low_cst_t *f) {
+    return f && f->kind == LOW_CST_FORM && f->nkids == 2 && pa_is(f->kids[0], "parallel") && f->kids[0]->tok.kw == LOW_KW_NONE &&
+           f->kids[1] && f->kids[1]->kind == LOW_CST_BLOCK;
+}
+static const low_cst_t *pd_escape(const low_cst_t *n) {
+    if (!n) return NULL;
+    if (n->kind == LOW_CST_ATOM) {
+        if (n->tok.kind != LOW_TOK_IDENT) return NULL;
+        if (n->tok.kw == LOW_KW_RETURN || n->tok.kw == LOW_KW_BREAK || n->tok.kw == LOW_KW_CONTINUE) return n;
+        if (low_view_eq_cstr(n->tok.lex, "try") || low_view_eq_cstr(n->tok.lex, "return") ||
+            low_view_eq_cstr(n->tok.lex, "break") || low_view_eq_cstr(n->tok.lex, "continue")) return n;
+        return NULL;
+    }
+    for (proven_size_t i = 0; i < n->nkids; i++) { const low_cst_t *e = pd_escape(n->kids[i]); if (e) return e; }
+    return NULL;
+}
+static void pd_walk(pa_t *c, low_cst_t *n);
+static void pd_block(pa_t *c, low_cst_t *b) {
+    bool any = false;
+    for (proven_size_t i = 0; i < b->nkids; i++) if (pd_is_pardo(b->kids[i])) { any = true; break; }
+    if (any) {
+        proven_size_t cap = 0;
+        for (proven_size_t i = 0; i < b->nkids; i++) cap += pd_is_pardo(b->kids[i]) ? b->kids[i]->kids[1]->nkids : 1;
+        low_cst_t **nk = cap ? (low_cst_t **)c->nodes.alloc_fn(c->nodes.ctx, sizeof(low_cst_t *) * cap, alignof(low_cst_t *)).value.ptr : NULL;
+        if (cap && !nk) return;
+        proven_size_t o = 0;
+        for (proven_size_t i = 0; i < b->nkids; i++) {
+            low_cst_t *f = b->kids[i];
+            if (!pd_is_pardo(f)) { nk[o++] = f; continue; }
+            const low_cst_t *blk = f->kids[1];
+            const low_token_t *ht = &f->kids[0]->tok;
+            bool bad = false;
+            const low_cst_t *esc = pd_escape(blk);
+            if (esc) {
+                low_pdiag(&c->p, "E-PARDO-ESCAPE",
+                          "a `parallel do` branch may not leave the block (`return`, `break`, `continue`, `try`) — when one branch "
+                          "leaves early, the moment its siblings finish would depend on the schedule. Compute the value in the "
+                          "branch and decide after `end` (RFC-0171)", esc->tok.line, esc->tok.col);
+                bad = true;
+            }
+            for (proven_size_t j = 0; !bad && j < blk->nkids; j++) {
+                const low_cst_t *s = blk->kids[j];
+                if (!(s && s->kind == LOW_CST_FORM && s->nkids && pa_atom(s->kids[0]) && s->kids[0]->tok.kw == LOW_KW_LET)) {
+                    low_pdiag(&c->p, "E-PARDO-CONFLICT",
+                              "this `parallel do` branch is not a `let` — the compiler cannot show that it stays out of its "
+                              "siblings' way, so it does not run it beside them. A branch is `let <name> <type> <fn> <names or "
+                              "literals> .` (RFC-0171)", s ? s->tok.line : ht->line, s ? s->tok.col : ht->col);
+                    bad = true;
+                }
+            }
+            if (!bad && blk->nkids > PD_MAXBR) {
+                low_pdiag(&c->p, "E-PARDO-CONFLICT", "a `parallel do` block holds at most 64 branches (RFC-0171)", ht->line, ht->col);
+                bad = true;
+            }
+            if (bad && blk->nkids) {   // 거절한 블록도 `concurrent` 를 낸 자리로 센다(뒤따르는 «선언만 했다» 경고가 헛말이 되지 않게) — 하강은 이 표시를 안 읽는다
+                low_cst_t *s0 = blk->kids[0];
+                if (s0 && s0->kind == LOW_CST_FORM && s0->nkids && pa_atom(s0->kids[0]) && !s0->kids[0]->tok.aux.size)
+                    s0->kids[0]->tok.aux = proven_u8str_view_from_cstr("pdx");
+            }
+            for (proven_size_t j = 0; j < blk->nkids; j++) {
+                low_cst_t *s = blk->kids[j];
+                if (!bad) {
+                    const char *m = blk->nkids == 1 ? "pd{}" : j == 0 ? "pd{" : j + 1 == blk->nkids ? "pd}" : "pd|";
+                    s->kids[0]->tok.aux = proven_u8str_view_from_cstr(m);
+                }
+                nk[o++] = s;
+            }
+        }
+        b->kids = nk; b->nkids = o;
+    }
+    for (proven_size_t i = 0; i < b->nkids; i++) pd_walk(c, b->kids[i]);
+}
+static void pd_walk(pa_t *c, low_cst_t *n) {
+    if (!n) return;
+    if (n->kind == LOW_CST_BLOCK) { pd_block(c, n); return; }
+    for (proven_size_t i = 0; i < n->nkids; i++) pd_walk(c, n->kids[i]);
+}
+void low_pardo_flatten(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
+    pa_t c = { .p = { .node_alloc = node_alloc, .work = work, .out = pr }, .nodes = node_alloc, .pr = pr };
+    for (proven_size_t i = 0; i < pr->nforms; i++) pd_walk(&c, pr->forms[i]);
+}
+bool low_pardo_effect(const low_token_t *t) {   // 블록의 첫 문장인가(거절된 블록도) — 효과 검사가 `concurrent` 로 센다
+    bool o = false;
+    if (low_pardo_mark(t, &o, NULL)) return o;
+    return t && t->aux.size == 3 && memcmp(t->aux.ptr, "pdx", 3) == 0;
+}
+bool low_pardo_mark(const low_token_t *t, bool *open, bool *close) {
+    if (!t || t->kind != LOW_TOK_IDENT || t->kw != LOW_KW_LET || t->aux.size < 3 || memcmp(t->aux.ptr, "pd", 2) != 0) return false;
+    const proven_u8 *a = (const proven_u8 *)t->aux.ptr;
+    if (a[2] != '{' && a[2] != '|' && a[2] != '}') return false;   // "pdx" — 거절된 블록(효과만 센다)
+    if (open)  *open  = a[2] == '{';
+    if (close) *close = a[t->aux.size - 1] == '}';
+    return true;
+}

@@ -7155,6 +7155,7 @@ static void enc_operand(const low_ir_t *ir, low_irw_t w, proven_i64 a, hbuf_t *h
                         enc_mode_t mode, const int *scc_of, int my_scc, const int *canon_idx) {
     switch (w) {
         case IRW_CALL: {
+            if (a & IR_CALL_PD) hput(h, (a & IR_CALL_PDCLOSE) ? "\xfa" : "\xfb", 1);   // ★ RFC-0171 — 갈래 부름은 같은 부름이 아니다(접기 · lowdb)
             a = (proven_i64)IR_CALL_IDX(a);
             proven_size_t ci = (proven_size_t)a;
             if (scc_of[ci] == my_scc) {
@@ -8926,6 +8927,45 @@ static bool ir_notrap_dfs(const low_ir_t *ir, proven_size_t i, const bool *loc_o
     return ok;
 }
 
+// ★ RFC-0171 — VM 의 IRW_CAST(low_vm.c)가 멈추는 길은 «정수 대상에 값이 안 든다» 와 «`narrow f32` 가 무한대가 된다» 둘이다. 그 둘이 없음이
+//   명령의 비트만으로 보이는 것: ⓐ 부동 대상(`narrow` 표시가 없는 것) ⓑ 원천의 부호를 아는 8 바이트 정수 대상 — 부호 없는 원천 → 부호 없는
+//   대상, 부호 있는 원천 → 부호 있는 대상(어떤 값도 든다). 8 바이트보다 좁은 대상은 원천의 폭이 명령에 없어서(`widen u32` 와 `narrow u32` 가
+//   같은 비트다) 보이지 않는다 — 그런 자리는 구간 분석이 범위를 증명했을 때(IR_POL_PROVEN)만 안전이다(low_ir_word_safe).
+bool low_ir_cast_never_traps(const low_ir_ins_t *in) {
+    if (!in || in->w != IRW_CAST) return false;
+    if (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT)) return true;
+    if (in->a & (IR_POL_CHK | IR_SRC_W128)) return false;
+    if ((in->a & 0xff) == 0) return !(in->a & IR_CAST_NARROW);
+    if ((in->a & 0xff) != 8) return false;
+    const bool tsgn = (in->a & IR_SGN_BIT) != 0;
+    return tsgn ? (in->a & IR_SRC_SGN) != 0 : (in->a & IR_SRC_UNS) != 0;
+}
+void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap) {
+    if (!ir || !notrap) return;
+    static bool loc_ok[IR_MAXOPS];
+    static proven_u8 vis[IR_MAXOPS];
+    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        bool ok = d->lowered && d->is_calc && !d->is_test && !d->is_actor && !d->is_extern && !d->par_wrap && d->bulk_id < 0;
+        for (proven_size_t k = 0; ok && k < d->ncode; k++) {
+            const low_ir_ins_t *in = &d->code[k];
+            if (in->w == IRW_CALL) {   // 부름의 매개변수 범위 검사(RFC-0055) — 부르는 자리에서 증명되지 않았으면 멈출 수 있다
+                const proven_size_t ci = IR_CALL_IDX(in->a);
+                if (ci >= ir->ndefs) { ok = false; break; }
+                if (!(in->a & IR_POL_PROVEN))
+                    for (proven_size_t q = 0; q < ir->defs[ci].nparams && q < LOW_MAX_PARAMS; q++)
+                        if (ir->defs[ci].prng[q].has_rng) { ok = false; break; }
+                continue;
+            }
+            if (!low_ir_word_safe(in) && !low_ir_cast_never_traps(in)) ok = false;
+        }
+        loc_ok[i] = ok;
+        vis[i] = 0;
+        notrap[i] = false;
+    }
+    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++)
+        notrap[i] = ir_notrap_dfs(ir, i, loc_ok, vis, notrap);
+}
 void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap) {
     if (!ir || !notrap) return;
     static bool loc_ok[IR_MAXOPS];

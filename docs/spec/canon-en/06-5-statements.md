@@ -889,6 +889,120 @@ end .
 > meaning. So the divided answer and the one-by-one answer are always the same — that is exactly why
 > `E-PAR-FLOAT` exists.
 
+## 6.5.10.1 Branches side by side — `parallel do`
+
+(1) **`parallel do <branch>* end .`** runs different computations (branches) **together**. Each outermost statement in the block is one branch.
+      The block ends when every branch has ended — the block itself is where the flows join (⟦§10.9⟧). The block has the `concurrent` effect (⟦§7.1⟧).
+      So it cannot be written in the body of a pure `fn` (`E-EFFECT-CALC`).
+
+(2) **The meaning is the same as running the branches in the order written.** Whether the branches really run together, and over how many flows,
+      is not specified — running them one by one also conforms. (4)–(7) below are the conditions for the answer to be the same when they do run
+      together, and the processor checks them **at translation time**. If it cannot, it does not fall back to running them in order: it
+      **refuses the translation.**
+
+(3) A name a branch's `let` binds is visible after `end` too — the block does not open a new scope for names.
+
+(4) A branch has the form **`let <name> <type> <op> <argument>* .`**. `<op>` is an op the user declared, each argument is a name or a literal,
+      and the whole value of the call is bound by the `let`. Anything else is refused, because the processor cannot show that the branches do not
+      overlap (`E-PARDO-CONFLICT`). So is a later branch reading a name an earlier branch binds, and two branches binding one name. A block holds
+      at most 64 branches.
+
+(5) A branch cannot leave the block — a `return` · `break` · `continue` · `try` inside a branch is refused (`E-PARDO-ESCAPE`).
+
+(6) The op a branch calls shall be a `fn` with no effects. Calling a `proc` is refused (`E-PARDO-BREACH`). So is an op with the `atomic`
+      effect — between branches that run together there is no point to put an order.
+
+(7) The `fn` a branch calls shall be **proven trap-free** (`E-PARDO-MAY-TRAP`): the processor shall show that in that `fn` and every op it calls,
+      division by zero · overflow · an index out of range · a narrowing that does not fit · a contract check · `panic` cannot happen. Loops are
+      allowed. An op that calls itself again (recursion) is not proven, because the depth limit is a trap. Nor is a call whose argument's declared
+      range the call site does not prove. A widening the processor knows cannot fail to fit (to a 64-bit target from a source of the same sign,
+      from an integer to a float) has no trap.
+
+> [!산문]
+> If branches could each raise a different trap, which trap shows first when they run together would depend on the order of the flows. So (7)
+> asks for **no trap at all**. It does not stop a branch from never ending — run in order, that branch never ends either, so both give the
+> same answer.
+
+```lowent 예제: hashing two buffers together
+module ex_pardo .
+
+fn hash_chunk input buf slice u8 . output u64 . do
+  var h u64 1469598103934665603 .
+  var i usize 0 .
+  while lt i. len buf. . . do
+    set h. wrap_mul bit_xor h. widen u64 idx buf. i. . . . 1099511628211 . .
+    set i. add i. 1 . .
+  end .
+  return h. .
+end .
+
+export proc both input a slice u8 . input b slice u8 . output u64 . effects concurrent . do
+  parallel do
+    let h1 u64 hash_chunk a. . .
+    let h2 u64 hash_chunk b. . .
+  end .
+  return bit_xor h1. h2. . .
+end .
+```
+
+```lowent-거부: a later branch reads the name an earlier branch binds · E-PARDO-CONFLICT
+module ex_pardo_conflict .
+
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 inc a. . .
+    let y u64 inc x. . .
+  end .
+  return y. .
+end .
+```
+
+```lowent-거부: a branch leaves the block · E-PARDO-ESCAPE
+module ex_pardo_escape .
+
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 inc a. . .
+    return 0 .
+  end .
+  return x. .
+end .
+```
+
+```lowent-거부: a branch calls a fn that may divide by zero · E-PARDO-MAY-TRAP
+module ex_pardo_trap .
+
+fn per input a u64 . output u64 . do return div 100 a. . . end .
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 per a. . .
+    let y u64 inc a. . .
+  end .
+  return wrap_add x. y. . .
+end .
+```
+
+```lowent-거부: a branch calls a proc · E-PARDO-BREACH
+module ex_pardo_breach .
+
+proc bump input a u64 . output u64 . effects none . do return wrap_add a. 1 . . end .
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 bump a. . .
+    let y u64 inc a. . .
+  end .
+  return wrap_add x. y. . .
+end .
+```
+
 ## 6.5.11 What a body shall have
 
 (1) An op that says it gives a value shall give a value **on every path** (`E-RETURN-PARTIAL`).

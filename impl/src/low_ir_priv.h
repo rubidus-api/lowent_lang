@@ -261,6 +261,9 @@ typedef struct {
     proven_u8str_view_t  mel_name[8];
     proven_size_t        mel_buf[8], mel_idx[8];
     proven_size_t        nmel;
+    // ★ RFC-0171 — 지금 내리는 `parallel do` 갈래들이 묶은 지역 칸(뒤 갈래가 앞 갈래의 `let` 을 읽으면 겹친다)
+    proven_i64           pd_slot[64];
+    proven_size_t        npd_slot;
 } ir_ctx_t;
 
 typedef struct {

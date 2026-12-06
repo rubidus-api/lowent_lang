@@ -437,6 +437,11 @@ static const low_repair_row_t REPAIR[] = {
     { "E-PAR-CALL",            "R-DROP-PARALLEL" },        // 나누어 부를 수 없는 op — `parallel` 을 지우면 순차로 부른다(답은 그대로다)
     { "E-PAR-FORM",            "R-DROP-PARALLEL" },        // 나눌 수 있는 꼴이 아니다 — 절을 지우면 순차로 돈다(답은 그대로다)
     { "E-PAR-IDENTITY",        "R-START-FROM-IDENTITY" },  // 항등원에서 시작하고 치우침은 루프 뒤에 한 번
+    // ★ RFC-0171 — `parallel do` 와 `end` 두 줄을 지우면 갈래가 적힌 차례대로 돈다. 답은 그대로다(VM 이 이미 그렇게 돈다) — 나란히 안 돌 뿐이다
+    { "E-PARDO-ESCAPE",        "R-DROP-PARALLEL-DO" },
+    { "E-PARDO-CONFLICT",      "R-DROP-PARALLEL-DO" },
+    { "E-PARDO-MAY-TRAP",      "R-DROP-PARALLEL-DO" },
+    { "E-PARDO-BREACH",        "R-DROP-PARALLEL-DO" },
     { "E-PIPE-PRED",           "R-USE-COMPARISON" },     // 물음을 비교로 적는다(`ne x 0`)
     { "E-BULK-SOURCE",         "R-MATCH-TYPE" },         // `bulk` 원천/짝을 `slice` 나 `array` 로 바꾼다
     { "E-BULK-ORDER",          "R-MOVE-BEFORE-TERMINAL" }, // `skip`/`take`/`enumerate` 를 `filter` 앞으로 옮긴다

@@ -890,6 +890,117 @@ end .
 > 아니다. 그러므로 나누어 돈 답과 하나씩 돈 답은 언제나 같다 — `E-PAR-FLOAT` 이 있는
 > 까닭이 바로 그것이다.
 
+## 6.5.10.1 갈래를 나란히 — `parallel do`
+
+(1) **`parallel do <갈래>* end .`** 는 서로 다른 계산(갈래)을 **함께** 돌린다. 갈래는 블록 안의 맨 바깥 문장 하나하나다.
+      모든 갈래가 끝나야 블록이 끝난다 — 블록 자신이 흐름을 묶는 자리다(⟦§10.9⟧). 블록은 `concurrent` 효과를 낸다(⟦§7.1⟧).
+      그러므로 순수한 `fn` 의 몸에는 적을 수 없다(`E-EFFECT-CALC`).
+
+(2) **뜻은 적힌 차례대로 돈 것과 같다.** 갈래가 정말 함께 도는지, 몇 흐름에 나뉘는지는 정하지 아니한다 — 하나씩 차례로 돌아도
+      적합하다. 아래 (4)–(7) 은 함께 돌아도 답이 같기 위한 조건이며, 처리기는 이 조건을 **번역할 때** 확인한다.
+      확인하지 못하면 차례로 돌리는 것이 아니라 **번역을 거절한다.**
+
+(3) 갈래의 `let` 이 묶은 이름은 `end` 뒤에서도 보인다 — 블록은 이름의 자리를 새로 열지 아니한다.
+
+(4) 갈래는 **`let <이름> <타입> <op> <인자>* .`** 의 꼴이다. `<op>` 은 사용자가 선언한 op 이고, 인자는 이름이거나 리터럴이며,
+      부른 값이 통째로 `let` 에 묶인다. 이 꼴이 아니면 처리기가 갈래끼리 겹치지 않음을 보일 수 없으므로 거부된다(`E-PARDO-CONFLICT`).
+      앞 갈래가 묶은 이름을 뒤 갈래가 읽는 것, 두 갈래가 한 자리를 묶는 것도 그렇다. 블록이 담는 갈래는 64 개까지다.
+
+(5) 갈래는 블록 밖으로 나가지 못한다 — 갈래 안에 `return` · `break` · `continue` · `try` 가 있으면 거부된다(`E-PARDO-ESCAPE`).
+
+(6) 갈래가 부르는 op 은 효과가 없는 `fn` 이어야 한다. `proc` 을 부르면 거부된다(`E-PARDO-BREACH`). `atomic` 효과를 내는 op 도
+      그렇다 — 함께 도는 갈래 사이에는 차례를 세울 자리가 없다.
+
+(7) 갈래가 부르는 `fn` 은 **트랩 없음이 증명되어야** 한다(`E-PARDO-MAY-TRAP`). 곧 그 `fn` 과 그것이 부르는 모든 op 에서
+      0 나누기 · 넘침 · 범위 밖 색인 · 들지 않는 좁히기 · 계약 검사 · `panic` 이 일어날 수 없음을 처리기가 보여야 한다. 되풀이는 써도 된다.
+      자기 자신을 다시 부르는 op(재귀)는 깊이 한도가 트랩이므로 증명되지 않는다. 인자의 선언 범위를 부르는 자리에서 증명하지 못한 부름도
+      그렇다. 넓히는 변환 가운데 처리기가 들지 않을 수 없음을 아는 것(부호가 같은 원천에서 64 비트 대상으로, 정수에서 부동으로)은
+      트랩이 없다.
+
+> [!산문]
+> 갈래가 저마다 다른 트랩을 낼 수 있다면, 함께 돌 때 어느 트랩이 먼저 보이는지가 흐름의 차례에 따라 달라진다. 그래서 (7) 은 트랩이
+> **아예 없음**을 요구한다. 갈래가 끝나지 않는 것은 막지 않는다 — 차례로 돌아도 그 갈래는 끝나지 않으므로 두 쪽의 답은 같다.
+
+```lowent 예제: 두 버퍼의 해시를 함께 센다
+module ex_pardo .
+
+fn hash_chunk input buf slice u8 . output u64 . do
+  var h u64 1469598103934665603 .
+  var i usize 0 .
+  while lt i. len buf. . . do
+    set h. wrap_mul bit_xor h. widen u64 idx buf. i. . . . 1099511628211 . .
+    set i. add i. 1 . .
+  end .
+  return h. .
+end .
+
+export proc both input a slice u8 . input b slice u8 . output u64 . effects concurrent . do
+  parallel do
+    let h1 u64 hash_chunk a. . .
+    let h2 u64 hash_chunk b. . .
+  end .
+  return bit_xor h1. h2. . .
+end .
+```
+
+```lowent-거부: 뒤 갈래가 앞 갈래의 이름을 읽는다 · E-PARDO-CONFLICT
+module ex_pardo_conflict .
+
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 inc a. . .
+    let y u64 inc x. . .
+  end .
+  return y. .
+end .
+```
+
+```lowent-거부: 갈래가 블록 밖으로 나간다 · E-PARDO-ESCAPE
+module ex_pardo_escape .
+
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 inc a. . .
+    return 0 .
+  end .
+  return x. .
+end .
+```
+
+```lowent-거부: 0 으로 나눌 수 있는 fn 을 갈래에서 부른다 · E-PARDO-MAY-TRAP
+module ex_pardo_trap .
+
+fn per input a u64 . output u64 . do return div 100 a. . . end .
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 per a. . .
+    let y u64 inc a. . .
+  end .
+  return wrap_add x. y. . .
+end .
+```
+
+```lowent-거부: 갈래에서 proc 을 부른다 · E-PARDO-BREACH
+module ex_pardo_breach .
+
+proc bump input a u64 . output u64 . effects none . do return wrap_add a. 1 . . end .
+fn inc input a u64 . output u64 . do return wrap_add a. 1 . . end .
+
+export proc f input a u64 . output u64 . effects concurrent . do
+  parallel do
+    let x u64 bump a. . .
+    let y u64 inc a. . .
+  end .
+  return wrap_add x. y. . .
+end .
+```
+
 ## 6.5.11 몸이 갖추어야 하는 것
 
 (1) 값을 내놓겠다고 적은 op 은 **모든 길에서** 값을 내놓아야 한다(`E-RETURN-PARTIAL`).

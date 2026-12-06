@@ -2824,6 +2824,7 @@ int main(int argc, char **argv) {
                low_call_host_strip(&pr, nodes0, heap);     // ★ RFC-0127 ⓒ — 권한 잎은 `call_builtin` 뒤에서만
                low_local_lift(&pr, nodes0, heap, &nforms0);  // ★ RFC-0121 — 몸 안의 fn/proc 을 `<바깥>::<로컬>` 로 끌어올린다
                low_par_calls(&pr, nodes0, heap, &nforms0);   // ★ RFC-0163 — 나눔의 부름
+               low_pardo_flatten(&pr, nodes0, heap);         // ★ RFC-0171 — `parallel do` 를 펴고 갈래에 표시를 남긴다
                low_decl_order(&pr, nodes0, heap, true);   // 옛 모양·타입 생략은 거절(한 단계 전환)
                if (!low_dyn_rewrite(&pr, nodes0, heap)) pr.nforms = 0;   // ★ RFC-0159 ⓑ — `object T` · `object T v` · `dyn x. m.` 을 옮겨 적는다
                low_bind_else_expand(&pr, nodes0, heap); }   // ★ RFC-0135 S1 — 바인딩 `else` 를 숨은 임시 · guard · 꺼내기로
@@ -3236,6 +3237,14 @@ int main(int argc, char **argv) {
                     if (!g_diag_json)
                         low_pf("  {:<24}  fast path, but {} local(s) stay 64-bit: a store into them was not shown to fit the declared width\n",
                                low_sv((const char *)ir.defs[q].name.ptr, (int)ir.defs[q].name.size), PROVEN_ARG((unsigned)(nw)));
+                }
+                // ★ RFC-0171 — `parallel do` 를 나누지 못해 차례대로 도는 op(답은 같다 — 나란히 안 돌 뿐이다). «fast path, but» 줄이다(위와 같은 결).
+                for (proven_size_t q = 0; q < ir.ndefs && !g_diag_json; q++) {
+                    const char *w = low_cbe_why_of(q);
+                    const char *pw = low_cbe_pd_why(&ir, q);
+                    if ((w && w[0]) || !pw) continue;
+                    low_pf("  {:<24}  fast path, but its `parallel do` runs the branches in order: {}\n",
+                           low_sv((const char *)ir.defs[q].name.ptr, (int)ir.defs[q].name.size), proven_arg_cstr(pw));
                 }
                 if (wops)
                     low_pf("why-slow: {} op(s) on the fast path keep {} narrow local(s) at 64 bits\n", PROVEN_ARG((size_t)((size_t)wops)), PROVEN_ARG((size_t)((size_t)wloc)));

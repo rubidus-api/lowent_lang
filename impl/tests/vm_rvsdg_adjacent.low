@@ -1,0 +1,44 @@
+module vm_rvsdg_adjacent .
+
+rem ★ 2026-12-07 (W-20261206-2240) — 붙어 있는 두 되풀이: 앞 되풀이의 끝 갈림이 뒤 되풀이의 앞머리(RVSDG LICM 이 꺼낸 `len s.`)를
+rem   건너뛰어, 네이티브가 꼬리 되풀이를 한 번도 안 돌고 0 을 냈다(check-bts simd_ops 9 행). VM 과 네이티브가 같아야 한다.
+
+export fn sum4 input s slice u32 . output u32 . do
+  var acc vec 4 u32 splat 0 . .
+  var i usize 0 .
+  while le add i. 4 . len s. . . do
+    let v vec 4 u32 load s. i. . .
+    set acc. add acc. v. . .
+    set i. add i. 4 . .
+  end .
+  var ba lit array 4 u32 0 0 0 0 . .
+  let b mut slice u32 subslice ba. 0 4 . .
+  store b. 0 acc. .
+  var r u32 0 .
+  var j usize 0 .
+  while lt j. 4 . do set r. wrap_add r. idx b. j. . . . set j. add j. 1 . . end .
+  while lt i. len s. . . do set r. wrap_add r. idx s. i. . . . set i. add i. 1 . . end .
+  return r. .
+end .
+
+export fn tail_sum input s slice u8 . output u64 . do
+  var a u64 0 .
+  var i usize 0 .
+  while lt add i. 2 . len s. . . do
+    set a. wrap_add a. widen u64 idx s. i. . . . .
+    set i. add i. 2 . .
+  end .
+  while lt i. len s. . . do
+    set a. wrap_add a. 1000 . .
+    set i. add i. 1 . .
+  end .
+  return a. .
+end .
+
+export proc main output u8 . effects none . do
+  let x lit array 3 u32 1515661394 0 0 . .
+  let y lit array 5 u8 1 2 3 4 5 . .
+  guard eq sum4 subslice x. 0 3 . . 1515661394 . else return 1 . .
+  guard eq tail_sum subslice y. 0 5 . . 1004 . else return 2 . .
+  return 0 .
+end .

@@ -1205,6 +1205,14 @@
               "members": [
                 {
                   "type": "STRING",
+                  "value": "origin"
+                },
+                {
+                  "type": "STRING",
+                  "value": "disjoint"
+                },
+                {
+                  "type": "STRING",
                   "value": "reduce"
                 },
                 {
@@ -2070,6 +2078,10 @@
         {
           "type": "SYMBOL",
           "name": "task_group"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "parallel_do"
         },
         {
           "type": "SYMBOL",
@@ -3115,6 +3127,23 @@
         }
       ]
     },
+    "parallel_do": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "parallel"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "block"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "stop"
+        }
+      ]
+    },
     "_term": {
       "type": "CHOICE",
       "members": [
@@ -3169,6 +3198,10 @@
         {
           "type": "SYMBOL",
           "name": "pipe_form"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "bulk_form"
         },
         {
           "type": "SYMBOL",
@@ -3840,6 +3873,71 @@
         }
       ]
     },
+    "bulk_form": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "parallel"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "bulk"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_term"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "min"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "_term"
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "do"
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SYMBOL",
+            "name": "stage"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "end"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "stop"
+        }
+      ]
+    },
     "stage": {
       "type": "SEQ",
       "members": [
@@ -3901,8 +3999,17 @@
                   "type": "FIELD",
                   "name": "stage",
                   "content": {
-                    "type": "STRING",
-                    "value": "collect"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "collect"
+                      },
+                      {
+                        "type": "STRING",
+                        "value": "compact"
+                      }
+                    ]
                   }
                 },
                 {
@@ -3912,6 +4019,23 @@
                 {
                   "type": "SYMBOL",
                   "name": "_term"
+                }
+              ]
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "stage",
+                  "content": {
+                    "type": "STRING",
+                    "value": "collect"
+                  }
+                },
+                {
+                  "type": "STRING",
+                  "value": "inplace"
                 }
               ]
             },
@@ -3986,6 +4110,10 @@
                       {
                         "type": "STRING",
                         "value": "zip"
+                      },
+                      {
+                        "type": "STRING",
+                        "value": "reduce"
                       }
                     ]
                   }

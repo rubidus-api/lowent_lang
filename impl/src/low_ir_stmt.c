@@ -1599,6 +1599,44 @@ void ir_bulk(ir_ctx_t *c, const low_cst_t *f, bool is_par, bool as_value) {
     if (!as_value) ir_emit(c, IRW_DROP, 0);
 }
 
+// ★★★ RFC-0171 — `parallel do` 의 갈래 하나를 내린 뒤 그 꼴을 본다. v1 이 나란히 돌리는 갈래는 **읽기만 하는 부름 하나를 `let` 에 묶는 것**이다:
+//   `<지역 읽기 · 상수>* CALL <op> STORE <칸>`. 그 꼴이면 갈래가 쓰는 곳은 제 `let` 칸 하나뿐이고(인자는 값으로 건너간다 — 받는 op 이
+//   쓰는 곳은 무트랩 판정이 따로 막는다: 칸에 쓰는 명령은 무트랩 목록에 없다), 갈래끼리 겹치는 길은 «뒤 갈래가 앞 갈래의 `let` 을 읽는다» 하나다.
+//   그 밖의 꼴은 겹치지 않음을 보일 수 없으므로(«모름») 거절한다 — E-PARDO-CONFLICT (171-Q1 ⓑ). 뒤에 넓혀도 받아들이던 코드는 그대로다.
+static void ir_pardo_branch(ir_ctx_t *c, const low_cst_t *f, proven_size_t at, bool open, bool close) {
+    const proven_size_t n = c->code.len;
+    const low_ir_ins_t *in = (const low_ir_ins_t *)c->code.data;
+    bool ok = n >= at + 2 && in[n - 2].w == IRW_CALL && !(in[n - 2].a & IR_CALL_TRY) && in[n - 1].w == IRW_STORE;
+    for (proven_size_t k = at; ok && k + 2 < n; k++) {
+        if (in[k].w == IRW_CONST || in[k].w == IRW_FCONST) continue;
+        if (in[k].w != IRW_LOAD) { ok = false; break; }
+        for (proven_size_t q = 0; q < c->npd_slot; q++)
+            if (c->pd_slot[q] == in[k].a) {
+                ir_diag(c, "E-PARDO-CONFLICT",
+                        "this `parallel do` branch reads a name that an earlier branch binds — the two would have to run one "
+                        "after the other, and every branch of `parallel do` runs at the same time. Move the read after `end` (RFC-0171)",
+                        f->line);
+                return;
+            }
+    }
+    if (!ok) {
+        ir_diag(c, "E-PARDO-CONFLICT",
+                "the compiler cannot show that this `parallel do` branch stays out of its siblings' way, so it does not run it "
+                "beside them. A branch is `let <name> <type> <op> <names or literals> .` — one call whose arguments are names "
+                "or literals, bound whole to the `let` (RFC-0171)", f->line);
+        return;
+    }
+    for (proven_size_t q = 0; q < c->npd_slot; q++)
+        if (c->pd_slot[q] == in[n - 1].a) {
+            ir_diag(c, "E-PARDO-CONFLICT", "two `parallel do` branches bind the same place (RFC-0171)", f->line);
+            return;
+        }
+    if (c->npd_slot < 64) c->pd_slot[c->npd_slot++] = in[n - 1].a;
+    low_ir_ins_t *call = ir_at(c, n - 2);
+    call->a = (proven_i64)(((proven_u64)call->a & 0xffffffffull) | IR_CALL_PD | (open ? IR_CALL_PDOPEN : 0) | (close ? IR_CALL_PDCLOSE : 0) |
+                           ((proven_u64)(f->line & 0xffffff) << 32));
+}
+
 static void ir_stmt(ir_ctx_t *c, const low_cst_t *f) {
     // ★ 문장 하나가 곧 form 하나다 — **여기가 수리 id 를 고르는 문맥**이다(2026-08-26).
     //   `ir_node` 의 FORM 분기만으로는 부족했다: 블록 문장은 `ir_block` → `ir_stmt` 로 와서
@@ -1606,7 +1644,12 @@ static void ir_stmt(ir_ctx_t *c, const low_cst_t *f) {
     //   (실측으로 드러났다 — 기대 `R-JOIN-LINE` 인데 `R-FEWER-PARAMS` 가 나왔다.)
     const low_cst_t *prev_form = c->cur_form;
     c->cur_form = f;
+    bool pd_o = false, pd_c = false;
+    const bool pd = f && f->kind == LOW_CST_FORM && f->nkids && is_atom(f->kids[0]) && low_pardo_mark(&f->kids[0]->tok, &pd_o, &pd_c);
+    const proven_size_t pd_at = c->code.len;
+    if (pd && pd_o) c->npd_slot = 0;
     ir_stmt_inner(c, f);
+    if (pd && !c->failed) ir_pardo_branch(c, f, pd_at, pd_o, pd_c);
     c->cur_form = prev_form;
 }
 
@@ -6526,6 +6569,55 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
     ir_call_through_forwarders(&ir);
     ir_excl_skip(&ir);       // ★ W-20261104-1345 — 모든 부름 자리가 보증하는 겹침 검사를 지운다(부름을 고쳐 쓴 뒤 — 받는 쪽이 마지막 것이다)
     ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 마지막 IR 에서 다시 센다(위 패스가 부름을 고쳐 썼다 — 같은 수가 나와야 한다)
+    // ★★★ RFC-0171 — `parallel do` 갈래의 부름(IR_CALL_PD): 받는 op 이 효과 없는 `fn` 이고(E-PARDO-BREACH) 무트랩이어야 한다(E-PARDO-MAY-TRAP ·
+    //   171-Q2 ⓐ · 판정은 소유자 결정 «나» — low_ir_mark_notrap_pardo). 부름을 고쳐 쓰는 패스 뒤라 받는 쪽이 마지막 것이다.
+    {
+        bool any_pd = false;
+        for (proven_size_t i = 0; i < ir.ndefs && !any_pd; i++)
+            for (proven_size_t k = 0; k < ir.defs[i].ncode; k++)
+                if (ir.defs[i].code[k].w == IRW_CALL && (ir.defs[i].code[k].a & IR_CALL_PD)) { any_pd = true; break; }
+        if (any_pd) {
+            static bool pdok[IR_MAXOPS];
+            low_ir_mark_notrap_pardo(&ir, pdok);
+            for (proven_size_t i = 0; i < ir.ndefs; i++) {
+                const low_ir_def_t *d = &ir.defs[i];
+                if (!d->lowered) continue;
+                for (proven_size_t k = 0; k < d->ncode; k++) {
+                    const low_ir_ins_t *in = &d->code[k];
+                    if (in->w != IRW_CALL || !(in->a & IR_CALL_PD)) continue;
+                    const proven_size_t ci = IR_CALL_IDX(in->a);
+                    const low_ir_def_t *ce = ci < ir.ndefs ? &ir.defs[ci] : NULL;
+                    const char *code = NULL, *msg = NULL;
+                    if (!ce || !ce->is_calc || ce->par_wrap || ce->bulk_id >= 0) {
+                        code = "E-PARDO-BREACH";
+                        msg = (ce && (ce->effects & IR_EFF_ATOMIC))
+                            ? "this `parallel do` branch calls an op with `atomic` effects — there is no ordering point between "
+                              "branches that run at the same time, so the branch is refused. Call it before or after the block (RFC-0171)"
+                            : "this `parallel do` branch calls a `proc` — a branch calls a pure `fn`, so that nothing one branch does "
+                              "(input/output, state, allocation, waiting) can be seen by another while they run together (RFC-0171)";
+                    } else {
+                        bool rng = false;
+                        if (!(in->a & IR_POL_PROVEN))
+                            for (proven_size_t q = 0; q < ce->nparams && q < LOW_MAX_PARAMS; q++) if (ce->prng[q].has_rng) rng = true;
+                        if (rng || ci >= IR_MAXOPS || !pdok[ci]) {
+                            code = "E-PARDO-MAY-TRAP";
+                            msg = rng ? "this `parallel do` branch passes an argument whose declared range is not proven at the call — the "
+                                        "range check could stop the program, and with branches running together which branch stops first "
+                                        "would depend on the schedule. Prove the range before the block, or call it after `end` (RFC-0171)"
+                                      : "this `parallel do` branch calls a `fn` that is not proven trap-free (division by zero, overflow, "
+                                        "an index out of range, a narrowing that does not fit, a recursive call, or `panic` somewhere it "
+                                        "reaches) — with branches running together, which trap comes first would depend on the schedule. "
+                                        "Use wrap_/sat_ arithmetic or checks the analysis can prove, or call it after `end` (RFC-0171)";
+                        }
+                    }
+                    if (!code) continue;
+                    low_diag_t td = { .sev = LOW_SEV_ERROR, .code = code, .msg = msg, .line = IR_CALL_PD_LINE(in->a), .col = 0 };
+                    (void)proven_array_push(&ir.diags, &td);
+                    ir.ok = false;
+                }
+            }
+        }
+    }
     // ★ RFC-0165 (`any`/`all` 무트랩 자격 검사 · `PROVEN_NO_TRAP`, RFC-0164 공유 고정점)
     if (ir.nbulks) {
         static bool notrap[IR_MAXOPS];
@@ -6850,8 +6942,12 @@ void low_ir_dump(const low_ir_t *ir) {
                     char ch[17]; hex8(ir->defs[cix].def_hash, ch);
                     low_puts(low_stdout(), " ");
                     low_write(low_stdout(), ir->defs[cix].name.ptr, ir->defs[cix].name.size);
-                    low_pf(" h:{}{}", proven_arg_cstr(ch),
-                           proven_arg_cstr((d->code[j].a & IR_POL_PROVEN) ? " [args proven in range]" : ""));
+                    low_pf(" h:{}{}{}", proven_arg_cstr(ch),
+                           proven_arg_cstr((d->code[j].a & IR_POL_PROVEN) ? " [args proven in range]" : ""),
+                           proven_arg_cstr(!(d->code[j].a & IR_CALL_PD) ? ""      // ★ RFC-0171 — `parallel do` 갈래
+                                           : (d->code[j].a & IR_CALL_PDOPEN) && (d->code[j].a & IR_CALL_PDCLOSE) ? " [parallel do: only branch]"
+                                           : (d->code[j].a & IR_CALL_PDOPEN) ? " [parallel do: first branch]"
+                                           : (d->code[j].a & IR_CALL_PDCLOSE) ? " [parallel do: last branch]" : " [parallel do: branch]"));
                     break;
                 }
                 case IRW_MAKE: {

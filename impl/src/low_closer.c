@@ -395,6 +395,8 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
     }
     if (cl_eq(t, "_")) return i + 1;
     if (cl_eq(t, "call_builtin")) return cl_done(c, i, cl_args(c, i + 2), wrap, keep);
+    if (cl_eq(t, "parallel") && cl_kw(c, i + 1, "do"))   // ★ RFC-0171 — `parallel do` 는 문장이다
+        cl_fail(c, i, "E-FORM-UNEXPECTED", "`parallel do … end .` is a statement, not a value — bind each result with `let` inside it");
     if (cl_eq(t, "parallel") && cl_id(c, i + 1)) return cl_done(c, i, cl_args(c, i + 2), wrap, keep);   // ★ RFC-0163 — parallel <op> <인자>* .
     if (cl_eq(t, "alloc_bytes")) {
         proven_size_t j = i + 1;
@@ -636,6 +638,8 @@ static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
         return cl_endstop(c, cl_block(c, cl_term(c, i + 2, false, false)), "a stop `.` must close `borrow … end`");
     if (cl_eq(t, "task_group") && (cl_kw(c, i + 1, "do") || cl_kw(c, i + 2, "do")))
         return cl_endstop(c, cl_block(c, cl_kw(c, i + 1, "do") ? i + 1 : i + 2), "a stop `.` must close `task_group … end`");
+    if (!kw && cl_eq(t, "parallel") && cl_kw(c, i + 1, "do"))   // ★ RFC-0171 — parallel do <문장>* end .
+        return cl_endstop(c, cl_block(c, i + 1), "a stop `.` must close `parallel do … end`");
     if (kw && (cl_eq(t, "export") || cl_eq(t, "unsafe") || cl_eq(t, "extern")) && (cl_kw(c, i + 1, "fn") || cl_kw(c, i + 1, "proc")))
         cl_fail(c, i, "E-LOCAL-EXPORT", "a local op is never exported, `extern` or `unsafe` — it is visible only inside its owner. Declare it at the top level to share it (RFC-0121 §6.6)");
     if (kw && (cl_eq(t, "type") || cl_eq(t, "struct") || cl_eq(t, "enum") || cl_eq(t, "newtype") || cl_eq(t, "trait") || cl_eq(t, "test") || cl_eq(t, "module")))
@@ -1295,6 +1299,9 @@ static proven_size_t up_stmt(up_t *u, proven_size_t i) {
     }
     if (cl_eq(t, "task_group") && (up_kw(u, i + 1, "do") || up_kw(u, i + 2, "do"))) {
         proven_size_t j = up_block(u, up_kw(u, i + 1, "do") ? i + 1 : i + 2); u->close[j - 1]++; return j;
+    }
+    if (!kw && cl_eq(t, "parallel") && up_kw(u, i + 1, "do")) {   // ★ RFC-0171
+        proven_size_t j = up_block(u, i + 1); u->close[j - 1]++; return j;
     }
     if (kw && (cl_eq(t, "fn") || cl_eq(t, "proc"))) return up_op_decl(u, i);
     if (kw && !cl_eq(t, "send") && !cl_eq(t, "spawn") && !cl_eq(t, "try") && !cl_eq(t, "lit") && !cl_eq(t, "expr") && !cl_eq(t, "dyn")) up_fail(u);

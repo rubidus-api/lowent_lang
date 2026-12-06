@@ -558,6 +558,13 @@ typedef struct {
 //   그대로 부름으로 본다). 기다리는 `send` 와 같되, 그 액터를 **다른 흐름이 쥐고 멈춰 있으면** 기다리지 않고 `result <T> actor_busy` 의
 //   err 를 민다(ok = 처리 코드의 답). `actor_busy` 의 오류 이름 번호는 a >> 32 에 싣는다. 빠른 경로는 이 부름을 내리지 않는다.
 #define IR_CALL_TRY 0x800000ll
+// ★★★ RFC-0171 (2026-12-06 · W-20261206-2240) — **`parallel do` 의 갈래 부름**. 하강이 갈래마다 `<인자 읽기>* CALL STORE` 꼴임을 확인하고
+//   그 CALL 에 단다(첫 갈래 OPEN · 끝 갈래 CLOSE). 갈래 문장의 줄은 a >> 32 에 싣는다(TRY 와 함께 오지 않는다).
+//   VM 과 다른 분석은 보통 부름으로 본다 — 적힌 차례대로 도는 것이 정의다. C 백엔드만 이 표시로 갈래를 나란히 돌린다.
+#define IR_CALL_PD      0x1000000ll
+#define IR_CALL_PDOPEN  0x2000000ll
+#define IR_CALL_PDCLOSE 0x4000000ll
+#define IR_CALL_PD_LINE(a) ((proven_u32)(((proven_u64)(a) >> 32) & 0xffffff))
 #define IR_CALL_TRY_ERR(a) ((proven_i64)(((proven_u64)(a) >> 32) & 0xffffff))
 // ★★ 구조체/레코드의 **필드 개수 한계**. 8이었고, **9번째부터 조용히 버려졌다**:
 //   `--check` 는 초록불이었고, 레이아웃 크기도 8바이트로 **조용히 틀렸다**(encode 가 8바이트만 쓴다).
@@ -1234,6 +1241,11 @@ int low_ir_emit_db(const low_ir_t *ir, low_out_t *out);
 // ★ 무트랩 판정 고정점 — C 백엔드 `LW_PURE` 와 `parallel bulk` `any`/`all` 자격 검사(PROVEN_NO_TRAP)가 공유한다
 bool low_ir_word_safe(const low_ir_ins_t *in);
 void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap);
+// ★ RFC-0171 (소유자 결정 2026-12-06 «나») — `parallel do` 갈래의 무트랩 판정. 위와 같되 ① 뒤로 가는 분기(되풀이)를 허용하고(갈래는 모두 합류하므로
+//   끝나지 않는 갈래는 순차로 돌아도 끝나지 않는다 — 결과의 같음에 종료 보장이 필요 없다) ② 명령의 비트만으로 넘칠 수 없음이 보이는 변환을
+//   안전으로 본다(low_ir_cast_never_traps). 재귀는 여전히 뺀다(깊이 한도가 트랩이다). 위 판정(LW_PURE · RVSDG · bulk any/all)은 그대로다.
+bool low_ir_cast_never_traps(const low_ir_ins_t *in);
+void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap);
 // ★ 증명 운반 검사(RFC-0086): 지운 검사마다 **규칙 id + 쓴 수**를 낸다.
 int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out);
 // ★ 검사 원장(RFC-0162 §8-6 · 162-Q6): 검사 자리마다 `<op> <sum> <pc> <opcode> <proven|unproven|trusted> <rule|none>` 을 낸다.

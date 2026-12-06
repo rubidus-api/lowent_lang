@@ -47,6 +47,7 @@ void        low_cbe_set_no_rvsdg(bool v);  // ★ `--no-rvsdg` — RVSDG 최적�
 void        low_cbe_why(bool on);
 const char *low_cbe_why_of(proven_size_t i);
 const char *low_cbe_rv_why_of(proven_size_t i);
-unsigned low_cbe_wide_of(proven_size_t i);   /* RFC-0150 §8-10 — 빠른 길이지만 선언 폭보다 넓은 칸에 남은 지역의 수 */
+unsigned low_cbe_wide_of(proven_size_t i);
+const char *low_cbe_pd_why(const low_ir_t *ir, proven_size_t i);   /* RFC-0171 — 빠른 길인데 `parallel do` 를 차례대로 도는 까닭(없으면 NULL) */   /* RFC-0150 §8-10 — 빠른 길이지만 선언 폭보다 넓은 칸에 남은 지역의 수 */
 
 #endif // LOW_CBE_H

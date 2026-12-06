@@ -18,7 +18,7 @@
 > [`heap`], [obtains memory from **a growing root** — more can be fetched during execution. Exists only on machines with an operating system (⟦§8.1⟧)],
 > [`io`], [exchanges data with the outside (files · connections · standard input and output)],
 > [`wait`], [waits. It wakes up someday without anyone else's help],
-> [`concurrent`], [its completion **depends on the progress of another flow of execution**],
+> [`concurrent`], [its completion **depends on the progress of another flow of execution**(`spawn` · a `parallel` call · `parallel do` · ⟦§6.5.10.1⟧ · ⟦§10.1⟧)],
 > [`lock`], [takes a lock],
 > [`atomic`], [does indivisible reads and writes],
 > [`state`], [changes the state a module or actor holds],

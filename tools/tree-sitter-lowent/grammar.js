@@ -21,7 +21,7 @@ const sep = (rule) => repeat(rule);
 const T_PRE1 = ['slice', 'mut', 'owned', 'ref', 'mut_ref', 'option', 'segments', 'task', 'chan', 'stack', 'set',
                 'unsafe_ptr', 'nonzero', 'atomic', 'lock', 'rwlock', 'shared_read', 'view', 'object'];
 
-const CLAUSE_WORDS = ['reduce', 'lowdoc', 'vector', 'priority', 'inplace', 'invalidates', 'absorbs',
+const CLAUSE_WORDS = ['origin', 'disjoint', 'reduce', 'lowdoc', 'vector', 'priority', 'inplace', 'invalidates', 'absorbs',
                       'reference', 'why', 'strlen', 'link', 'variadic', 'schedule', 'access', 'parallel',
                       'tests', 'satisfies', 'effects', 'cap', 'on'];
 
@@ -158,7 +158,7 @@ module.exports = grammar({
       $.binding, $.guard_statement, $.set_statement, $.return_statement, $.jump_statement,
       $.expect_statement, $.if_statement, $.while_statement, $.for_statement,
       $.repeat_statement, $.range_statement, $.cycle_statement, $.match_statement,
-      $.region_statement, $.borrow_statement, $.task_group, $.drop_statement,
+      $.region_statement, $.borrow_statement, $.task_group, $.parallel_do, $.drop_statement,
       $.op_declaration, $.asm_statement, $._term,
     ),
     asm_statement: $ => seq('asm', repeat($._word), $.stop, $.text_literal, $.stop),
@@ -204,13 +204,15 @@ module.exports = grammar({
     region_statement: $ => seq('region', field('name', $.name), $.name, $.block, $.stop),
     borrow_statement: $ => seq('borrow', field('name', $.name), $._term, $.block, $.stop),
     task_group: $ => seq('task_group', optional($.name), $.block, $.stop),
+    // RFC-0171 — `parallel do <let branch>* end .` runs independent calls side by side
+    parallel_do: $ => seq('parallel', $.block, $.stop),
 
     // ── terms — a name opens, a stop closes ─────────────────────────────────
     _term: $ => choice(
       $.number, $.string, $.char, $.text_literal, $.boolean, $.none,
       $.call, $.paren_term,
       $.struct_literal, $.fill_literal, $.list_literal,
-      $.island, $.pipe_form,
+      $.island, $.pipe_form, $.bulk_form,
       $.field_form, $.method_form, $.dyn_form, $.object_form, $.payload_form, $.send_form, $.spawn_form, $.parallel_form, $.try_form,
       $.builtin_call, $.alloc_form, $.pop_form, $.view_form, $.word_list_form, $.shaped_form,
       $.word_value,
@@ -243,12 +245,15 @@ module.exports = grammar({
     operator: _ => choice('+', '-', '*', '/', 'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'and', 'or'),
 
     pipe_form: $ => seq('pipe', $._term, 'do', repeat($.stage), 'end', $.stop),
+    // RFC-0165 — `bulk <slice> do <stage>* end .` (the same stages, run over pieces; `reduce <init> <op>`)
+    bulk_form: $ => seq(optional('parallel'), 'bulk', $._term, optional(seq('min', $._term)), 'do', repeat($.stage), 'end', $.stop),
     stage: $ => seq(choice(
         seq(field('stage', choice('count', 'sort'))),
         seq(field('stage', choice('take', 'skip')), $._term),
-        seq(field('stage', 'collect'), 'into', $._term),
+        seq(field('stage', choice('collect', 'compact')), 'into', $._term),
+        seq(field('stage', 'collect'), 'inplace'),
         seq(field('stage', choice('filter', 'map', 'any', 'all', 'enumerate')), field('op', choice($.name, $.path))),
-        seq(field('stage', choice('fold', 'scan', 'zip')), $._term, field('op', choice($.name, $.path))),
+        seq(field('stage', choice('fold', 'scan', 'zip', 'reduce')), $._term, field('op', choice($.name, $.path))),
       ), repeat($._term), optional(seq('with', $._term)), $.stop),
 
     field_form: $ => seq('field', $._term, repeat1(field('segment', choice($.name, $.number))), $.stop),

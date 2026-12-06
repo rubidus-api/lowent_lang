@@ -4414,8 +4414,14 @@ static int cbe_carry_scan(const low_ir_def_t *d, const unsigned char *lk, cbe_ca
     return ncy;
 }
 
+// ★ RFC-0171 — `parallel do` 나눔의 상태(정의는 cbe_emit_par 곁)
+static int cbe_pd_region(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t k, proven_size_t *close_at, const char **why);
+static int g_pd_n, g_pd_j, g_pd_id, g_pd_cur;
+static proven_size_t g_pd_close;
+static proven_i64 g_pd_slot[64];
 static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_out_t *out) {
     g_vspush = 0;                     // ★ 이 함수가 벡터를 몇 번 밀어 넣는지 센다
+    g_pd_n = 0; g_pd_j = 0; g_pd_id = 0; g_pd_cur = 0;   // ★ RFC-0171
     memset(g_fitn, 0, sizeof g_fitn);
     proven_size_t idx_at = (proven_size_t)-1; unsigned idx_m = 0;   // ★ §8-10 — 마지막으로 정수 칸을 읽은 자리와 그 칸의 폭
     kstack_t *at = cbe_at_ensure(0, d->ncode);
@@ -6763,6 +6769,16 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 ks.n = 0; break;
             case IRW_CALL: {
                 const low_ir_def_t *ce = &ir->defs[IR_CALL_IDX(in->a)];
+                if ((in->a & IR_CALL_PDOPEN) && !d->canon_of) {   // ★ RFC-0171 — 첫 갈래: 이 블록을 나눌 수 있으면 갈래 칸을 짓는다
+                    g_pd_cur = g_pd_id++;
+                    proven_size_t ca_ = 0;
+                    g_pd_n = cbe_pd_region(ir, d, j, &ca_, NULL); g_pd_j = 0; g_pd_close = ca_;
+                    if (g_pd_n) {
+                        low_puts(out, "    struct lw_pdt_"); put_sym(out, d);
+                        low_fpf(out, "_{} pd{}_[{}];\n", PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_n));
+                    }
+                }
+                const bool pd_defer_ = g_pd_n > 0 && (in->a & IR_CALL_PD) && j <= g_pd_close && g_pd_j < g_pd_n;
                 proven_size_t ni = 0, ns = 0, nfl = 0, nbs = 0, nao = 0, nav = 0;
                 for (proven_size_t q = 0; q < ce->nparams; q++) {
                     if ((ce->param_slice >> q) & 1u) ns++;
@@ -6942,6 +6958,16 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 //   부른 뒤 풀을 되감는다. 안 그러면 되풀이 안에서 부른 op 이 풀을 다 쓴다(VM 은 되감아 계속 돈다).
                 const bool crwm_ = cidx < 512 && g_abox[cidx] && (cscal || cflt || g_retk[cidx] == K_INT);
                 if (crwm_) low_puts(out, "      int rwm_ = lw_nrec;\n");
+                if (pd_defer_) {   // ★ RFC-0171 — 인자를 갈래 칸에 옮기고 부름은 미룬다(끝 갈래 뒤에 한꺼번에 돈다)
+                    low_fpf(out, "      pd{}_[{}].j = {}; pd{}_[{}].dep = lw_depth; pd{}_[{}].sb = lw_sbytes;",
+                            PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j), PROVEN_ARG(g_pd_j), PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j),
+                            PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j));
+                    if (cam & LWA_AI) low_fpf(out, " memcpy(pd{}_[{}].ci, ci, sizeof ci);", PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j));
+                    if (cam & LWA_AS) low_fpf(out, " memcpy(pd{}_[{}].cs, cs, sizeof cs);", PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j));
+                    if (cam & LWA_AF) low_fpf(out, " memcpy(pd{}_[{}].cf, cf, sizeof cf);", PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j));
+                    low_puts(out, "\n      long long crv_ = 0;\n");
+                    g_pd_slot[g_pd_j++] = (j + 1 < d->ncode) ? d->code[j + 1].a : 0;
+                } else
                 if (d->par_wrap && cbe_par_ok(ir, cidx)) {        // ★ RFC-0163 — 감싸개의 몸: 여기서 나눈다
                     low_puts(out, cscal ? "      long long crv_ = lw_spar_" : "      lw_r cr_ = {0}; cr_.v = lw_spar_");
                     put_sym(out, ce);
@@ -7030,6 +7056,13 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 break;
             }
             default: low_puts(out, "    lw_panic(\"fast path: unreachable word\");\n"); break;
+        }
+        if (g_pd_n && j == g_pd_close + 1) {   // ★ RFC-0171 — 끝 갈래의 STORE 뒤: 나눠 돌리고 답을 `let` 칸에 옮긴다
+            low_puts(out, "    lw_pd_run(lw_pdw_"); put_sym(out, d);
+            low_fpf(out, "_{}, pd{}_, sizeof pd{}_[0], {});\n", PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_n));
+            for (int q = 0; q < g_pd_j; q++)
+                low_fpf(out, "    loc[{}] = pd{}_[{}].r;\n", PROVEN_ARG((long long)g_pd_slot[q]), PROVEN_ARG(g_pd_cur), PROVEN_ARG(q));
+            g_pd_n = 0;
         }
     }
     cbe_wb(ir, d, out);
@@ -7618,9 +7651,65 @@ static void cbe_par_fold(low_out_t *out, const low_ir_def_t *d) {
                   : (ot.size == 3 && ot.ptr[1] == (proven_byte_t)'3') ? 32u : 64u;
     cbe_par_fold_op(out, d->red_op, bits, sgn, ot.size == 5 && ot.ptr[0] == (proven_byte_t)'u');
 }
+// ── ★★★ RFC-0171 — `parallel do` 의 갈래를 일꾼 무리에 나눈다 (2026-12-07 · W-20261206-2240) ─────────────────────────────
+//   하강이 갈래 부름에 단 표시(IR_CALL_PD*)와 꼴(<읽기>* CALL STORE)을 읽는다. 갈래의 인자는 부르는 쪽이 적힌 차례대로 모으고(VM 과 같은
+//   자리에서), 부름만 미뤘다가 끝 갈래의 STORE 뒤에 한꺼번에 나눠 돌린 다음 답을 각 `let` 칸에 옮긴다. 갈래는 무트랩 `fn` 이고 쓰는 곳은 제
+//   답 칸 하나뿐이므로(하강 · E-PARDO-*) 차례를 바꿔도 답이 같다.
+//   ★ 나누는 것은 빠른 판으로 내려간 받는 op 이고 답이 수일 때뿐이다(cbe_par_ok 와 같은 까닭 — 태그 경로의 몸은 프로세스에 하나인 풀을 만진다).
+//     아니면 그 블록은 적힌 차례대로 돈다 — 답은 같고, `--why-slow` 가 그렇다고 말한다.
+//   ★ 일꾼은 부른 쪽의 깊이(lw_depth)와 스택 예산(lw_sbytes)을 이어받는다 — 순차로 돌 때와 같은 자리에서 한도에 닿게.
+static bool cbe_pd_callee_ok(const low_ir_t *ir, proven_size_t ci) {
+    if (ci >= ir->ndefs || ci >= 512 || !sc_tab[ci] || !cbe_emittable(&ir->defs[ci])) return false;
+    if (g_argmask[ci] & ~(unsigned)(LWA_AI | LWA_AS | LWA_AF)) return false;
+    if (g_abox[ci] || cbe_pmut(&ir->defs[ci])) return false;
+    return cbe_ret_scalar(ci);
+}
+// k = 첫 갈래(OPEN) 부름의 자리. 끝 갈래(CLOSE)까지 모두 나눌 수 있으면 갈래 수, 아니면 0 · 그 까닭
+static int cbe_pd_region(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t k, proven_size_t *close_at, const char **why) {
+    int n = 0;
+    const char *w_ = "the block's shape changed after lowering";
+    for (proven_size_t i = k; i < d->ncode; i++) {
+        const low_ir_ins_t *in = &d->code[i];
+        if (in->w == IRW_BR || in->w == IRW_BRZ || in->w == IRW_SWITCH || in->w == IRW_RET || in->w == IRW_PANIC) break;
+        if (in->w != IRW_CALL) continue;
+        if (!(in->a & IR_CALL_PD) || i + 1 >= d->ncode || d->code[i + 1].w != IRW_STORE) break;
+        const proven_i64 s_ = d->code[i + 1].a;
+        if (s_ < 0 || (proven_size_t)s_ >= d->nlocals || (s_ < 64 && ((d->loc_w128 >> s_) & 1u))) break;
+        if (!cbe_pd_callee_ok(ir, IR_CALL_IDX(in->a))) {
+            w_ = "a branch calls an op whose answer is not an integer, or that the native fast path does not lower";
+            break;
+        }
+        n++;
+        if (in->a & IR_CALL_PDCLOSE) {
+            if (close_at) *close_at = i;
+            if (n < 2) { if (why) *why = "the block has one branch"; return 0; }
+            if (why) *why = NULL;
+            return n <= 64 ? n : 0;
+        }
+    }
+    if (why) *why = w_;
+    return 0;
+}
+static bool cbe_pd_def(const low_ir_t *ir, proven_size_t i) {   // 이 op 의 빠른 판이 나누는 `parallel do` 가 있는가
+    if (i >= ir->ndefs || i >= 512 || !sc_tab[i] || !cbe_emittable(&ir->defs[i]) || ir->defs[i].canon_of) return false;
+    const low_ir_def_t *d = &ir->defs[i];
+    for (proven_size_t k = 0; k < d->ncode; k++)
+        if (d->code[k].w == IRW_CALL && (d->code[k].a & IR_CALL_PDOPEN) && cbe_pd_region(ir, d, k, NULL, NULL)) return true;
+    return false;
+}
+const char *low_cbe_pd_why(const low_ir_t *ir, proven_size_t i) {   // 빠른 판인데 `parallel do` 를 차례대로 도는 까닭(없으면 NULL)
+    if (i >= ir->ndefs || i >= 512 || !sc_tab[i] || ir->defs[i].canon_of) return NULL;
+    const low_ir_def_t *d = &ir->defs[i];
+    for (proven_size_t k = 0; k < d->ncode; k++) {
+        if (d->code[k].w != IRW_CALL || !(d->code[k].a & IR_CALL_PDOPEN)) continue;
+        const char *w = NULL;
+        if (!cbe_pd_region(ir, d, k, NULL, &w) && w) return w;
+    }
+    return NULL;
+}
 static void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
     bool any = false;
-    for (proven_size_t i = 0; i < ir->ndefs; i++) if (cbe_par_ok(ir, i) || cbe_bulk_ok(ir, i)) { any = true; break; }
+    for (proven_size_t i = 0; i < ir->ndefs; i++) if (cbe_par_ok(ir, i) || cbe_bulk_ok(ir, i) || cbe_pd_def(ir, i)) { any = true; break; }
     if (!any) return;
     low_puts(out,
       "#if !defined(LW_FREESTANDING) && !defined(LW_NOPOSIX)\n"
@@ -7655,6 +7744,63 @@ static void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
       "static void lw_pp_run(void (*f)(void *), void *ts, size_t sz, int K) { for (int c = 0; c < K; c++) f((char *)ts + (size_t)c * sz); }\n"
       "static int lw_pp_k(size_t n, size_t mn) { (void)n; (void)mn; return 1; }\n"
       "#endif\n");
+    // ★ RFC-0171 — 갈래 n 개를 일꾼 K 개(LOWENT_WORKERS · 코어 수 · n 중 작은 것)에 나눈다. 일꾼 c 는 갈래 c, c+K, … 를 돈다. K 가 1 이면 부른 쪽이 차례대로 돈다.
+    { bool anypd = false;
+      for (proven_size_t i = 0; i < ir->ndefs; i++) if (cbe_pd_def(ir, i)) { anypd = true; break; }
+      if (anypd)
+        low_puts(out,
+          "typedef struct { void (*f)(void *); char *ts; size_t sz; int n, k, c; } lw_pdc;\n"
+          "static void lw_pd_chunk(void *p_) { lw_pdc *q = p_; for (int j = q->c; j < q->n; j += q->k) q->f(q->ts + (size_t)j * q->sz); }\n"
+          "static void lw_pd_run(void (*f)(void *), void *ts, size_t sz, int n) {\n"
+          "    int K = lw_pp_k((size_t)n, 1);\n"
+          "    if (K < 2) { for (int j = 0; j < n; j++) f((char *)ts + (size_t)j * sz); return; }\n"
+          "    lw_pdc q[64]; for (int c = 0; c < K; c++) { q[c].f = f; q[c].ts = (char *)ts; q[c].sz = sz; q[c].n = n; q[c].k = K; q[c].c = c; }\n"
+          "    lw_pp_run(lw_pd_chunk, q, sizeof q[0], K);\n"
+          "}\n"); }
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        if (!cbe_pd_def(ir, i)) continue;
+        const low_ir_def_t *d = &ir->defs[i];
+        int id = 0;
+        for (proven_size_t k = 0; k < d->ncode; k++) {
+            if (d->code[k].w != IRW_CALL || !(d->code[k].a & IR_CALL_PDOPEN)) continue;
+            const int myid = id++;
+            proven_size_t ca = 0;
+            const int n = cbe_pd_region(ir, d, k, &ca, NULL);
+            if (!n) continue;
+            proven_size_t mi = 1, ms = 1, mf = 1;   // 칸의 크기 — 부르는 자리의 ci · cs · cf 와 같은 셈(아래 IRW_CALL)
+            for (proven_size_t p = k; p <= ca; p++) {
+                if (d->code[p].w != IRW_CALL) continue;
+                const low_ir_def_t *ce = &ir->defs[IR_CALL_IDX(d->code[p].a)];
+                proven_size_t ni = 0, ns = 0, nfl = 0;
+                for (proven_size_t q = 0; q < ce->nparams; q++) {
+                    if ((ce->param_slice >> q) & 1u) ns++;
+                    else if ((ce->param_flt >> q) & 1u) nfl++;
+                    else if ((ce->param_w128 >> q) & 1u) ni += 2;
+                    else if (!((ce->param_struct >> q) & 1u) && !((ce->param_bset >> q) & 1u) && !((ce->param_opt >> q) & 1u) && !((ce->param_vec >> q) & 1u)) ni++;
+                }
+                if (ni > mi) { mi = ni; }
+                if (ns > ms) { ms = ns; }
+                if (nfl > mf) { mf = nfl; }
+            }
+            low_puts(out, "struct lw_pdt_"); put_sym(out, d);
+            low_fpf(out, "_{} {{ _Alignas(64) int j; int dep; long sb; long long ci[{}]; lw_sl cs[{}]; double cf[{}]; long long r; }};\n",
+                    PROVEN_ARG(myid), PROVEN_ARG((size_t)mi), PROVEN_ARG((size_t)ms), PROVEN_ARG((size_t)mf));
+            low_puts(out, "static void lw_pdw_"); put_sym(out, d); low_fpf(out, "_{}(void *p_) {{\n    struct lw_pdt_", PROVEN_ARG(myid));
+            put_sym(out, d);
+            low_fpf(out, "_{} *t = p_; int dep0_ = lw_depth_tls(); long sb0_ = lw_sbytes; lw_depth_tls_set(t->dep); lw_sbytes = t->sb;\n"
+                         "    long long *ci = t->ci; lw_sl *cs = t->cs; double *cf = t->cf; (void)ci; (void)cs; (void)cf;\n"
+                         "    switch (t->j) {{\n", PROVEN_ARG(myid));
+            int j = 0;
+            for (proven_size_t p = k; p <= ca; p++) {
+                if (d->code[p].w != IRW_CALL) continue;
+                const proven_size_t ci = IR_CALL_IDX(d->code[p].a);
+                low_fpf(out, "    case {}: t->r = lw_s_", PROVEN_ARG(j++)); put_sym(out, &ir->defs[ci]); low_puts(out, "(");
+                cbe_put_args(out, g_argmask[ci], true, cbe_depparam(ci) ? "t->dep" : NULL);
+                low_puts(out, "); break;\n");
+            }
+            low_puts(out, "    default: break;\n    }\n    lw_depth_tls_set(dep0_); lw_sbytes = sb0_;\n}\n");
+        }
+    }
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
         if (!cbe_par_ok(ir, i)) continue;
         const low_ir_def_t *d = &ir->defs[i];

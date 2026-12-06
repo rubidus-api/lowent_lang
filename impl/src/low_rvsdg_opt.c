@@ -580,6 +580,11 @@ static void rv_emit_node(rv_emit_t *E, proven_i32 nid) {
     if (nd->kind != RV_THETA) rv_mark_pc(E, nd->entry_pc);
 
     if (nd->kind == RV_THETA) {
+        /* ★ 2026-12-07 (W-20261206-2240 · check-bts simd_ops 9 행) — 되풀이에 들어오는 갈림은 **앞머리(preheader)** 로 가야 한다.
+         *   전에는 아래에서 entry_pc 를 머리(hdr_pc)로 덮어써서, 바로 앞 되풀이의 끝 갈림(BRZ → 이 되풀이의 entry_pc)이 앞머리를
+         *   건너뛰었다 — 꺼낸 값(`len s.` 등)의 칸이 0 인 채 돌아, 네이티브가 꼬리 되풀이를 한 번도 안 돌고 틀린 답을 냈다.
+         *   앞머리는 순수 · 트랩 없는 불변 값만 세므로 `continue` 로 다시 와서 한 번 더 세어도 뜻은 같다. 되돌이는 hdr_pc 로 간다. */
+        rv_mark_pc(E, nd->entry_pc);
         for (proven_size_t h = 0; h < nd->nhoisted; h++) {
             proven_i32 hnid = nd->hoisted_nodes[h];
             low_rv_node_t *hnd = &E->rd->nodes[hnid];
@@ -592,7 +597,6 @@ static void rv_emit_node(rv_emit_t *E, proven_i32 nid) {
             rv_emit_ins(E, st);
         }
         proven_size_t hdr_pc = E->len;
-        E->orig_to_new[nd->entry_pc] = (proven_i32)hdr_pc;
         rv_emit_region(E, nd->body_region);
         low_ir_ins_t back = { .w = IRW_BR, .a = (proven_i64)hdr_pc, .line = 0, .fileid = 0 };
         rv_emit_ins(E, back);

@@ -1,0 +1,95 @@
+module vm_pardo .
+
+rem M6 (RFC-0171): `parallel do` — 서로 다른 갈래를 나란히 돌린다(DET-2).
+rem   VM 은 적힌 차례대로 돈다(정의). C 백엔드는 갈래를 일꾼 무리에 나눠 돌리고, 답은 VM 과 바이트까지 같아야 한다.
+rem   갈래는 «읽기만 하는 `fn` 부름을 `let` 에 묶는 것» 이고, 받는 `fn` 은 무트랩이어야 한다(되풀이는 된다 · 재귀는 안 된다).
+
+fn hash_chunk input buf slice u8 . output u64 . do
+  var h u64 1469598103934665603 .
+  var i usize 0 .
+  while lt i. len buf. . . do
+    set h. wrap_mul bit_xor h. widen u64 idx buf. i. . . . 1099511628211 . .
+    set i. add i. 1 . .
+  end .
+  return h. .
+end .
+
+fn sum_sq input buf slice u8 . output u64 . do
+  var s u64 0 .
+  for x buf. do
+    set s. wrap_add s. wrap_mul widen u64 x. . widen u64 x. . . . .
+  end .
+  return s. .
+end .
+
+fn mix input a u64 . input b u64 . output u64 . do
+  return bit_xor wrap_mul a. 31 . b. . .
+end .
+
+fn spin input n u64 . input seed u64 . output u64 . do
+  var x u64 seed. .
+  var k u64 0 .
+  while lt k. n. . do
+    set x. wrap_add wrap_mul x. 6364136223846793005 . 1442695040888963407 . .
+    set k. wrap_add k. 1 . .
+  end .
+  return x. .
+end .
+
+fn halve input x f64 . output f64 . do
+  return mul x. 0.5 . .
+end .
+
+rem 두 버퍼의 해시 — RFC-0171 §5.1 의 예제
+export proc both input a slice u8 . input b slice u8 . output u64 . effects concurrent . do
+  parallel do
+    let h1 u64 hash_chunk a. . .
+    let h2 u64 hash_chunk b. . .
+  end .
+  return bit_xor h1. h2. . .
+end .
+
+rem 같은 버퍼를 네 갈래가 함께 읽는다 — 읽기는 겹쳐도 된다
+export proc four input a slice u8 . input n u64 . output u64 . effects concurrent . do
+  parallel do
+    let p u64 hash_chunk a. . .
+    let q u64 sum_sq a. . .
+    let r u64 spin n. 7 . .
+    let s u64 mix n. 99 . .
+  end .
+  return wrap_add wrap_add p. q. . wrap_add r. s. . . .
+end .
+
+rem 갈래 하나 — 순차와 같다
+export proc one input n u64 . output u64 . effects concurrent . do
+  parallel do
+    let r u64 spin n. 3 . .
+  end .
+  return r. .
+end .
+
+rem 부동 결과 — C 백엔드는 정수 결과만 나눈다(이 블록은 적힌 차례대로 돈다). 답은 같다
+export proc floats input x f64 . output f64 . effects concurrent . do
+  parallel do
+    let a f64 halve x. . .
+    let b f64 halve 3.0 . .
+  end .
+  return add a. b. . .
+end .
+
+proc run_all output u64 . effects concurrent . do
+  let buf1 slice u8 lit array 5 u8 1 2 3 4 5 . .
+  let buf2 slice u8 lit array 3 u8 250 251 252 . .
+  let x u64 both buf1. buf2. . .
+  let y u64 four buf1. 1000 . .
+  let z u64 one 10 . .
+  return bit_xor bit_xor x. y. . z. . .
+end .
+
+export proc main output u8 . effects concurrent . do
+  let v u64 run_all . .
+  if eq v. 0 . do
+    return 1 .
+  end .
+  return 0 .
+end .

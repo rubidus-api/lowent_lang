@@ -252,6 +252,11 @@ static inline bool low_is_par_wrap(proven_u8str_view_t n) {
 }
 // RFC-0163 — `parallel <op> <인자>. .` 을 감싸개의 보통 부름으로(low_par.c)
 void low_par_calls(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0);
+// ★ RFC-0171 — `parallel do <let>* end .` 를 펴서 바깥 블록의 문장으로 둔다(그 `let` 은 `end` 뒤에서도 보인다).
+//   갈래의 `let` 원자에 표시를 남긴다(tok.aux): 첫 갈래 "pd{" · 사이 "pd|" · 끝 "pd}" · 하나뿐이면 "pd{}". 하강(low_ir_stmt.c)이 그것을 읽는다.
+void low_pardo_flatten(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);
+bool low_pardo_mark(const low_token_t *t, bool *open, bool *close);
+bool low_pardo_effect(const low_token_t *t);
 void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0);  /* RFC-0121: 로컬 op 끌어올리기 */
 void low_call_host_strip(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);         /* RFC-0127 ⓒ: 권한 잎의 `call_builtin` 벗기기 */
 void low_def_require(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work);             /* RFC-0147 §7: 줄 타입에 이름을 붙인 선언 거절 */

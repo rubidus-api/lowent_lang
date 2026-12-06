@@ -615,7 +615,7 @@ test-decl      ::= "test" name [ "schedule" { word } "." ] block "."
 block          ::= "do" { statement } "end"
 statement      ::= binding | guard-stmt | set-stmt | return-stmt | jump-stmt | expect-stmt
                  | if-statement | while-stmt | for-stmt | repeat-stmt | range-stmt | cycle-stmt
-                 | match-stmt | region-stmt | borrow-stmt | task-group
+                 | match-stmt | region-stmt | borrow-stmt | task-group | parallel-do
                  | drop-stmt | op-decl | call-stmt
 binding      ::= ( "let" | "var" ) name [ alloc-clause ] [ type ] term [ fail-clause ] "."
 alloc-clause ::= ( "use" | "keep" ) name "."
@@ -643,6 +643,7 @@ pattern        ::= word { word } | word "to" word
 region-stmt    ::= "region" name name block "."
 borrow-stmt    ::= "borrow" name term block "."
 task-group     ::= "task_group" [ name ] block "."
+parallel-do    ::= "parallel" "do" { binding } "end" "."
 ```
 
 (1) 문장은 제 머리가 열고 **점 하나가 닫는다** — 블록으로 끝나는 문장도 그렇다(⟦§6.1.6⟧ (2b)). 점이 빠지면 번역이

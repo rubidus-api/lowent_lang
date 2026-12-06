@@ -613,7 +613,7 @@ test-decl      ::= "test" name [ "schedule" { word } "." ] block "."
 block          ::= "do" { statement } "end"
 statement      ::= binding | guard-stmt | set-stmt | return-stmt | jump-stmt | expect-stmt
                  | if-statement | while-stmt | for-stmt | repeat-stmt | range-stmt | cycle-stmt
-                 | match-stmt | region-stmt | borrow-stmt | task-group
+                 | match-stmt | region-stmt | borrow-stmt | task-group | parallel-do
                  | drop-stmt | op-decl | call-stmt
 binding      ::= ( "let" | "var" ) name [ alloc-clause ] [ type ] term [ fail-clause ] "."
 alloc-clause ::= ( "use" | "keep" ) name "."
@@ -641,6 +641,7 @@ pattern        ::= word { word } | word "to" word
 region-stmt    ::= "region" name name block "."
 borrow-stmt    ::= "borrow" name term block "."
 task-group     ::= "task_group" [ name ] block "."
+parallel-do    ::= "parallel" "do" { binding } "end" "."
 ```
 
 (1) A statement is opened by its head and **closed by one dot** — so are statements that end in a block (⟦§6.1.6⟧ (2b)). If the dot is missing, translation is

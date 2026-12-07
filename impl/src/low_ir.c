@@ -6561,7 +6561,24 @@ static bool ir_island_bad_app(ir_ctx_t *c, const low_cst_t *nd) {
 }
  void ir_island_climb(ir_ctx_t *c, low_cst_t *const *k, proven_size_t n, proven_size_t *pos, int minp) {
     if (*pos < n && ir_island_bad_app(c, k[*pos])) return;
-    if (*pos < n) ir_node(c, k[(*pos)++]); else ir_emit(c, IRW_CONST, 0);
+    if (*pos < n) {
+        // ★ 2026-12-07 (W-20261207-0800) — **섬의 피연산자도 검사층의 답을 읽는다**(RFC-0148 S4-2 의 규칙을 `ir_value` 밖의 이 자리에도).
+        //   섬은 피연산자 마디 하나를 `ir_node` 로 내려서 `ir_value` 의 채우기를 지나지 않았다. 그래서 같은 식이 적은 꼴에 따라 타입을 얻거나
+        //   잃었다: `expr reduce_add v. . / 8.0` 의 나눗셈은 폭 미상(`lw_fround(0, …)` · f32 반올림 없음), `expr (reduce_add v. .) / 8.0` 은 f64 —
+        //   두 꼴의 정의 해시가 달랐다(골든 «formatter changes meaning», `--ir` 이 검사를 먼저 돌게 된 뒤 드러남). 그림자가 모를 때만 채운다.
+        proven_size_t t0 = c->tsp;
+        const low_cst_t *nd0 = k[*pos];
+        ir_node(c, k[(*pos)++]);
+        if (low_tc_notes_live() && !c->failed && !c->tstk_bad && c->tsp == t0 + 1 && c->tsp <= 64 && !c->tstk[c->tsp - 1].known) {
+            const low_cst_t *in = nd0;
+            while (in->kind == LOW_CST_GROUP && in->nkids == 1) in = in->kids[0];
+            low_tcnote_t t;
+            if (low_tc_note_of(in, &t) || low_tc_note_of(nd0, &t)) {
+                ityp_t nt = ir_note_ity(&t);
+                if (nt.known) c->tstk[c->tsp - 1] = nt;
+            }
+        }
+    } else ir_emit(c, IRW_CONST, 0);
     bool had_cmp = false;   // ★ 이 자리에서 비교를 이미 하나 먹었는가(비결합 판정)
     while (*pos < n && !c->failed) {
         int prec = ir_prec(k[*pos]);

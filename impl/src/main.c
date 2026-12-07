@@ -3086,6 +3086,18 @@ int main(int argc, char **argv) {
                 }
             }
         }
+        // ★ 2026-12-07 (W-20261207-0800 · RFC-0171): **`--ir` · `--why-slow` 도 검사를 먼저 돌린다 — 다만 거절하지 않고 말도 하지 않는다.**
+        //   검사(`low_check` · `low_typecheck` · `low_contract` · `low_region`)는 진단만 내는 게 아니라 트리에 사실(예: `for x buf.` 의
+        //   범위)을 적고, 하강은 그것을 읽는다. 위 문은 이 둘을 «진단이라 문 밖» 으로 두어 검사를 건너뛰었고, 그래서 `--check` 가 받는
+        //   `parallel do`(루프가 있는 `fn` 을 부르는 갈래)에 `E-PARDO-MAY-TRAP` 을 거짓으로 내고 종료 1 이었다(v1.48.0 노트의 «알려진 것»).
+        //   진단 모드는 검사 결과를 보여 줄 자리가 아니므로 결과는 버린다 — 거절은 여전히 `--check` 와 `--emit-c` 의 몫이다.
+        if ((want_ir || want_why) && !gate_unit && !run_unchecked && pr.ok && !lex.diags.len && !pr.diags.len) {
+            feed_absorb_allow(path);
+            (void)low_check(heap, &pr);
+            (void)low_typecheck(heap, &pr);
+            (void)low_contract(heap, &pr);
+            (void)low_region(heap, &pr);
+        }
         low_narrow_qualified(&pr);          // ★ 하강도 좁혀진 이름을 본다 (결함 노트 #77)
         low_ir_t ir = low_ir_build(heap, &pr);
         low_ir_set_author_warnings(false);

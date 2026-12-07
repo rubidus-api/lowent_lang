@@ -109,6 +109,12 @@ end .
       do not matter. If the flow cannot be traced, as when the body puts the result into a local and then returns it, it is regarded as coming from
       all the inputs.
 
+(4a-1) Writing the clause `origin <parameter…> .` (⟦§6.4.1⟧ (3a)) in an op's head states in the signature that the returned slice · view · aggregate
+      comes only from the storage of those parameters. Returning a value that came from an input outside the written parameters, or from local
+      storage, is refused (`E-REG-ORIGIN`), and if an input remains that reaches no return path, a warning is given (`W-REG-OVER`; generics and
+      `trait` are exempt). When a `trait` signature writes `origin`, an implementation cannot leave it out or widen it (`E-TRAIT-SIG`). At a call site,
+      without looking at the body, only the region · local lifetimes of the arguments written in `origin` are carried to the result.
+
 ```lowent-거부: putting a slice of the region into a field of an outer aggregate · E-REGION-ESCAPE
 module ex_region_field .
 
@@ -694,6 +700,11 @@ end .
       (for an input, only when the body does not write it again). An entry from outside the translation unit (a name C
       calls) compares the dropped pairs at that entry. So a call that can overlap is compared and stopped whichever way it comes — dropping changes neither answers
       nor stops.
+
+(7c) Writing the clause `disjoint <a> <b> .` (⟦§6.4.1⟧ (3a)) in an op's head requires the two non-scalar input parameters `a` · `b` to be
+      different byte ranges even when they are read-only. A mismatch of shape or parameter, or an overlap found by the static check at a call site,
+      is refused (`E-REG-DISJOINT`), and pieces that cannot be told apart at translation are kept from overlapping during execution by the entry's
+      exclusion check ((7b)). Adding to an implementation a `disjoint` that the `trait` does not have is refused (`E-TRAIT-SIG`).
 
 > [!산문]
 > Until 2026-11-04, (7b) was «not asked». So `wr2 (subslice s 0 k) (subslice s 0 k)` passed the check and the later write

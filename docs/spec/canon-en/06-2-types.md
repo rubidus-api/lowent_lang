@@ -1386,6 +1386,20 @@ end .
       same as the scalar `wrap_shl` · `wrap_shr` (⟦§6.3.5⟧). `wrap_shr` of a signed lane is an arithmetic shift. The stopping `shl` · `shr` and the rotations
       `rotl` · `rotr` do not take vectors, and floating-point lanes have no bit operations — translation is refused (`E-TYPE-KIND`).
 
+```lowent 예제: bit operations per lane · 결과: lanes() = 254
+module ex_vec_bits .
+
+fn lanes output u64 . do
+  let x vec 4 u8 lit vec 4 u8 12 10 255 1 . .
+  let y vec 4 u8 lit vec 4 u8 10 6 15 3 . .
+  let k vec 4 u8 lit vec 4 u8 1 9 7 0 . .
+  let a vec 4 u8 bit_and x. y. . .
+  let s vec 4 u8 wrap_shl a. k. . .
+  let n vec 4 u8 bit_not s. . .
+  return widen u64 reduce_max n. . . .
+end .
+```
+
 > [!참고]
 > If the machine can compute several lanes at once it does so; if not, it computes them one by one.
 > **Either way the answer is the same** — the lane count is not a performance hint but part of the type.

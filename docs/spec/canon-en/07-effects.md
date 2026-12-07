@@ -18,7 +18,7 @@
 > [`heap`], [obtains memory from **a growing root** — more can be fetched during execution. Exists only on machines with an operating system (⟦§8.1⟧)],
 > [`io`], [exchanges data with the outside (files · connections · standard input and output)],
 > [`wait`], [waits. It wakes up someday without anyone else's help],
-> [`concurrent`], [its completion **depends on the progress of another flow of execution**(`spawn` · a `parallel` call · `parallel do` · ⟦§6.5.10.1⟧ · ⟦§10.1⟧)],
+> [`concurrent`], [its completion **depends on the progress of another flow of execution**(`spawn` · a `parallel` call · `parallel bulk` · `parallel do` · ⟦§6.5.10.1⟧ · ⟦§6.13⟧ · ⟦§10.1⟧)],
 > [`lock`], [takes a lock],
 > [`atomic`], [does indivisible reads and writes],
 > [`state`], [changes the state a module or actor holds],
@@ -139,6 +139,13 @@ end .
       (`effects state via a .`), that type decides for each monomorphised instance — opened with a bump over borrowed bytes it is
       only `state`, and opened with an allocator standing on a growing root, `heap` stands in the instance's declaration. Effects that came in through `via`
       are not counted as «declared but not produced» even if this op produces only some of them.
+
+(7) In the effects line, `alloc` and `state` can be limited to a parameter in parentheses (`effects alloc(r) .`,
+      `effects state(s) .`). When this op writes a parameter without an unlimited `alloc`/`state`, translation is refused
+      if an allocation or a change through a mutable argument in the body touches anything outside that parameter (`E-REG-WRITE`).
+      If the written parameter is never used in the body, a warning is given (`W-REG-OVER`; generics and `trait` are exempt).
+      When a `trait` requirement writes a region-limited effect, an implementation cannot produce the unlimited effect or touch
+      another parameter (`E-TRAIT-EFFECT`).
 
 > [!산문]
 > Without `via`, a generic container has to do one of two things — always write the largest effect any allocator

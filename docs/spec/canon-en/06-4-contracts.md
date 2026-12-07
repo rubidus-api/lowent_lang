@@ -25,7 +25,7 @@
 
 (3a) The clauses of the head are written **in one order only**. From front to back:
 `satisfies` · `lowdoc` · `vector` · `priority` · `comptime` inputs · capability and region inputs (whose type is `cap …` · `region …`) ·
-      `use` · data inputs · `output` · `effects` · `link` · `variadic` · `asm` · `absorbs` · `reference` · `why` · `access` · `inplace` · `invalidates` · `parallel` · `reduce` ·
+      `use` · data inputs · `output` · `effects` · `link` · `variadic` · `asm` · `absorbs` · `reference` · `why` · `access` · `inplace` · `invalidates` · `disjoint` · `origin` · `parallel` · `reduce` ·
       `requires` · `ensures` · `errors` · `tests` · `schedule`. Clauses in the same position keep the order in which they are written.
       The method signatures of a trait (⟦§6.11.2⟧) and `proc`s inside an actor follow the same order.
       Violating this order is refused at translation (`E-CLAUSE-ORDER`). The order of inputs is also the order of the caller's arguments —
@@ -47,7 +47,7 @@
       - `link` · `variadic` — the name on the C side · arguments whose number is not fixed (⟦§7.4⟧).
       - `asm` — the place that writes machine instructions directly (⟦§6.9.1⟧).
       - `absorbs` · `reference` · `why` — the declaration that the spread of `unsafe` stops here, and the pure version and assumptions that ground it (⟦§7.2.1⟧).
-      - `access` · `inplace` · `invalidates` — what it touches and in which mode · writing in place · what it invalidates (⟦§6.4.3⟧ · ⟦§8.12⟧).
+      - `access` · `inplace` · `invalidates` · `disjoint` · `origin` — what it touches and in which mode · writing in place · what it invalidates · a separation requirement · where a return comes from (⟦§6.4.3⟧ · ⟦§7.1.1⟧ · ⟦§8.2⟧ · ⟦§8.12⟧).
       - `parallel` · `reduce` — a loop that runs divided, and the place where the steps gather (⟦§6.5.10⟧).
       - `requires` · `ensures` · `errors` · `tests` — the clauses of the contract (⟦§6.4.3⟧).
       - `schedule` — comes only in the head of a test (`test`). `schedule explore_interleavings .` runs **every order** in which messages are delivered

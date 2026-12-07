@@ -290,7 +290,7 @@ match               match <form> do <branch>* end [else do <form>* end] .   (bra
 
 (2a) The `<clause>*` of an `fn` / `proc` head follows the one order of ⟦§6.4.1⟧ (3a): `satisfies` · `lowdoc` · `vector` · `priority` ·
       comptime inputs · capability and region inputs · `use` · data inputs · `output` · `effects` · `link` · `variadic` · `asm` ·
-      `asm` · `absorbs` · `reference` · `why` · `access` · `inplace` · `invalidates` · `parallel` · `reduce` · `requires` · `ensures` · `errors` · `tests` · `schedule` (`E-CLAUSE-ORDER`).
+      `asm` · `absorbs` · `reference` · `why` · `access` · `inplace` · `invalidates` · `disjoint` · `origin` · `parallel` · `reduce` · `requires` · `ensures` · `errors` · `tests` · `schedule` (`E-CLAUSE-ORDER`).
 
 (2b) The body of a **block declaration** (`struct` · `enum` · `trait` · `actor` · `state` · `contract`) is opened with `do` and closed with `end` — the same one rule as the body of an `fn`
       and control blocks. Shapes that open with a dot like `struct <name> .`, or only break the line after the name, are refused (`E-STMT-NODO`).
@@ -582,6 +582,7 @@ clause         ::= "input" [ "comptime" ] name type "."
                  | other-clause-word { word } "."
 grade          ::= "assume" | "static" | "debug"
 other-clause-word ::= "reduce" | "lowdoc" | "vector" | "priority" | "inplace" | "invalidates"
+                 | "disjoint" | "origin"
                  | "absorbs" | "reference" | "why" | "strlen" | "link" | "variadic" | "schedule"
 asm-item       ::= ? one item of an `asm` clause — a sequence of words and literals (⟦§6.9⟧) ?
 actor-decl     ::= "actor" name "do" { state-decl | clause | op-decl } "end" "."
@@ -664,7 +665,7 @@ parallel-do    ::= "parallel" "do" { binding } "end" "."
 term           ::= literal | "true" | "false" | "none"
                  | call | paren-term
                  | struct-literal | fill-literal | list-literal
-                 | island | pipe-form | word-form
+                 | island | pipe-form | bulk-form | word-form
 call           ::= ( name | path ) { term } "."
 paren-term     ::= "(" term ")"
 struct-literal ::= "lit" type "do" { field-init } "end" "."
@@ -676,8 +677,9 @@ list-kind      ::= "array" word type | "slice" type | "vec" word type | "matrix"
 island         ::= "expr" island-item { operator island-item } "."
 island-item    ::= term | "(" island-item { operator island-item } ")"
 pipe-form      ::= "pipe" term "do" { stage } "end" "."
+bulk-form      ::= [ "parallel" ] "bulk" term [ "min" number ] "do" { stage } "end" "."
 stage          ::= stage-word { word | term } [ "with" term ] "."
-stage-word     ::= ? a word of a pipe stage — a closed vocabulary (⟦§6.12⟧) ?
+stage-word     ::= ? a word of a pipe · bulk stage — a closed vocabulary (⟦§6.12⟧ · ⟦§6.13⟧) ?
 word-form      ::= "field" term segment { segment } "."
                  | "method" term { segment } name "." { term } "."
                  | "dyn" term name "." { term } "."

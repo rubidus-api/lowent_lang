@@ -1150,6 +1150,8 @@ typedef struct {
     char decl[300];           // 어떤 선언으로 들어왔나
     bool text;                // include_text 로 읽히는 파일(의존을 훑지 않는다)
     bool shared;              // 목적지에 같은 내용이 이미 있다 — 쓰지 않는다
+    bool replace;             // ★ RFC-0160 §8-3 ⓐ — `--replace`: 이 패키지가 놓았던 옛 내용을 바꾼다(옛 바이트는 old 에 — 되돌릴 때 쓴다)
+    proven_byte_t *old; proven_size_t oldlen;
 } inst_item_t;
 static inst_item_t g_inst[INST_MAX];
 static int g_ninst;
@@ -1255,7 +1257,7 @@ static int inst_add(const char *rootreal, const char *rel, const char *path, int
     return g_ninst++;
 }
 
-static void inst_free(void) { for (int i = 0; i < g_ninst; i++) low_free(g_inst[i].buf); g_ninst = 0; }
+static void inst_free(void) { for (int i = 0; i < g_ninst; i++) { low_free(g_inst[i].buf); if (g_inst[i].old) low_free(g_inst[i].old); } g_ninst = 0; }
 
 // 같은 폴더의 임시 파일에 쓰고 이름을 바꾼다 — 읽는 쪽은 옛 파일이나 새 파일을 보고, 반쯤 쓴 파일은 보지 않는다.
 static bool inst_put(const char *target, const proven_byte_t *b, proven_size_t n) {
@@ -1287,21 +1289,101 @@ static bool inst_same(const char *path, const char *hex) {
 static char g_made[INST_MADE][1100];   // 이번 호출이 새로 놓은 파일 · 폴더(되돌릴 때 이것만 치운다)
 static bool g_made_dir[INST_MADE];
 static int  g_nmade;
+static bool inst_put(const char *target, const proven_byte_t *b, proven_size_t n);
 static void inst_rollback(void) {
     for (int i = g_nmade - 1; i >= 0; i--) { if (g_made_dir[i]) rmdir(g_made[i]); else remove(g_made[i]); }
     g_nmade = 0;
 }
 
+// ★★ RFC-0160 §8-3 ⓐ (2026-12-07 · W-20261207-1056 · 소유자 «3A» — 설치 이력 + 명시적 교체, `uninstall` 은 두지 않는다).
+//   설치기는 «다른 내용의 파일은 다른 꾸러미의 것일 수 있다» 는 까닭으로 덮어쓰지 않았다. 그래서 같은 라이브러리의 다음 판도
+//   E-INSTALL-CONFLICT 였고 사용자가 옛 파일을 손으로 지웠다. 덮어써도 되는지 알려면 «이 파일은 내가 놓았다» 는 기록이 있어야 한다:
+//   · 설치가 끝날 때마다 목적지의 `.lowent-install/<모듈>.list` 에 놓은 파일과 그 지문을 적는다(`owned` = 이 꾸러미가 놓았다 ·
+//     `found` = 이미 같은 내용으로 있었다 — 남의 것일 수 있다).
+//   · `install <파일> --replace` 는 **이 꾸러미의 기록에 `owned` 로 있고 지금 바이트가 기록한 지문과 같은** 파일만 바꾼다.
+//     손으로 고친 파일 · `found` 파일 · 다른 꾸러미의 파일 · 기록이 없는 옛 설치는 여전히 거절한다(아무것도 안 바뀐다).
+//   · 새 판에 없는 옛 파일도 같은 조건일 때만 치운다. 실패하면 바꾼 파일은 옛 바이트로 되돌린다.
+#define INST_REC_MAX 512
+typedef struct { char rel[512]; char hex[65]; bool owned; } inst_rec_t;
+static inst_rec_t g_rec[INST_REC_MAX];
+static int g_nrec;
+static bool g_rec_found;   // 기록 파일이 있었다
+static void inst_rec_path(char *out, size_t cap, const char *droot, const char *mod) {
+    low_bfmt(out, cap, "{}/.lowent-install/{}.list", proven_arg_cstr(droot), proven_arg_cstr(mod));
+}
+static void inst_rec_read(const char *droot, const char *mod) {
+    g_nrec = 0; g_rec_found = false;
+    char rp[1200]; inst_rec_path(rp, sizeof rp, droot, mod);
+    proven_byte_t *b = NULL; proven_size_t n = 0;
+    if (!read_file(rp, &b, &n)) return;
+    g_rec_found = true;
+    proven_size_t i = 0;
+    while (i < n && g_nrec < INST_REC_MAX) {
+        proven_size_t e = i; while (e < n && b[e] != '\n') e++;
+        if (e > i && b[i] != '#') {
+            // <hex>\t<owned|found>\t<rel>
+            char line[700]; size_t ln = (size_t)(e - i) < sizeof line - 1 ? (size_t)(e - i) : sizeof line - 1;
+            memcpy(line, b + i, ln); line[ln] = 0;
+            char *t1 = strchr(line, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+            if (t1 && t2 && t1 - line == 64) {
+                *t1 = 0; *t2 = 0;
+                inst_rec_t *r = &g_rec[g_nrec++];
+                low_bfmt(r->hex, sizeof r->hex, "{}", proven_arg_cstr(line));
+                r->owned = strcmp(t1 + 1, "owned") == 0;
+                low_bfmt(r->rel, sizeof r->rel, "{}", proven_arg_cstr(t2 + 1));
+            }
+        }
+        i = e + 1;
+    }
+    low_free(b);
+}
+static const inst_rec_t *inst_rec_find(const char *rel) {
+    for (int i = 0; i < g_nrec; i++) if (strcmp(g_rec[i].rel, rel) == 0) return &g_rec[i];
+    return NULL;
+}
+static bool inst_in_plan(const char *rel) {
+    for (int i = 0; i < g_ninst; i++) if (strcmp(g_inst[i].rel, rel) == 0) return true;
+    return false;
+}
+// 바꾼 파일을 옛 바이트로 되돌린다(되돌리기의 짝 — 새로 놓은 파일은 inst_rollback 이 치운다)
+static void inst_unreplace(const char *droot) {
+    for (int i = 0; i < g_ninst; i++) {
+        if (!g_inst[i].replace || !g_inst[i].old) continue;
+        char t[1100]; low_bfmt(t, sizeof t, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_inst[i].rel));
+        (void)inst_put(t, g_inst[i].old, g_inst[i].oldlen);
+    }
+}
+// 새 기록을 쓴다 — 실패해도 설치는 이미 끝났다(경고만: 다음 `--replace` 가 그 사실을 다시 말한다)
+static void inst_rec_write(const char *droot, const char *mod) {
+    char dir[1100]; low_bfmt(dir, sizeof dir, "{}/.lowent-install", proven_arg_cstr(droot));
+    mkdir(dir, 0755);
+    static char o[INST_MAX * 720 + 256];
+    size_t on = 0;
+    low_bfmt(o, sizeof o, "# lowentc install record v1 — module {} (RFC-0160 §8-3). Do not edit: `install --replace` trusts it.\n", proven_arg_cstr(mod));
+    on = strlen(o);
+    for (int i = 0; i < g_ninst && on + 720 < sizeof o; i++) {
+        const inst_rec_t *r = inst_rec_find(g_inst[i].rel);
+        bool owned = !g_inst[i].shared || (r && r->owned);
+        low_bfmt(o + on, sizeof o - on, "{}\t{}\t{}\n", proven_arg_cstr(g_inst[i].hex), proven_arg_cstr(owned ? "owned" : "found"), proven_arg_cstr(g_inst[i].rel));
+        on += strlen(o + on);
+    }
+    char rp[1200]; inst_rec_path(rp, sizeof rp, droot, mod);
+    if (!inst_put(rp, (const proven_byte_t *)o, on))
+        low_fpf(low_stderr(), "lowentc install: warning: could not write the install record {} — a later `install --replace` of `{}` will refuse "
+                "until it is there\n", proven_arg_cstr(rp), proven_arg_cstr(mod));
+}
+
 static int cmd_install(int nargs, char **args) {
     const char *src = NULL, *prefix = NULL;
-    bool sys = false;
+    bool sys = false, replace = false;
     for (int i = 0; i < nargs; i++) {
         if (strcmp(args[i], "--user") == 0) { }
+        else if (strcmp(args[i], "--replace") == 0) replace = true;   // ★ RFC-0160 §8-3 ⓐ
         else if (strcmp(args[i], "--system") == 0) sys = true;
         else if (strcmp(args[i], "--prefix") == 0 && i + 1 < nargs) prefix = args[++i];
         else if (!src) src = args[i];
     }
-    if (!src) { low_fpf(low_stderr(), "usage: lowentc install <file.low> [--user | --system | --prefix <dir>]\n"); return 2; }
+    if (!src) { low_fpf(low_stderr(), "usage: lowentc install <file.low> [--user | --system | --prefix <dir>] [--replace]\n"); return 2; }
     proven_byte_t *b = NULL; proven_size_t n = 0;
     if (!read_file(src, &b, &n)) { low_fpf(low_stderr(), "lowentc install: cannot read {}\n", proven_arg_cstr(src)); return 1; }
     char mod[64] = { 0 };
@@ -1413,6 +1495,14 @@ static int cmd_install(int nargs, char **args) {
     }
     int rc = 1;
     g_nmade = 0;
+    inst_rec_read(droot, mod);   // ★ RFC-0160 §8-3 ⓐ — 이 꾸러미가 전에 놓은 것(없으면 기록 없음)
+    if (replace && !g_rec_found) {
+        char rp_[1200]; inst_rec_path(rp_, sizeof rp_, droot, mod);
+        low_fpf(low_stderr(), "lowentc install: E-INSTALL-NO-RECORD: `--replace` needs the record of an earlier install of `{}` at {} — there is "
+                "none ({}). Installs by lowentc 1.48.1 or older, or files put there by hand, have no record; remove the old files on purpose "
+                "once, and installs from then on keep a record. Nothing was changed\n", proven_arg_cstr(mod), proven_arg_cstr(droot), proven_arg_cstr(rp_));
+        goto done;
+    }
     // ── ② 목적지 검사 — 아무것도 쓰기 전에 전부 ──
     std_scan("lowentc");
     for (int i = 0; i < g_ninst; i++) {
@@ -1451,9 +1541,26 @@ static int cmd_install(int nargs, char **args) {
                 goto done;
             }
             if (inst_same(target, it->hex)) { it->shared = true; continue; }
-            low_fpf(low_stderr(), "lowentc install: E-INSTALL-CONFLICT: {} already exists with DIFFERENT content (installing {:.16}…). The "
-                    "installer does not replace another file — it may belong to another package. It was kept; nothing was changed. "
-                    "Remove it on purpose to replace it\n", proven_arg_cstr(target), proven_arg_cstr(it->hex));
+            const inst_rec_t *rc_ = inst_rec_find(it->rel);
+            const bool mine_ = rc_ && rc_->owned && !S_ISLNK(ts.st_mode) && inst_same(target, rc_->hex);   // 이 꾸러미가 놓은 그대로다
+            if (replace && mine_) {
+                if (!read_file(target, &it->old, &it->oldlen)) {
+                    low_fpf(low_stderr(), "lowentc install: E-INSTALL-WRITE: cannot read {} to keep a copy before replacing it — nothing was changed\n", proven_arg_cstr(target));
+                    goto done;
+                }
+                it->replace = true;
+                continue;
+            }
+            low_fpf(low_stderr(), "lowentc install: E-INSTALL-CONFLICT: {} already exists with DIFFERENT content (installing {:.16}…). ", proven_arg_cstr(target), proven_arg_cstr(it->hex));
+            if (mine_)
+                low_fpf(low_stderr(), "An earlier install of `{}` put it there and it is unchanged — pass `--replace` to replace it with this version. "
+                        "Nothing was changed\n", proven_arg_cstr(mod));
+            else if (rc_ && rc_->owned)
+                low_fpf(low_stderr(), "An earlier install of `{}` put it there, but it was CHANGED since (blake3 differs from the record) — the "
+                        "installer does not overwrite an edited file, even with `--replace`. It was kept; nothing was changed\n", proven_arg_cstr(mod));
+            else
+                low_fpf(low_stderr(), "The installer does not replace another file — it may belong to another package (the install record of `{}` "
+                        "does not list it as its own). It was kept; nothing was changed. Remove it on purpose to replace it\n", proven_arg_cstr(mod));
             goto done;
         }
         // 맨 윗자리의 모듈은 이름으로 찾힌다 — 같은 폴더의 다른 파일이 같은 모듈 이름의 다른 내용을 갖고 있거나,
@@ -1474,6 +1581,8 @@ static int cmd_install(int nargs, char **args) {
                     size_t ln = strlen(nm);
                     if (ln < 5 || strcmp(nm + ln - 4, ".low") != 0 || strcmp(nm, it->rel) == 0 || nm[0] == '.') continue;
                     char fp[1400]; low_bfmt(fp, sizeof fp, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(nm));
+                    {   const inst_rec_t *or_ = inst_rec_find(nm);   // ★ §8-3 ⓐ — 이 꾸러미의 옛 파일이고 새 판에 없으면 아래에서 치운다
+                        if (replace && or_ && or_->owned && !inst_in_plan(nm) && inst_same(fp, or_->hex)) continue; }
                     proven_byte_t *ob = NULL; proven_size_t on = 0; char om[64];
                     if (!read_file(fp, &ob, &on)) continue;
                     if (mod_name_of(ob, on, om, sizeof om) && strcmp(om, it->mod) == 0) {
@@ -1504,7 +1613,7 @@ static int cmd_install(int nargs, char **args) {
                 if (!inst_same(dt, g_inst[j].hex)) {
                     low_fpf(low_stderr(), "lowentc install: E-INSTALL-WRITE: {} does not hold the content just written — the main file was not "
                             "published; this call's files were removed\n", proven_arg_cstr(dt));
-                    inst_rollback(); goto done;
+                    inst_unreplace(droot); inst_rollback(); goto done;
                 }
             }
         }
@@ -1527,7 +1636,8 @@ static int cmd_install(int nargs, char **args) {
             seg = next;
         }
         struct stat ts;
-        if (ok && lstat(target, &ts) == 0) ok = inst_same(target, it->hex);   // 잠근 뒤 나타난 파일 — 같은 내용만 받는다
+        if (ok && it->replace) ok = inst_put(target, it->buf, it->len);   // ★ §8-3 ⓐ — 같은 자리에서 이름 바꾸기로 바꾼다(옛 바이트는 it->old)
+        else if (ok && lstat(target, &ts) == 0) ok = inst_same(target, it->hex);   // 잠근 뒤 나타난 파일 — 같은 내용만 받는다
         else if (ok) {
             ok = inst_put(target, it->buf, it->len);
             if (ok && g_nmade < INST_MADE) { low_bfmt(g_made[g_nmade], sizeof g_made[0], "{}", proven_arg_cstr(target)); g_made_dir[g_nmade++] = false; }
@@ -1535,12 +1645,25 @@ static int cmd_install(int nargs, char **args) {
         if (!ok) {
             low_fpf(low_stderr(), "lowentc install: E-INSTALL-WRITE: cannot write {} ({}) — this call's files were removed; files that were "
                     "already there are untouched\n", proven_arg_cstr(target), proven_arg_cstr(errno ? strerror(errno) : "different content appeared"));
-            inst_rollback(); goto done;
+            inst_unreplace(droot); inst_rollback(); goto done;
         }
     }
+    // ★ §8-3 ⓐ — 옛 판에만 있던 이 꾸러미의 파일: 기록한 그대로일 때만 치운다(고친 파일은 두고 말한다)
+    int nstale = 0; (void)nstale;
+    if (replace)
+        for (int r = 0; r < g_nrec; r++) {
+            if (!g_rec[r].owned || inst_in_plan(g_rec[r].rel)) continue;
+            char sp_[1100]; low_bfmt(sp_, sizeof sp_, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_rec[r].rel));
+            struct stat ss_;
+            if (lstat(sp_, &ss_) != 0) continue;
+            if (!S_ISLNK(ss_.st_mode) && inst_same(sp_, g_rec[r].hex) && remove(sp_) == 0) { nstale++; low_pf("removed old {} (not in this version)\n", proven_arg_cstr(sp_)); }
+            else low_fpf(low_stderr(), "lowentc install: warning: {} belonged to the earlier version but was changed since — it was kept\n", proven_arg_cstr(sp_));
+        }
+    inst_rec_write(droot, mod);
     {
-        int nnew = 0, nshare = 0;
-        for (int i = 0; i < g_ninst; i++) { if (g_inst[i].shared) nshare++; else nnew++; }
+        int nnew = 0, nshare = 0, nrep = 0;
+        for (int i = 0; i < g_ninst; i++) { if (g_inst[i].replace) nrep++; else if (g_inst[i].shared) nshare++; else nnew++; }
+        if (nrep) low_pf("replaced {} file(s) an earlier install of {} had put there\n", PROVEN_ARG((int)nrep), proven_arg_cstr(mod));
         for (int i = 1; i < g_ninst; i++)
             low_pf("installed dep {} → {}/{}{}\n", proven_arg_cstr(g_inst[i].mod[0] ? g_inst[i].mod : g_inst[i].rel), proven_arg_cstr(droot),
                    proven_arg_cstr(g_inst[i].rel), proven_arg_cstr(g_inst[i].shared ? " (already there, same content)" : ""));

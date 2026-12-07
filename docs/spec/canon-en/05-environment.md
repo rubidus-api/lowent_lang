@@ -303,6 +303,35 @@ end .
       C `int` is 16 bits, so the processor emits 32-bit words as fixed-width C types. Atomic operations are emitted as read-and-write while interrupts are
       blocked — these chips have one core. The upper bound of a slice length is 2¹⁵.
 
+```lowent 예제: branching at translation time on properties of the target machine · 결과: fpu_path(10) = 11
+module ex_machine .
+
+fn endian_tag output u64 .
+do
+  if machine.big_endian. do
+    return 1 .
+  end
+  else do
+    return 0 .
+  end .
+end .
+
+fn fpu_path input a u64 . output u64 .
+do
+  if machine.has_fpu. do
+    return add a. 1 . .
+  end
+  else do
+    return add a. 2 . .
+  end .
+end .
+
+fn word_size output u64 .
+do
+  return machine.addr_bits. .
+end .
+```
+
 
 ## 5.7 Where a unit states what it is — `package`
 
@@ -387,6 +416,49 @@ end .
 > In other languages' conditional compilation, code for combinations that are not switched on rots unread by anyone.
 > That cannot happen here — what is folded away is **code emission**, not parsing and type checking.
 > So «it does not build in that combination» does not happen.
+
+```lowent 예제: declaring build knobs and branching at translation time · 결과: tick_rate() = 250
+module ex_config .
+
+build option smp bool default true .
+build option hz choice 100 250 1000 default 250 depends smp .
+build option maxcpu int default 64 .
+
+fn tick_rate output u64 .
+do
+  if config smp . do
+    return config hz . .
+  end .
+  return 100 .
+end .
+
+fn sched_mode output u64 .
+do
+  match config hz . do
+    case 100 do return 1 . end .
+    case 250 do return 2 . end .
+    case 1000 do return 3 . end .
+    case _ do return 0 . end .
+  end .
+  return 0 .
+end .
+
+fn cpus output u64 .
+do
+  return config maxcpu . .
+end .
+```
+
+```lowent-거부: a knob that no code reads · E-OPT-UNUSED
+module ex_config_unused .
+
+build option trace bool default false .
+
+fn answer output u64 .
+do
+  return 42 .
+end .
+```
 
 
 ## 5.9 Decided but not built: tools — verified versions · the package file · private sources · splitting a large build

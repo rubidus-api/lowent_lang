@@ -222,6 +222,8 @@ const char LW_PRELUDE[] =
 "                 const lw_sl *rs; int tag; int t2; } lw_r;   /* t2 = 겹 option · result 의 안 태그 (K_OPT2) */\n"/* ★ 2026-10-31 — 돌려주는 레코드의 슬라이스 칸이 잠깐 머무는 자리(스레드마다 하나). 위 «부르는 쪽의 프레임» 은 틀렸다 — 가리키던 `rssl` 은
    **피호출자**의 프레임이었고 돌아오면 죽는다. 부른 쪽 · 경계 복원은 돌아온 바로 다음에 여기서 읽는다. */
 "static _Thread_local lw_sl lw_ret_rsl[LW_RECF];\n"
+/* ★ 2026-12-07 (W-20261207-2128 · 받은편지함 «zero-init» ①) — 레코드를 돌려줄 때 `r` 은 곧 통째로 덮는다: 나머지 칸만 0 으로. */
+"#define LW_R_HEAD0(x) ((x).v = 0, (x).f = 0, (x).s.p = 0, (x).s.n = 0, (x).rs = 0, (x).tag = 0, (x).t2 = 0)\n"
 "_Noreturn static void lw_panic(const char *m) { LW_DIE(m); }\n"
 // ★★★ **restart 슈퍼비전** (RFC-0009 D4) — actor 핸들러의 **fault 경계**. `panic` 키워드(lw_upanic)만
 //   여기로 잡힌다(계약 위반·트랩은 lw_panic 그대로 — restart 대상이 아니다, RFC-0019 §6.5).

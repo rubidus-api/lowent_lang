@@ -1,0 +1,27 @@
+module vm_rec_shape .
+
+rem ★ 2026-12-07 (W-20261207-1056 · 받은편지함 `20261202-215342-articles-zero-init-codegen` 의 시사점 7) — **모양 회귀 시험**.
+rem   24 바이트 레코드(정수 칸 하나 + `array 4 u32` 칸)를 짓고 돌려주는 op 과 그것을 부르는 op. 뜻은 늘 같았고(VM = 네이티브),
+rem   재는 것은 빠른 C 의 **스택 틀**이다: 배열 칸이 슬라이스 평행 칸으로 셈해져 `mksm` 의 틀이 4,192 B 였다(고친 뒤 96 B).
+rem   `check-frames` 가 이 파일의 가장 큰 빠른 틀을 기준선으로 지킨다.
+
+export struct sm do
+  id u64 .
+  body array 4 u32 .
+end .
+
+export fn mksm input k u64 . output sm .
+do
+  return lit sm do id k. . body lit array 4 u32 1 2 3 4 . . end . .
+end .
+
+export fn usesm input k u64 . output u64 .
+do
+  let s sm mksm k. . .
+  return wrap_add field s. id . widen u64 idx field s. body . 3 . . . .
+end .
+
+export fn run output u64 .
+do
+  return usesm 38 . .
+end .

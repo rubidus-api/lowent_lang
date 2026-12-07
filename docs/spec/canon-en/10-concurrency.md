@@ -531,8 +531,8 @@ end .
 ## 10.9 Where running side by side goes wrong
 
 (1) Making a flow (`spawn`) can be done **only inside a binding place** (`E-SPAWN-SCOPE`,
-      ⟦§10.4⟧). A flow nobody waits for is not made. A `parallel` call (⟦§6.5.10⟧) and `parallel do` (⟦§6.5.10.1⟧)
-      return only when every piece (branch) has ended, so the place itself is the binding place for those flows.
+      ⟦§10.4⟧). A flow nobody waits for is not made. A `parallel` call (⟦§6.5.10⟧), `parallel bulk` (⟦§6.13⟧)
+      and `parallel do` (⟦§6.5.10.1⟧) return only when every piece (branch) has ended, so the place itself is the binding place for those flows.
 
 (2) If a binding place makes **only one** flow and that flow waits for a partner, it is refused
       (`E-CONC-ALONE`) — waiting without a partner never ends.

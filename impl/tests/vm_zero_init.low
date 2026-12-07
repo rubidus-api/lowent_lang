@@ -1,0 +1,71 @@
+module vm_zero_init .
+
+rem ★ 2026-12-07 (W-20261207-2128 · 받은편지함 `20261202-215342-articles-zero-init-codegen` 시사점 7) — **같은 뜻, 쓰는 모양 여럿.**
+rem   글(«Zero-initialisation shenanigans», CC0)의 a–h 는 «0 으로 찬 구조체를 지어 돌려준다» 를 C 로 여러 모양으로 쓴다.
+rem   여기는 그것을 Lowent 로 옮겼다: 칸마다 0 을 적은 리터럴 · 배열 칸의 `_` 채우기 · 묶은 뒤 돌려주기 · 고쳐 쓰기 ·
+rem   부른 것을 그대로 돌려주기 · 중첩. 답은 모두 같아야 하고(VM = 네이티브), `check-copyshape` 가 빠른 C 의
+rem   채우기(memset · rep stos)와 베끼기(memcpy · rep movs) 수를 기준선으로 지킨다.
+
+export struct pt do
+  x u64 .
+  y u64 .
+  z u32 .
+end .
+
+export struct buf do
+  n u32 .
+  body array 8 u32 .
+end .
+
+export struct pair do
+  a pt .
+  b pt .
+end .
+
+rem a — 칸마다 0 을 적은 리터럴을 곧장 돌려준다
+export fn za output pt .
+do
+  return lit pt do x 0 . y 0 . z 0 . end . .
+end .
+
+rem b — 묶은 뒤 돌려준다
+export fn zb output pt .
+do
+  let p pt lit pt do x 0 . y 0 . z 0 . end . .
+  return p. .
+end .
+
+rem c — 지은 뒤 한 칸을 고쳐 쓰고 돌려준다
+export fn zc input k u64 . output pt .
+do
+  var p pt lit pt do x 0 . y 0 . z 0 . end . .
+  set field p. y . k. .
+  return p. .
+end .
+
+rem d — 배열 칸은 `_` 로 나머지를 0 으로 채운다
+export fn zd output buf .
+do
+  return lit buf do n 0 . body lit array 8 u32 0 _ . . end . .
+end .
+
+rem e — 부른 것을 그대로 돌려준다(돌려주기의 사슬)
+export fn ze output pt .
+do
+  return za. .
+end .
+
+rem f — 중첩: 칸이 구조체다
+export fn zf output pair .
+do
+  return lit pair do a za. . b zb. . end . .
+end .
+
+export fn run output u64 .
+do
+  let p pt zc 40 . .
+  let q pair zf. .
+  let r buf zd. .
+  let s pt ze. .
+  return wrap_add wrap_add field p. y . field field q. b . x . . wrap_add widen u64 field r. n . . wrap_add widen u64 field s. z . . 2 . . . .
+end .

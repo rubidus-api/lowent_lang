@@ -654,6 +654,34 @@ static void cbe_mark_vbytes(const low_ir_t *ir) {
     int p = 8; while (p < mx) p <<= 1;
     g_vbytes = p > 64 ? 64 : p;
 }
+// ★★ 2026-12-07 (W-20261207-2128 · 받은편지함 «zero-init» ②) — **아무것도 부르지 않는 op 은 스택 예산을 쓰지 않고 읽기만 한다.**
+//   예산(lw_sbytes)은 «이 부름 사슬에 살아 있는 나열 · 구조체 바이트» 다. 더한 값은 이 op 이 부르는 쪽만 읽는다 — 부르는 것이
+//   없으면 더하고 · 견주고 · 되돌리는 세 걸음은 «lw_sbytes + N > 한도» 를 보는 것과 **같은 판정**이다(멈추는 자리가 같다 · VM 그대로).
+//   차이는 TLS **쓰기**가 없어지는 것: 쓰기는 C 컴파일러에게 전역 부작용이라, 답을 안 쓰는 순수 op 의 부름을 지우지 못하게 했다.
+//   «부른다» 는 넓게 본다 — Lowent 코드가 이 흐름에서 돌 수 있는 낱말 모두(부름 · C 부름 · 함수 값 · 액터 · 과업 · 채널 · 양보 · asm).
+static bool cbe_sb_leaf(const low_ir_def_t *d) {
+    for (proven_size_t k = 0; k < d->ncode; k++)
+        switch (d->code[k].w) {
+        case IRW_CALL: case IRW_EXTERN: case IRW_FNREF: case IRW_ASEND: case IRW_TASEND: case IRW_NSEND:
+        case IRW_DRAIN: case IRW_SCHED: case IRW_TSPAWN: case IRW_YIELD: case IRW_AWAIT: case IRW_CHSEND:
+        case IRW_CHRECV: case IRW_CANCELSCOPE: case IRW_ASM: case IRW_MANY: case IRW_MALL: case IRW_PSPAWN:
+            return false;
+        default: break;
+        }
+    return true;
+}
+static void cbe_sb_enter(low_out_t *out, const low_ir_def_t *d, const char *ind) {
+    const size_t nb = (size_t)d->lbuf_size + (size_t)d->wbytes;
+    if (cbe_sb_leaf(d))
+        low_fpf(out, "{}if (LW_UNLIKELY(lw_sbytes + {}L > LW_SBUDGET)) lw_panic(\"the list literals and struct values living on this call chain need more than the stack budget "
+                     "(RFC-0135 · RFC-0132 P4e) — keep a recursion with local lists or structs shallow, or take them from an allocator\");\n",
+                proven_arg_cstr(ind), PROVEN_ARG(nb));
+    else
+        low_fpf(out, "{}long lw_sbg_ __attribute__((cleanup(lw_sb_restore))) = lw_sbytes;\n"
+                     "    if (LW_UNLIKELY((lw_sbytes += {}L) > LW_SBUDGET)) lw_panic(\"the list literals and struct values living on this call chain need more than the stack budget "
+                     "(RFC-0135 · RFC-0132 P4e) — keep a recursion with local lists or structs shallow, or take them from an allocator\");\n",
+                proven_arg_cstr(ind), PROVEN_ARG(nb));
+}
 static void cbe_mark_depth(const low_ir_t *ir) {
     static bool adj[512][512];
     proven_size_t n = ir->ndefs < 512 ? ir->ndefs : 512;
@@ -934,7 +962,11 @@ static bool cbe_struct_same(const low_ir_t *ir, int a, int b) {
 }
 // 이 칸이 평행 칸에 사는가 — 슬라이스 칸이거나 액터를 가리키는 칸.
 static bool cbe_f_slot(const low_ir_t *ir, const low_ir_sfield_t *f) {
-    return (f->boxed && f->elem) || cbe_aref_sidx(ir, f) >= 0 || cbe_obox_sidx(ir, f) >= 0;
+    // ★ 2026-12-07 (W-20261207-1056 · 받은편지함 zero-init 의 C 몫) — **배열 칸은 평행 칸이 아니다**: 그 바이트는 레코드 안에 있고
+    //   (`arrn`), 빠른 경로의 읽기 · 쓰기 · 경계 되짓기가 모두 바이트를 본다(`cbe_emit_rec_box` 의 `arrn` 갈래가 `boxed && elem` 보다 앞).
+    //   그런데 이 판정에 들어가 있어서, 배열 칸 하나 든 레코드를 짓는 op 이 평행 칸 `rssl[16][LW_RECF]`(4 KiB)를 잡고
+    //   돌려줄 때마다 스레드 칸 `lw_ret_rsl` 256 B 를 썼다(24 바이트 레코드 `sm` 의 틀 4,192 B · 부름을 지우지 못하는 TLS 쓰기).
+    return (f->boxed && f->elem && !f->arrn) || cbe_aref_sidx(ir, f) >= 0 || cbe_obox_sidx(ir, f) >= 0;
 }
 // 평행 칸에 **태그 쪽 레코드의 자리**를 두는 칸인가(액터 칸 · 소유한 값 구조체 칸) — 경계에서 그 자리를 옮긴다.
 static bool cbe_f_place(const low_ir_t *ir, const low_ir_sfield_t *f) {
@@ -4089,6 +4121,31 @@ static bool cbe_uses(const char *body, const char *name) {
     }
     return false;
 }
+// ★★ 2026-12-07 (W-20261207-1056 · RFC-0169 §8-5) — **지역 배열은 그 종류가 쓰는 가장 높은 번호 + 1 칸만 잡는다.**
+//   지역 번호는 종류를 가리지 않고 하나로 매겨진다(0 … n−1). 그런데 배열은 종류마다 n 칸씩 잡았다 — 그래서 정수 임시 하나가
+//   늘면 레코드 칸(`rbuf` 64 B) · 결과 칸(`wloc`) · 슬라이스 칸(`sloc`)도 한 칸씩 늘었다. RVSDG 가 끌어올리고 합친 값을 새 정수
+//   지역에 두자 `prog/grep.low` 의 가장 큰 빠른 틀이 2,816 → 3,408 B 로 컸던 까닭이다. 벡터 지역(`vloc_`)이 이미 쓰는 규칙을
+//   다른 배열에도 쓴다: 번호가 전부 리터럴이면 본문에서 정확히 읽힌다. **리터럴이 아닌 색인이나 맨 이름**(`loc + k` · `sizeof loc`)이
+//   하나라도 있으면 옛 크기 n 으로 물러난다(안전한 쪽).
+static size_t cbe_span(const char *body, const char *name, size_t n) {
+    size_t ln = strlen(name), hi = 0;
+    bool any = false;
+    for (const char *p = body; (p = strstr(p, name)); p += ln) {
+        if (p != body) { char c = p[-1]; if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') continue; }
+        char e = p[ln];
+        if ((e >= 'a' && e <= 'z') || (e >= 'A' && e <= 'Z') || (e >= '0' && e <= '9') || e == '_') continue;   // 더 긴 이름의 머리
+        if (e != '[') return n;                                    // 맨 이름 — 주소로 쓰일 수 있다
+        const char *q = p + ln + 1;
+        if (*q < '0' || *q > '9') return n;                        // 리터럴이 아닌 색인
+        size_t v = 0;
+        while (*q >= '0' && *q <= '9') { v = v * 10 + (size_t)(*q - '0'); q++; if (v > n) return n; }
+        if (*q != ']') return n;                                   // `loc[3 + k]` 같은 식
+        if (v + 1 > hi) hi = v + 1;
+        any = true;
+    }
+    if (!any) return n;
+    return hi < n ? hi : n;
+}
 // 본문이 만지는 인자 배열을 읽는다. 못 읽으면 **전부 넘긴다**(안전한 쪽).
 static unsigned cbe_argmask_of(const char *body) {
     unsigned m = 0;
@@ -4231,35 +4288,31 @@ static void cbe_scalar_body(const low_ir_t *ir, const low_ir_def_t *d, low_out_t
     low_puts(out, "    ");
     for (size_t k = 0; k < 64; k++) if (narrowed[k])
         low_fpf(out, "{}int{}_t nloc{}_ = 0; ", proven_arg_cstr((narrowed[k] & IR_TY_SIGNED) ? "" : "u"), PROVEN_ARG((unsigned)(narrowed[k] & 0xffu)), PROVEN_ARG((size_t)(k)));
-    if (cbe_uses(body, "loc["))  low_fpf(out, "long long loc[{}] = {{0}}; ", PROVEN_ARG((size_t)(n)));
-    if (cbe_uses(body, "sloc[")) low_fpf(out, "lw_sl sloc[{}] = {{{{0,0}}}}; ", PROVEN_ARG((size_t)(n)));
+    if (cbe_uses(body, "loc["))  low_fpf(out, "long long loc[{}] = {{0}}; ", PROVEN_ARG((size_t)(cbe_span(body, "loc", n))));
+    if (cbe_uses(body, "sloc[")) low_fpf(out, "lw_sl sloc[{}] = {{{{0,0}}}}; ", PROVEN_ARG((size_t)(cbe_span(body, "sloc", n))));
     // ★ 2026-10-31 — 틀 안 나열의 바이트 줄과 스택 예산(태그 경로 · VM 과 같은 수 — 부를 때마다 새것, 재귀도 안전)
     // ★★ 2026-10-31 (W-20261031-2053) — 예산은 **틀 안 나열 + 값 구조체 틀 창**(lbuf_size + wbytes)이다. VM(low_vm.c)과 태그 경로가 그렇게 센다.
     //   빠른 경로는 틀 창을 짓지 않지만(레코드는 C 틀의 rbuf 에 산다) 같은 수를 센다 — 그래야 깊은 되부름이 같은 자리에서 멈춘다.
     //   전에는 나열 몫만 셌고(값 구조체만 짓는 op 은 아무것도 안 셌다), 그래서 둘을 다 가진 op 을 태그 경로로 보냈다.
     if (d->lbuf_size && cbe_uses(body, "lw_lb"))
         low_fpf(out, "unsigned char lw_lb[{}] __attribute__((aligned(16))); ", PROVEN_ARG((size_t)((size_t)d->lbuf_size)));
-    if (d->lbuf_size || d->wbytes)
-        low_fpf(out, "long lw_sbg_ __attribute__((cleanup(lw_sb_restore))) = lw_sbytes;\n"
-                     "    if (LW_UNLIKELY((lw_sbytes += {}L) > LW_SBUDGET)) lw_panic(\"the list literals and struct values living on this call chain need more than the stack budget "
-                     "(RFC-0135 · RFC-0132 P4e) — keep a recursion with local lists or structs shallow, or take them from an allocator\");\n    ",
-                PROVEN_ARG((size_t)((size_t)d->lbuf_size + (size_t)d->wbytes)));
+    if (d->lbuf_size || d->wbytes) { cbe_sb_enter(out, d, ""); low_puts(out, "    "); }
     // ★★★★ **레코드 지역은 이제 "어디를 가리키나" 다** (RFC-0039 §9-4 단계 2, 2026-08-03).
     //   구조체 파라미터는 **호출자의 바이트를 그대로 가리킨다** — 복사가 없고, 피호출자가
     //   쓰면 호출자에게 **즉시** 보이므로 되쓰기도 없다. 스스로 만든 레코드만 `rbuf` 에 산다.
     //   ☞ `rloc[q]` 라는 **글자는 그대로**다(포인터 + 오프셋도 `rloc[q] + off`) — 그래서
     //     이 큰 전환이 사용처를 거의 안 건드린다. 바이트로 합쳐 둔 값이 여기서 나온다.
-    if (cbe_uses(body, "rloc[")) low_fpf(out, "unsigned char *rloc[{}] = {{0}}; _Alignas(8) unsigned char rbuf[{}][LW_RECB] = {{{{0}}}}; ", PROVEN_ARG((size_t)(n)), PROVEN_ARG((size_t)(n)));
+    if (cbe_uses(body, "rloc[")) low_fpf(out, "unsigned char *rloc[{}] = {{0}}; _Alignas(8) unsigned char rbuf[{}][LW_RECB] = {{{{0}}}}; ", PROVEN_ARG((size_t)(cbe_span(body, "rloc", n))), PROVEN_ARG((size_t)(cbe_uses(body, "rbuf[") ? cbe_span(body, "rbuf", n) : 1)));
     // ★ 2a — 빠른 경로가 띄워 메시지를 받는 액터의 번호. op 을 떠날 때(어느 return 이든) «죽었다» 고 적는다 — 남은 메시지가 끝나면 자리가 돌아간다.
     { const proven_size_t di_ = (proven_size_t)(d - ir->defs);
       if (di_ < 512) for (int k = 0; k < 64; k++) if ((g_faloc[di_] >> k) & 1u)
           low_fpf(out, "int fa{}_ __attribute__((cleanup(lw_fa_cleanup))) = -1; ", PROVEN_ARG((int)(k))); }
-    if (cbe_uses(body, "rlocsl[")) low_fpf(out, "lw_sl rlocsl[{}][LW_RECF]; (void)rlocsl; ", PROVEN_ARG((size_t)(n)));
-    if (cbe_uses(body, "floc[")) low_fpf(out, "double floc[{}] = {{0}}; ", PROVEN_ARG((size_t)(n)));
-    if (cbe_uses(body, "lw_hloc[")) low_fpf(out, "lw_u128 lw_hloc[{}] = {{0}}; ", PROVEN_ARG((size_t)(n)));   // ★ W-20261105-2304 — 128 비트 지역
+    if (cbe_uses(body, "rlocsl[")) low_fpf(out, "lw_sl rlocsl[{}][LW_RECF]; (void)rlocsl; ", PROVEN_ARG((size_t)(cbe_span(body, "rlocsl", n))));
+    if (cbe_uses(body, "floc[")) low_fpf(out, "double floc[{}] = {{0}}; ", PROVEN_ARG((size_t)(cbe_span(body, "floc", n))));
+    if (cbe_uses(body, "lw_hloc[")) low_fpf(out, "lw_u128 lw_hloc[{}] = {{0}}; ", PROVEN_ARG((size_t)(cbe_span(body, "lw_hloc", n))));   // ★ W-20261105-2304 — 128 비트 지역
     if (cbe_uses(body, "lw_hs[")) low_puts(out, "lw_u128 lw_hs[16]; int lw_hsp = 0; (void)lw_hsp; ");
-    if (cbe_uses(body, "wloc[")) low_fpf(out, "lw_r wloc[{}] = {{{{0,0,{{0,0}},{{0}},0}}}}; ", PROVEN_ARG((size_t)(n)));
-    if (cbe_uses(body, "wlocsl[")) low_fpf(out, "lw_sl wlocsl[{}][LW_RECF]; (void)wlocsl; ", PROVEN_ARG((size_t)(n)));
+    if (cbe_uses(body, "wloc[")) low_fpf(out, "lw_r wloc[{}] = {{{{0,0,{{0,0}},{{0}},0}}}}; ", PROVEN_ARG((size_t)(cbe_span(body, "wloc", n))));
+    if (cbe_uses(body, "wlocsl[")) low_fpf(out, "lw_sl wlocsl[{}][LW_RECF]; (void)wlocsl; ", PROVEN_ARG((size_t)(cbe_span(body, "wlocsl", n))));
     if (cbe_uses(body, "wssl[")) low_puts(out, "lw_sl wssl[16][LW_RECF]; (void)wssl; ");
     // ★ 벡터 지역도 **본문이 실제로 쓰는 자리까지만**. 다른 지역 배열과 달리 여기는 칸 하나가
     //   **64 바이트**(`lw_v` = 최대 폭 u32×16 공용체)라, 안 쓰는 슬롯 하나가 곧 64 B 다.
@@ -5862,7 +5915,17 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 //   잎들을 **연속 슬롯**에 복사한다(rs[] 스택에서 pop). 부동은 fs[], 정수는 st[].
                 //   역순 pop — 두 스택의 내부 순서가 유지되므로.
                 // ★ `LW_RECB` 다 — 아래가 `sizeof tmp_` 만큼 `rsb`(역시 LW_RECB) 로 복사한다. 64 로 두면 넘친다(WO-0177).
-                low_puts(out, "    { _Alignas(8) unsigned char tmp_[LW_RECB] = {0};\n");
+                // ★★ 2026-12-07 (W-20261207-2128 · 받은편지함 «zero-init» ①) — **레코드 스택 칸에 곧장 짓는다** — 채우는 동안 레코드 스택을
+                //   꺼내지 않고(중첩 · 소유 · 액터 칸이 없다) 다른 바이트를 베껴 오지 않으면(배열 칸이 없다 — 그 원천이 바로 이 칸을 가리킬 수
+                //   있다). 그러면 임시 칸을 0 으로 채우고 · 짓고 · 64 B 를 다시 베끼는 세 걸음이 «칸을 0 으로 · 짓기» 둘이 된다.
+                bool direct_ = !cbe_make_zero(ir, d, j, sx, nf);
+                for (proven_size_t q = 0; direct_ && q < nf; q++) {
+                    int sl = cbe_slot_by_name(ir, sx, ir->makes[in->a].fields[q]);
+                    const low_ir_sfield_t *F = &ir->structs[sx].f[sl];
+                    if (F->arrn || F->sidx >= 0 || cbe_obox_sidx(ir, F) >= 0 || cbe_aref_sidx(ir, F) >= 0) direct_ = false;
+                }
+                if (direct_) low_puts(out, "    { unsigned char *tmp_ = rsb[rsp]; memset(tmp_, 0, LW_RECB);\n");
+                else low_puts(out, "    { _Alignas(8) unsigned char tmp_[LW_RECB] = {0};\n");
                 // ★ 2026-11-01 — 평행 칸도 임시 칸에 모았다가 마지막에 민다: 액터 레코드를 꺼내면(`rsp--`) 스택 자리가 옮겨 가므로
                 //   그 사이에 `rssl[rsp]` 에 바로 쓰면 다른 자리에 쓴다.
                 const bool msl_ = cbe_struct_has_sl(ir, sx) && !cbe_make_zero(ir, d, j, sx, nf);
@@ -5933,7 +5996,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                                 PROVEN_ARG((unsigned)((unsigned)F->off)), PROVEN_ARG((int)((int)F->size)), PROVEN_ARG((int)(F->be ? 1 : 0)));
                 }
                 if (msl_) low_puts(out, "      memcpy(rssl[rsp], tsl_, sizeof tsl_);\n");
-                low_puts(out, "      rs[rsp] = rsb[rsp]; memcpy(rs[rsp], tmp_, sizeof tmp_); rsp++; }\n");
+                low_puts(out, direct_ ? "      rs[rsp] = tmp_; rsp++; }\n" : "      rs[rsp] = rsb[rsp]; memcpy(rs[rsp], tmp_, sizeof tmp_); rsp++; }\n");
                 ks.n -= (int)nf; ks.o[ks.n] = -1; ks.k[ks.n++] = (unsigned char)(K_REC + sx);
                 break;
             }
@@ -6754,11 +6817,13 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     //   전에는 이 함수의 `rssl` 을 가리켰다 — 돌아오면 사라지는 자리다. 빠른 경로의 부른 쪽은 그 칸을 아예 안 읽어
                     //   레코드의 슬라이스 칸이 빈 채로 이어졌다(VM 8 · 네이티브 5 — 빠른 함수끼리 이런 레코드를 돌려줄 때, v1.24.0 에도 있었다).
                     //   부른 쪽은 돌아온 **바로 다음에** 제 칸으로 옮기므로(다른 부름보다 먼저) 하나로 넉넉하다.
+                    // ★★ 2026-12-07 (W-20261207-2128 · 받은편지함 «zero-init» ①) — 레코드 칸(r)은 곧바로 통째로 덮으므로 `lw_r r_ = {0}` 로
+                    //   전체(약 120 B)를 먼저 0 으로 채우지 않는다 — 글의 «memset 뒤 곧 덮어쓰기» 모양이다. 나머지 칸만 0(LW_R_HEAD0).
                     if (has_sl)
-                        low_puts(out, "    { lw_r r_ = {0}; memcpy(r_.r, rs[rsp-1], sizeof r_.r); memcpy(lw_ret_rsl, rssl[rsp-1], sizeof lw_ret_rsl);"
+                        low_puts(out, "    { lw_r r_; LW_R_HEAD0(r_); memcpy(r_.r, rs[rsp-1], sizeof r_.r); memcpy(lw_ret_rsl, rssl[rsp-1], sizeof lw_ret_rsl);"
                               " r_.rs = lw_ret_rsl; r_.tag = 7; lw_depth--; return r_; }\n");
                     else
-                        low_puts(out, "    { lw_r r_ = {0}; memcpy(r_.r, rs[rsp-1], sizeof r_.r); r_.tag = 7;"
+                        low_puts(out, "    { lw_r r_; LW_R_HEAD0(r_); memcpy(r_.r, rs[rsp-1], sizeof r_.r); r_.tag = 7;"
                               " lw_depth--; return r_; }\n");
                 }
                 else
@@ -7331,27 +7396,47 @@ static bool cbe_hdr_struct_used(const low_ir_t *ir, proven_size_t s, bool export
     }
     return false;
 }
+// ★★ 2026-12-07 (W-20261207-2128) — **C 구조체 하나를 낸다 — 중첩 칸은 그 구조체 타입으로, 그 타입을 먼저.**
+//   전에는 칸마다 폭으로 정수 타입을 골랐다: 구조체 칸(`a pt .`, 24 B)이 `int64_t` 한 칸(8 B)이 되어 `pair` 가 16 B 로 나갔고,
+//   그런 구조체를 돌려주는 내보낸 op 은 방출한 C 가 번역되지 않았다(`_Static_assert … "lw_sty layout"`). `vm_zero_init.low` 의
+//   `zf` 가 찾았다. 한 번 낸 타입은 다시 내지 않는다(헤더의 두 단계 · 본문이 같은 표를 쓴다 — cbe_sty_reset).
+static bool g_sty_done[1024];
+static void cbe_sty_reset(void) { memset(g_sty_done, 0, sizeof g_sty_done); }
+static void cbe_put_sty(low_out_t *out, const low_ir_t *ir, proven_size_t s) {
+    if (s >= ir->nstructs || s >= 1024 || g_sty_done[s]) return;
+    g_sty_done[s] = true;
+    for (proven_size_t i = 0; i < ir->structs[s].nf; i++) {
+        const low_ir_sfield_t *fi_ = &ir->structs[s].f[i];
+        if (!fi_->arrn && fi_->sidx >= 0) cbe_put_sty(out, ir, (proven_size_t)fi_->sidx);
+    }
+    low_fpf(out, "struct lw_sty_{} {{ ", PROVEN_ARG((size_t)(s)));
+    for (proven_size_t i = 0; i < ir->structs[s].nf; i++) {
+        const low_ir_sfield_t *fi_ = &ir->structs[s].f[i];
+        if (!fi_->arrn && fi_->sidx >= 0) {
+            low_fpf(out, "struct lw_sty_{} f{}; ", PROVEN_ARG((int)(fi_->sidx)), PROVEN_ARG((size_t)(i)));
+            continue;
+        }
+        proven_u8 sz = fi_->arrn ? fi_->arresz : fi_->size;   // ★ T2b-3d ⓓ — 배열 칸은 C 배열(`int8_t f1[4];`)
+        bool fl_ = fi_->arrn ? (fi_->arrmeta & IR_FLT_BIT) != 0 : fi_->flt;
+        const char *ct = fl_ ? (sz == 4 ? "float" : "double")
+                       : sz == 1 ? "int8_t" : sz == 2 ? "int16_t" : sz == 4 ? "int32_t" : "int64_t";
+        if (fi_->arrn) low_fpf(out, "{} f{}[{}]; ", proven_arg_cstr(ct), PROVEN_ARG((size_t)(i)), PROVEN_ARG((unsigned)((unsigned)fi_->arrn)));
+        else low_fpf(out, "{} f{}; ", proven_arg_cstr(ct), PROVEN_ARG((size_t)(i)));
+    }
+    low_puts(out, "};\n");
+}
 static void cbe_hdr_structs(low_out_t *out, const low_ir_t *ir, int phase) {
     for (proven_size_t s = 0; s < ir->nstructs; s++) {
         bool ex = cbe_hdr_struct_used(ir, s, true);
         bool used = phase == 0 ? ex : (!ex && cbe_hdr_struct_used(ir, s, false));
         if (!used) continue;
-        low_fpf(out, "struct lw_sty_{} {{ ", PROVEN_ARG((size_t)(s)));
-        for (proven_size_t i = 0; i < ir->structs[s].nf; i++) {
-            const low_ir_sfield_t *fi_ = &ir->structs[s].f[i];
-            proven_u8 sz = fi_->arrn ? fi_->arresz : fi_->size;   // ★ T2b-3d ⓓ — 배열 칸은 C 배열(`int8_t f1[4];`)
-            bool fl_ = fi_->arrn ? (fi_->arrmeta & IR_FLT_BIT) != 0 : fi_->flt;
-            const char *ct = fl_ ? (sz == 4 ? "float" : "double")
-                           : sz == 1 ? "int8_t" : sz == 2 ? "int16_t" : sz == 4 ? "int32_t" : "int64_t";
-            if (fi_->arrn) low_fpf(out, "{} f{}[{}]; ", proven_arg_cstr(ct), PROVEN_ARG((size_t)(i)), PROVEN_ARG((unsigned)((unsigned)fi_->arrn)));
-            else low_fpf(out, "{} f{}; ", proven_arg_cstr(ct), PROVEN_ARG((size_t)(i)));
-        }
-        low_puts(out, "};\n");
+        cbe_put_sty(out, ir, s);
     }
 }
 
 int low_cbe_emit_header(const low_ir_t *ir, low_out_t *out) {
     int n = 0, nx = 0, skipped = 0;
+    cbe_sty_reset();   // ★ 2026-12-07 — 구조체 타입은 헤더 한 장에 한 번(두 단계가 같은 표)
     // ★★★ **헤더도 같은 판정을 쓴다** (RFC-0089 R1) — 그러려면 그 판정이 여기서도 **계산돼 있어야**
     //   한다. 전에는 헤더 경로가 하강 분석을 아예 안 돌려서 `sc_tab`·`g_retk` 를 **볼 수가 없었고**,
     //   그래서 조건을 두 벌로 적게 됐다. 계산은 한 번이고(같은 IR 이면 재사용), 독자는 셋이다.
@@ -8275,31 +8360,35 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     low_fpf(out, "static const int lw_st_viewable[] = {{");
     for (proven_size_t s = 0; s < ir->nstructs; s++) low_fpf(out, "{}{}", proven_arg_cstr(s ? ", " : " "), PROVEN_ARG((int)(ir->structs[s].viewable ? 1 : 0)));
     low_puts(out, ir->nstructs ? " };\n" : " 0 };\n");
+    cbe_sty_reset();
     // ★★★ **구조체 by-value FFI** (RFC-0063 §5) — viewable 구조체마다 **진짜 C struct** 를 낸다.
     //   그러면 씨의 함수에 **값으로** 넘길 때 **C 컴파일러가 SysV AMD64 분류**를 한다(작은 건
     //   레지스터로, 큰 건 숨은 포인터로) — 우리가 분류기를 쓸 필요가 없다. Lowent 의 비-packed
     //   레이아웃은 C-natural(필드를 폭으로 정렬)이라 **바이트 레이아웃이 C 와 맞는다**.
     for (proven_size_t s = 0; s < ir->nstructs; s++) {
         if (!ir->structs[s].viewable || ir->structs[s].is_shadow) continue;   // ★ RFC-0135 D13 — 그림자는 C 타입으로 안 나간다
-        low_fpf(out, "struct lw_sty_{} {{ ", PROVEN_ARG((size_t)(s)));
-        for (proven_size_t i = 0; i < ir->structs[s].nf; i++) {
-            const low_ir_sfield_t *fi_ = &ir->structs[s].f[i];
-            proven_u8 sz = fi_->arrn ? fi_->arresz : fi_->size;   // ★ T2b-3d ⓓ — 배열 칸은 C 배열(`int8_t f1[4];`)
-            bool fl_ = fi_->arrn ? (fi_->arrmeta & IR_FLT_BIT) != 0 : fi_->flt;
-            const char *ct = fl_ ? (sz == 4 ? "float" : "double")
-                           : sz == 1 ? "int8_t" : sz == 2 ? "int16_t" : sz == 4 ? "int32_t" : "int64_t";
-            if (fi_->arrn) low_fpf(out, "{} f{}[{}]; ", proven_arg_cstr(ct), PROVEN_ARG((size_t)(i)), PROVEN_ARG((unsigned)((unsigned)fi_->arrn)));
-            else low_fpf(out, "{} f{}; ", proven_arg_cstr(ct), PROVEN_ARG((size_t)(i)));
-        }
-        low_puts(out, "};\n");
+        cbe_put_sty(out, ir, s);
         // ★★★ **레코드 → struct 값 실체화.** Lowent 에서 `make` 로 지은 구조체는 **레코드**다(풀에
         //   저장, .p 는 없다). 씨에 값으로 넘기려면 필드를 모아 진짜 struct 를 만들어야 한다 —
         //   안 그러면 `*(struct*).p` 가 **널을 역참조**한다(조합 테스트가 그 segfault 를 잡았다).
         //   바이트 뷰(CLI·view)면 .p 가 이미 연속이라 그대로 읽는다.
+        for (proven_size_t i = 0; i < ir->structs[s].nf; i++) {   // ★ 2026-12-07 — 중첩 칸의 `_of` 를 앞서 알린다(차례가 뒤일 수 있다)
+            const int nsx_ = ir->structs[s].f[i].arrn ? -1 : ir->structs[s].f[i].sidx;
+            if (nsx_ >= 0 && ir->structs[nsx_].viewable && !ir->structs[nsx_].is_shadow)
+                low_fpf(out, "static struct lw_sty_{} lw_sty_{}_of(lowv v);\n", PROVEN_ARG((int)(nsx_)), PROVEN_ARG((int)(nsx_)));
+        }
         low_fpf(out, "static struct lw_sty_{} lw_sty_{}_of(lowv v) {{\n", PROVEN_ARG((size_t)(s)), PROVEN_ARG((size_t)(s)));
         low_fpf(out, "    if (v.tag == LWV_REC) {{ lowrec *r_ = LW_RECV(v); struct lw_sty_{} s_ = {{0}};\n", PROVEN_ARG((size_t)(s)));
         for (proven_size_t i = 0; i < ir->structs[s].nf; i++) {
-            if (ir->structs[s].f[i].arrn)                    // ★ T2b-3d ⓓ — 레코드의 배열 칸 바이트를 그대로
+            const int nsx_ = ir->structs[s].f[i].arrn ? -1 : ir->structs[s].f[i].sidx;
+            if (nsx_ >= 0) {   // ★ 2026-12-07 (W-20261207-2128) — 중첩 칸: 그 레코드를 그 C 구조체로(앞 선언 — 차례가 뒤일 수 있다)
+                if (ir->structs[nsx_].viewable && !ir->structs[nsx_].is_shadow)
+                    low_fpf(out, "        s_.f{} = lw_sty_{}_of(r_->f[{}]);\n",
+                            PROVEN_ARG((size_t)(i)), PROVEN_ARG((int)(nsx_)), PROVEN_ARG((size_t)(i)));
+                else
+                    low_fpf(out, "#error \"lowentc: nested field {} of a C struct has no C layout\"\n", PROVEN_ARG((size_t)(i)));
+            }
+            else if (ir->structs[s].f[i].arrn)                    // ★ T2b-3d ⓓ — 레코드의 배열 칸 바이트를 그대로
                 low_fpf(out, "        memcpy(s_.f{}, r_->f[{}].p, sizeof s_.f{});\n", PROVEN_ARG((size_t)(i)), PROVEN_ARG((size_t)(i)), PROVEN_ARG((size_t)(i)));
             else if (ir->structs[s].f[i].flt)
                 low_fpf(out, "        s_.f{} = lw_fval(r_->f[{}]);\n", PROVEN_ARG((size_t)(i)), PROVEN_ARG((size_t)(i)));
@@ -9285,10 +9374,8 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                     PROVEN_ARG((unsigned)((unsigned)d->nwin)), PROVEN_ARG((unsigned)((unsigned)d->nwin)), PROVEN_ARG((unsigned)((unsigned)d->nwin)));
         if (d->lbuf_size || d->wbytes) {
             if (d->lbuf_size) low_fpf(out, "    unsigned char lw_lb[{}] __attribute__((aligned(16)));\n", PROVEN_ARG((size_t)((size_t)d->lbuf_size)));
-            // ★ RFC-0135 S0 · X-0084 — 틀 안 나열의 스택 예산. 반환하면 cleanup 이 되돌린다(VM 은 같은 수로 센다).
-            low_fpf(out, "    long lw_sbg_ __attribute__((cleanup(lw_sb_restore))) = lw_sbytes;\n"
-                         "    if (LW_UNLIKELY((lw_sbytes += {}L) > LW_SBUDGET)) lw_panic(\"the list literals and struct values living on this call chain need more than the stack budget "
-                         "(RFC-0135 · RFC-0132 P4e) — keep a recursion with local lists or structs shallow, or take them from an allocator\");\n", PROVEN_ARG((size_t)((size_t)d->lbuf_size + (size_t)d->wbytes)));
+            // ★ RFC-0135 S0 · X-0084 — 틀 안 나열의 스택 예산. 반환하면 cleanup 이 되돌린다(VM 은 같은 수로 센다). 잎 op 은 읽기만(cbe_sb_enter).
+            cbe_sb_enter(out, d, "    ");
         }
         low_fpf(out, "    for (int i = 0; i < {}; i++) loc[i] = a[i];\n", PROVEN_ARG((size_t)((size_t)d->nparams)));
         // ★★★★★ **태그 스택도 쓰는 만큼만** (2026-08-17, MEM-0003 — 프레임 래칫이 찾았다).
@@ -10424,10 +10511,21 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         //   ★★ 그리고 능력 슬롯을 **0 으로 채운다.** 안 채우면 불린 쪽이 쓰레기를 읽는다 —
         //     C 에 안 나가는 것과 초기화하지 않는 것은 다른 일이다.
         { char fill[LOW_MAX_PARAMS * 160]; proven_size_t fl = 0;
-          proven_size_t ni = 0, ns = 0, nfl = 0, nst = 0;
+          proven_size_t ni = 0, ns = 0, nfl = 0, nst = 0, nab = 0, nao = 0, nav = 0;
           for (proven_size_t q = 0; q < d->nparams && fl + 160 < sizeof fill; q++) {
               int w;
-              if ((d->param_struct >> q) & 1u)   // ★ RFC-0132 P4d — C 구조체를 그 바이트 그대로 칸에(배치가 같다 — 아래에서 C 컴파일러가 잰다)
+              // ★ 2026-12-07 (W-20261207-1056 · RFC-0100 §8-1) — `ab` · `ao` · `av` 도 **같은 고리에서 센다**. 비트셋 · option · 벡터
+              //   매개변수는 지금 계획 단계가 C 경계에서 거절한다(«C 경계로 낼 모양이 아직 없다») — 그래서 이 고리에 닿지 않고, 세 배열은
+              //   [1] 로 고정돼 있어도 터지지 않았다. 그러나 그 거절을 누가 풀면 아래 else 갈래가 그 값을 `ai` 에 넣고 몸은 `ab`/`ao`/`av`
+              //   에서 읽는다 — RFC-0100 이 닫은 «한 배열 두 수» 와 같은 병이다. 이제 세고, 센 수로 선언하고, 채울 길이 없는 그 칸이
+              //   닿으면 방출한 C 가 **번역되지 않게** 한다(조용히 틀린 값을 넘기지 않는다).
+              if (((d->param_bset >> q) & 1u) || ((d->param_opt >> q) & 1u) || ((d->param_vec >> q) & 1u)) {
+                  if ((d->param_bset >> q) & 1u) nab++; else if ((d->param_opt >> q) & 1u) nao++; else nav++;
+                  w = low_bfmt(fill + fl, sizeof fill - fl,
+                               "#error \"lowentc: the C entry of this op cannot pass parameter {} (bit set · option · vector) — no C shape for it yet (RFC-0100 §8-1)\"\n",
+                               PROVEN_ARG((size_t)q));
+              }
+              else if ((d->param_struct >> q) & 1u)   // ★ RFC-0132 P4d — C 구조체를 그 바이트 그대로 칸에(배치가 같다 — 아래에서 C 컴파일러가 잰다)
                   w = low_bfmt(fill + fl, sizeof fill - fl,
                                "    _Static_assert(sizeof(struct lw_sty_{}) == {}, \"lw_sty layout\"); memcpy(arb[{}], &s{}, sizeof s{}); ar[{}] = arb[{}];\n",
                                PROVEN_ARG((unsigned)((unsigned)d->param_sidx[q])), PROVEN_ARG((unsigned)((unsigned)ir->structs[d->param_sidx[q]].total)), PROVEN_ARG((size_t)((size_t)nst)), PROVEN_ARG((size_t)((size_t)q)), PROVEN_ARG((size_t)((size_t)q)), PROVEN_ARG((size_t)((size_t)nst)), PROVEN_ARG((size_t)((size_t)nst))), nst++;
@@ -10448,9 +10546,10 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
               if (w > 0) fl += (proven_size_t)w;
           }
           low_fpf(out, "    long long ai[{}]; lw_sl as[{}]; double af[{}];"
-                       " _Alignas(16) unsigned char arb[{}][64] = {{{{0}}}}; unsigned char *ar[{}] = {{ arb[0] }}; long long ab[1] = {{0}}; lw_r ao[1]; lw_v av[1];\n"
+                       " _Alignas(16) unsigned char arb[{}][64] = {{{{0}}}}; unsigned char *ar[{}] = {{ arb[0] }}; long long ab[{}] = {{0}}; lw_r ao[{}]; lw_v av[{}];\n"
                        "    lw_sl rsl[LW_RECF] = {{{{0,0}}}};\n    (void)ai; (void)as; (void)af; (void)ar; (void)ab; (void)ao; (void)av; (void)rsl;\n",
-                  PROVEN_ARG((size_t)((size_t)(ni ? ni : 1))), PROVEN_ARG((size_t)((size_t)(ns ? ns : 1))), PROVEN_ARG((size_t)((size_t)(nfl ? nfl : 1))), PROVEN_ARG((size_t)((size_t)(nst ? nst : 1))), PROVEN_ARG((size_t)((size_t)(nst ? nst : 1))));
+                  PROVEN_ARG((size_t)((size_t)(ni ? ni : 1))), PROVEN_ARG((size_t)((size_t)(ns ? ns : 1))), PROVEN_ARG((size_t)((size_t)(nfl ? nfl : 1))), PROVEN_ARG((size_t)((size_t)(nst ? nst : 1))), PROVEN_ARG((size_t)((size_t)(nst ? nst : 1))),
+                  PROVEN_ARG((size_t)((size_t)(nab ? nab : 1))), PROVEN_ARG((size_t)((size_t)(nao ? nao : 1))), PROVEN_ARG((size_t)((size_t)(nav ? nav : 1))));
           low_write(out, fill, fl); }
         // ★★ W-20261104-1345 — 몸에서 지운 겹침 검사(단위 안의 모든 부름 자리가 보증했다)를 **C 입구에서** 견준다.
         //   C 가 부르는 자리는 그 보증 밖이다. 몸에 남은 짝은 몸이 견주므로 여기서 다시 하지 않는다(같은 뜻 · 같은 문장).

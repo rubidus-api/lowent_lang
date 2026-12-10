@@ -30,6 +30,21 @@
 #include "proven/array.h"
 #include "low_cst.h"
 
+/* ★ op 수의 한계 — 하나의 수다(IR · 타입 검사 TC_MAXSIG · C 뒤끝이 함께 본다; B1-5 에서 이 공개 머리글로 왔다).
+ * ★ 256 → 512 (2026-09-18, X-0032). `lowget` 이 TLS·암호·인증서·신뢰 저장소를 한 단위로
+ *   묶으면서 op 이 256 을 넘었다. 도구는 **정직하게 거절했다**(E-IR-LIMIT) — 그것이 이 수가
+ *   있는 까닭이고, 올릴 때도 그 규율은 그대로다. 이 표는 컴파일러 안의 자리일 뿐이고
+ *   프로그램이 쓰는 메모리와 무관하다. 타입 검사 쪽 짝은 `TC_MAXSIG`(같은 날 512 로). */
+/* ★ 512 → 65536 (2026-12-09, W-20261209-1712 · 소유자 «16비트 65535 정도는 되어야» · «동적으로»).
+ *   표는 이제 **실제 op 수만큼** 잡는다(앞단 · IR · C 뒤끝 모두 — 단계 ②③). 그래서 이 수는 메모리의 값이 아니라
+ *   **부호화의 상한**이다: IRW_CALL 은 부르는 op 의 번호를 16 비트에 싣는다(`IR_CALL_IDX`, 아래). 번호는 0–65535,
+ *   즉 def 65536 개(합성 청크 워커 포함)까지 — 넘으면 번호가 감겨 **다른 op 을 부르므로** 거절한다(E-IR-LIMIT · E-TYPE-LIMIT).
+ *   더 올리려면 IR 부호화를 넓혀야 한다(별도 결정). 65535 op 은 scripts/check-bigops.py 가 지킨다. */
+#ifndef IR_MAXOPS   // 시험 판이 다른 수로 지을 수 있게(-DIR_MAXOPS=…) — 단, 아래 단언을 넘을 수 없다
+#define IR_MAXOPS    65536
+#endif
+_Static_assert(IR_MAXOPS <= 0x10000, "IR_MAXOPS: an op index must fit the 16 bits of IR_CALL_IDX");
+
 // ★★★ **뿌리 얼로케이터의 바닥 — 양 백엔드가 *이 한 숫자*를 나눠 쓴다** (RFC-0043 A3).
 //
 //   ★★★ **이것은 "그" 얼로케이터가 아니라 *뿌리* 얼로케이터다.** 바이트가 프로그램에
@@ -499,7 +514,13 @@ typedef struct {
 //   기본 모양인데, 원소 크기를 못 구해서 **바이트 슬라이스로 남았다**: `len` 이 **바이트를 셌다**
 //   (2바이트 구조체 2개짜리 슬라이스의 len 이 4). `slice u32` 에서 고쳤던 그 병인데
 //   **구조체 원소는 손대지 않았다.** 컴파일되고, 실행되고, 틀린다.
-#define IR_STRUCT_BIT 0x40000   // VARRAY 의 원소가 구조체다 — (meta >> 20) = 구조체 인덱스
+// ★ W-20261210-0931 — 구조체 원소의 메타 바이트: 크기가 255 이하면 그 크기, 넘으면 0. 원소 크기는 **구조체 표**(total)에서 읽는다 —
+//   VM 과 낸 C 가 `view_array` 를 지을 때(IR_STRUCT_BIT 면 메타 바이트를 보지 않는다). 바이트 위로 넘치면 옆 비트(부동 · 부호)를 덮는다.
+#define IR_SMETA_SZ(t) ((proven_size_t)(t) <= 0xffu ? (proven_i64)(t) : (proven_i64)0)
+#define IR_STRUCT_BIT 0x40000   // VARRAY 의 원소가 구조체다 — (meta >> 20) & IR_SIDX_MASK = 구조체 인덱스
+// ★ 2026-12-09 (W-20261209-2214) — 구조체 번호 칸은 메타의 20..35 비트(16 비트)다. 전엔 `& 0xff` 로 읽어 256 번째 구조체부터 번호가
+//   한 바퀴 돌았다(구조체 표가 32 칸이라 안 드러났다). 줄 꼴 칸(IR_ROWSUB_*)은 IR_ROW_BIT 와만 쓰므로 겹치지 않는다.
+#define IR_SIDX_MASK 0xffff
 // ★ RFC-0132 §13.10 (소유자 결정 «줄 보기») — VARRAY 의 원소가 **줄**(고정 길이 배열)이다. 메타의 낮은 8 비트 · FLT · SGN 은
 //   **줄 안 원소**의 것이고, 줄의 바이트 수는 (meta >> 32) 에 싣는다. 값의 .box = 줄 바이트 · .n = 줄 수.
 //   `index` 는 그 줄을 보는 슬라이스(복사 없음)를 낸다 — u8 이면 바이트 슬라이스, 아니면 타입 있는 배열.
@@ -571,8 +592,11 @@ typedef struct {
 //   런타임에야 E-VM-FIELD 로 터지고, 그 진단은 **필드 접근을 탓한다** — 잘못된 자리를.
 //   ⇒ `prng[8]`(파라미터 범위) 과 **정확히 같은 병**이다: **임의의 배열 크기가 조용히 자른다.**
 //     한계를 올리고, **넘으면 거절한다**(E-IR-LIMIT). 잘라 놓고 아무 말 안 하는 것보다 낫다.
-#define IR_MAKE_MAXF 16
-typedef struct { proven_u8str_view_t type_name; proven_u8str_view_t fields[IR_MAKE_MAXF]; proven_size_t nfields; } low_ir_make_t;
+//   ★ W-20261210-0931 — 16 → 255. 칸은 구조체마다 자라는 목록이다(처음 8 칸 · 두 배씩 · ir_room_sf / ir_mk_add). 끝 255 는 가장 좁은
+//     남은 칸이 정한다: 번역 때 계산한 구조체 값의 칸 수(`ctfe_node_t.nk` u8)와, 태그 길 레코드 풀(VM · 네이티브 모두 4096 개)이
+//     칸 수만큼 커진다는 것(칸 255 개면 네이티브 풀이 약 40 MB). 넘으면 E-IR-LIMIT / E-TYPE-LIMIT 로 거절한다.
+#define IR_MAXFIELDS 255
+typedef struct { proven_u8str_view_t type_name; proven_u8str_view_t *fields; proven_size_t nfields, capf; } low_ir_make_t;
 
 // struct layout (from `struct N [layout packed .] fields… end`; RFC-0025 §6.3/6.4)
 // ★ 필드가 **구조체**일 수도 있다(중첩 구조체 — 와이어 포맷의 기본 모양).
@@ -584,8 +608,8 @@ typedef enum { FP_RW = 0, FP_RO, FP_WO } low_fperm_t;
 // ★★★ `boxed` — 이 필드는 **바이트 표현이 없다**(슬라이스·option·배열 …). 값 한 칸을 쓰지만
 //   그 한 칸은 **태그 값**이지 레이아웃이 아니다. ⇒ 이 필드가 하나라도 있으면 구조체는
 //   `viewable` 이 아니다. (크기만 보면 8 이라 스칼라와 구별되지 않는다 — 그래서 표식이 필요했다.)
-typedef struct { proven_u8str_view_t name; proven_u8 size; bool be; bool flt; bool boxed;
-                 proven_i16 sidx; proven_u16 off; low_fperm_t perm;
+typedef struct { proven_u8str_view_t name; proven_u16 size; bool be; bool flt; bool boxed;   // ★ W-20261210-0931 size u8 → u16 (안에 든 구조체 칸은 255 B 를 넘을 수 있다)
+                 proven_i32 sidx; proven_u16 off; low_fperm_t perm;   // ★ W-20261209-2214 — sidx i16 → i32
                  // ★ **아핀 필드**(RFC-0044 §9.1) — `owned T` 로 선언된 필드. 이것이 있어야
                  //   필드 단위 소유·부분 이동(OS1~OS4)이 도달 가능하다.
                  bool owned;
@@ -618,7 +642,7 @@ typedef struct { proven_u8str_view_t name; proven_u8 size; bool be; bool flt; bo
                  // ★★ RFC-0150 §8-12 (2026-10-24) — **스스로를 품는 칸** `left option (owned node) .`. 레코드에서는 태그 값 한 칸이고,
                  //   할당기 바이트에 짓는 그림자에서는 **주소 한 칸**이다(0 = none). `bxs1` 은 그 주소가 가리키는 배치의 번호 + 1
                  //   (그림자에서만 — 자기 그림자다).
-                 bool bxself; proven_i16 bxs1;
+                 bool bxself; proven_i32 bxs1;
                  // ★★ 2026-11-04 (W-20261104-0013 O4) — 짐을 싣는 열거(`is_penum`)의 칸이 **어느 갈래의 칸인가**(비트 v = 갈래 v · `$t` 는 모두).
                  proven_u32 vmask; } low_ir_sfield_t;
 // ★★ 2026-10-31 (RFC-0015 §6.3 을 짓다 찾았다 · W-20261031-0048) — 이 칸이 **부호 있는 정수**인가(`i8` · `i16` · `i32` · `i64` · `idiff`).
@@ -651,8 +675,8 @@ typedef struct {
     bool                is_penum;
     proven_u8           nvar;
     proven_u16          vbase;      // `$t` 의 값은 단위 전체의 갈래 순번이다 — 이 열거의 첫 갈래 번호(갈래 v 의 `$t` = vbase + v)
-    low_ir_sfield_t     f[IR_MAKE_MAXF];
-    proven_size_t       nf;
+    low_ir_sfield_t    *f;          // ★ W-20261210-0931 — 자라는 목록(capf 칸 · ir_room_sf). 전엔 f[16]
+    proven_size_t       nf, capf;
     proven_u16          total;      // layout size in bytes
     // ★★★ **MMIO 레지스터 블록** (RFC-0042 D2) — `mmio <base> .` 의사필드가 이것을 켠다.
     //   그러면 이 struct 는 **디바이스 레지스터의 지도**다: 접근은 **volatile** 이어야 하고,
@@ -821,7 +845,7 @@ typedef struct {
     // ★★ 2026-11-04 (W-20261104-0013 O4) — `match` 가 맞춰 볼 값을 담는 숨은 지역(`$m`)의 비트(가드 `when` 이 없는 것만). 그 지역은 갈래의 몸이
     //   돌기 전에만 읽힌다(태그 견주기 · 짐 묶기) — 그래서 레코드를 거기 옮겨 담아도 별칭(태그 경로)과 값 복사(빠른 경로)의 답이 같다.
     proven_u64          mtmp;
-    proven_u8           param_sidx[LOW_MAX_PARAMS];   // …그 구조체의 인덱스
+    proven_u16          param_sidx[LOW_MAX_PARAMS];   // …그 구조체의 인덱스(★ W-20261209-2214 — u8 → u16: 256 번째 구조체부터 돌았다)
     // ★ 슬라이스 파라미터의 **원소 폭**(비트). `slice u8` = 8 = **바이트 슬라이스**.
     //   백엔드의 빠른 경로가 이것을 묻는다: 바이트 슬라이스는 `(const unsigned char*, size_t)`
     //   로 내릴 수 있지만, `slice u32` 는 런타임 표현이 **다르다**(VARRAY). 모르면 **안 내린다.**
@@ -843,7 +867,7 @@ typedef struct {
     // ★ **구조체 슬라이스**(`slice pt`)의 원소 구조체 인덱스 (+1; 0 = 아님).
     //   구조체 배열은 시스템 코드의 기본 모양인데 하강이 못 만졌다 — 원소가 구조체라
     //   `param_ebits` 가 "모른다"(255)로 떨어졌기 때문이다.
-    proven_u8           param_selem[LOW_MAX_PARAMS];
+    proven_u16          param_selem[LOW_MAX_PARAMS];   // ★ W-20261209-2214 — u8 → u16
     // ★ **비트셋 파라미터** — IR 이 이것을 안 들고 있었다. 그래서 백엔드는 비트셋 인자를
     //   **평범한 정수**로 볼 수밖에 없었고, `mut bitset` 을 받는 op(BFS 의 visited 집합이
     //   정확히 그 모양이다)은 **전부 느린 경로**에 남았다.
@@ -1023,6 +1047,12 @@ typedef struct {
 typedef struct {
     low_ir_def_t       *defs;
     proven_size_t       ndefs;
+    // ★★ W-20261209-2214 — 표의 칸 수. make·오류·필드·리터럴 표는 **자란다**(ir_room_*), 구조체 표는 단위의 꼴 수로
+    //   미리 잡는다(구조체 칸을 가리키는 포인터가 낮추는 동안 살아 있어 옮길 수 없다). 모듈 표의 힙 조각은 modmem 이 들고 low_ir_free 가 푼다.
+    proven_allocator_t  tabwork;
+    proven_size_t       cap_makes, cap_errs, cap_fields, cap_strs, cap_structs;
+    void               *modmem[32];   // ★ W-20261210-0931 — 모듈 표 21 개(+ 여유). 차면 단위를 거절한다(아래 okm)
+    proven_size_t       nmodmem;
     low_ir_make_t      *makes;     // make-literal sites
     proven_size_t       nmakes;
     proven_u8str_view_t *errs;     // enum variant names referenced by `error X`
@@ -1034,10 +1064,11 @@ typedef struct {
     proven_u8           rowsh_sub[IR_ROWSH_MAX];   //   그 아래 줄이 다시 나뉘면 그 칸(0 = 원소)
     proven_size_t       nrowsh;                    //   쓴 칸 수 + 1(0 번은 비운다)
     // ★ RFC-0150 §8-31 — 폭을 적은 열거의 (번호, 순번) 짝. 구조체 칸의 elo .. ehi 가 이 표의 구간을 가리킨다.
-    proven_i64          enum_tab_num[512];
-    proven_i64          enum_tab_vi[512];
-    proven_size_t       nenum_tab;
+    proven_i64         *enum_tab_num;      // ★ W-20261209-2214 — 힙 배열(전엔 512 칸이고 넘으면 **조용히** 잘랐다). 칸 수는 elo/ehi 의 16 비트까지
+    proven_i64         *enum_tab_vi;
+    proven_size_t       nenum_tab, cap_enum_tab;
     proven_size_t       nstructs;
+    bool                shadow_full_said;   // ★ W-20261210-0931 — 그림자 배치를 둘 칸이 없다고 한 번 말했다
     proven_u8str_view_t *strs;     // string literals (byte content — **escapes DECODED**)
     proven_size_t       nstrs;
     // ★★ 리터럴의 **원소폭** 1·2·4 (RFC-0035 D5 접두 리터럴 — `"…"`/`u8"…"`=1 · `u"…"`=2 ·
@@ -1052,7 +1083,7 @@ typedef struct {
     //   VM 은 돌 때 그 자리를 채운 사본을 쓰고, C 뒤끝은 주소 상수를 품은 정적 초기값으로 낸다(대상의 포인터 폭 그대로). strrel[si] 가 참인 항목은
     //   같은 바이트의 다른 리터럴과 합치지 않는다.
     struct low_ir_srel { proven_u32 si, off, tsi; } *srel;
-    proven_size_t        nsrel;
+    proven_size_t        nsrel, cap_srel;
     proven_u8           *strrel;
 
     // ★ 리터럴의 **값**을 담는 소유 저장소. `tok.lex` 는 **원문 구간**이라야 한다 —
@@ -1259,7 +1290,24 @@ void low_ir_set_pool_report(bool on);   /* RFC-0150 §8-11 — `--stack-report` 
 // Run an op. CLI mapping: ints are positional args; if the op has exactly one
 // param and it is slice-typed, all ints become that byte slice. `text` is the
 // rendered result value (`120`, `ok {version 1, flags 7, length 4}`, `err too_short`).
-#define IR_MAXSREL 1024   /* ★ 주소를 품은 상수의 주소 자리 수(한 단위) — RFC-0015 §6.3 */
+// ★★ W-20261209-2214 — 한 단위의 구조체 표(그림자 포함)의 끝. 구조체 번호 + 1 을 16 비트 칸(out_sidx1 · ashadow1 · cshadow1 ·
+//   param_selem)에 담고, 메타의 번호 칸이 IR_SIDX_MASK(16 비트)라서 65535 다. 넘으면 E-IR-LIMIT 로 거절한다.
+#define IR_MAXSTRUCTS 65535
+_Static_assert(IR_MAXSTRUCTS <= 0xffff && IR_MAXSTRUCTS <= IR_SIDX_MASK,
+               "a struct number + 1 must fit the 16-bit fields (out_sidx1 · ashadow1 · cshadow1 · param_selem) and the metadata's IR_SIDX_MASK");
+bool ir_tab_grow(low_ir_t *ir, void **p, proven_size_t *cap, proven_size_t used, proven_size_t esz, proven_size_t al);
+bool ir_room_strs(low_ir_t *ir);
+bool ir_strbuf_room(low_ir_t *ir, proven_size_t n);
+bool ir_room_srel(low_ir_t *ir, proven_size_t n);
+// ★ W-20261210-0931 — 구조체 하나의 칸 목록 · make 자리 하나의 칸 이름 목록. 칸 하나를 더할 자리를 만든다(처음 8 칸 · 두 배 · 새 칸은 0).
+//   IR_MAXFIELDS 에 닿았거나 메모리가 없으면 false — 부르는 쪽이 거절한다(조용히 자르지 않는다).
+bool ir_room_sf(low_ir_t *ir, low_ir_struct_t *s);
+bool ir_mk_add(low_ir_t *ir, low_ir_make_t *mk, proven_u8str_view_t name);
+bool ir_sf_own(low_ir_t *ir, low_ir_struct_t *g);   // 통째로 베낀 구조체(그림자)가 칸 목록을 제 것으로 갖게 한다
+static inline bool ir_room_makes(low_ir_t *ir)  { return ir->nmakes  < ir->cap_makes  || ir_tab_grow(ir, (void **)&ir->makes,  &ir->cap_makes,  ir->nmakes,  sizeof *ir->makes,  alignof(low_ir_make_t)); }
+static inline bool ir_room_errs(low_ir_t *ir)   { return ir->nerrs   < ir->cap_errs   || ir_tab_grow(ir, (void **)&ir->errs,   &ir->cap_errs,   ir->nerrs,   sizeof *ir->errs,   alignof(proven_u8str_view_t)); }
+static inline bool ir_room_fields(low_ir_t *ir) { return ir->nfields < ir->cap_fields || ir_tab_grow(ir, (void **)&ir->fields, &ir->cap_fields, ir->nfields, sizeof *ir->fields, alignof(proven_u8str_view_t)); }
+#define IR_MAXSREL 1024   /* ★ 주소를 품은 상수의 주소 자리 — 처음 크기(RFC-0015 §6.3). W-20261210-0931 부터 자란다(ir_room_srel) */
 typedef struct { proven_i64 value; bool ok; char text[160]; } low_ir_run_result_t;
 // ★★ RFC-0015 §6.3 (2026-10-31 · W-20261031-0048) — **돌린 답을 날것으로 받는다**(번역 때 도는 `fn` 의 슬라이스 · 구조체 답).
 //   켜 두면 다음 `low_ir_run_def` 가 끝날 때 답을 여기에 적는다. 포인터는 VM 의 기억을 가리키고 **다음 실행까지만** 산다 — 곧바로 베낀다.

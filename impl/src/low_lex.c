@@ -37,7 +37,7 @@ typedef struct {
     low_kw_t            last_kw;
 } low_lexer_t;
 
-enum { LOW_OPEN_PAREN = 0, LOW_OPEN_BLOCK = 1 };
+enum { LOW_OPEN_PAREN = 0, LOW_OPEN_BLOCK = 1, LOW_OPEN_HEAD = 2 };   // HEAD = `struct` 같은 머리 낱말이 연 겹 — 뒤따르는 `do` 가 그 겹을 이어받는다
 
 // ── byte classes ──────────────────────────────────────────────────────────────
 static inline bool low_is_space(proven_byte_t c)  { return c == ' ' || c == '\t' || c == '\r'; }
@@ -615,10 +615,18 @@ low_lex_result_t low_lex(proven_allocator_t alloc, proven_u8str_view_t src) {
             //   ☞ 그런데 `actor` 가 여기 있을 **필요가 없었다**: actor 몸통의 괄호 균형은
             //     안쪽 `proc … do … end` 가 이미 지킨다(실측: 괄호 탈출은 여전히
             //     `E-PAREN-ESCAPE` 로 잡힌다). **중복이 하나를 막고 있었다.**
-            if (kw == LOW_KW_DO || kw == LOW_KW_STRUCT || kw == LOW_KW_ENUM ||
+            // ★★ 2026-12-09 (W-20261209-2214) — **머리 낱말과 `do` 는 한 겹이다.** 전엔 둘 다 한 겹씩 열고 `end` 는 하나만 닫아
+            //   `struct N do … end` · `enum` · `effects state . do` 마다 한 겹이 **샜다** — 파일 하나에 그런 선언이 128 개를 넘으면
+            //   `E-NEST-DEPTH`(«중첩이 너무 깊다») 로 거절됐다. 괄호는 짝이 맞는데. ⇒ 머리 낱말은 HEAD 를 열고, 바로 위가 HEAD 인
+            //   `do` 는 새 겹을 열지 않고 그것을 블록으로 이어받는다. `do` 없이 `end` 로 닫는 무두 블록은 HEAD 를 `end` 가 닫는다.
+            if (kw == LOW_KW_DO && l.nopen && l.open[l.nopen - 1] == LOW_OPEN_HEAD) {
+                l.open[l.nopen - 1] = LOW_OPEN_BLOCK;
+            } else if (kw == LOW_KW_DO) {
+                low_push_open(&l, LOW_OPEN_BLOCK, line, col);
+            } else if (kw == LOW_KW_STRUCT || kw == LOW_KW_ENUM ||
                 kw == LOW_KW_TRAIT || kw == LOW_KW_CONTRACT ||
                 kw == LOW_KW_STATE) {
-                low_push_open(&l, LOW_OPEN_BLOCK, line, col);
+                low_push_open(&l, LOW_OPEN_HEAD, line, col);
             } else if (kw == LOW_KW_END) {
                 // ★★ **괄호는 `end` 를 넘어갈 수 없다.** 넘어가려 하면 그 자리에서 닫는다 —
                 //   피해를 **그 블록 안에 가둔다**. 안 그러면 파일의 나머지가 통째로 죽는다.

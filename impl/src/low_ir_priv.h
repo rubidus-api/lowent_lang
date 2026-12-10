@@ -31,26 +31,23 @@
 
 /* ── 나눠 갖는 상한 (WO-0164) — 맥락 구조체의 칸 수를 정한다 ────────────────
  * ★ 이 수들은 `ir_ctx_t` 의 배열 크기라 **타입과 함께 살아야** 한다. */
-#define IR_MAXALIAS  32
+#define IR_INIT_ALIAS  32   /* ★ W-20261209-2214 — 이제 **처음 크기의 바닥**이다. 모듈 표는 CST 의 꼴 수로 잡는다(low_ir_build_impl) */
 #define IR_CTFE_MAXCALL 128      /* 한 단위의 `comptime` 자리 `fn` 부르기 — 넘으면 그 뒤의 자리는 접지 않는다(E-COMPTIME-NONCONST, 까닭을 적는다) */
 #define IR_CTFE_STEPS   1000000  /* 그 `fn` 하나를 번역 때 돌리는 VM 걸음 예산(RFC-0015 §6.2 연료) — 넘으면 E-COMPTIME-NONCONST */
 #define IR_CTFE_MAXBYTES 65536  /* 번역 때 돈 `fn` 의 배열 답 하나의 바이트 한도(RFC-0015 §6.3 — 읽기 전용 상수 풀에 든다) */
 #define IR_CTFE_MAXREL  256    /* 번역 때 돈 `fn` 의 답 하나가 품는 주소 자리(슬라이스 칸)의 수 — RFC-0015 §6.3 */
 #define IR_CTFE_ROUNDS  8        /* 미리 짓기의 바퀴 — `fn` 안의 `comptime` 이 다른 `fn` 의 답을 기다리면 다음 바퀴에 풀린다 */
 #define IR_MAXCINT   64   /* 한 op 안의 접힌 지역 `let` — 넘으면 그 뒤의 것은 접히지 않는다(`comptime` 이 읽으면 E-COMPTIME-NONCONST) */
-#define IR_MAXENUMPF 4     // max payload fields per enum variant (RFC-0080; AST `add` needs 2)
-#define IR_MAXENUMV  64
-#define IR_MAXERRS   64
+#define IR_MAXENUMPF 255   // max payload fields per enum variant (RFC-0080) — ★ W-20261210-0931: 4 → 255(갈래의 칸 수 `enum_np` 가 u8). 칸 표는 단위에 맞춰 잡는다
+#define IR_INIT_ENUMV  64   /* ★ 같다 — 갈래 표는 enum 꼴의 갈래 수로 잡는다 */
+#define IR_INIT_ERRS   64   /* ★ 처음 크기 — 오류·필드 이름 표는 자란다(ir_room_errs · ir_room_fields) */
 #define IR_MAXLOOP   16
-#define IR_MAXMAKES  64
-/* ★ 256 → 512 (2026-09-18, X-0032). `lowget` 이 TLS·암호·인증서·신뢰 저장소를 한 단위로
- *   묶으면서 op 이 256 을 넘었다. 도구는 **정직하게 거절했다**(E-IR-LIMIT) — 그것이 이 수가
- *   있는 까닭이고, 올릴 때도 그 규율은 그대로다. 이 표는 컴파일러 안의 자리일 뿐이고
- *   프로그램이 쓰는 메모리와 무관하다. 타입 검사 쪽 짝은 `TC_MAXSIG`(같은 날 512 로). */
-#define IR_MAXOPS    512
+#define IR_INIT_MAKES  64   /* ★ 처음 크기 — make 자리 표는 자란다(ir_room_makes) */
+/* ★ IR_MAXOPS 는 low_ir.h 로 옮겼다(B1-5, 2026-12-09) — C 뒤끝(low_cbe.c · low_kind.c)이 같은 한 수를 읽는다. */
 #define IR_MAXPATCH  64
 #define IR_MAXOPT 64
-#define IR_MAXSTRS   256
+#define IR_INIT_STRS   256  /* ★ 처음 크기 — 리터럴 표는 자란다(ir_room_strs) */
+#define IR_PANIC_NOMSG 256   /* 메시지 없는 `panic` 의 자리표 — 아무도 문자열 번호로 읽지 않는다(VM·C 뒤끝은 고정 문구를 낸다) */
 #define IR_STRBUF    (256 * 1024)   // ★ 한 단위의 리터럴 **값** 총량(디코드 후). 넘으면 거절한다.
 
 
@@ -130,27 +127,32 @@ typedef struct {
     proven_allocator_t   work;
     low_ir_t            *out;
     // module-level knowledge
-    proven_u8str_view_t  enumv[IR_MAXENUMV];      // all enum variant names
+    proven_u8str_view_t *enumv;                   // all enum variant names (★ W-20261209-2214 — 모듈 표는 이제 cap_* 칸의 힙 배열이다)
+    proven_size_t        cap_enumv, cap_let, cap_type;
     proven_size_t        nenumv;
     // ★ 선언된 모듈 이름들 (RFC-0011 한정 정규화) — 타입 자리의 `M.Type` 를 bare `Type` 로 좁힐 때 쓴다.
     //   타입 이름은 빌트인과 안 겹치므로 좁혀도 안전(op 이름은 ir_modqual_tail 로 별도 처리 — get/len 충돌 회피).
-    proven_u8str_view_t  modnames[256];
-    proven_size_t        nmodnames;
+    proven_u8str_view_t *modnames;      // ★ W-20261210-0931 — 단위의 `module` 꼴 수만큼(전엔 256 칸)
+    proven_size_t        nmodnames, cap_modnames;
     // ★★★ **별칭 → 모듈** (RFC-0060 재개 · 단계 U 슬라이스 ②). `use X from "…" .` 는 이름 X 를
     //   묶고, `use X … as Y .` 는 Y 를 묶는다. 한정 참조 `Y.op` 를 풀려면 **묶인 이름이 어느
     //   모듈인지**를 IR 이 알아야 한다 — 여태 IR 은 `use` 를 아예 안 읽었고, 그래서 한정자를
     //   떼고 맨이름으로 찾았다(한정자가 장식이었다).
-    proven_u8str_view_t  usebind[256];   // 묶인 이름(별칭이 있으면 별칭)
-    proven_u8str_view_t  usemod[256];    // 그 이름이 가리키는 모듈
-    proven_size_t        nusebind;
+    proven_u8str_view_t *usebind;        // 묶인 이름(별칭이 있으면 별칭) — ★ W-20261210-0931 단위의 `use` 꼴 수만큼(전엔 256 칸)
+    proven_u8str_view_t *usemod;         // 그 이름이 가리키는 모듈
+    proven_size_t        nusebind, cap_use;
     // ★★★ **페이로드 enum(합타입)** (RFC-0080) — 각 변형이 페이로드 필드를 가질 수 있다.
     //   현행 페이로드 없는 enum = 특수형(np==0)이라 뒤로 호환. option/result 를 사용자 선언으로
     //   여는 일반화(§2). 재귀는 간접 강제(owned 또는 인덱스, §4.2) — 직접 자기포함은 무한 크기.
-    proven_u8str_view_t  enum_owner[IR_MAXENUMV];        // 이 변형이 속한 enum 타입 이름
-    proven_u8            enum_np[IR_MAXENUMV];           // 페이로드 필드 수 (0 = 페이로드 없음)
-    proven_i64           enum_num[IR_MAXENUMV];          // ★ 갈래의 번호(정본 §6.2.7 (2c)) — 적지 않으면 앞 + 1, 첫 갈래 1. `cast` 가 읽고 쓴다
-    proven_u8str_view_t  enum_pname[IR_MAXENUMV][IR_MAXENUMPF];  // 페이로드 필드 이름
-    proven_u8str_view_t  enum_pty[IR_MAXENUMV][IR_MAXENUMPF];    // 페이로드 필드 타입 이름
+    proven_u8str_view_t *enum_owner;              // 이 변형이 속한 enum 타입 이름
+    proven_u8           *enum_np;                 // 페이로드 필드 수 (0 = 페이로드 없음)
+    proven_i64          *enum_num;                // ★ 갈래의 번호(정본 §6.2.7 (2c)) — 적지 않으면 앞 + 1, 첫 갈래 1. `cast` 가 읽고 쓴다
+    // ★ W-20261210-0931 — 갈래마다 제 칸 수만큼(전엔 [4] 고정이라 다섯째 칸부터 말없이 버렸고, 그 뒤 `case` 가 프로그램을 탓했다).
+    //   enum_pname[vi] · enum_pty[vi] 는 납작한 두 표(enum_pfn · enum_pft, 단위의 칸 쌍 수만큼)의 한 구간을 가리킨다.
+    proven_u8str_view_t **enum_pname;             // 페이로드 필드 이름
+    proven_u8str_view_t **enum_pty;               // 페이로드 필드 타입 이름
+    proven_u8str_view_t *enum_pfn, *enum_pft;     // 그 납작한 표
+    proven_size_t        cap_enumpf, nenumpf;
     // ★★★ **모듈 수준 `let` = 이름 붙은 상수** (2026-07-14).
     //   명세는 내내 이것을 요구했다(SPEC-002 §276: "읽기전용 지역 상수는 모듈 const").
     //   **그런데 `const` 는 어휘에도 구현에도 없었다.** 그래서 실제 코드가 **같은 숫자를 반복했다**:
@@ -159,37 +161,37 @@ typedef struct {
     //   새 낱말은 필요 없다 — **`let` 이 이미 "불변" 이다.** 모듈 수준에서 되게 하면 그만이다
     //   (`const` 를 더하면 `let` 의 **동의어**가 된다 — §2.5 위반).
     //   초기값은 **comptime 이어야** 한다 ⇒ 값이 **그 자리에 박힌다**(상수 접기).
-    proven_u8str_view_t  mconst[IR_MAXALIAS];
-    proven_i64           mconstv[IR_MAXALIAS];
-    ityp_t               mconstt[IR_MAXALIAS];
+    proven_u8str_view_t *mconst;
+    proven_i64          *mconstv;
+    ityp_t              *mconstt;
     // ★ RFC-0015 §6.3 — 배열 모듈 상수 `let X array N T comptime f … .`: 이름과 그 `comptime` 자리(답의 바이트는 call 표에 있다)
-    proven_u8str_view_t  mdata[IR_MAXALIAS];
-    const low_cst_t     *mdatand[IR_MAXALIAS];
+    proven_u8str_view_t *mdata;
+    const low_cst_t    **mdatand;
     proven_size_t        nmdata;
     proven_size_t        nmconst;
-    proven_u8str_view_t  slice_alias[IR_MAXALIAS]; // `type N slice/array …`
+    proven_u8str_view_t *slice_alias;             // `type N slice/array …`
     // ★ 별칭의 **원소 폭**. 없으면 백엔드가 "모른다" 로 떨어져 **별칭을 쓴 op 은 전부**
     //   느린 경로에 남는다 — 그리고 별칭은 이 언어에서 **권장되는 모양**이다.
-    proven_u8           alias_ebits[IR_MAXALIAS];
+    proven_u8          *alias_ebits;
     // ★★ **스칼라 타입 별칭** — 이게 없었다. IR 은 **슬라이스 별칭만** 등록했다.
     //   그래서 `type h u8 .` 뒤의 `input a h .` 는 타입이 **미상**이 됐고, 미상이면 **검사가
     //   하나도 안 붙는다.** 실측: `output u8` 인 op 이 **400 을 반환했다.** 조용히 틀린 답이다.
     //   그리고 `type h range 0 10 .` 은 range 계약이 **증발했다**(직접 쓰면 경계에서 트랩한다).
-    proven_u8str_view_t  ty_alias[IR_MAXALIAS];
-    ityp_t               ty_alias_ty[IR_MAXALIAS];
+    proven_u8str_view_t *ty_alias;
+    ityp_t              *ty_alias_ty;
     proven_size_t        nty_alias;
     proven_size_t        nalias;
     // ★★★ **생 포인터 newtype 의 이름들** (RFC-0068 S4) — `newtype cstr unsafe_ptr u8` 처럼 선언된
     //   이름. extern 의 `output <이 이름>` 은 C 의 `char*` 를 돌려주므로 프로토타입이 `const char *`
     //   로 나가야 한다(out_ptr). 표현은 ty_alias 로 u64(위)지만, "포인터다" 는 사실은 별도로 든다.
-    proven_u8str_view_t  ptr_alias[IR_MAXALIAS];
+    proven_u8str_view_t *ptr_alias;
     proven_size_t        nptr_alias;
     // ★ level 2 — 지금 낮추는 것이 **actor 핸들러**라면, 상태 필드 이름들이 여기 있다.
     //   상태는 **레코드**다(슬롯 0 = 그 인스턴스). 맨 이름이 상태 필드면 `field self N` 이다.
     //   ⇒ 한 번에 한 메시지만 처리하므로(그것이 actor 모델이다) 이 접근은 **격리**돼 있다.
     //     LowentDRF.v: 소유가 격리되고 이전이 메시지로만 일어나면 **경합이 없다**(Qed).
-    proven_u8str_view_t  sfield[IR_MAKE_MAXF];
-    proven_u8           sfcap[IR_MAKE_MAXF];   // ★ 그 칸의 권한 종류(low_ir_sfield_t.capkind) — RFC-0112 D6
+    //   ★ W-20261210-0931 — 이름을 베낀 16 칸 표(sfield · sfcap)가 아니라 그 상태 구조체를 가리킨다(칸 이름 · 권한 종류 capkind — RFC-0112 D6).
+    const low_ir_struct_t *sfst;
     proven_size_t        nsfield;
     // per-def state
     proven_array_t       code;              // of low_ir_ins_t
@@ -419,6 +421,10 @@ extern proven_size_t g_sched_step;
 bool veq(proven_u8str_view_t v, const char *s);
 bool is_atom(const low_cst_t *n);                                              /* 127회 */
 void ir_fail(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line); /* 25회 */
+// ★ W-20261210-0931 — make 자리에 칸 이름 하나. 칸 255 개(IR_MAXFIELDS)를 넘거나 메모리가 없으면 그 자리에서 멈춘다(E-IR-LIMIT).
+//   칸이 255 개를 넘는 구조체 선언은 그 전에 타입 검사(E-TYPE-LIMIT)가 선언 자리에서 거절한다 — 여기 닿는 것은 메모리 부족뿐이다.
+#define IR_MKADD(c, mk, e) ((void)(ir_mk_add((c)->out, &(mk), (e)) || \
+    (ir_fail((c), "E-IR-LIMIT", "a struct literal has more than 255 fields, or the tool ran out of memory building it", 0), 0)))
 /* ★ 저자에게만 보이는 알림 — (파일·줄)이 같은 것은 한 번만 낸다. 문 하강의 `ensures` 도 쓴다. */
 void ir_warn_at(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line, const char *file);
 bool ir_int_lit(proven_u8str_view_t v, proven_i64 *out);                       /* 20회 */
@@ -453,7 +459,7 @@ low_irw_t ir_cmp_word(proven_u8str_view_t op);                                 /
 void ir_diag(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line); /* 2회 */
 void ir_iface_hash(proven_allocator_t work, const low_cst_t *f, low_ir_def_t *d); /* 2회 */
 ir_opt_t *ir_opt_find(proven_u8str_view_t n);                                  /* 2회 */
-proven_u8 ir_slice_esz_ex(const low_ir_t *ir, const low_cst_t *f, proven_size_t from, proven_size_t to, bool *eflt, int *sidx, bool *esgn); /* 2회 */
+proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_cst_t *f, proven_size_t from, proven_size_t to, bool *eflt, int *sidx, bool *esgn); /* 2회 */
 extern ir_bmode_t g_bmode;
 extern ir_opt_t g_opt[IR_MAXOPT];                                              /* 1회 */
 extern proven_size_t g_bdropped;                                               /* 1회 */
@@ -520,7 +526,7 @@ typedef struct {
     proven_u8       *b;
     proven_size_t    n;
     proven_u8str_view_t tname;
-    proven_u8str_view_t fname[IR_MAKE_MAXF];
+    const proven_u8str_view_t *fname;   // ★ W-20261210-0931 — 그 make 자리의 칸 이름 목록을 가리킨다(전엔 16 칸에 베꼈다)
     proven_u8        first, nk;
 } ctfe_node_t;
 /* RFC-0015 §4.1 B — `comptime` 자리의 `fn` 부르기(low_ir.c 가 접고 low_ir_stmt.c 가 미리 짓는다) */

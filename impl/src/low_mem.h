@@ -53,6 +53,12 @@ static inline void low_free(void *p) {
     h.free_fn(h.ctx, p);
 }
 
+/* ★ W-20261209-1712 — op 마다의 표(전엔 [IR_MAXOPS] 고정 칸). 필요한 칸 수까지 늘리고 새 칸은 0 으로 둔다.
+ *   못 늘리면 컴파일을 **멈춘다**(반만 찬 표로 초록을 내지 않는다 — 표 하나가 모자라 답이 틀어지느니 멈춘다).
+ *   쓰는 법: `LOW_FIT(g_x, g_x_cap, ir->ndefs);` — g_x 는 원소 포인터(2 차원이면 `char (*g_x)[96]`), 칸 수는 *원소* 수. */
+void *low_fit(void *p, proven_size_t *cap, proven_size_t need, proven_size_t elt);
+#define LOW_FIT(p, cap, need) ((p) = low_fit((p), &(cap), (need), sizeof *(p)))
+
 /* 한 패스의 작업 배열. open 에 그 패스가 받을 바이트의 합(배열마다 정렬 몫을 더해)을 준다. */
 typedef struct { void *back; proven_arena_t a; } low_scratch_t;
 static inline proven_size_t low_scratch_need(proven_size_t n, proven_size_t sz) {   /* 배열 하나의 몫(정렬 여유 포함) */

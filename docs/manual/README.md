@@ -11,8 +11,9 @@ one set of examples.
 
 | 폴더 · folder | 무엇 · what |
 |---|---|
-| [`html-ko/`](html-ko/) · [`html-en/`](html-en/) | 웹 판 · web editions |
-| [`fonts/`](fonts/) | 웹 판과 명세 웹 판이 함께 쓰는 글꼴(쓰인 글자만 남긴 것) · web fonts shared by both manual editions and the specification |
+| [`../ko/manual/`](../ko/manual/) · [`../en/manual/`](../en/manual/) | 웹 판 — 사이트는 언어가 먼저다(2026-12-10) · web editions — the site puts the language first |
+| `html-ko/` · `html-en/` | 옛 주소의 넘김 쪽 — 새 자리로 보낸다 · redirect pages for the old addresses |
+| [`../fonts/`](../fonts/) | 웹 판 · 명세 웹 판 · 첫 화면이 함께 쓰는 글꼴(쓰인 글자만 남긴 것) · web fonts shared by both manual editions, the specification and the home page |
 | [`examples/`](examples/) | 책에 실린 `.low` 예제 · the examples printed in the book |
 | `pdf-ko/` · `pdf-en/` | PDF 판 — 저장소에는 없다. 릴리스마다 릴리스 파일로 올린다 · PDF editions — not kept in the repository; attached to each release |
 

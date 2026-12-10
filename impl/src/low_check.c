@@ -1,4 +1,5 @@
 // low_check.c — MVP static effect discipline (S4).
+#include "low_nidx.h"   // ★ W-20261209-1712
 #include "low_mem.h"   /* ★ W-20261112-0207 — proven 할당기(low_heap · low_scratch) */
 #include "low_fmt.h"   /* ★ W-20261112-0207 S2 — proven 포매터(low_bfmt) */
 #include "low_hwm.h"
@@ -562,10 +563,14 @@ static const low_cst_t *ck_region_kind_of(const low_cst_t *nd, proven_u8str_view
 // ★ `root` 는 `alloc_bytes` 바로 뒤의 피연산자다 — 평평한 CST 에서도, 나무에서도 같은 자리.
 // ★★★★ RFC-0112 D6 — actor 와 그 상태의 권한 칸.
 static proven_u8str_view_t ck_bare_name(proven_u8str_view_t v) { return low_view_after_last(v, '.'); }
+static low_formidx_t g_ck_fx;   // ★ W-20261209-1712 — 이름 → 폼 번호들(low_check 가 끝에서 푼다)
 static const low_cst_t *ck_actor_named(proven_u8str_view_t name) {
     if (!g_ck_pr) return NULL;
     proven_u8str_view_t b = ck_bare_name(name);
-    for (proven_size_t i = 0; i < g_ck_pr->nforms; i++) {
+    // ★ 색인이 있으면 같은 이름의 폼만 차례로 본다(답은 훑기와 같다 — 아래 조건을 그대로 건다)
+    const low_nidx_t *ix = b.size ? low_formidx(&g_ck_fx, (low_cst_t *const *)g_ck_pr->forms, g_ck_pr->nforms) : NULL;
+    for (int64_t i = ix ? low_nidx_first(ix, b) : 0; ix ? i >= 0 : (proven_size_t)i < g_ck_pr->nforms;
+         i = ix ? low_nidx_next(ix, i) : i + 1) {
         const low_cst_t *f = g_ck_pr->forms[i];
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 3 && f->kids[0]->kind == LOW_CST_ATOM &&
             f->kids[0]->tok.kw == LOW_KW_ACTOR && f->kids[1]->kind == LOW_CST_ATOM &&
@@ -2655,7 +2660,10 @@ static void ck_trait_bound(low_check_result_t *out, const low_parse_result_t *pr
 //
 //   ★ 한계(정직하게): **한정 경로가 없으므로 이름은 여전히 전역적으로 유일해야 한다**
 //     (사용자 결정 — RFC-0060 §7). 가시성은 **접근**을 막지, 이름의 **재사용**을 열지 않는다.
-#define CK_VIS_MAX 512
+// ★ W-20261209-1712 — 이 표들(최상위 이름 · import 바인딩 · 선언)은 **폼의 수만큼** 잡는다. 전엔 CK_VIS_MAX(512) 칸이었고
+//   차면 **말없이 그만 모았다** — 513 번째 이름부터는 가시성 검사도, 이름 충돌 검사도 받지 않았다. 항목 하나는 폼 하나에서 오므로
+//   폼의 수가 넉넉한 상한이다. 못 잡으면(메모리) 전처럼 512 칸으로 물러선다(CK_VIS_FALLBACK).
+#define CK_VIS_FALLBACK 512
 typedef struct {
     proven_u8str_view_t name, mod;
     bool exported;
@@ -2996,8 +3004,13 @@ static void ck_import_noshadow(low_check_result_t *out, const low_parse_result_t
     // ★ import 스코프는 **모듈**이다 — 유닛이 아니다. 여러 파일이 한 유닛으로 이어져도
     //   `module vecs` 의 `use allocs` 와 `module vecgrow` 의 `use allocs` 는 **다른 스코프**다.
     //   유닛 전역으로 세면 두 파일이 같은 의존을 갖는 것만으로 거짓 E-NAME-COLLISION 이 났다.
-    proven_u8str_view_t bind[CK_VIS_MAX]; proven_u32 bl[CK_VIS_MAX]; proven_size_t nb = 0;
-    proven_u8str_view_t decl[CK_VIS_MAX]; proven_size_t ndc = 0;
+    proven_u8str_view_t fb_bind[CK_VIS_FALLBACK], fb_decl[CK_VIS_FALLBACK]; proven_u32 fb_bl[CK_VIS_FALLBACK];
+    proven_size_t vcap = pr->nforms ? pr->nforms : 1;
+    proven_u8str_view_t *bind = low_alloc(vcap * sizeof *bind), *decl = low_alloc(vcap * sizeof *decl);
+    proven_u32 *bl = low_alloc(vcap * sizeof *bl);
+    const bool heap = bind && decl && bl;
+    if (!heap) { low_free(bind); low_free(decl); low_free(bl); bind = fb_bind; decl = fb_decl; bl = fb_bl; vcap = CK_VIS_FALLBACK; }
+    proven_size_t nb = 0, ndc = 0;
     proven_u8str_view_t modname = { 0 };
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
@@ -3024,7 +3037,7 @@ static void ck_import_noshadow(low_check_result_t *out, const low_parse_result_t
                     emit(out, "E-NAME-COLLISION",
                          "an import binds a name that a top-level declaration already uses — an import may "
                          "never overwrite a name in scope. Rename one, or `use … as <alias>` (RFC-0011)", ln);
-            if (nb < CK_VIS_MAX) { bind[nb] = nm; bl[nb] = ln; nb++; }
+            if (nb < vcap) { bind[nb] = nm; bl[nb] = ln; nb++; }
             continue;
         }
         if (kw != LOW_KW_FN && kw != LOW_KW_PROC && kw != LOW_KW_STRUCT && kw != LOW_KW_ENUM &&
@@ -3036,17 +3049,23 @@ static void ck_import_noshadow(low_check_result_t *out, const low_parse_result_t
                 emit(out, "E-NAME-COLLISION",
                      "an import binds a name that a top-level declaration already uses — an import may "
                      "never overwrite a name in scope. Rename one, or `use … as <alias>` (RFC-0011)", bl[k]);
-        if (ndc < CK_VIS_MAX) { decl[ndc++] = dn; LOW_HWM("check:vis-decls", ndc, CK_VIS_MAX); }
+        if (ndc < vcap) { decl[ndc++] = dn; LOW_HWM("check:vis-decls", ndc, vcap); }
     }
+    if (heap) { low_free(bind); low_free(decl); low_free(bl); }
 }
 
 static void ck_visibility(low_check_result_t *out, const low_parse_result_t *pr) {
-    ck_vis_t v[CK_VIS_MAX]; proven_size_t nv = 0;
+    ck_vis_t fb_v[CK_VIS_FALLBACK];
+    proven_size_t vcap = pr->nforms ? pr->nforms : 1;
+    ck_vis_t *v = low_alloc(vcap * sizeof *v);
+    const bool heap = v != NULL;
+    if (!heap) { v = fb_v; vcap = CK_VIS_FALLBACK; }
+    proven_size_t nv = 0;
     proven_u8str_view_t cur = { 0 };
     bool multi = false;
 
     // ① 최상위 이름 → 소유 모듈 · export 여부
-    for (proven_size_t i = 0; i < pr->nforms && nv < CK_VIS_MAX; i++) {
+    for (proven_size_t i = 0; i < pr->nforms && nv < vcap; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || !f->nkids || !ck_atom(f->kids[0])) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
@@ -3066,7 +3085,7 @@ static void ck_visibility(low_check_result_t *out, const low_parse_result_t *pr)
         v[nv].exported = f->is_export;
         nv++;
     }
-    if (!multi) return;      // 모듈이 하나면 가릴 것이 없다
+    if (!multi) { if (heap) low_free(v); return; }      // 모듈이 하나면 가릴 것이 없다
 
     // ② 각 op 의 본문에서 **다른 모듈의 비공개 이름**을 쓰는가
     cur = (proven_u8str_view_t){ 0 };
@@ -3096,6 +3115,7 @@ static void ck_visibility(low_check_result_t *out, const low_parse_result_t *pr)
         ck_loc_collect(f);
         ck_vis_walk(out, f, v, nv, cur);
     }
+    if (heap) low_free(v);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -7855,6 +7875,12 @@ static bool ck_name_is_variant(const low_parse_result_t *pr, proven_u8str_view_t
     }
     return false;
 }
+// ★ W-20261209-2214 — match 하나의 갈래 이름 · 리터럴 · 구간 표. 전엔 32 · 32 · 64 칸의 스택 배열이었고, 차면 **말없이** 모으기를
+//   멈췄다 — 33 번째 `case` 부터 안 보여 «모든 갈래를 다루지 않는다»(E-MATCH-INEXHAUSTIVE)고 프로그램을 탓했다. 이제 그 match 의
+//   패턴 수만큼 늘린다(LOW_FIT). 한 번에 한 match 만 쓴다 — 안쪽 블록으로 내려가는 재귀는 이 표를 쓰기 **전에** 끝난다.
+typedef struct { proven_i64 lo, hi; } ck_iv_t;
+static proven_u8str_view_t *g_ckm_seen, *g_ckm_lit, *g_ckm_nst; static ck_iv_t *g_ckm_iv;
+static proven_size_t g_ckm_seen_cap, g_ckm_lit_cap, g_ckm_iv_cap, g_ckm_nst_cap;
 static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                      const low_cst_t *blk, const low_cst_t *op) {
     if (!blk) return;
@@ -7870,21 +7896,26 @@ static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
         // ★ 명세형: `match <x> do  case <v> . do … end  …  end` — case 들이 **블록 안**에 있다.
         //   (do 를 빠뜨린 모양은 IR 이 거부한다 — 그 경우 case 들이 형제가 되고 뒤의 `end` 가
         //    바깥 블록을 조용히 닫는다. 진짜 프로그램을 쓰자마자 무한 루프로 드러났다.)
-        proven_u8str_view_t seen[32]; proven_size_t nseen = 0;
+        proven_size_t ck_cap = 1;   // 이 match 의 패턴 수의 위 끝(arm 마다 자식 수의 합)
+        if (m->kids[m->nkids - 1]->kind == LOW_CST_BLOCK)
+            for (proven_size_t q = 0; q < m->kids[m->nkids - 1]->nkids; q++) ck_cap += m->kids[m->nkids - 1]->kids[q]->nkids;
+        LOW_FIT(g_ckm_seen, g_ckm_seen_cap, ck_cap); LOW_FIT(g_ckm_lit, g_ckm_lit_cap, ck_cap); LOW_FIT(g_ckm_iv, g_ckm_iv_cap, ck_cap); LOW_FIT(g_ckm_nst, g_ckm_nst_cap, 4 * ck_cap);
+        proven_u8str_view_t *seen = g_ckm_seen; proven_size_t nseen = 0;
         bool has_wild = false; proven_i64 wild_line = 0;   // ★ MM1: 와일드카드 `_` catch-all
         // ★ MM2: 리터럴 패턴 (정수/bool). enum 변형과 **도메인이 다르다**(무한 int vs 유한 bool/enum).
-        proven_u8str_view_t litseen[32]; proven_size_t nlit = 0;
+        proven_u8str_view_t *litseen = g_ckm_lit; proven_size_t nlit = 0;
         bool lit_int = false, lit_bool = false, bt = false, bf = false;
         // ★ MM3b: option/result 패턴 도메인(유한 2-변형). some/none · ok/error.
         bool opt_dom = false, has_some = false, has_none = false, has_ok = false, has_err = false;
         // ★ MM7b — 바깥 꼬리표(ok · error · some · none)마다 **안쪽 패턴**을 모은다.
-        struct { bool some, none, wild; proven_u8str_view_t var[16]; proven_size_t nvar; } nst[4];
+        struct { bool some, none, wild; proven_u8str_view_t *var; proven_size_t nvar; } nst[4];   // ★ var 는 전엔 16 칸(같은 병 — W-20261209-2214)
         memset(nst, 0, sizeof nst);
+        for (int t_ = 0; t_ < 4; t_++) nst[t_].var = g_ckm_nst + (proven_size_t)t_ * ck_cap;
         bool saw_case = false;   // ★ MM6 — 이 match 에 case arm 이 하나라도 있었나(가드-only 미망라 판정용)
-        struct { proven_i64 lo, hi; } iv[64]; proven_size_t niv = 0;   // ★ MM4 — 정수 리터럴·범위 구간
+        ck_iv_t *iv = g_ckm_iv; proven_size_t niv = 0;   // ★ MM4 — 정수 리터럴·범위 구간
         const low_cst_t *arms = m->kids[m->nkids - 1];
         if (arms->kind != LOW_CST_BLOCK) continue;
-        for (proven_size_t q = 0; q < arms->nkids && nseen < 32; q++) {
+        for (proven_size_t q = 0; q < arms->nkids && nseen < ck_cap; q++) {
             const low_cst_t *a2 = arms->kids[q];
             if (a2->kind != LOW_CST_FORM || a2->nkids < 1) continue;
             // ★ `else` 가지는 **한 겹 더 싸여 온다**(`FORM[end] > FORM[end] > ATOM else`) —
@@ -7932,7 +7963,7 @@ static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                     }
                     // ★ MM5 — 각 브랜치의 **헤드만** 도메인에 센다(뒤 원자는 페이로드 바인딩이라 건너뛴다).
                     bool head = true;
-                    for (proven_size_t j = 1; j + 1 < a2->nkids && nseen < 32; j++) {
+                    for (proven_size_t j = 1; j + 1 < a2->nkids && nseen < ck_cap; j++) {
                         if (a2->kids[j]->kind != LOW_CST_ATOM) { head = false; continue; }
                         proven_u8str_view_t sp = a2->kids[j]->tok.lex;
                         if (veq(sp, "or")) { head = true; continue; }
@@ -7980,7 +8011,7 @@ static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                 if (a2->nkids >= 4 && a2->kids[2]->kind == LOW_CST_ATOM && veq(a2->kids[2]->tok.lex, "to")) {
                     lit_int = true;
                     proven_i64 lo, hi;
-                    if (ck_int_val(a2->kids[1]->tok.lex, &lo) && ck_int_val(a2->kids[3]->tok.lex, &hi) && lo <= hi && niv < 64)
+                    if (ck_int_val(a2->kids[1]->tok.lex, &lo) && ck_int_val(a2->kids[3]->tok.lex, &hi) && lo <= hi && niv < ck_cap)
                         { iv[niv].lo = lo; iv[niv].hi = hi; niv++; }
                     continue;
                 }
@@ -7995,9 +8026,9 @@ static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                              "this `case` matches an integer literal an earlier arm already handles — "
                              "DEAD CODE (the first arm wins). A redundant arm is an error, not a warning "
                              "(RFC-0020 §6.4)", a2->kids[1]->tok.line);
-                    else if (nlit < 32) litseen[nlit++] = v2;
+                    else if (nlit < ck_cap) litseen[nlit++] = v2;
                     proven_i64 lv;
-                    if (ck_int_val(v2, &lv) && niv < 64) { iv[niv].lo = lv; iv[niv].hi = lv; niv++; }
+                    if (ck_int_val(v2, &lv) && niv < ck_cap) { iv[niv].lo = lv; iv[niv].hi = lv; niv++; }
                     continue;
                 }
                 // ★★ **MM2: bool 리터럴 패턴** — 유한 도메인 {true,false}.
@@ -8054,7 +8085,7 @@ static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                             else if (veq(iv2, "some")) nst[oi].some = true;
                             else if (veq(iv2, "none")) nst[oi].none = true;
                             else if (ck_name_is_variant(pr, iv2)) {
-                                if (nst[oi].nvar < 16) nst[oi].var[nst[oi].nvar++] = iv2;
+                                if (nst[oi].nvar < ck_cap) nst[oi].var[nst[oi].nvar++] = iv2;
                             } else nst[oi].wild = true;   // 맨 이름 = 묶음 ⇒ 나머지를 다 받는다
                         }
                         continue;
@@ -11505,8 +11536,47 @@ static void ck_capforge_walk(low_check_result_t *out, const low_cst_t *nd,
 }
 
 // 이 op 폼이 어떤 actor 블록 **안에** 있는가 (핸들러면 상태 칸을 맨 이름으로 읽는 것이 정상이다).
-static bool ck_form_is_handler_of(const low_parse_result_t *pr, const low_cst_t *opform) {
+// ★ W-20261209-1712 — 전엔 op 마다 모든 폼을 훑어 액터를 찾았다(N²). 액터 블록 안의 폼들을 한 번 모아 주소로 찾는다.
+//   폼 배열(주소 · 수)이 바뀌면 다시 모은다 · low_check 가 끝에서 푼다(ck_hand_free).
+static struct { const low_cst_t **v; proven_size_t n, cap; low_nidx_t ix; low_cst_t *const *forms; proven_size_t nforms; bool bad; } g_ck_hand;
+static void ck_hand_free(void) {
+    low_free(g_ck_hand.v); low_nidx_free(&g_ck_hand.ix);
+    g_ck_hand.v = NULL; g_ck_hand.n = g_ck_hand.cap = 0; g_ck_hand.forms = NULL; g_ck_hand.nforms = 0; g_ck_hand.bad = false;
+}
+static bool ck_hand_build(const low_parse_result_t *pr) {
+    if (g_ck_hand.forms == (low_cst_t *const *)pr->forms && g_ck_hand.nforms == pr->nforms) return !g_ck_hand.bad;
+    ck_hand_free();
+    g_ck_hand.forms = (low_cst_t *const *)pr->forms; g_ck_hand.nforms = pr->nforms;
     for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (!(f->kind == LOW_CST_FORM && f->nkids >= 2 && ck_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_ACTOR)) continue;
+        for (proven_size_t b = 0; b < f->nkids; b++) {
+            const low_cst_t *blk = f->kids[b];
+            if (!blk || blk->kind != LOW_CST_BLOCK) continue;
+            for (proven_size_t q = 0; q < blk->nkids; q++) {
+                if (g_ck_hand.n == g_ck_hand.cap) {
+                    proven_size_t nc = g_ck_hand.cap ? g_ck_hand.cap * 2 : 64;
+                    const low_cst_t **nv = (const low_cst_t **)low_realloc(g_ck_hand.v, g_ck_hand.cap * sizeof *nv, nc * sizeof *nv);
+                    if (!nv) { g_ck_hand.bad = true; return false; }
+                    g_ck_hand.v = nv; g_ck_hand.cap = nc;
+                }
+                g_ck_hand.v[g_ck_hand.n++] = blk->kids[q];
+            }
+        }
+    }
+    // 배열이 다 선 뒤에 색인한다(늘리다 옮겨지면 열쇠가 가리키는 자리가 바뀐다)
+    for (proven_size_t k = 0; k < g_ck_hand.n; k++)
+        if (!low_nidx_add(&g_ck_hand.ix, (proven_u8str_view_t){ (const proven_byte_t *)(const void *)&g_ck_hand.v[k], sizeof g_ck_hand.v[k] }, (uint32_t)k))
+            { g_ck_hand.bad = true; return false; }
+    return true;
+}
+static bool ck_form_is_handler_of(const low_parse_result_t *pr, const low_cst_t *opform) {
+    if (ck_hand_build(pr)) {
+        if (!g_ck_hand.n) return false;
+        const proven_u8str_view_t key_ = { (const proven_byte_t *)(const void *)&opform, sizeof opform };
+        return low_nidx_first(&g_ck_hand.ix, key_) >= 0;
+    }
+    for (proven_size_t i = 0; i < pr->nforms; i++) {   // 모자라 못 모았다 — 전처럼 훑는다
         const low_cst_t *f = pr->forms[i];
         if (!(f->kind == LOW_CST_FORM && f->nkids >= 2 && ck_atom(f->kids[0]) &&
               f->kids[0]->tok.kw == LOW_KW_ACTOR)) continue;
@@ -14207,12 +14277,17 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             (void)PROVEN_ARRAY_PUSH(&topma, proven_u8str_view_t, tcur);
             (void)PROVEN_ARRAY_PUSH(&topa, proven_u8str_view_t, f->kids[1]->tok.lex);
         }
+        // ★ W-20261209-1712 — 최상위 이름 → 번호들(아래 매개변수 가림 검사). 빈 이름은 색인에 없으므로 그때는 훑는다.
+        low_nidx_t topix = { 0 }; bool topix_ok = true;
+        for (proven_size_t t = 0; t < topa.len && topix_ok; t++)
+            if (!((proven_u8str_view_t *)topa.data)[t].size || !low_nidx_add(&topix, ((proven_u8str_view_t *)topa.data)[t], (uint32_t)t)) topix_ok = false;
         // ★ **op 을 폼에서 직접 훑는다** — 그러면 그 op 의 모듈을 바로 알 수 있다.
         //   처음엔 `ops` 표를 돌며 폼을 되찾으려 했는데 `body` 는 블록이라 폼과 안 맞았고,
         //   그 결과 **모듈 목록이 비어** 같은 모듈 안 가림까지 통과했다(실측). 규칙을
         //   좁히려다 **꺼 버릴 뻔했다** — 좁힐 때는 *"원래 물던 것이 아직 무는가"* 를 반드시 쟀다.
         {
             proven_u8str_view_t scan = { 0 };
+            proven_array_t minea = { 0 }; proven_u8str_view_t mine_mod = { 0 }; bool mine_ok = false;   // ★ W-20261209-1712 — 모듈 몫의 이름(아래)
             // ★★★★★ **버려진 제네릭 틀까지 훑는다** (2026-08-25).
             //   단형화는 *"틀 자신은 빠진다"* 로 폼 목록을 다시 쓴다. 인스턴스가
             //   하나라도 있으면 그 자리에 인스턴스가 들어가지만, **아무도 부르지
@@ -14231,11 +14306,16 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 if (fk != LOW_KW_FN && fk != LOW_KW_PROC &&
                     fk != LOW_KW_ACTOR && fk != LOW_KW_TRAIT) continue;   // ★ 액터 안까지 본다
                 // ★ 같은 이유로 여기도 한계를 없앤다 — 위 표에서 이 모듈 몫만 추린다.
-                proven_array_t minea = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 32).value;
-                for (proven_size_t t = 0; t < topa.len; t++)
-                    if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], scan))
-                        (void)PROVEN_ARRAY_PUSH(&minea, proven_u8str_view_t,
-                                                ((proven_u8str_view_t *)topa.data)[t]);
+                // ★ W-20261209-1712 — 전엔 op 마다 다시 추렸다(op N 개면 N² · 작업 아레나에 N 벌이 쌓였다 —
+                //   4000 op 에서 250 MB). 모듈이 바뀔 때만 다시 추린다(`topa` · `topma` 는 여기서 안 바뀐다).
+                if (!mine_ok || !proven_u8str_view_eq(mine_mod, scan)) {
+                    minea = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 32).value;
+                    for (proven_size_t t = 0; t < topa.len; t++)
+                        if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], scan))
+                            (void)PROVEN_ARRAY_PUSH(&minea, proven_u8str_view_t,
+                                                    ((proven_u8str_view_t *)topa.data)[t]);
+                    mine_mod = scan; mine_ok = true;
+                }
                 ck_op_names_deep(&out, f, (const proven_u8str_view_t *)minea.data, minea.len);
             }
         }
@@ -14291,7 +14371,10 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                          "a PARAMETER takes the name of a core op — inside this op the name now "
                          "means two things, and which one it means decides how the sentence is "
                          "bracketed (RFC-0046 P1). Rename the parameter", f->line);
-                for (proven_size_t t = 0; t < topa.len; t++)
+                // ★ W-20261209-1712 — 이름이 같은 최상위 이름만 차례로 본다(전엔 매개변수마다 `topa` 를 다 훑었다 — N²).
+                //   색인을 못 지었으면(모자람) 전처럼 훑는다. 진단의 수와 차례는 같다(같은 이름의 항목을 넣은 차례로 본다).
+                for (int64_t t = topix_ok ? low_nidx_first(&topix, h.p[q].name) : 0;
+                     topix_ok ? t >= 0 : (proven_size_t)t < topa.len; t = topix_ok ? low_nidx_next(&topix, t) : t + 1)
                     if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], pcur) &&
                         proven_u8str_view_eq(((proven_u8str_view_t *)topa.data)[t], h.p[q].name))
                         emit(&out, "E-NAME-SHADOW",
@@ -14299,6 +14382,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                              "is FLAT (no shadowing). Rename the parameter", f->line);
             }
         }
+        low_nidx_free(&topix);
     }
 
     // ★★ **말없이 무시되던 최상위 선언들** — `test` · `actor` · `contract`.
@@ -14971,5 +15055,6 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
     }
 
     proven_array_destroy(&ops);
+    low_formidx_free(&g_ck_fx); ck_hand_free();
     return out;
 }

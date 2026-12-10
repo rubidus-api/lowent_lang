@@ -20,8 +20,8 @@ typedef struct { proven_array_t diags; bool ok; } low_typecheck_result_t;
  *   답과 맞댄다(`low_ir.c` 의 `ir_node`). 두 층을 맞대 보는 것이 없었다는 것이 RFC-0148 §3 의 셋째 뿌리다. 재는 도구일 뿐
  *   — 아무 판정도 바꾸지 않는다. k: 0 모름 · 1 정수 · 2 부동 · 3 bool · 4 슬라이스 · 5 감싸개 · 6 이름 · 7 그 밖. */
 typedef struct {
-    proven_u8 k, bits, nominal; bool sign, lit;
-    proven_u8 wrap, pk, pbits, pnom; bool psign;        /* 감싸개의 종류와 알맹이 */
+    proven_u8 k, bits; proven_u32 nominal; bool sign, lit;
+    proven_u8 wrap, pk, pbits; proven_u32 pnom; bool psign;        /* 감싸개의 종류와 알맹이 */
     proven_u8 ebits, enom; bool esign, eflt;            /* 슬라이스의 원소 */
 } low_tcnote_t;
 bool low_tc_note_of(const void *node, low_tcnote_t *out);

@@ -1,4 +1,5 @@
 // low_contract.c — MVP contract checks (S4): errors-closure + requires-resolve.
+#include "low_nidx.h"   // ★ W-20261209-1712
 #include "low_hwm.h"
 #include "low_contract.h"
 #include <stdlib.h>
@@ -55,6 +56,13 @@ static bool in_set(const proven_u8str_view_t *set, proven_size_t n, proven_u8str
     for (proven_size_t i = 0; i < n; i++) if (proven_u8str_view_eq(set[i], v)) return true;
     return false;
 }
+// ★ W-20261209-1712 — 이 op 의 매개변수(이름표) 또는 단위의 op 이름(색인)인가 — 전의 «둘을 한 표에 넣고 훑기» 와 같다
+static bool ct_name_known(const ct_ctx_t *c, const low_nidx_t *opix, const proven_u8str_view_t *opnames, proven_size_t nop,
+                          proven_u8str_view_t v) {
+    if (in_set(c->names, c->nnames, v)) return true;
+    if (v.size && low_nidx_usable(opix)) return low_nidx_first(opix, v) >= 0;
+    return in_set(opnames, nop, v);   // 빈 이름이거나 색인을 못 지었다 — 훑는다
+}
 static bool is_atom_word(const low_cst_t *nd, const char *s) {
     return nd->kind == LOW_CST_ATOM && veq(nd->tok.lex, s);
 }
@@ -89,8 +97,19 @@ static proven_size_t ct_op_errors(const low_cst_t *g, proven_u8str_view_t *out, 
     }
     return n;
 }
+static low_formidx_t g_ct_fx;   // ★ W-20261209-1712 — 이름 → 폼 번호들(low_contract 가 끝에서 푼다)
 static const low_cst_t *ct_find_op(const low_parse_result_t *pr, proven_u8str_view_t name) {
     if (!pr) return NULL;
+    const low_nidx_t *ix = name.size ? low_formidx(&g_ct_fx, (low_cst_t *const *)pr->forms, pr->nforms) : NULL;
+    if (ix) {   // 같은 이름의 폼만 차례로 — 조건은 아래 훑기와 같다
+        for (int64_t i = low_nidx_first(ix, name); i >= 0; i = low_nidx_next(ix, i)) {
+            const low_cst_t *g = pr->forms[i];
+            if (g->kind != LOW_CST_FORM || g->nkids < 2 || g->kids[0]->kind != LOW_CST_ATOM) continue;
+            if (g->kids[0]->tok.kw != LOW_KW_FN && g->kids[0]->tok.kw != LOW_KW_PROC) continue;
+            if (g->kids[1]->kind == LOW_CST_ATOM && proven_u8str_view_eq(g->kids[1]->tok.lex, name)) return g;
+        }
+        return NULL;
+    }
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *g = pr->forms[i];
         if (g->kind != LOW_CST_FORM || g->nkids < 2 || g->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -515,6 +534,18 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
             opnames[nop++] = f->kids[1]->tok.lex;
     }
     LOW_HWM("contract:opnames", nop, ncap);
+    // ★ W-20261209-1712 — op 이름은 op 마다 이름표에 **복사하지 않는다**(전엔 op 마다 nop 개를 넣었다 — N²).
+    //   이름표에는 그 op 의 매개변수만 두고, op 이름은 이 색인에 묻는다(ct_name_known — 합집합의 소속은 같다).
+    low_nidx_t opix = { 0 };
+    for (proven_size_t k = 0; k < nop; k++) (void)low_nidx_add(&opix, opnames[k], (uint32_t)k);
+    // ★ W-20261209-1712 — 순수 fn 이름은 단위에서 한 번 모은다(전엔 op 마다 모든 폼을 훑었다 — 아래 E-CONTRACT-DEAD).
+    proven_size_t ncalc0 = 0;
+    for (proven_size_t q = 0; q < pr->nforms; q++) {
+        const low_cst_t *g = pr->forms[q];
+        if (g->kind == LOW_CST_FORM && g->nkids >= 2 && g->kids[0]->kind == LOW_CST_ATOM &&
+            g->kids[0]->tok.kw == LOW_KW_FN)
+            calcbuf[ncalc0++] = g->kids[1]->tok.lex;
+    }
 
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
@@ -541,14 +572,14 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
             for (proven_size_t q = 0; q < h.np && c.nnames < c.namescap; q++)
                 c.names[c.nnames++] = h.p[q].name;
         }
-        for (proven_size_t k = 0; k < nop && c.nnames < c.namescap; k++) c.names[c.nnames++] = opnames[k];
+        const proven_size_t nparam_ = c.nnames;   // op 이름은 opix 에(위) — 잘림은 전과 같은 셈으로 판정한다
         // ★ 그래도 잘렸다면 **모른다고 말한다**: 표가 넘친 상태에서 *"정의되지 않았다"* 는
         //   판정은 근거가 없다. 잘림을 기억해 두고 아래에서 그 판정을 **내리지 않는다**
         //   (조용히 틀린 고발보다 조용한 침묵이 낫다 — 그리고 위 순서 덕에 자기 파라미터는
         //    이미 들어가 있으므로, 침묵하는 경우는 *다른 op 이름*을 가리킬 때뿐이다).
         // ★ 이제 표가 정확한 상한만큼 있으므로 **잘림은 일어나지 않는다.**
         //   그래도 변수는 남긴다 — 잘렸다면 판정을 접는다는 **약속 자체는 옳다**.
-        bool names_truncated = (c.nnames >= c.namescap);
+        bool names_truncated = (nparam_ + nop >= c.namescap);
         for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
             if (f->kids[j]->kind != LOW_CST_ATOM) continue;
             proven_u8str_view_t w = f->kids[j]->tok.lex;
@@ -592,13 +623,7 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
         //   (조건의 입력이 **불변임이 증명될 때만**. volatile/atomic/shared/mut_ref 는 통과시킨다.)
         {
             // 순수 fn 이름 모으기 (effects none 이 강제되므로 순수하다)
-            proven_u8str_view_t *calcs = calcbuf; proven_size_t ncalc = 0;
-            for (proven_size_t q = 0; q < pr->nforms; q++) {
-                const low_cst_t *g = pr->forms[q];
-                if (g->kind == LOW_CST_FORM && g->nkids >= 2 && g->kids[0]->kind == LOW_CST_ATOM &&
-                    g->kids[0]->tok.kw == LOW_KW_FN)
-                    calcs[ncalc++] = g->kids[1]->tok.lex;
-            }
+            proven_u8str_view_t *calcs = calcbuf; proven_size_t ncalc = ncalc0;   // 단위에서 한 번 모았다(위)
             LOW_HWM("contract:calcs", ncalc, ncap);
             for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
                 if (!is_atom_word(f->kids[j], "requires")) continue;
@@ -673,12 +698,14 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
                     proven_u8str_view_t base = t->lex;
                     for (proven_size_t z = 0; z < t->lex.size; z++)
                         if (t->lex.ptr[z] == (proven_u8)'.') { base.size = z; break; }
-                    if (base.size != t->lex.size && in_set(c.names, c.nnames, base)) continue;
+                    if (base.size != t->lex.size && ct_name_known(&c, &opix, opnames, nop, base)) continue;
                 }
-                if (!in_set(c.names, c.nnames, t->lex) && !names_truncated)
+                if (!ct_name_known(&c, &opix, opnames, nop, t->lex) && !names_truncated)
                     ct_emit(&c, CT_CODES[ci], CT_MSGS[ci], t->line ? t->line : f->line);
             }
         }
     }
+    low_nidx_free(&opix);
+    low_formidx_free(&g_ct_fx);
     return out;
 }

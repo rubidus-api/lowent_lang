@@ -46,6 +46,7 @@
 #include "low_version.h"
 #include "low_ir.h"
 #include "low_cbe.h"
+#include "low_kind.h"   // ★ B1-6 — --emit-kinds
 #include "low_pkg.h"
 #include <unistd.h>
 #include <fcntl.h>
@@ -1993,7 +1994,7 @@ static void print_usage(const char *argv0) {
         "    --fixed-bytes N      VM 의 고정 창 크기 — 다른 보드를 흉내 낸다 (기본: 타깃이 정한다)\n"
         "    --hw none|auto|pclmul,aes,sse2,avx2,asm,vaes  기계 명령의 **범위** (기본 none — 소프트만; auto 는 vaes 까지 담는다)\n"
         "    --absorbs            `unsafe` 를 흡수한 자리를 한 줄씩 낸다 (RFC-0120)\n"
-        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --zones  (C 방출 곁가지)\n"
+        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --zones  (C 방출 곁가지)\n"
         "\n  누가 읽나\n"
         "    --version | -V       도구가 자기 버전을 말한다 — 버그 보고가 재현 가능해진다\n"
         "    --diag-json          진단을 **JSON 한 줄씩**(JSONL) 낸다 — 산문을 정규식으로 뜯지\n"
@@ -2216,7 +2217,7 @@ int main(int argc, char **argv) {
     //   **폼 배열을 합친다.** 이름은 단위 전체에서 보인다.
     #define MAX_FILES 32
     const char *paths[MAX_FILES]; int npaths = 0;
-    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false;
+    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false;
     bool want_emitdb = false;
     bool want_emitproof = false;
     bool want_emitledger = false;
@@ -2329,6 +2330,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--no-carry") == 0) low_cbe_set_no_carry(true);
         else if (strcmp(argv[i], "--conc-t0") == 0) low_cbe_set_conc_t0(true);
         else if (strcmp(argv[i], "--why-slow") == 0) { want_why = true; want_emitc = true; }
+        else if (strcmp(argv[i], "--emit-kinds") == 0) { want_kinds = true; want_emitc = true; }   // ★ B1-6 — 종류의 자료(새 뒤끝이 읽는다)
         else if (strcmp(argv[i], "--no-main") == 0) low_cbe_set_no_main(true);
         else if (strcmp(argv[i], "--emit-h") == 0) { want_emith = true; want_emitc = true; }
         // ★★★ **`--emit-ld`** — 이 프로그램을 링크하려면 무엇이 필요한가 (2026-07-20).
@@ -2806,7 +2808,7 @@ int main(int argc, char **argv) {
         //   우연히 맞았다. `make alloccheck` 의 블록 검사가 «남의 블록 해제» 로 잡았다).
         low_cst_t **all = (low_cst_t **)heap.alloc_fn(heap.ctx, sizeof(low_cst_t *) * 4096, alignof(low_cst_t *)).value.ptr;
         if (!all) { low_fpf(low_stderr(), "lowentc: out of memory\n"); return 1; }
-        proven_size_t nall = 0;
+        proven_size_t nall = 0, nallcap = 4096;
         bool ok = true;
         proven_result_array_t da = PROVEN_ARRAY_INIT(heap, low_diag_t, 8);
         proven_array_t diags = da.value;
@@ -2910,7 +2912,17 @@ int main(int argc, char **argv) {
             // ★★★ **이 파일에서 온 노드에 파일을 새긴다** (단계 V). 파일마다 줄이 1 부터 다시
             //   시작하므로, 줄만 실은 진단은 다중 파일 단위에서 **어느 파일인지 말하지 못한다.**
             for (proven_size_t q = 0; q < p2.nforms; q++) cst_stamp_file(p2.forms[q], paths[fi]);
-            for (proven_size_t q = 0; q < p2.nforms && nall < 4096; q++) all[nall++] = p2.forms[q];
+            // ★★ W-20261209-1712 — 전에는 `nall < 4096` 에서 **말없이 멈췄다**: 4096 번째 뒤의 폼(가져온 파일 포함)이
+            //   진단 하나 없이 사라졌고, op 8000 개 단위가 «check: ok» 로 4095 op 만 남겼다(2026-12-09 실측 — op 한도
+            //   512 가 먼저 걸려 그때까지 안 보였다). 이제 모자라면 늘린다.
+            if (nall + p2.nforms > nallcap) {
+                proven_size_t nc = nallcap;
+                while (nc < nall + p2.nforms) nc *= 2;
+                proven_result_mem_mut_t g = heap.realloc_fn(heap.ctx, all, sizeof(low_cst_t *) * nallcap, sizeof(low_cst_t *) * nc, alignof(low_cst_t *));
+                if (!proven_is_ok(g.err) || !g.value.ptr) { low_fpf(low_stderr(), "lowentc: out of memory\n"); return 1; }
+                all = (low_cst_t **)g.value.ptr; nallcap = nc;
+            }
+            for (proven_size_t q = 0; q < p2.nforms; q++) all[nall++] = p2.forms[q];
             if (fi == 0) nforms0 = nall;   // ★ 첫 파일이 어디서 끝나는가 — 서식이 그것만 찍는다
             if (fi == 0) lex = lx;                 // --fmt 는 첫 파일의 토큰을 쓴다
             else { proven_array_destroy(&lx.diags); proven_array_destroy(&lx.tokens); }
@@ -3337,6 +3349,16 @@ int main(int argc, char **argv) {
                                   pl->why, "absent", nm, NULL);
                     }
                 }
+                rc = (n >= 0 && ir.ok) ? 0 : 1;
+            } else if (want_kinds) {
+                // ★ B1-6 (뒤끝 분리 계획 §6.4 · W-20261209-1058) — 종류 실행이 op 마다 · 명령마다 남긴 자료를 글로 낸다.
+                //   C 는 버리는 통로로 낸다(방출이 곧 자료를 만든다 — 두 번째 길을 짓지 않는다). 꼴은 low_kind.h 의 머리 주석.
+                low_out_t *nul = low_out_null();
+                low_cbe_why(true);
+                low_kind_dump_begin(low_stdout());
+                int n = low_cbe_emit(&ir, nul ? nul : low_stdout());
+                if (nul) (void)low_out_close(nul);
+                low_kind_dump_end(&ir, low_cbe_why_of);
                 rc = (n >= 0 && ir.ok) ? 0 : 1;
             } else if (want_why) {
                 // ★★★ **못 하는 일을 말한다.** 어떤 op 이 왜 느린 경로에 남았는지 묻지 못하면,

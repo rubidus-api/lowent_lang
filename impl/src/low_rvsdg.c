@@ -986,9 +986,11 @@ low_rv_unit_t *low_rv_build(proven_allocator_t work, const low_ir_t *ir) {
     if (!u->defs) { rv_free(work, u); return NULL; }
 
     /* Unified properties: 1) notrap (shared fixed point), 2) pool fixed point, 3) Tarjan SCC RV_PHI */
-    bool notrap[IR_MAXOPS] = {0};
+    // ★ W-20261209-1712 — 전엔 스택에 [IR_MAXOPS] 칸(한도를 올리면 스택이 넘쳤다). 이제 op 수만큼.
+    bool *notrap = rv_zalloc(work, ir->ndefs, sizeof *notrap);
+    if (!notrap) { rv_free(work, u->defs); rv_free(work, u); return NULL; }
     low_ir_mark_notrap(ir, notrap);
-    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
         u->defs[i].prop_notrap = notrap[i];
         u->defs[i].prop_pure = notrap[i];
         const low_ir_def_t *d = &ir->defs[i];
@@ -1015,6 +1017,7 @@ low_rv_unit_t *low_rv_build(proven_allocator_t work, const low_ir_t *ir) {
         }
     }
 
+    rv_free(work, notrap);
     rv_scc_t scc = {
         .ir = ir, .n = ir->ndefs, .u = u,
         .dfn = (proven_i32 *)rv_zalloc(work, ir->ndefs, sizeof(proven_i32)),

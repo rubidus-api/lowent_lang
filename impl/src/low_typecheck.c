@@ -3,6 +3,7 @@
 #include "low_fmt.h"   /* ★ W-20261112-0207 S2 — proven 포매터(low_bfmt) */
 #include "low_hwm.h"
 #include "low_typecheck.h"
+#include "low_nidx.h"   // ★ W-20261209-1712
 
 #include "low_token.h"
 #include "low_diag.h"
@@ -38,7 +39,7 @@ typedef struct {
     bool        neg;
     proven_u64  valhi;  // ★ RFC-0151 Q3 ⓧ — 정수 리터럴의 위 64 비트(값이 `u64` 를 넘을 때만 0 이 아니다 · 128 비트 자리만 받는다)
     proven_u8   rk;     // reference kind: 0 = value, 1 = ref (shared), 2 = mut_ref
-    proven_u8   nominal;// 0 = plain uN/iN · 1 = usize/idiff (RFC-0052 D11 — 구분 타입)
+    proven_u32  nominal;// 0 = plain uN/iN · 1 = usize/idiff (RFC-0052 D11 — 구분 타입) · ≥2 = newtype. ★ 2026-12-09 u8 → u32: 255 번째 newtype 이 0(평범한 정수)으로 돌았다
     double      fval;   // float literal 의 값 (lit && k == TK_FLOAT 일 때)
     bool        has_rng;// RFC-0055 D7: 선언된 **범위**를 가진 정수 (range [τ] lo hi)
     proven_i64  rlo, rhi;
@@ -72,7 +73,7 @@ typedef struct {
     // ★★★ RFC-0149 L4 (2026-10-13 소유자 «깨져도 되니까 다 제대로») — 알맹이가 **정수 · 부동**이면 그 폭 · 부호 · 명목도 싣는다.
     //   `output option u64` 인 op 이 `usize` 를 `some` 으로 내도 서고, `some_value` 는 «모름» 을 내서 받는 쪽도 검사받지 않았다 —
     //   `usize` 와 `u64` 가 감싸개 속에서는 섞였다. pbits 0 = 미상(리터럴을 감쌌거나 선언이 한 낱말이 아니다) — 모르면 물지 않는다.
-    proven_u8   pbits; bool psign; proven_u8 pnom;
+    proven_u8   pbits; bool psign; proven_u32 pnom;
     proven_u8str_view_t ename;  // ★ RFC-0148 S5 — `result T E` 의 오류 타입 이름(`error_value` 가 꺼낸다)
     proven_u8str_view_t pname;  // ★ RFC-0148 S5 — 알맹이의 이름(구조체 · 열거형). **꺼낼 때만** 쓴다 — 대조에는 쓰지 않는다(X-0085 의 «넓게 실었더니 빨개졌다»)
     proven_u8   pwrap, ipk;     // ★ RFC-0148 S5 — 알맹이가 또 감싼 것(pk == TK_WRAPPED)이면 그 감싸개의 종류와 **안쪽** 알맹이의 종류(폭은 pbits · psign · pnom 에)
@@ -108,7 +109,15 @@ typedef struct {
  *   이 수가 있는 까닭이다. 올리는 근거: 이 표는 `tc_sig_t`·`tc_struct_t`·`tnames` 셋을
  *   같은 수로 잡으므로 512 면 세 배열이 커지지만 전부 컴파일러 안의 자리이고, 프로그램이
  *   쓰는 메모리와는 무관하다. ☞ 한계는 있어도 된다. 닿았을 때 「검사했다」고 말하지만 않으면. */
-#define TC_MAXSIG 512
+// ★ 2026-12-09 (W-20261209-1712) — op 한도는 **하나의 수**다: IR_MAXOPS(65536, low_ir.h). 서명 표는 op 수만큼 잡는다.
+#ifndef TC_MAXSIG
+#define TC_MAXSIG IR_MAXOPS
+#endif
+// ★ W-20261209-1712 — **타입 쪽 표의 한도는 op 한도와 따로다**(소유자 결정: op 한도만 올리고 구조체 쪽은 이번에 안 건드린다).
+//   struct · 타입 이름 · 별칭 · newtype · 브랜드 · 순환 탐지 스택이 이 수를 본다. 전엔 TC_MAXSIG 하나가 둘 다였다.
+//   op 쪽(서명 표 `sigs` · 액터 proc 서명 `g_asig`)은 실제 개수만큼 잡는다 — 한도는 TC_MAXSIG 가 거절로 지킨다.
+// ★ W-20261209-2214 (소유자 «구조체 한도도 가변이 되어야») — 그 타입 쪽 한도(TC_MAXTYPES 512)도 없앴다: 구조체 · 타입 이름 · 별칭 ·
+//   newtype · 브랜드 · 열거 갈래 · 모듈 상수 표는 단위 크기만큼 자라고(LOW_FIT), 이름 찾기는 색인(low_nidx)으로 한다.
 #define TC_MAXENV 128
 
 typedef struct {
@@ -140,29 +149,34 @@ typedef struct { proven_u8str_view_t name; ty_t ty; } tc_var_t;
 //     make p do x 1 . ghost 2 . end→ {x 1, ghost 2} 선언에 없는 필드가 들어간다
 //     make p do x <i32> . … end    → {x -1}         u8 인데 -1
 //   구조체 선언이 아무것도 강제하지 않았다. 선언은 검사되지 않으면 거짓말이 된다.
-#define TC_MAXF 16
+// ★ W-20261210-0931 — 16 → 255(IR 의 IR_MAXFIELDS 와 같다). 세 목록은 선언마다 칸 수만큼 잡는다(low_typecheck 끝에서 푼다).
+#define TC_MAXF 255
 typedef struct {
     proven_u8str_view_t name;
-    proven_u8str_view_t fname[TC_MAXF];
-    ty_t                fty[TC_MAXF];
+    proven_u8str_view_t *fname;
+    ty_t               *fty;
     // ★ 필드 선언 원문 — 타입 **낱말들**을 다시 읽으려고 든다(재귀 검사, 아래 pass 0b).
     //   `fty` 는 이미 해석된 타입이라 *"어느 struct 를 가리키는가"* 를 되물을 수 없다.
-    const low_cst_t    *fform[TC_MAXF];
+    const low_cst_t   **fform;
     proven_size_t       nf;
     proven_u8str_view_t mod;   // ★ RFC-0148 S4 — 선언한 모듈. 같은 이름의 구조체가 여러 모듈에 선다(`file.handle` · `pool.handle`)
 } tc_struct_t;
 
 typedef struct {
-    tc_sig_t        sigs[TC_MAXSIG];
-    proven_size_t   nsigs;
+    tc_sig_t       *sigs;             // ★ W-20261209-1712 — fn/proc 폼의 수만큼(low_typecheck 첫머리에서 센다)
+    proven_size_t   nsigs, sigcap;
+    low_nidx_t      sigix;            // ★ W-20261209-1712 — 이름 → 서명 번호들(sig_find 가 N² 로 훑지 않게)
+    low_nidx_t      formix;           // ★ W-20261209-1712 — 폼의 주소 → 서명 번호(tc_brand_walk 가 폼마다 서명 표를 훑지 않게)
     bool            cycle_overflow;   // ★ 순환 탐지 스택이 넘쳤다 — 그러면 판정을 안 낸다
-    tc_struct_t     strs[TC_MAXSIG];
-    proven_size_t   nstrs;
+    tc_struct_t    *strs;             // ★ W-20261209-2214 — 구조체 폼의 수만큼(pass 0 앞에서 센다)
+    proven_size_t   nstrs, strs_cap;
+    low_nidx_t      strix;            //   이름 → 구조체 번호들
     // ★ 선언된 타입 이름들 — `type N is …` · `struct N` · `enum N`.
     //   이것이 없어서 **존재하지 않는 타입을 써도 통과했다.**
     //   (SPEC-MVP §8 예제 B 가 실제로 graph·node_id·bytes 를 선언 없이 썼다.)
-    proven_u8str_view_t tnames[TC_MAXSIG];
-    proven_size_t   ntnames;
+    proven_u8str_view_t *tnames;      // ★ W-20261209-2214 — 자란다 · 이름 색인
+    proven_size_t   ntnames, tnames_cap;
+    low_nidx_t      tnix;
     proven_array_t *diags;   // → out.diags (so pushes reach the returned array)
     bool           *ok;
     // ★★★★ **묻기만 하고 고발하지는 않는 추론** (RFC-0092, 2026-08-10).
@@ -195,28 +209,54 @@ static const low_cst_t *tc_view_root(const low_cst_t *r) {
 }
 static ty_t tk_int(proven_u8 bits, bool sign) { return (ty_t){ .k = TK_INT, .bits = bits, .sign = sign }; }
 
+// ★★ 2026-12-09 (W-20261209-2214 · 소유자 «구조체 한도도 가변이 되어야») — **타입 쪽 표는 단위 크기만큼 자란다**(LOW_FIT), 이름으로
+//   찾는 자리는 색인(low_nidx)으로 찾는다. 전엔 표마다 고정 칸(512 · 1024 · 64 …)이었고 찾기는 처음부터 훑었다 — 구조체가 N 개면 N².
+//   색인은 넣은 차례대로 돌려주므로 «처음 맞는 것» 의 뜻은 훑기와 같다. 색인을 못 쓰면(메모리) 옛 훑기로 간다.
+static int64_t tcx_first(const low_nidx_t *ix, const void *base, size_t stride, size_t off, proven_size_t n, proven_u8str_view_t v) {
+    if (low_nidx_usable(ix)) return low_nidx_first(ix, v);
+    for (proven_size_t i = 0; i < n; i++)
+        if (proven_u8str_view_eq(*(const proven_u8str_view_t *)(const void *)((const char *)base + i * stride + off), v)) return (int64_t)i;
+    return -1;
+}
+static int64_t tcx_next(const low_nidx_t *ix, const void *base, size_t stride, size_t off, proven_size_t n, int64_t i, proven_u8str_view_t v) {
+    if (low_nidx_usable(ix)) return low_nidx_next(ix, i);
+    for (proven_size_t j = (proven_size_t)i + 1; j < n; j++)
+        if (proven_u8str_view_eq(*(const proven_u8str_view_t *)(const void *)((const char *)base + j * stride + off), v)) return (int64_t)j;
+    return -1;
+}
+#define TCX_FIRST(ix, arr, n, fld, v)     tcx_first(&(ix), (arr), sizeof *(arr), offsetof(typeof(*(arr)), fld), (n), (v))
+#define TCX_NEXT(ix, arr, n, fld, i, v)   tcx_next(&(ix), (arr), sizeof *(arr), offsetof(typeof(*(arr)), fld), (n), (i), (v))
+#define TCX_EACH(j, ix, arr, n, fld, v)   for (int64_t j = TCX_FIRST(ix, arr, n, fld, v); j >= 0; j = TCX_NEXT(ix, arr, n, fld, j, v))
+#define TCX_FIRSTV(ix, arr, n, v)         tcx_first(&(ix), (arr), sizeof *(arr), 0, (n), (v))   // 이름만 든 표(proven_u8str_view_t *)
+#define TCX_PUT(ix, i, v)                 ((void)low_nidx_add(&(ix), (v), (uint32_t)(i)))   // 모자라면 색인이 «못 씀» 이 되고 훑기로 간다
 // ★★★ **newtype 레지스트리** (RFC-0002 §6.3.1 — 명목 newtype). `newtype N core .` 는 투명 별칭과 달리
 //   **자기 정체성**을 갖는다: core 의 int 로 해소하되 **새 nominal id**(≥2)를 찍어, u64/다른 newtype 과
 //   섞이면 E-TYPE-NOMINAL 이 뜬다. 투명 `type` 별칭은 TK_NAMED 그대로(불투명·허용) — 안 건드린다.
-static struct { proven_u8str_view_t name; proven_u8 bits; bool sign; bool flt; proven_u8 nominal; } g_nt[TC_MAXSIG];
+typedef struct { proven_u8str_view_t name; proven_u8 bits; bool sign; bool flt; proven_u32 nominal; } tc_nt_t;
+static tc_nt_t *g_nt; static proven_size_t g_nt_cap; static low_nidx_t g_ntix;   // ★ W-20261209-2214 — 단위 크기만큼 · 이름 색인
 // ★ 그 newtype 이 **값 타입으로** 쓰였는가(RFC-0104 §8-2 브랜드 판별 — 위 ty_of_word 주석).
-static bool g_ntval[TC_MAXSIG];
+static bool *g_ntval; static proven_size_t g_ntval_cap;
 // ★★★ **newtype 의 struct core** (RFC-0002 §6.3.1) — core 가 이름 타입(struct/enum/actor)일 때.
 //   int/float 코어는 위 표가 명목 id 를 주지만, 이름 코어는 TK_NAMED 로 떨어져 **아무 구별도 없었다**:
 //   `newtype spot pt .` 라 적어도 `pt` 를 `spot` 자리에 그냥 넣을 수 있었다 — 낱말이 **약속만 하고
 //   아무것도 안 바꾸는 장식**(PRINCIPLES.md §0). 여기에도 명목 id 를 준다.
-static struct { proven_u8str_view_t name, target; proven_u8 nominal; } g_nts[TC_MAXSIG];
+typedef struct { proven_u8str_view_t name, target; proven_u32 nominal; } tc_nts_t;
+static tc_nts_t *g_nts; static proven_size_t g_nts_cap; static low_nidx_t g_ntsix;
 // ★★★ **투명 별칭 레지스트리** (X-0010 · 2026-08-15). `type X Y … .` 은 명세가 *같은 타입*이라
 //   했다(SPEC-004 §89). 그래서 이름으로 타입을 가르려면 **먼저 펴야** 한다 — 안 펴고 이름만
 //   맞대면 `gvec` 과 `vecgen.vec` 이 다른 타입이 되어, 명세가 같다고 한 둘을 도구가 갈라 놓는다.
-static struct { proven_u8str_view_t name, target; } g_alias[TC_MAXSIG];
+typedef struct { proven_u8str_view_t name, target; } tc_alias_t;
+static tc_alias_t *g_alias; static proven_size_t g_alias_cap; static low_nidx_t g_aliasix;
 static proven_size_t g_nalias;
 // ★★★ **선언된 타입 이름**. 제네릭 틀의 본문에서 `t` 는 그냥 이름이다 — 선언된 적이 없다.
 //   그런 이름까지 맞대면 틀 안에서 거짓양성이 쏟아진다. ⇒ **양쪽이 다 선언된 이름일 때만** 본다.
-static proven_u8str_view_t g_tdecl[TC_MAXSIG * 2];
+static proven_u8str_view_t *g_tdecl; static proven_size_t g_tdecl_cap; static low_nidx_t g_tdeclix;
 static proven_size_t g_ntdecl;
 static proven_size_t g_nnts;
 static proven_size_t g_nnt;
+// ★ 2026-12-09 (W-20261209-2214) — newtype 명목 번호는 **한 줄로** 센다(int · float · 이름 코어 모두). 전엔 이름 코어가
+//   `(u8)(2 + 512 + n)` 대역을 썼는데 u8 이라 그 대역이 int 쪽 번호와 겹쳤고, 255 번째 int newtype 은 0(평범한 정수)이 됐다.
+static proven_u32 g_nomnext;
 
 static ty_t ty_of_word(proven_u8str_view_t v) {
     if (veq(v, "bool")) return tk(TK_BOOL);
@@ -240,8 +280,8 @@ static ty_t ty_of_word(proven_u8str_view_t v) {
     if (veq(v, "segments")) return tk(TK_NAMED);
     if (veq(v, "result")) { ty_t w = tk(TK_WRAPPED); w.wrap = 2; return w; }   // 풀 수 있는 것
     if (veq(v, "option")) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; return w; }
-    for (proven_size_t i = 0; i < g_nnt; i++)                          // ★ newtype — 명목 int/float 로 해소
-        if (proven_u8str_view_eq(g_nt[i].name, v)) {
+    for (int64_t i = TCX_FIRST(g_ntix, g_nt, g_nnt, name, v); i >= 0; i = -1)   // ★ newtype — 명목 int/float 로 해소(첫 일치)
+        {
             // ★★★ **값으로 쓰인 newtype 은 브랜드가 아니다** (RFC-0104 §8-2 · 소유자 결정
             //   2026-08-28). 이 함수는 **선언된 타입 자리**에서만 불린다 — 그래서 여기를
             //   지나갔다는 것은 곧 *"그 이름이 값의 타입으로 쓰였다"* 는 뜻이다.
@@ -253,8 +293,10 @@ static ty_t ty_of_word(proven_u8str_view_t v) {
             t.nominal = g_nt[i].nominal;
             return t;
         }
-    for (proven_size_t i = 0; i < g_nnts; i++)        // ★ newtype 의 **이름 코어** — 명목 id 를 실은 TK_NAMED
-        if (proven_u8str_view_eq(g_nts[i].name, v)) { ty_t t = tk(TK_NAMED); t.nominal = g_nts[i].nominal; return t; }
+    {   // ★ newtype 의 **이름 코어** — 명목 id 를 실은 TK_NAMED
+        int64_t i = TCX_FIRST(g_ntsix, g_nts, g_nnts, name, v);
+        if (i >= 0) { ty_t t = tk(TK_NAMED); t.nominal = g_nts[i].nominal; return t; }
+    }
     return tk(TK_NAMED);
 }
 // ★ 2026-10-31 (W-20261031-0048) — `slice bool` 의 원소는 `bool` 이다. 원소 폭 칸(ebits)에 1 을 적어 둔다(1 비트 정수는 없다 — 수 원소와 섞이지 않는다).
@@ -468,16 +510,14 @@ static bool lit_in_rng(ty_t lit, ty_t decl) {
 static proven_u8str_view_t tc_canon_name(proven_u8str_view_t v) {
     for (int hop = 0; hop < 8; hop++) {
         bool moved = false;
-        for (proven_size_t i = 0; i < g_nalias; i++)
-            if (proven_u8str_view_eq(g_alias[i].name, v)) { v = g_alias[i].target; moved = true; break; }
+        const int64_t i = TCX_FIRST(g_aliasix, g_alias, g_nalias, name, v);
+        if (i >= 0) { v = g_alias[i].target; moved = true; }
         if (!moved) break;
     }
     return v;
 }
 static bool tc_is_declared_tname(proven_u8str_view_t v) {
-    for (proven_size_t i = 0; i < g_ntdecl; i++)
-        if (proven_u8str_view_eq(g_tdecl[i], v)) return true;
-    return false;
+    return TCX_FIRSTV(g_tdeclix, g_tdecl, g_ntdecl, v) >= 0;
 }
 
 // 단형화기가 지은 인스턴스 이름인가 — `twice#rect`·`gv#u32#allocs` 처럼 `#` 이 든 이름.
@@ -505,30 +545,27 @@ static tc_reason_t compat(ty_t decl, ty_t actual) {
 // `newtype spot pt .` 의 값은 `lit pt do … end` 로 짓는다 — 리터럴(pt)이 newtype(spot)의 핵이면 그 자리에 들어간다
 static bool tc_lit_builds(ty_t decl, ty_t actual) {
     if (!actual.lit || actual.k != TK_NAMED || decl.k != TK_NAMED || !decl.nname.size || !actual.nname.size) return false;
-    for (proven_size_t q = 0; q < g_nnts; q++)
-        if (proven_u8str_view_eq(g_nts[q].name, decl.nname) && proven_u8str_view_eq(g_nts[q].target, actual.nname)) return true;
+    TCX_EACH(q, g_ntsix, g_nts, g_nnts, name, decl.nname)
+        if (proven_u8str_view_eq(g_nts[q].target, actual.nname)) return true;
     return false;
 }
-static proven_u8str_view_t g_sname[1024]; static proven_size_t g_nsname;   // 선언된 구조체 이름(검사 시작에 채운다)
+static proven_u8str_view_t *g_sname; static proven_size_t g_nsname, g_sname_cap; static low_nidx_t g_snameix;   // 선언된 구조체 이름(검사 시작에 채운다)
 static bool tc_is_struct_name(proven_u8str_view_t v) {
     proven_u8str_view_t b = v;
     for (proven_size_t i = 0; i < v.size; i++) if (v.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ v.ptr + i + 1, v.size - i - 1 };
-    for (proven_size_t i = 0; i < g_nsname; i++) if (proven_u8str_view_eq(g_sname[i], v) || proven_u8str_view_eq(g_sname[i], b)) return true;
-    return false;
+    return TCX_FIRSTV(g_snameix, g_sname, g_nsname, v) >= 0 || TCX_FIRSTV(g_snameix, g_sname, g_nsname, b) >= 0;
 }
-static proven_u8str_view_t g_ename_t[1024]; static proven_size_t g_nename_t;   // 선언된 열거 이름(검사 시작에 채운다)
-static proven_u8str_view_t g_aname_t[512]; static proven_size_t g_naname_t;   // 선언된 액터 이름(검사 시작에 채운다)
+static proven_u8str_view_t *g_ename_t; static proven_size_t g_nename_t, g_ename_cap; static low_nidx_t g_enameix;   // 선언된 열거 이름(검사 시작에 채운다)
+static proven_u8str_view_t *g_aname_t; static proven_size_t g_naname_t, g_aname_cap; static low_nidx_t g_anameix;   // 선언된 액터 이름(검사 시작에 채운다)
 static bool tc_is_actor_name(proven_u8str_view_t v) {
     proven_u8str_view_t b = v;
     for (proven_size_t i = 0; i < v.size; i++) if (v.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ v.ptr + i + 1, v.size - i - 1 };
-    for (proven_size_t i = 0; i < g_naname_t; i++) if (proven_u8str_view_eq(g_aname_t[i], v) || proven_u8str_view_eq(g_aname_t[i], b)) return true;
-    return false;
+    return TCX_FIRSTV(g_anameix, g_aname_t, g_naname_t, v) >= 0 || TCX_FIRSTV(g_anameix, g_aname_t, g_naname_t, b) >= 0;
 }
 static bool tc_is_enum_name(proven_u8str_view_t v) {
     proven_u8str_view_t b = v;
     for (proven_size_t i = 0; i < v.size; i++) if (v.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ v.ptr + i + 1, v.size - i - 1 };
-    for (proven_size_t i = 0; i < g_nename_t; i++) if (proven_u8str_view_eq(g_ename_t[i], v) || proven_u8str_view_eq(g_ename_t[i], b)) return true;
-    return false;
+    return TCX_FIRSTV(g_enameix, g_ename_t, g_nename_t, v) >= 0 || TCX_FIRSTV(g_enameix, g_ename_t, g_nename_t, b) >= 0;
 }
 static bool tc_enum_has_payload(proven_u8str_view_t en);
 static void tc_cast_enum_note(const void *nd, proven_u8str_view_t en);
@@ -810,6 +847,14 @@ static void tc_flag_types(tc_ctx_t *c, tc_reason_t r, const char *code, const ch
 }
 static const tc_sig_t *sig_find(tc_ctx_t *c, proven_u8str_view_t name) {
     // ★ 제 모듈의 시그니처를 **먼저** 본다(위 tc_sig_t.mod 주석) — 없을 때만 첫 일치.
+    // ★ W-20261209-1712 — 색인이 있으면 같은 이름의 서명만 차례로 본다(답은 아래 훑기와 같다).
+    if (name.size && low_nidx_usable(&c->sigix)) {   // 빈 이름은 색인에 없다 — 옛 훑기로
+        const int64_t i0 = low_nidx_first(&c->sigix, name);
+        if (c->curmod.size)
+            for (int64_t i = i0; i >= 0; i = low_nidx_next(&c->sigix, i))
+                if ((proven_size_t)i < c->nsigs && c->sigs[i].mod.size && proven_u8str_view_eq(c->sigs[i].mod, c->curmod)) return &c->sigs[i];
+        return (i0 >= 0 && (proven_size_t)i0 < c->nsigs) ? &c->sigs[i0] : NULL;
+    }
     if (c->curmod.size)
         for (proven_size_t i = 0; i < c->nsigs; i++)
             if (proven_u8str_view_eq(c->sigs[i].name, name) && c->sigs[i].mod.size &&
@@ -821,7 +866,7 @@ static const tc_sig_t *sig_find(tc_ctx_t *c, proven_u8str_view_t name) {
 //   시그니처를 **먼저** 본다 — 안 그러면 같은 단위의 다른 모듈이 내보낸 `open` 을 집었다(growvec+trust).
 // ★ RFC-0148 S5 (2026-10-14) — `use regex as rx .` 의 별칭. 모듈 이름은 좁혀져(`qual_mod`) 오는데 별칭은 그대로 와서
 //   `rx.compile` 의 서명을 못 찾았다 — 결과가 «모름» 이었다(시험 글 · 매뉴얼에 110 자리).
-static proven_u8str_view_t g_al_old[64], g_al_new[64];
+static proven_u8str_view_t *g_al_old, *g_al_new; static proven_size_t g_al_cap, g_al_cap2;   // ★ W-20261209-2214 — 자란다(훑는다 — 몇 안 된다)
 static proven_size_t g_nal;
 static const tc_sig_t *sig_find_alias(tc_ctx_t *c, proven_u8str_view_t v) {
     proven_size_t dot = v.size;
@@ -836,23 +881,26 @@ static const tc_sig_t *sig_find_alias(tc_ctx_t *c, proven_u8str_view_t v) {
     return NULL;
 }
 // ★ RFC-0148 S5 (2026-10-14) — 열거형 변형의 알맹이 타입(`case rect w h` 의 `w` · `h`). 검사층에 이 표가 없어 갈래가 꺼낸 이름이 전부 «모름» 이었다.
-typedef struct { proven_u8str_view_t en, vn; ty_t pt[8]; proven_u8 np; } tc_variant_t;
+// ★ W-20261210-0931 — 알맹이 타입은 갈래마다 제 수만큼(전엔 pt[8] — 아홉째부터 E-TYPE-LIMIT 로 단위를 거절했다). 255 까지(IR 의 IR_MAXENUMPF · np 가 u8).
+typedef struct { proven_u8str_view_t en, vn; ty_t *pt; proven_u8 np; } tc_variant_t;
+#define TC_MAXVPF 255
 static bool g_tc_full;   // ★ RFC-0148 S5 — 아래 표가 찼다: 잘라 버리지 않고 `E-TYPE-LIMIT` 로 말한다(check-limits · RFC-0077 P1-5)
-static tc_variant_t g_var[1024];
+static tc_variant_t *g_var; static proven_size_t g_var_cap;   // ★ W-20261209-2214 — 자란다 · 갈래 이름 · 열거 이름 색인
 static proven_size_t g_nvar;
-typedef struct { const tc_variant_t *v; proven_u8str_view_t fname; proven_u8 idx; } tc_varf_t;
-static tc_varf_t g_varf[4096];
+static low_nidx_t g_varvix, g_varenix;
+typedef struct { proven_size_t vi; proven_u8str_view_t fname; proven_u8 idx; } tc_varf_t;   // vi = g_var 의 번호(표가 옮겨 가도 맞다)
+static tc_varf_t *g_varf; static proven_size_t g_varf_cap; static low_nidx_t g_varfix;
 static bool tc_enum_has_payload(proven_u8str_view_t en) {
     proven_u8str_view_t b = en;
     for (proven_size_t i = 0; i < en.size; i++) if (en.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ en.ptr + i + 1, en.size - i - 1 };
-    for (proven_size_t i = 0; i < g_nvar; i++)
-        if ((proven_u8str_view_eq(g_var[i].en, en) || proven_u8str_view_eq(g_var[i].en, b)) && g_var[i].np) return true;
+    TCX_EACH(i, g_varenix, g_var, g_nvar, en, en) if (g_var[i].np) return true;
+    TCX_EACH(i, g_varenix, g_var, g_nvar, en, b) if (g_var[i].np) return true;
     return false;
 }
 static proven_size_t g_nvarf;
 typedef struct { proven_u8str_view_t name, mod; ty_t ty;   // 모듈 맨 위의 `let` · `var` — 몸에서 이름으로 읽힌다
                  bool known, uns; proven_i64 v; low_cst_t *const *vk; proven_size_t vn; } tc_mconst_t;   // known: 번역 시점 값(RFC-0154 §8-19 (나))
-static tc_mconst_t g_mc[512];
+static tc_mconst_t *g_mc; static proven_size_t g_mc_cap; static low_nidx_t g_mcix;   // ★ W-20261209-2214 — 자란다 · 이름 색인
 static proven_size_t g_nmc;
 // ★★★ RFC-0154 §8-19 (가) · §8-21 (2026-10-30 · W-20261030-1440) — **검사층의 이름 표.** 번역층과 같은 접기(low_ctfe_value)를 부르되 이름은
 //   이 층의 표에서 찾는다: 환경의 접힌 지역 `let` 을 먼저(가린 이름이 접히지 않은 것이면 접지 않는다), 그다음 모듈 상수(제 모듈 것을 먼저).
@@ -866,18 +914,16 @@ static bool tc_ctfe_find(const low_ctfe_names_t *nm, proven_u8str_view_t name, p
             *out = u->env[i].ty.cfv; *uns = u->env[i].ty.cfu; return true;
         }
     const tc_mconst_t *hit = NULL;
-    for (proven_size_t q = 0; q < g_nmc; q++)
-        if (proven_u8str_view_eq(g_mc[q].name, name)) { if (!hit || proven_u8str_view_eq(g_mc[q].mod, u->curmod)) hit = &g_mc[q]; }
+    TCX_EACH(q, g_mcix, g_mc, g_nmc, name, name) { if (!hit || proven_u8str_view_eq(g_mc[q].mod, u->curmod)) hit = &g_mc[q]; }
     if (!hit || !hit->known) return false;
     *out = hit->v; *uns = hit->uns; return true;
 }
 typedef struct { proven_u8str_view_t name; bool isbool; } tc_opt_t;
-static tc_opt_t g_opt[128];
+static tc_opt_t *g_opt; static proven_size_t g_opt_cap;   // ★ W-20261209-2214 — 자란다(빌드 선택지는 몇 안 된다 — 훑는다)
 static proven_size_t g_nopt;
 static const tc_variant_t *variant_find(proven_u8str_view_t en, proven_u8str_view_t vn) {
     const tc_variant_t *only = NULL; proven_size_t hits = 0;
-    for (proven_size_t i = 0; i < g_nvar; i++) {
-        if (!proven_u8str_view_eq(g_var[i].vn, vn)) continue;
+    TCX_EACH(i, g_varvix, g_var, g_nvar, vn, vn) {
         if (en.size && proven_u8str_view_eq(g_var[i].en, en)) return &g_var[i];
         only = &g_var[i]; hits++;
     }
@@ -902,6 +948,22 @@ static void tc_type_words(const low_cst_t *n, proven_u8str_view_t *out, proven_s
     for (proven_size_t i = 0; i < n->nkids; i++) tc_type_words(n->kids[i], out, nout, cap, over);
 }
 
+// ★ 2026-12-09 (W-20261209-2214) — 칸 타입의 낱말을 모으고 별칭(`type` · `newtype`)을 푼다 — 순환 검사의 두 자리(간선 짓기 · 걸음)가 같은 답을
+//   보도록 한 곳에. 낱말마다 «아직 안 쓴, 그 이름의 첫 별칭» 하나의 낱말을 덧붙인다(덧붙인 낱말도 다시 본다 — 별칭이 별칭을 가리킬 수 있다).
+typedef struct { const low_cst_t **alf; const proven_u8str_view_t *alname; proven_size_t nal; low_nidx_t *ix; bool *used; proven_size_t *touch; } tc_alw_t;
+static void tc_field_words(const tc_alw_t *a, const low_cst_t *fd, proven_u8str_view_t *tw, proven_size_t *ntw, bool *over) {
+    for (proven_size_t w = 1; w < fd->nkids; w++) tc_type_words(fd->kids[w], tw, ntw, 64, over);
+    proven_size_t nt = 0;
+    for (proven_size_t w = 0; w < *ntw && !*over; w++)
+        for (int64_t a2 = tcx_first(a->ix, a->alname, sizeof *a->alname, 0, a->nal, tw[w]); a2 >= 0;
+             a2 = tcx_next(a->ix, a->alname, sizeof *a->alname, 0, a->nal, a2, tw[w])) {
+            if (a->used[a2]) continue;
+            a->used[a2] = true; a->touch[nt++] = (proven_size_t)a2;
+            for (proven_size_t q = 2; q < a->alf[a2]->nkids; q++) tc_type_words(a->alf[a2]->kids[q], tw, ntw, 64, over);
+            break;
+        }
+    for (proven_size_t t = 0; t < nt; t++) a->used[a->touch[t]] = false;
+}
 static const tc_sig_t *sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
     if (at && !at->qual_mod.size && g_nal) { const tc_sig_t *s = sig_find_alias(c, at->tok.lex); if (s) return s; }
     if (at && at->qual_mod.size)
@@ -921,8 +983,7 @@ static bool tc_slice_ro(tc_ctx_t *c, const low_cst_t *place, const tc_var_t *env
     if (!cr || cr->kind != LOW_CST_ATOM) return false;
     bool fnd; ty_t d0 = env_find(env, nenv, cr->tok.lex, &fnd);
     if (fnd) return d0.k == TK_SLICE && !d0.is_mut;
-    for (proven_size_t q = 0; q < g_nmc; q++)
-        if (proven_u8str_view_eq(g_mc[q].name, cr->tok.lex) && g_mc[q].ty.k == TK_SLICE) { (void)c; return true; }
+    TCX_EACH(q, g_mcix, g_mc, g_nmc, name, cr->tok.lex) if (g_mc[q].ty.k == TK_SLICE) { (void)c; return true; }
     return false;
 }
 
@@ -1186,8 +1247,8 @@ typedef struct {
     proven_size_t       nparams;
     ty_t                ret;
 } tc_asig_t;
-static tc_asig_t g_asig[TC_MAXSIG];
-static proven_size_t g_nasig;
+static tc_asig_t *g_asig;          // ★ W-20261209-1712 — 자라는 표(한도는 그대로 TC_MAXSIG — 넘으면 그 뒤 `send` 는 «모름»)
+static proven_size_t g_nasig, g_asigcap;
 static proven_u8str_view_t tc_base_name(proven_u8str_view_t v, proven_u8str_view_t *pre) {
     proven_size_t dot = v.size;
     for (proven_size_t i = 0; i < v.size; i++) { if (v.ptr[i] == '#') break; if (v.ptr[i] == '.') dot = i; }
@@ -1444,7 +1505,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 const tc_struct_t *st = rt.k == TK_NAMED && rt.nname.size ? struct_find(c, rt.nname) : NULL;
                 if (!st && rt.k == TK_NAMED && rt.nname.size) st = struct_find(c, tc_canon_name(rt.nname));   // 투명 별칭(`type p2 pt .`)
                 if (!st && rt.k == TK_NAMED && rt.nname.size)   // `newtype spot pt .` — 이름은 다르고 칸은 핵의 것이다
-                    for (proven_size_t q = 0; q < g_nnts && !st; q++) if (proven_u8str_view_eq(g_nts[q].name, rt.nname)) st = struct_find(c, g_nts[q].target);
+                    TCX_EACH(q, g_ntsix, g_nts, g_nnts, name, rt.nname) { st = struct_find(c, g_nts[q].target); if (st) break; }
                 if (st) for (proven_size_t q = 0; q < st->nf; q++)
                     if (proven_u8str_view_eq(st->fname[q], k[start + 2]->tok.lex)) { ty_t ft = st->fty[q]; ft.is_mut = false; return ft; }
             }
@@ -1681,8 +1742,8 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 const tc_variant_t *vv = variant_find(en, tc_base_name(k[start + 2]->tok.lex, NULL));
                 if (vv) {
                     // 칸 이름의 자리를 찾는다 — 선언의 짝(칸 타입)을 다시 읽는다
-                    for (proven_size_t q = 0; q < g_nvarf; q++)
-                        if (g_varf[q].v == vv && proven_u8str_view_eq(g_varf[q].fname, k[start + 3]->tok.lex) && g_varf[q].idx < vv->np) return vv->pt[g_varf[q].idx];
+                    TCX_EACH(q, g_varfix, g_varf, g_nvarf, fname, k[start + 3]->tok.lex)
+                        if (&g_var[g_varf[q].vi] == vv && g_varf[q].idx < vv->np) return vv->pt[g_varf[q].idx];
                 }
                 return tk(TK_UNKNOWN);
             }
@@ -2700,8 +2761,7 @@ static ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env,
         // ★ RFC-0148 S5 — 모듈 맨 위의 상수(`let LIMIT u8 10 .`)는 제 선언의 타입이다(제 모듈 것을 먼저 본다)
         {
             const tc_mconst_t *hit = NULL;
-            for (proven_size_t q = 0; q < g_nmc; q++)
-                if (proven_u8str_view_eq(g_mc[q].name, nd->tok.lex)) { if (!hit || proven_u8str_view_eq(g_mc[q].mod, c->curmod)) hit = &g_mc[q]; }
+            TCX_EACH(q, g_mcix, g_mc, g_nmc, name, nd->tok.lex) { if (!hit || proven_u8str_view_eq(g_mc[q].mod, c->curmod)) hit = &g_mc[q]; }
             if (hit) return hit->ty;
         }
         // ★ 값을 지니지 않은 갈래의 이름(`red.` · `color.red`)은 제 열거의 값이다(2026-10-15 — 열거끼리 견줌 · `cast`). 같은 이름의 갈래가
@@ -2815,6 +2875,10 @@ static ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env,
 //   (조건 자리의 입 막은 추론과 본 검사가 같은 마디를 본다).
 #define TC_NOTE_CAP (1u << 18)
 static struct { const void *nd; low_tcnote_t t; bool pushed; } *g_note;
+// ★ W-20261209-1712 — 표는 처음 TC_NOTE_CAP 칸이고 **반을 넘으면 두 배로 늘린다**. 전엔 고정이어서 다 차면 그 뒤의 답을
+//   **말없이 버렸고**(하강층이 권위로 읽는 답이다 — 위 RFC-0148 S4-2), 차 가는 동안은 빈칸을 찾느라 표 전체를 훑었다
+//   (op 65535 개 단위에서 `--check` 47 초 중 35 초). 마디 수에 걸리는 한도라 op 이 적어도 본문이 길면 닿는다.
+static proven_u32 g_note_cap = TC_NOTE_CAP, g_note_n;
 static int g_note_on = -1;
 static bool g_note_live;    // 이 단위의 검사가 답을 적었는가 — 하강층은 그때만 읽는다
 // ★★★ RFC-0148 S4-2 (2026-10-14 소유자 «검사기 답이 권위») — 답은 **늘** 적는다. 하강층이 그것을 권위로 읽는다(`low_ir.c` 의 `ir_value`).
@@ -2829,24 +2893,70 @@ void low_tc_notes_close(void) { g_note_live = false; }
 bool low_tc_list_types(void) { static int on = -1; if (on < 0) on = getenv("LOWENT_LIST_TYPES") ? 1 : 0; return on == 1; }
 // ★ 열거 → 수 `cast` 의 원천 열거(소유자 2026-10-15) — 하강층이 갈래의 번호를 내려면 원천이 어느 열거인지 알아야 한다(값은 단위 전체의
 //   갈래 순번이다). 검사층이 `cast` 마디에 적고 하강층이 읽는다. 다 차면 하강층은 원천의 선언 타입으로 찾는다.
-static struct { const void *nd; proven_u8str_view_t en; } g_castenum[1024]; static proven_size_t g_ncastenum;
-static void tc_cast_enum_note(const void *nd, proven_u8str_view_t en) { if (g_ncastenum >= 1024) { g_tc_full = true; return; } g_castenum[g_ncastenum++] = (typeof(g_castenum[0])){ nd, en }; }   // 다 차면 말한다(E-TYPE-LIMIT) — 빠진 자리의 번호가 틀린다
+// ★ 2026-12-09 (W-20261209-2214) — 1024 칸 고정 → 자란다. 찾기는 마디 주소의 해시로(열린 주소 · 칸 = 번호 + 1) — 같은 마디가 둘이면 첫 것.
+typedef struct { const void *nd; proven_u8str_view_t en; } tc_castenum_t;
+static tc_castenum_t *g_castenum; static proven_size_t g_ncastenum, g_castenum_cap;
+static uint32_t *g_cehash; static proven_size_t g_cehash_cap;
+static proven_size_t tc_ce_home(const void *nd, proven_size_t cap) { return (proven_size_t)(((uint64_t)(uintptr_t)nd * 0x9E3779B97F4A7C15ull) >> 17) & (cap - 1); }
+static void tc_ce_put(proven_size_t i) {
+    proven_size_t h = tc_ce_home(g_castenum[i].nd, g_cehash_cap);
+    while (g_cehash[h]) { if (g_castenum[g_cehash[h] - 1].nd == g_castenum[i].nd) return; h = (h + 1) & (g_cehash_cap - 1); }
+    g_cehash[h] = (uint32_t)(i + 1);
+}
+static void tc_cast_enum_note(const void *nd, proven_u8str_view_t en) {
+    LOW_FIT(g_castenum, g_castenum_cap, g_ncastenum + 1);
+    g_castenum[g_ncastenum++] = (tc_castenum_t){ nd, en };
+    if (2 * g_ncastenum > g_cehash_cap) {   // 반이 차면 두 배로 다시 짓는다
+        low_free(g_cehash); g_cehash_cap = g_cehash_cap ? 2 * g_cehash_cap : 1024;
+        while (2 * g_ncastenum > g_cehash_cap) g_cehash_cap *= 2;
+        g_cehash = low_zalloc(g_cehash_cap, sizeof *g_cehash);
+        if (!g_cehash) { g_cehash_cap = 0; return; }
+        for (proven_size_t i = 0; i < g_ncastenum; i++) tc_ce_put(i);
+    } else if (g_cehash) tc_ce_put(g_ncastenum - 1);
+}
 bool low_tc_cast_enum(const void *node, proven_u8str_view_t *ename) {
     if (!g_note_live) return false;
-    for (proven_size_t i = 0; i < g_ncastenum; i++) if (g_castenum[i].nd == node) { *ename = g_castenum[i].en; return true; }
+    if (!g_cehash) {   // 해시를 못 지었다(메모리) — 훑는다
+        for (proven_size_t i = 0; i < g_ncastenum; i++) if (g_castenum[i].nd == node) { *ename = g_castenum[i].en; return true; }
+        return false;
+    }
+    for (proven_size_t h = tc_ce_home(node, g_cehash_cap); g_cehash[h]; h = (h + 1) & (g_cehash_cap - 1))
+        if (g_castenum[g_cehash[h] - 1].nd == node) { *ename = g_castenum[g_cehash[h] - 1].en; return true; }
     return false;
 }
 static void tc_notes_reset(void) {
     g_ncastenum = 0;
-    if (low_tc_notes_on()) memset(g_note, 0, TC_NOTE_CAP * sizeof *g_note);   // ★ 한 프로세스가 여러 단위를 검사한다(단위 시험) — 옛 마디의 주소가 새 마디와 겹친다
+    if (g_cehash) memset(g_cehash, 0, g_cehash_cap * sizeof *g_cehash);
+    if (low_tc_notes_on()) memset(g_note, 0, (size_t)g_note_cap * sizeof *g_note);
+    g_note_n = 0;   // ★ 한 프로세스가 여러 단위를 검사한다(단위 시험) — 옛 마디의 주소가 새 마디와 겹친다
     g_note_live = true;
 }
-static proven_u32 tc_note_slot(const void *nd) {
+static proven_u32 tc_note_home(const void *nd, proven_u32 cap) {
     proven_u64 h = (proven_u64)(uintptr_t)nd * 0x9E3779B97F4A7C15ull;
-    proven_u32 i = (proven_u32)(h >> 40) & (TC_NOTE_CAP - 1);
-    for (proven_u32 n = 0; n < TC_NOTE_CAP; n++, i = (i + 1) & (TC_NOTE_CAP - 1))
+    if (cap <= (1u << 24)) return (proven_u32)(h >> 40) & (cap - 1);   // 처음 크기에서의 자리는 전과 같다
+    proven_u32 bits = 0; while ((1u << bits) < cap) bits++;
+    return (proven_u32)(h >> (64 - bits));
+}
+static proven_u32 tc_note_slot(const void *nd) {
+    proven_u32 i = tc_note_home(nd, g_note_cap);
+    for (proven_u32 n = 0; n < g_note_cap; n++, i = (i + 1) & (g_note_cap - 1))
         if (!g_note[i].nd || g_note[i].nd == nd) return i;
-    return TC_NOTE_CAP;
+    return g_note_cap;
+}
+// 두 배로 늘리고 다시 놓는다. 못 늘리면 false(그때는 전처럼 찬 표에서 버린다 — 하강층이 원천의 선언으로 찾는다).
+static bool tc_note_grow(void) {
+    if (g_note_cap >= (1u << 31)) return false;
+    const proven_u32 nc = g_note_cap * 2;
+    typeof(g_note) nn = low_zalloc(nc, sizeof *g_note);
+    if (!nn) return false;
+    for (proven_u32 k = 0; k < g_note_cap; k++) {
+        if (!g_note[k].nd) continue;
+        proven_u32 i = tc_note_home(g_note[k].nd, nc);
+        while (nn[i].nd) i = (i + 1) & (nc - 1);
+        nn[i] = g_note[k];
+    }
+    low_free(g_note); g_note = nn; g_note_cap = nc;
+    return true;
 }
 static proven_u8 tc_note_kind(tk_t k) {
     switch (k) {
@@ -2856,7 +2966,9 @@ static proven_u8 tc_note_kind(tk_t k) {
 }
 static void tc_note(const low_cst_t *nd, ty_t t) {
     proven_u32 i = tc_note_slot(nd);
-    if (i == TC_NOTE_CAP) return;
+    if (i < g_note_cap && !g_note[i].nd && (proven_u64)(g_note_n + 1) * 2 > g_note_cap && tc_note_grow()) i = tc_note_slot(nd);
+    if (i == g_note_cap) return;
+    if (!g_note[i].nd) g_note_n++;
     if (g_note[i].nd && g_note[i].t.k && !tc_note_kind(t.k)) return;
     // RFC-0148 §8-11 — 받는 자리가 내려 준 타입(아래 tc_push_ctx)을 다시 추론한 «무타입» 이 덮지 않는다
     if (g_note[i].nd && g_note[i].pushed && t.k == TK_INT && (t.lit || !t.bits)) return;
@@ -2868,7 +2980,7 @@ static void tc_note(const low_cst_t *nd, ty_t t) {
 bool low_tc_note_of(const void *node, low_tcnote_t *out) {
     if (!low_tc_notes_on()) return false;
     proven_u32 i = tc_note_slot(node);
-    if (i == TC_NOTE_CAP || !g_note[i].nd) return false;
+    if (i == g_note_cap || !g_note[i].nd) return false;
     *out = g_note[i].t;
     return true;
 }
@@ -2917,7 +3029,7 @@ static bool tc_litexpr_node(const low_cst_t *nd, int depth) {
 static void tc_push_note(const low_cst_t *nd, ty_t T) {
     tc_note(nd, T);
     proven_u32 i = tc_note_slot(nd);
-    if (i < TC_NOTE_CAP && g_note[i].nd == nd) g_note[i].pushed = true;
+    if (i < g_note_cap && g_note[i].nd == nd) g_note[i].pushed = true;
 }
 static void tc_push_node(const low_cst_t *nd, ty_t T, int depth);
 static void tc_push_run(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t T, int depth) {
@@ -3354,14 +3466,11 @@ static bool ty_is_builtin_word(proven_u8str_view_t v) {
     return false;
 }
 static bool tname_user_declared(tc_ctx_t *c, proven_u8str_view_t v) {
-    for (proven_size_t i = 0; i < c->ntnames; i++)
-        if (proven_u8str_view_eq(c->tnames[i], v)) return true;
-    return false;
+    return TCX_FIRSTV(c->tnix, c->tnames, c->ntnames, v) >= 0;
 }
 static bool tname_known(tc_ctx_t *c, proven_u8str_view_t v) {
     if (ty_is_builtin_word(v)) return true;
-    for (proven_size_t i = 0; i < c->ntnames; i++)
-        if (proven_u8str_view_eq(c->tnames[i], v)) return true;
+    if (TCX_FIRSTV(c->tnix, c->tnames, c->ntnames, v) >= 0) return true;
     // ★ 모듈 한정 타입 `M.Type` (RFC-0011): 점 하나면 뒤 마디를 타입으로 본다(외부 모듈 타입 한정 참조).
     //   M 이 진짜 import 모듈인지·Type 이 export 됐는지는 가시성이 따로 강제; 여기선 타입 존재만.
     proven_size_t dot = v.size, nd = 0;
@@ -3370,32 +3479,28 @@ static bool tname_known(tc_ctx_t *c, proven_u8str_view_t v) {
     if (nd == 1 && dot > 0 && dot + 1 < v.size) {
         proven_u8str_view_t tail = { .ptr = v.ptr + dot + 1, .size = v.size - dot - 1 };
         if (ty_is_builtin_word(tail)) return true;
-        for (proven_size_t i = 0; i < c->ntnames; i++)
-            if (proven_u8str_view_eq(c->tnames[i], tail)) return true;
+        if (TCX_FIRSTV(c->tnix, c->tnames, c->ntnames, tail) >= 0) return true;
     }
     return false;
 }
 static const tc_struct_t *struct_find(tc_ctx_t *c, proven_u8str_view_t name) {
     // ★★★ RFC-0148 S4 (2026-10-14) — **이름이 같은 구조체가 여러 모듈에 있다.** 전에는 첫 일치를 집어, `file.close` 의 `field h. fd .` 가
     //   `pool.handle`(칸 `fd` 가 없다)에서 찾아져 «모름» 이 됐다. 한정자가 가리키는 모듈 → 지금 모듈 → 하나뿐인 것 → (예전처럼) 첫 일치.
-    for (proven_size_t i = 0; i < c->nstrs; i++)
-        if (proven_u8str_view_eq(c->strs[i].name, name)) {
-            // 한정 없이 적힌 이름 — 같은 이름이 또 있으면 아래에서 가린다
-            bool more = false;
-            for (proven_size_t j = i + 1; j < c->nstrs && !more; j++) more = proven_u8str_view_eq(c->strs[j].name, name);
-            if (!more) return &c->strs[i];
-            for (proven_size_t j = i; j < c->nstrs; j++)
-                if (proven_u8str_view_eq(c->strs[j].name, name) && c->curmod.size && proven_u8str_view_eq(c->strs[j].mod, c->curmod)) return &c->strs[j];
-            return &c->strs[i];
-        }
+    const int64_t i0 = TCX_FIRST(c->strix, c->strs, c->nstrs, name, name);
+    if (i0 >= 0) {
+        // 한정 없이 적힌 이름 — 같은 이름이 또 있으면 아래에서 가린다
+        if (TCX_NEXT(c->strix, c->strs, c->nstrs, name, i0, name) < 0) return &c->strs[i0];
+        for (int64_t j = i0; j >= 0; j = TCX_NEXT(c->strix, c->strs, c->nstrs, name, j, name))
+            if (c->curmod.size && proven_u8str_view_eq(c->strs[j].mod, c->curmod)) return &c->strs[j];
+        return &c->strs[i0];
+    }
     proven_u8str_view_t pre, base = tc_base_name(name, &pre);
     if (pre.size) {
         const tc_struct_t *one = NULL; proven_size_t nb = 0;
-        for (proven_size_t i = 0; i < c->nstrs; i++)
-            if (proven_u8str_view_eq(c->strs[i].name, base)) {
-                if (proven_u8str_view_eq(c->strs[i].mod, pre)) return &c->strs[i];
-                one = &c->strs[i]; nb++;
-            }
+        TCX_EACH(i, c->strix, c->strs, c->nstrs, name, base) {
+            if (proven_u8str_view_eq(c->strs[i].mod, pre)) return &c->strs[i];
+            one = &c->strs[i]; nb++;
+        }
         if (nb == 1) return one;
     }
     return NULL;
@@ -3409,7 +3514,8 @@ static void tc_check_make(tc_ctx_t *c, const low_cst_t *form,
     const tc_struct_t *st = struct_find(c, form->kids[0]->tok.lex);
     if (!st) return;                       // 모르는 타입 — 보수적으로 넘긴다
     const low_cst_t *blk = form->kids[form->nkids - 1];
-    bool given[TC_MAXF] = { false };
+    bool *given = low_zalloc(st->nf ? st->nf : 1, sizeof *given);   // ★ W-20261210-0931 — 전엔 [16]
+    if (!given) return;
     for (proven_size_t i = 0; i < blk->nkids; i++) {
         const low_cst_t *fld = blk->kids[i];
         if (fld->kind != LOW_CST_FORM || fld->nkids < 2 || fld->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -3432,6 +3538,7 @@ static void tc_check_make(tc_ctx_t *c, const low_cst_t *form,
             tc_emit(c, "E-TYPE-FIELD",
                     "a declared field is missing from this `lit` (every field must be given)",
                     form->line);
+    low_free(given);
 }
 // 본문을 훑으며 make 리터럴을 찾는다.
 static void tc_walk_makes(tc_ctx_t *c, const low_cst_t *nd,
@@ -3812,8 +3919,8 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                 //   선언된** 구조체의 칸을 집었다(`mapgen.table` 의 `n u64` 에 쓰는 글이 `vecgen.vec` 의 `n usize` 로 재어졌다).
                 bool any_has = false, amb = false; ty_t fty = tk(TK_UNKNOWN);
                 const tc_struct_t *rst = (fnd && rt.k == TK_NAMED && rt.nname.size) ? struct_find(c, rt.nname) : NULL;
-                for (proven_size_t q = 0; q < c->nstrs; q++) {
-                    if (rst && rst != &c->strs[q]) continue;
+                const proven_size_t q0 = rst ? (proven_size_t)(rst - c->strs) : 0, q1 = rst ? q0 + 1 : c->nstrs;   // ★ 이름을 알면 그 구조체만(전엔 모두를 훑으며 건너뛰었다)
+                for (proven_size_t q = q0; q < q1; q++) {
                     for (proven_size_t v = 0; v < c->strs[q].nf; v++)
                         if (proven_u8str_view_eq(c->strs[q].fname[v], fn)) {
                             ty_t ft = c->strs[q].fty[v];
@@ -3952,6 +4059,7 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                         proven_u8str_view_t vn = cf->kids[1]->tok.lex;
                         pos = 2;
                         ty_t bt[8]; proven_size_t nb = 0;
+                        const ty_t *vpt_ = NULL; proven_size_t vnp_ = 0;   // ★ W-20261210-0931 — 갈래의 알맹이는 표를 바로 읽는다(8 칸에 베끼지 않는다)
                         if (st.k == TK_WRAPPED && (veq(vn, "some") || veq(vn, "ok"))) {
                             ty_t pv = tc_payload_of(st);
                             // 겹친 꼴 `case ok (some x)` — 안쪽 꼴의 이름은 알맹이의 알맹이다
@@ -3983,12 +4091,12 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                             proven_u8str_view_t en = st.k == TK_NAMED ? tc_base_name(st.nname, NULL) : (proven_u8str_view_t){ 0 };
                             proven_u8str_view_t vb = tc_base_name(vn, NULL);
                             const tc_variant_t *vv = variant_find(en, vb);
-                            if (vv) for (proven_size_t t = 0; t < vv->np && nb < 8; t++) bt[nb++] = vv->pt[t];
+                            if (vv) { vpt_ = vv->pt; vnp_ = vv->np; }
                         }
                         for (proven_size_t t = 2, bi = 0; t < cf->nkids && cf->kids[t]->kind == LOW_CST_ATOM && !veq(cf->kids[t]->tok.lex, "or"); t++, bi++) {
                             if (*nenv >= TC_MAXENV) break;
                             env[*nenv].name = cf->kids[t]->tok.lex;
-                            env[(*nenv)++].ty = bi < nb ? bt[bi] : tk(TK_UNKNOWN);
+                            env[(*nenv)++].ty = bi < nb ? bt[bi] : (vpt_ && bi < vnp_) ? vpt_[bi] : tk(TK_UNKNOWN);
                         }
                     }
                     (void)pos;
@@ -4097,11 +4205,8 @@ static tc_brands_t tc_brands_of(proven_u8str_view_t nm) {
     return out;
 }
 static bool tc_is_brand_newtype(proven_u8str_view_t v) {
-    for (proven_size_t i = 0; i < g_nnt; i++)
-        if (proven_u8str_view_eq(g_nt[i].name, v)) {
-            return !g_ntval[i];
-        }
-    return false;   // newtype 이 아니면 브랜드가 아니다(구조체 코어 newtype 도 여기서 뺀다)
+    const int64_t i = TCX_FIRST(g_ntix, g_nt, g_nnt, name, v);
+    return i >= 0 && !g_ntval[i];   // newtype 이 아니면 브랜드가 아니다(구조체 코어 newtype 도 여기서 뺀다)
 }
 // 브랜드 `b` 가 이 폼의 [s,e) 낱말들 안에 인스턴스 이름으로 실려 있는가.
 static bool tc_node_has_brand(const low_cst_t *k, proven_u8str_view_t b, proven_size_t depth) {
@@ -4142,8 +4247,12 @@ static bool tc_is_generative(const tc_sig_t *sg, proven_u8str_view_t b) {
     }
     return tc_span_has_brand(sg->form, h.out_s, oe, b);
 }
-static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd,
-                          proven_u8str_view_t *seen, proven_u32 *seenline, proven_size_t *nseen) {
+typedef struct { proven_u8str_view_t *v; proven_u32 *line; proven_size_t n, cap, cap2; } tc_seen_t;   // ★ W-20261209-2214 — 자란다(전엔 512 칸에서 모으기를 멈췄다)
+static void tc_seen_add(tc_seen_t *sn, proven_u8str_view_t b, proven_u32 line) {
+    LOW_FIT(sn->v, sn->cap, sn->n + 1); LOW_FIT(sn->line, sn->cap2, sn->n + 1);
+    sn->v[sn->n] = b; sn->line[sn->n] = line; sn->n++;
+}
+static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd, tc_seen_t *sn) {
     if (!nd) return;
     if (nd->kind == LOW_CST_ATOM || nd->kind == LOW_CST_FORM) {
         proven_u8str_view_t nm = nd->tok.lex;
@@ -4165,18 +4274,18 @@ static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd,
                     //   *한 줄에 놓인 두 생성*은 못 본다. 줄이 아니라 자리로 세는 것은 후속이다.
                     if (sg->form && nd->tok.line == sg->form->tok.line) continue;
                     bool dup = false;
-                    for (proven_size_t z = 0; z < *nseen; z++)
-                        if (proven_u8str_view_eq(seen[z], b)) {
-                            if (seenline[z] == nd->tok.line) { dup = false; goto brand_done; }
+                    for (proven_size_t z = 0; z < sn->n; z++)
+                        if (proven_u8str_view_eq(sn->v[z], b)) {
+                            if (sn->line[z] == nd->tok.line) { dup = false; goto brand_done; }
                             dup = true; break;
                         }
                     if (dup) {
                         // 같은 줄을 두 모양(FORM 머리·원자)으로 보므로 **한 번만** 운다.
                         bool told = false;
-                        for (proven_size_t z = 0; z < *nseen; z++)
-                            if (proven_u8str_view_eq(seen[z], b) && seenline[z] == nd->tok.line) told = true;
+                        for (proven_size_t z = 0; z < sn->n; z++)
+                            if (proven_u8str_view_eq(sn->v[z], b) && sn->line[z] == nd->tok.line) told = true;
                         if (told) goto brand_done;
-                        if (*nseen < TC_MAXSIG) { seen[*nseen] = b; seenline[*nseen] = nd->tok.line; (*nseen)++; }
+                        tc_seen_add(sn, b, nd->tok.line);
                         tc_emit(c, "E-BRAND-REUSED",
                                 "this brand already opened a storage somewhere else — a brand names ONE storage "
                                 "instance, and a second creation site makes it name two. Then two different "
@@ -4184,8 +4293,8 @@ static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd,
                                 "very confusion the brand exists to refuse. Declare a second `newtype` and use it "
                                 "here (a brand carries no data, so an extra one costs nothing at run time) "
                                 "(RFC-0104 §5.11 · §8-2)", nd->tok.line);
-                    } else if (*nseen < TC_MAXSIG) {
-                        seen[*nseen] = b; seenline[*nseen] = nd->tok.line; (*nseen)++;
+                    } else {
+                        tc_seen_add(sn, b, nd->tok.line);
                     }
                     brand_done: ;
                 }
@@ -4199,6 +4308,12 @@ static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd,
     proven_size_t skip = (proven_size_t)-1;
     if (nd->kind == LOW_CST_FORM) {
         proven_u8str_view_t own = { 0 };
+        // ★ W-20261209-1712 — 폼의 주소로 찾는다(전엔 폼마다 서명 표 전체를 훑었다 — N²). 답은 «처음 맞는 서명» 그대로.
+        const proven_u8str_view_t key_ = { (const proven_byte_t *)(const void *)&nd, sizeof nd };
+        if (low_nidx_usable(&c->formix)) {
+            const int64_t i = low_nidx_first(&c->formix, key_);
+            if (i >= 0 && (proven_size_t)i < c->nsigs && c->sigs[i].form == nd) own = c->sigs[i].name;
+        } else
         for (proven_size_t i = 0; i < c->nsigs; i++)
             if (c->sigs[i].form == nd) { own = c->sigs[i].name; break; }
         if (own.size)
@@ -4208,7 +4323,7 @@ static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd,
     }
     for (proven_size_t i = 0; i < nd->nkids; i++) {
         if (i == skip) continue;
-        tc_brand_walk(c, nd->kids[i], seen, seenline, nseen);
+        tc_brand_walk(c, nd->kids[i], sn);
     }
 }
 
@@ -4216,15 +4331,18 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
     tc_notes_reset();
     low_ir_options_preload(pr);   // ★ RFC-0154 §8-21
     low_ctfe_calls_prepare(work, pr);   // ★ RFC-0015 §4.1 B — `comptime` 자리의 `fn` 을 먼저 돌려 답을 잰다(노트를 비운 뒤라 미리 짓기가 옛 노트를 읽지 않는다) — `config <이름>` 의 값을 잰다(아래 · `comptime` 접기)
+    for (proven_size_t i_ = 0; i_ < g_nvar; i_++) { low_free(g_var[i_].pt); g_var[i_].pt = NULL; }   // ★ W-20261210-0931 — 갈래마다 잡은 알맹이 표
     g_nvar = 0; g_nvarf = 0; g_nopt = 0; g_nmc = 0; g_nsname = 0; g_nename_t = 0; g_naname_t = 0; g_tc_full = false;
+    low_nidx_free(&g_snameix); low_nidx_free(&g_enameix); low_nidx_free(&g_anameix);
+    low_nidx_free(&g_varvix); low_nidx_free(&g_varenix); low_nidx_free(&g_varfix); low_nidx_free(&g_mcix);
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_STRUCT &&
-            f->kids[1]->kind == LOW_CST_ATOM) { if (g_nsname >= 1024) { g_tc_full = true; break; } g_sname[g_nsname++] = f->kids[1]->tok.lex; }
+            f->kids[1]->kind == LOW_CST_ATOM) { LOW_FIT(g_sname, g_sname_cap, g_nsname + 1); TCX_PUT(g_snameix, g_nsname, f->kids[1]->tok.lex); g_sname[g_nsname++] = f->kids[1]->tok.lex; }
         if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_ENUM &&
-            f->kids[1]->kind == LOW_CST_ATOM) { if (g_nename_t >= 1024) { g_tc_full = true; break; } g_ename_t[g_nename_t++] = f->kids[1]->tok.lex; }
+            f->kids[1]->kind == LOW_CST_ATOM) { LOW_FIT(g_ename_t, g_ename_cap, g_nename_t + 1); TCX_PUT(g_enameix, g_nename_t, f->kids[1]->tok.lex); g_ename_t[g_nename_t++] = f->kids[1]->tok.lex; }
         if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_ACTOR &&
-            f->kids[1]->kind == LOW_CST_ATOM) { if (g_naname_t >= 512) { g_tc_full = true; break; } g_aname_t[g_naname_t++] = f->kids[1]->tok.lex; }
+            f->kids[1]->kind == LOW_CST_ATOM) { LOW_FIT(g_aname_t, g_aname_cap, g_naname_t + 1); TCX_PUT(g_anameix, g_naname_t, f->kids[1]->tok.lex); g_aname_t[g_naname_t++] = f->kids[1]->tok.lex; }
     }
     {
         proven_u8str_view_t cm = { 0 };
@@ -4237,7 +4355,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
             ty_t d = ty_of_decl_r(f, 2, be < f->nkids ? be : f->nkids, NULL);
             if (d.k == TK_UNKNOWN) continue;
             d.is_mut = false;
-            if (g_nmc >= 512) { g_tc_full = true; break; }
+            LOW_FIT(g_mc, g_mc_cap, g_nmc + 1); TCX_PUT(g_mcix, g_nmc, f->kids[1]->tok.lex);
             const bool is_let = f->kids[0]->tok.kw == LOW_KW_LET && be + 1 < f->nkids;
             g_mc[g_nmc++] = (tc_mconst_t){ f->kids[1]->tok.lex, cm, d, .uns = d.k == TK_INT && !d.sign,
                                            .vk = is_let ? f->kids + be + 1 : NULL, .vn = is_let ? f->nkids - be - 1 : 0 };
@@ -4263,7 +4381,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 4 || f->kids[0]->kind != LOW_CST_ATOM || !veq(f->kids[0]->tok.lex, "build") ||
             f->kids[1]->kind != LOW_CST_ATOM || !veq(f->kids[1]->tok.lex, "option") || f->kids[2]->kind != LOW_CST_ATOM || f->kids[3]->kind != LOW_CST_ATOM) continue;
-        if (g_nopt >= 128) { g_tc_full = true; break; }
+        LOW_FIT(g_opt, g_opt_cap, g_nopt + 1);
         g_opt[g_nopt++] = (tc_opt_t){ f->kids[2]->tok.lex, veq(f->kids[3]->tok.lex, "bool") };
     }
     for (proven_size_t i = 0; i < pr->nforms; i++) {
@@ -4275,17 +4393,22 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         for (proven_size_t j = 0; j < blk->nkids; j++) {
             const low_cst_t *vf = blk->kids[j];
             if (vf->kind != LOW_CST_FORM || !vf->nkids || vf->kids[0]->kind != LOW_CST_ATOM) continue;
-            if (g_nvar >= 1024) { g_tc_full = true; break; }
+            LOW_FIT(g_var, g_var_cap, g_nvar + 1);
+            const proven_size_t vi = g_nvar;
             tc_variant_t *v = &g_var[g_nvar++];
             v->en = f->kids[1]->tok.lex; v->vn = vf->kids[0]->tok.lex; v->np = 0;
-            if (vf->nkids > 2 + 2 * 8) g_tc_full = true;   // 알맹이 칸이 여덟을 넘는다
-            for (proven_size_t t = 2; t < vf->nkids && v->np < 8; t += 2) {
+            {   const proven_size_t np_ = (vf->nkids - 1) / 2;
+                v->pt = low_zalloc(np_ ? (np_ < TC_MAXVPF ? np_ : TC_MAXVPF) : 1, sizeof *v->pt);
+                if (!v->pt) { g_tc_full = true; continue; } }
+            TCX_PUT(g_varvix, vi, v->vn); TCX_PUT(g_varenix, vi, v->en);
+            if (vf->nkids > 2 + 2 * TC_MAXVPF) g_tc_full = true;   // 알맹이 칸이 255 를 넘는다
+            for (proven_size_t t = 2; t < vf->nkids && v->np < TC_MAXVPF; t += 2) {
                 if (vf->kids[t]->kind != LOW_CST_ATOM) { v->pt[v->np++] = tk(TK_UNKNOWN); continue; }
                 ty_t pt = ty_of_word(vf->kids[t]->tok.lex);
                 if (pt.k == TK_NAMED) pt.nname = vf->kids[t]->tok.lex;
                 if (vf->kids[t - 1]->kind == LOW_CST_ATOM) {
-                    if (g_nvarf >= 4096) g_tc_full = true;
-                    else g_varf[g_nvarf++] = (tc_varf_t){ v, vf->kids[t - 1]->tok.lex, v->np };
+                    LOW_FIT(g_varf, g_varf_cap, g_nvarf + 1); TCX_PUT(g_varfix, g_nvarf, vf->kids[t - 1]->tok.lex);
+                    g_varf[g_nvarf++] = (tc_varf_t){ vi, vf->kids[t - 1]->tok.lex, v->np };
                 }
                 v->pt[v->np++] = pt;
             }
@@ -4298,18 +4421,20 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
             f->kids[1]->kind != LOW_CST_ATOM) continue;
         for (proven_size_t j = 2; j + 1 < f->nkids; j++)
             if (f->kids[j]->kind == LOW_CST_ATOM && veq(f->kids[j]->tok.lex, "as") && f->kids[j + 1]->kind == LOW_CST_ATOM) {
-                if (g_nal >= 64) { g_tc_full = true; break; }
+                LOW_FIT(g_al_old, g_al_cap, g_nal + 1); LOW_FIT(g_al_new, g_al_cap2, g_nal + 1);
                 g_al_old[g_nal] = f->kids[1]->tok.lex; g_al_new[g_nal++] = f->kids[j + 1]->tok.lex; break;
             }
         // `use <이름> from "<길>" .` — 이름이 그 파일의 모듈 이름과 다르면 별칭이다(모듈 이름 = 파일 이름)
-        if (g_nal >= 64) g_tc_full = true;
-        if (g_nal < 64 && f->nkids >= 4 && f->kids[2]->kind == LOW_CST_ATOM && veq(f->kids[2]->tok.lex, "from") && f->kids[3]->kind == LOW_CST_ATOM &&
+        if (f->nkids >= 4 && f->kids[2]->kind == LOW_CST_ATOM && veq(f->kids[2]->tok.lex, "from") && f->kids[3]->kind == LOW_CST_ATOM &&
             f->kids[3]->tok.kind == LOW_TOK_STRING) {
             proven_u8str_view_t pth = f->kids[3]->tok.lex; proven_size_t b0 = 0, e0 = pth.size;
             for (proven_size_t q = 0; q < pth.size; q++) if (pth.ptr[q] == (proven_u8)'/') b0 = q + 1;
             if (e0 > b0 + 4 && memcmp(pth.ptr + e0 - 4, ".low", 4) == 0) e0 -= 4;
             proven_u8str_view_t mn = { pth.ptr + b0, e0 - b0 };
-            if (!proven_u8str_view_eq(mn, f->kids[1]->tok.lex)) { g_al_old[g_nal] = mn; g_al_new[g_nal++] = f->kids[1]->tok.lex; }
+            if (!proven_u8str_view_eq(mn, f->kids[1]->tok.lex)) {
+                LOW_FIT(g_al_old, g_al_cap, g_nal + 1); LOW_FIT(g_al_new, g_al_cap2, g_nal + 1);
+                g_al_old[g_nal] = mn; g_al_new[g_nal++] = f->kids[1]->tok.lex;
+            }
         }
     }
     low_typecheck_result_t out = { .ok = true };
@@ -4318,15 +4443,28 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
     out.diags = da.value;
 
     tc_ctx_t c = { .nsigs = 0, .nstrs = 0, .diags = &out.diags, .ok = &out.ok };
-    if (g_tc_full) tc_emit(&c, "E-TYPE-LIMIT", "the checker's tables for enum variants, module constants, build options, struct names or module aliases are full — "
+    {   // ★ W-20261209-1712 — 서명 표는 fn/proc 폼의 수만큼(전엔 스택에 TC_MAXSIG 칸이었다 — 한도를 올리면 작은 프로그램도 스택이 넘쳤다)
+        proven_size_t nfn = 0;
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[0]->kind == LOW_CST_ATOM &&
+                (f->kids[0]->tok.kw == LOW_KW_FN || f->kids[0]->tok.kw == LOW_KW_PROC)) nfn++;
+        }
+        if (nfn > TC_MAXSIG) nfn = TC_MAXSIG;             // 그 뒤는 거절한다(pass 1) — 칸이 더 필요 없다
+        c.sigs = low_alloc(nfn * sizeof *c.sigs);
+        c.sigcap = c.sigs ? nfn : 0;
+    }
+    if (g_tc_full) tc_emit(&c, "E-TYPE-LIMIT", "an enum variant carries more than 255 payload fields, which the checker's variant table cannot hold — "
                             "this unit is refused rather than checked in part (RFC-0148 S5)", 1);
-    g_nnt = 0; g_nnts = 0;   // ★ newtype 레지스트리 — 컴파일 단위마다 새로
-    for (proven_size_t z = 0; z < TC_MAXSIG; z++) g_ntval[z] = false;
+    g_nnt = 0; g_nnts = 0; g_nomnext = 2;   // ★ newtype 레지스트리 — 컴파일 단위마다 새로(0=plain · 1=usize/idiff)
+    low_nidx_free(&g_ntix); low_nidx_free(&g_ntsix);
+    if (g_ntval) memset(g_ntval, 0, g_ntval_cap * sizeof *g_ntval);
 
     // ★ pass 0a: 선언된 **타입 이름**을 모은다 — `type N is …` · `struct N` · `enum N`.
     //   이것이 없어서 존재하지 않는 타입을 써도 통과했다.
     g_nalias = 0; g_ntdecl = 0;   // ★ 정적 레지스트리는 **채우기 직전에** 비운다(low_doc 이 두 번 부른다)
-    for (proven_size_t i = 0; i < pr->nforms && c.ntnames < TC_MAXSIG; i++) {
+    low_nidx_free(&g_aliasix); low_nidx_free(&g_tdeclix);
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; c.curform = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
@@ -4337,11 +4475,13 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         if (kw != LOW_KW_TYPE && kw != LOW_KW_NEWTYPE && kw != LOW_KW_STRUCT && kw != LOW_KW_ENUM &&
             kw != LOW_KW_ACTOR) continue;
         if (f->kids[1]->kind != LOW_CST_ATOM) continue;
+        LOW_FIT(c.tnames, c.tnames_cap, c.ntnames + 1);
+        TCX_PUT(c.tnix, c.ntnames, f->kids[1]->tok.lex);
         c.tnames[c.ntnames++] = f->kids[1]->tok.lex;
         // ★ X-0010: 이름으로 타입을 가르려면 **선언된 이름**과 **투명 별칭**을 알아야 한다.
-        if (g_ntdecl < TC_MAXSIG * 2) { g_tdecl[g_ntdecl++] = f->kids[1]->tok.lex; LOW_HWM("tc:type-decls", g_ntdecl, TC_MAXSIG * 2); }
-        if (kw == LOW_KW_TYPE && f->nkids >= 3 && f->kids[2]->kind == LOW_CST_ATOM &&
-            g_nalias < TC_MAXSIG) {
+        LOW_FIT(g_tdecl, g_tdecl_cap, g_ntdecl + 1); TCX_PUT(g_tdeclix, g_ntdecl, f->kids[1]->tok.lex); g_tdecl[g_ntdecl++] = f->kids[1]->tok.lex;
+        if (kw == LOW_KW_TYPE && f->nkids >= 3 && f->kids[2]->kind == LOW_CST_ATOM) {
+            LOW_FIT(g_alias, g_alias_cap, g_nalias + 1); TCX_PUT(g_aliasix, g_nalias, f->kids[1]->tok.lex);
             g_alias[g_nalias].name   = f->kids[1]->tok.lex;
             g_alias[g_nalias].target = f->kids[2]->tok.lex;   // 머리 낱말이 곧 그 타입의 정체다
             g_nalias++;
@@ -4350,18 +4490,20 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         // ★★★ **newtype 은 자기 정체성이다** (RFC-0002 §6.3.1). core 를 int 로 해소하고 **새 nominal**(≥2)을
         //   찍어 레지스트리에 넣는다 — 그러면 ty_of_word 가 `node_id` 를 명목 int 로 돌려주고, u64·다른
         //   newtype 과 섞이면 E-TYPE-NOMINAL 이 뜬다. (float core 는 nominal 을 안 보므로 int 만 강제한다.)
-        if (kw == LOW_KW_NEWTYPE && f->nkids >= 3 && f->kids[2]->kind == LOW_CST_ATOM && g_nnt < TC_MAXSIG) {
+        if (kw == LOW_KW_NEWTYPE && f->nkids >= 3 && f->kids[2]->kind == LOW_CST_ATOM) {
             ty_t core = ty_of_word(f->kids[2]->tok.lex);
-            if (core.k == TK_NAMED && g_nnts < TC_MAXSIG) {   // ★ **struct/enum/actor 코어**도 명목 정체성을 준다
+            if (core.k == TK_NAMED) {   // ★ **struct/enum/actor 코어**도 명목 정체성을 준다
+                LOW_FIT(g_nts, g_nts_cap, g_nnts + 1); TCX_PUT(g_ntsix, g_nnts, f->kids[1]->tok.lex);
                 g_nts[g_nnts].name = f->kids[1]->tok.lex;
                 g_nts[g_nnts].target = f->kids[2]->tok.lex;   // RFC-0148 S5 — 칸을 읽을 때 핵의 구조체를 찾는다
-                g_nts[g_nnts].nominal = (proven_u8)(2 + TC_MAXSIG + g_nnts);   // int 계열과 겹치지 않는 대역
+                g_nts[g_nnts].nominal = g_nomnext++;   // int 쪽과 같은 줄 — 겹치지 않는다
                 g_nnts++;
             }
             if (core.k == TK_INT || core.k == TK_FLOAT) {   // ★ int·float 코어 둘 다 명목 정체성을 준다
+                LOW_FIT(g_nt, g_nt_cap, g_nnt + 1); LOW_FIT(g_ntval, g_ntval_cap, g_nnt + 1); TCX_PUT(g_ntix, g_nnt, f->kids[1]->tok.lex);
                 g_nt[g_nnt].name = f->kids[1]->tok.lex;
                 g_nt[g_nnt].bits = core.bits; g_nt[g_nnt].sign = core.sign; g_nt[g_nnt].flt = (core.k == TK_FLOAT);
-                g_nt[g_nnt].nominal = (proven_u8)(2 + g_nnt);   // 0=plain · 1=usize/idiff · ≥2=newtype
+                g_nt[g_nnt].nominal = g_nomnext++;   // 0=plain · 1=usize/idiff · ≥2=newtype
                 g_nnt++;
             }
         }
@@ -4398,38 +4540,70 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
     //   `type a is b . type b is a .` 이 조용히 통과했다 — 이름이 자기 자신으로 돌아온다.
     //   해석하려 들면 무한히 돈다. 선언이 아무것도 뜻하지 않는다.
     {
-        proven_u8str_view_t an[TC_MAXSIG], ar[TC_MAXSIG];   // 별칭 → 대상
+        // ★★ 2026-12-09 (W-20261209-2214) — 전엔 별칭마다 사슬을 따라가며 걸음마다 표를 훑었다(별칭 N 개면 N³). 뜻은 그대로 두고
+        //   길만 바꾼다: 걸음 succ(i) = «ar[i] 라는 이름의 첫 별칭» 이다. 별칭 i 가 우는 것은 그 걸음이 an[i] 의 첫 별칭 F(i) 에 닿을 때다
+        //   — i 가 첫 별칭이면 «i 가 고리 위에 있다» 와 같다(한 번에 모두 잰다 · N). 같은 이름의 둘째 별칭은 예전처럼 따라가 본다.
+        proven_u8str_view_t *an = NULL, *ar = NULL; proven_size_t anc = 0, arc = 0;   // 별칭 → 대상
         proven_size_t na = 0;
-        for (proven_size_t i = 0; i < pr->nforms && na < TC_MAXSIG; i++) {
+        low_nidx_t aix = { 0 };
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
             const low_cst_t *f = pr->forms[i]; c.curform = f;
             if (f->kind != LOW_CST_FORM || f->nkids < 3 || f->kids[0]->kind != LOW_CST_ATOM) continue;
             if (f->kids[0]->tok.kw != LOW_KW_TYPE) continue;
             if (f->kids[1]->kind != LOW_CST_ATOM || f->kids[2]->kind != LOW_CST_ATOM) continue;
             // ★ `type N <core> …` — `is` 는 **없앴다**(장식이었다). 대상은 kids[2] 다.
+            LOW_FIT(an, anc, na + 1); LOW_FIT(ar, arc, na + 1);
+            TCX_PUT(aix, na, f->kids[1]->tok.lex);
             an[na] = f->kids[1]->tok.lex; ar[na] = f->kids[2]->tok.lex; na++;
         }
-        for (proven_size_t i = 0; i < na; i++) {
-            proven_u8str_view_t cur = ar[i];
-            for (proven_size_t hop = 0; hop <= na; hop++) {
-                if (proven_u8str_view_eq(cur, an[i])) {
+        if (na) {
+            int64_t *succ = NULL, *firstof = NULL, *walk = NULL, *path = NULL; proven_u8 *st = NULL; bool *oncyc = NULL;   // st: 0 = 아직 · 1 = 이 걸음에서 지났다 · 2 = 끝났다
+            proven_size_t k1 = 0, k2 = 0, k3 = 0, k4 = 0, k5 = 0, k6 = 0;
+            LOW_FIT(succ, k1, na); LOW_FIT(firstof, k2, na); LOW_FIT(walk, k3, na); LOW_FIT(path, k4, na); LOW_FIT(st, k5, na); LOW_FIT(oncyc, k6, na);   // 모자라면 low_fit 이 말하고 멈춘다
+            for (proven_size_t i = 0; i < na; i++) {
+                succ[i] = TCX_FIRSTV(aix, an, na, ar[i]);
+                firstof[i] = TCX_FIRSTV(aix, an, na, an[i]);
+            }
+            for (proven_size_t i0 = 0; i0 < na; i0++) {
+                if (st[i0]) continue;
+                proven_size_t np = 0; int64_t x = (int64_t)i0;
+                while (x >= 0 && !st[x]) { st[x] = 1; walk[x] = (int64_t)i0; path[np++] = x; x = succ[x]; }
+                if (x >= 0 && st[x] == 1 && walk[x] == (int64_t)i0) {   // 이 걸음이 제 자취에 돌아왔다 — x 부터 끝까지가 고리다
+                    bool in = false;
+                    for (proven_size_t q = 0; q < np; q++) { if (path[q] == x) in = true; if (in) oncyc[path[q]] = true; }
+                }
+                for (proven_size_t q = 0; q < np; q++) st[path[q]] = 2;
+            }
+            for (proven_size_t i = 0; i < na; i++) {
+                bool cyc = false;
+                if (firstof[i] == (int64_t)i) cyc = oncyc[i];
+                else {   // 같은 이름의 둘째 별칭 — 예전 걸음 그대로(드물다: E-NAME-DUP 감이다)
+                    int64_t x = succ[i];
+                    for (proven_size_t hop = 0; hop <= na && x >= 0 && !cyc; hop++) { if (x == firstof[i]) cyc = true; x = succ[x]; }
+                }
+                if (cyc)
                     tc_emit(&c, "E-TYPE-CYCLE",
                             "this `type` alias resolves back to itself — the declaration names "
                             "nothing (resolving it would not terminate)",
                             pr->forms[0]->line);
-                    break;
-                }
-                bool moved = false;
-                for (proven_size_t j = 0; j < na; j++)
-                    if (proven_u8str_view_eq(an[j], cur)) { cur = ar[j]; moved = true; break; }
-                if (!moved) break;             // 내장 타입에 닿았다 — 순환 아님
             }
+            low_free(succ); low_free(firstof); low_free(st); low_free(walk); low_free(path); low_free(oncyc);
         }
+        low_nidx_free(&aix); low_free(an); low_free(ar);
     }
 
     // ★ pass 0: 구조체 선언을 모은다. 타입체커가 이것을 **몰라서** make 리터럴이
     //   필드 타입도·누락도·없는 필드도 검사받지 않고 있었다.
     proven_u8str_view_t smod = { 0 };
-    for (proven_size_t i = 0; i < pr->nforms && c.nstrs < TC_MAXSIG; i++) {
+    {   // ★ W-20261209-2214 — 칸을 먼저 센다(모으는 동안 표가 옮겨 가지 않게)
+        proven_size_t ns = 0;
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind == LOW_CST_FORM && f->nkids >= 3 && f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_STRUCT) ns++;
+        }
+        LOW_FIT(c.strs, c.strs_cap, ns ? ns : 1);
+    }
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; c.curform = f;
         if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_MODULE &&
             f->kids[1]->kind == LOW_CST_ATOM) smod = f->kids[1]->tok.lex;
@@ -4438,6 +4612,8 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         if (f->kids[1]->kind != LOW_CST_ATOM) continue;
         const low_cst_t *blk = f->kids[f->nkids - 1];
         if (blk->kind != LOW_CST_BLOCK) continue;
+        LOW_FIT(c.strs, c.strs_cap, c.nstrs + 1);
+        TCX_PUT(c.strix, c.nstrs, f->kids[1]->tok.lex);
         tc_struct_t *st = &c.strs[c.nstrs++];
         st->name = f->kids[1]->tok.lex; st->nf = 0; st->mod = smod;
         // ★★ 한계를 넘는 필드는 **조용히 잘렸다** — `--check` 는 초록불이었고, 레이아웃이
@@ -4454,9 +4630,15 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                     continue;
                 nfld++;
             }
+            const proven_size_t na_ = nfld < TC_MAXF ? (nfld ? nfld : 1) : TC_MAXF;
+            st->fname = low_zalloc(na_, sizeof *st->fname); st->fty = low_zalloc(na_, sizeof *st->fty); st->fform = low_zalloc(na_, sizeof *st->fform);
+            if (!st->fname || !st->fty || !st->fform) {
+                tc_emit(&c, "E-TYPE-LIMIT", "out of memory reading this struct's fields", f->kids[0]->tok.line);
+                c.nstrs--; continue;
+            }
             if (nfld > TC_MAXF)
                 tc_emit(&c, "E-TYPE-LIMIT",
-                        "this struct has more fields than the tool can carry (16) — the extra "
+                        "this struct has more fields than the tool can carry (255) — the extra "
                         "fields used to be DROPPED SILENTLY: the layout came out short and "
                         "`encode` wrote too few bytes. Refusing is the honest answer",
                         f->kids[0]->tok.line);
@@ -4638,18 +4820,86 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
     //   구조체 이름만 맞대고 별칭을 풀지 않았다. 정본 §6.2.7 (3) «다른 타입을 거쳐서든» 이 이미 답을 정했다.
     //   ⇒ 칸의 타입 낱말에 별칭(`type` · `newtype`)의 이름이 있으면 그 별칭의 낱말을 덧붙인다(한 별칭은 한 번만 — 별칭끼리의
     //     순환은 위의 E-TYPE-CYCLE 이 본다).
-    const low_cst_t *alf[TC_MAXSIG]; proven_size_t nal = 0;
-    for (proven_size_t i = 0; i < pr->nforms && nal < TC_MAXSIG; i++) {
+    // ★★ 2026-12-09 (W-20261209-2214) — 별칭 폼을 이름 색인과 함께 모은다(전엔 512 칸 · 낱말마다 모두를 훑었다).
+    const low_cst_t **alf = NULL; proven_u8str_view_t *alname = NULL; proven_size_t alfc = 0, alnc = 0, nal = 0;
+    low_nidx_t alix = { 0 };
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 3 || f->kids[0]->kind != LOW_CST_ATOM || f->kids[1]->kind != LOW_CST_ATOM) continue;
         if (f->kids[0]->tok.kw != LOW_KW_TYPE && f->kids[0]->tok.kw != LOW_KW_NEWTYPE) continue;
-        alf[nal++] = f;
+        LOW_FIT(alf, alfc, nal + 1); LOW_FIT(alname, alnc, nal + 1);
+        TCX_PUT(alix, nal, f->kids[1]->tok.lex);
+        alname[nal] = f->kids[1]->tok.lex; alf[nal++] = f;
     }
+    tc_alw_t aw = { alf, alname, nal, &alix, NULL, NULL };
+    { proven_size_t k1 = 0, k2 = 0; LOW_FIT(aw.used, k1, nal ? nal : 1); LOW_FIT(aw.touch, k2, nal ? nal : 1); }
+    // ★★ 2026-12-09 (W-20261209-2214) — **고리에 들 수 없는 구조체는 걷지 않는다.** 전엔 구조체마다 처음부터 걸었다(N 개면 N² · 낱말
+    //   찾기까지 N³). 간선(칸의 낱말 → 그 이름의 첫 구조체)으로 강한 연결 요소를 한 번 재고, 크기 1 이고 제 고리도 없는 구조체는
+    //   그 걸음이 제게 돌아올 수 없으니(값 순환도 간접 순환도 없다) 건너뛴다. 나머지는 예전 걸음 그대로 — 답이 같다.
+    //   칸 낱말이 넘치는(64) 칸이 하나라도 있으면 예전처럼 모두를 걷는다(E-TYPE-CYCLE-LIMIT 가 같은 자리에서 나도록).
+    const proven_size_t ns_ = c.nstrs;
+    bool *maycyc = NULL; proven_size_t mcc = 0; LOW_FIT(maycyc, mcc, ns_ ? ns_ : 1);
+    bool anyover = false;
+    {
+        proven_size_t *eoff = NULL, *eto = NULL, eoc = 0, etc_ = 0, ne = 0;
+        LOW_FIT(eoff, eoc, ns_ + 1);
+        for (proven_size_t cur = 0; cur < ns_; cur++) {
+            eoff[cur] = ne;
+            for (proven_size_t j = 0; j < c.strs[cur].nf; j++) {
+                const low_cst_t *fd = c.strs[cur].fform[j];
+                if (!fd) continue;
+                proven_u8str_view_t tw[64]; proven_size_t ntw = 0; bool over = false;
+                tc_field_words(&aw, fd, tw, &ntw, &over);
+                if (over) { anyover = true; continue; }
+                for (proven_size_t w = 0; w < ntw; w++) {
+                    const int64_t k = TCX_FIRST(c.strix, c.strs, c.nstrs, name, tw[w]);
+                    if (k < 0) continue;
+                    if ((proven_size_t)k == cur) { maycyc[cur] = true; continue; }   // 제 고리
+                    LOW_FIT(eto, etc_, ne + 1); eto[ne++] = (proven_size_t)k;
+                }
+            }
+        }
+        eoff[ns_] = ne;
+        // Tarjan(반복) — 크기가 2 이상인 요소의 구조체는 고리에 들 수 있다
+        int64_t *idx = NULL, *low = NULL; proven_size_t *stk = NULL, *cs = NULL, *ce = NULL; bool *onst = NULL;
+        proven_size_t q1 = 0, q2 = 0, q3 = 0, q4 = 0, q5 = 0, q6 = 0;
+        LOW_FIT(idx, q1, ns_ ? ns_ : 1); LOW_FIT(low, q2, ns_ ? ns_ : 1); LOW_FIT(stk, q3, ns_ ? ns_ : 1);
+        LOW_FIT(cs, q4, ns_ ? ns_ : 1); LOW_FIT(ce, q5, ns_ ? ns_ : 1); LOW_FIT(onst, q6, ns_ ? ns_ : 1);
+        for (proven_size_t z = 0; z < ns_; z++) idx[z] = -1;
+        int64_t nidx_ = 0; proven_size_t sp_ = 0;
+        for (proven_size_t r = 0; r < ns_; r++) {
+            if (idx[r] >= 0) continue;
+            proven_size_t csp = 0;
+            cs[csp] = r; ce[csp] = eoff[r]; csp++;
+            idx[r] = low[r] = nidx_++; stk[sp_++] = r; onst[r] = true;
+            while (csp) {
+                const proven_size_t v = cs[csp - 1];
+                if (ce[csp - 1] < eoff[v + 1]) {
+                    const proven_size_t w = eto[ce[csp - 1]++];
+                    if (idx[w] < 0) { idx[w] = low[w] = nidx_++; stk[sp_++] = w; onst[w] = true; cs[csp] = w; ce[csp] = eoff[w]; csp++; }
+                    else if (onst[w] && idx[w] < low[v]) low[v] = idx[w];
+                    continue;
+                }
+                csp--;
+                if (csp && low[v] < low[cs[csp - 1]]) low[cs[csp - 1]] = low[v];
+                if (low[v] == idx[v]) {
+                    proven_size_t n0 = sp_;
+                    while (sp_ && stk[sp_ - 1] != v) sp_--;
+                    sp_--;   // v 까지
+                    const bool big = n0 - sp_ > 1;
+                    for (proven_size_t z = sp_; z < n0; z++) { onst[stk[z]] = false; if (big) maycyc[stk[z]] = true; }
+                }
+            }
+        }
+        low_free(eoff); low_free(eto); low_free(idx); low_free(low); low_free(stk); low_free(cs); low_free(ce); low_free(onst);
+    }
+    proven_size_t *stack = NULL, *touched = NULL; bool *seen = NULL, *via_ref = NULL;
+    { proven_size_t k1 = 0, k2 = 0, k3 = 0, k4 = 0; const proven_size_t m_ = ns_ ? ns_ : 1;
+      LOW_FIT(stack, k1, m_); LOW_FIT(touched, k2, m_); LOW_FIT(seen, k3, m_); LOW_FIT(via_ref, k4, m_); }
     for (proven_size_t si = 0; si < c.nstrs; si++) {
-        proven_size_t stack[TC_MAXSIG]; proven_size_t sp = 0;
-        bool seen[TC_MAXSIG];
-        for (proven_size_t z = 0; z < TC_MAXSIG; z++) seen[z] = false;
-        stack[sp++] = si; seen[si] = true; LOW_HWM("tc:cycle-stack", sp, TC_MAXSIG);
+        if (!anyover && !maycyc[si]) continue;   // 위 — 제게 돌아올 길이 없다
+        proven_size_t sp = 0, ntouch = 0;
+        stack[sp++] = si; seen[si] = true; touched[ntouch++] = si;
         // ★★★★★ **두 질문을 갈라 답한다** (2026-08-28, RFC-0104 §8-1 · WO-0133).
         //   전에는 셋을 한 진단으로 답했다:
         //     struct node . next node .     end   — 값 순환      = **레이아웃 오류**
@@ -4662,8 +4912,6 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         //   ⇒ 경로에 `ref`/`mut_ref` 가 한 번이라도 끼면 **간접 순환**이다.
         bool cyc = false;        // 값 순환 — 레이아웃이 없다
         bool indir = false;      // 간접 순환 — 수명 정책이 없다
-        bool via_ref[TC_MAXSIG];
-        for (proven_size_t z = 0; z < TC_MAXSIG; z++) via_ref[z] = false;
         while (sp && !cyc) {
             proven_size_t cur = stack[--sp];
             bool cur_ref = via_ref[cur];
@@ -4671,18 +4919,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                 const low_cst_t *fd = c.strs[cur].fform[j];
                 if (!fd) continue;
                 proven_u8str_view_t tw[64]; proven_size_t ntw = 0; bool tw_over = false;
-                for (proven_size_t w = 1; w < fd->nkids; w++) tc_type_words(fd->kids[w], tw, &ntw, 64, &tw_over);
-                {   // 별칭을 푼다(위 §8-22) — 덧붙인 낱말도 다시 본다(별칭이 별칭을 가리킬 수 있다)
-                    bool used[TC_MAXSIG];
-                    for (proven_size_t z = 0; z < nal; z++) used[z] = false;
-                    for (proven_size_t w = 0; w < ntw && !tw_over; w++)
-                        for (proven_size_t a2 = 0; a2 < nal; a2++) {
-                            if (used[a2] || !proven_u8str_view_eq(alf[a2]->kids[1]->tok.lex, tw[w])) continue;
-                            used[a2] = true;
-                            for (proven_size_t q = 2; q < alf[a2]->nkids; q++) tc_type_words(alf[a2]->kids[q], tw, &ntw, 64, &tw_over);
-                            break;
-                        }
-                }
+                tc_field_words(&aw, fd, tw, &ntw, &tw_over);   // 별칭을 푼다(위 §8-22)
                 if (tw_over) { c.cycle_overflow = true; break; }     // 다 못 모았으면 «순환 없다» 의 근거가 없다
                 // 이 필드의 타입 낱말에 `ref`/`mut_ref` 가 있으면 **간접 간선**이다.
                 bool fref = false;
@@ -4702,23 +4939,17 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                              (ntw == 4 && proven_u8str_view_eq(tw[1], ow_) && proven_u8str_view_eq(tw[2], ow_) && proven_u8str_view_eq(tw[3], c.strs[si].name)));
                 if (fbox) continue;
                 for (proven_size_t w = 0; w < ntw && !cyc; w++) {
-                    for (proven_size_t k = 0; k < c.nstrs; k++) {
-                        if (!proven_u8str_view_eq(c.strs[k].name, tw[w])) continue;
-                        if (k == si) {
-                            if (cur_ref || fref) indir = true;   // 경로에 참조가 있었다
-                            else cyc = true;                     // 값만으로 돌아왔다
-                            break;
-                        }
-                        if (!seen[k]) {
-                            seen[k] = true;
-                            via_ref[k] = cur_ref || fref;
-                            // ★★★ 여기서 잘리면 **순환을 못 본다** — `E-STRUCT-CYCLE` 이
-                            //   조용히 안 나고, 크기가 무한한 타입이 통과한다.
-                            //   ⇒ 자르지 않고 **거절한다**(검사가 줄어드는 쪽으로 틀리지 않는다).
-                            if (sp >= TC_MAXSIG) { c.cycle_overflow = true; break; }
-                            stack[sp++] = k; LOW_HWM("tc:cycle-stack", sp, TC_MAXSIG);
-                        }
-                        break;
+                    const int64_t k = TCX_FIRST(c.strix, c.strs, c.nstrs, name, tw[w]);   // 그 이름의 첫 구조체
+                    if (k < 0) continue;
+                    if ((proven_size_t)k == si) {
+                        if (cur_ref || fref) indir = true;   // 경로에 참조가 있었다
+                        else cyc = true;                     // 값만으로 돌아왔다
+                        continue;
+                    }
+                    if (!seen[k]) {   // ★ 스택은 구조체 수만큼 잡았다 — 한 구조체는 한 번만 들어가니 넘치지 않는다(전엔 512 칸에서 거절했다)
+                        seen[k] = true; touched[ntouch++] = (proven_size_t)k;
+                        via_ref[k] = cur_ref || fref;
+                        stack[sp++] = (proven_size_t)k;
                     }
                 }
             }
@@ -4733,6 +4964,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                     "(RFC-0104 §5.1: a value cycle is a layout error and can never work; an "
                     "indirect cycle is a policy question and may be answered later)",
                     c.strs[si].name.size ? pr->forms[0]->line : 0);
+        for (proven_size_t z = 0; z < ntouch; z++) { seen[touched[z]] = false; via_ref[touched[z]] = false; }
         if (cyc)
             tc_emit(&c, "E-STRUCT-CYCLE",
                     "this struct contains itself (directly or through another struct), so its size "
@@ -4742,6 +4974,9 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                     "with `newtype node_id u32 .`",
                     c.strs[si].name.size ? pr->forms[0]->line : 0);
     }
+
+    low_free(stack); low_free(touched); low_free(seen); low_free(via_ref); low_free(maycyc);
+    low_free(alf); low_free(alname); low_free(aw.used); low_free(aw.touch); low_nidx_free(&alix);
 
     // ★★★ **넘쳤으면 말한다.** 순환 탐지 스택이 찼다는 것은 *"순환이 없다"* 를
     //   말할 근거가 없다는 뜻이다 — 조용한 초록은 여기서 가장 나쁜 답이다.
@@ -4763,7 +4998,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         //   `c.nsigs < TC_MAXSIG` 였다 — 그러면 129 번째 op 부터는 시그니처가 없고,
         //   pass 2 가 `c.nsigs` 만 도니 **그 몸통들은 검사를 아예 안 받았다.**
         //   초록불은 «검사했다» 는 뜻이어야 한다.
-        if (c.nsigs >= TC_MAXSIG) {
+        if (c.nsigs >= TC_MAXSIG || c.nsigs >= c.sigcap) {   // ★ 칸을 못 잡았으면(메모리) 역시 거절 — 검사 안 한 몸통에 초록은 없다
             tc_emit(&c, "E-TYPE-LIMIT",
                     "this compilation unit declares more ops than the type checker's signature "
                     "table holds, so the ops after that point would go UNCHECKED. Refusing is the "
@@ -4781,6 +5016,9 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         tc_sig_t *s = &c.sigs[c.nsigs++];
         *s = (tc_sig_t){ .name = h.name, .ret = tk(TK_UNKNOWN), .body = h.body, .mod = tc_curmod,
                          .form = f };
+        (void)low_nidx_add(&c.sigix, s->name, (uint32_t)(c.nsigs - 1));   // 모자라면 색인을 안 믿고 훑는다
+        (void)low_nidx_add(&c.formix, (proven_u8str_view_t){ (const proven_byte_t *)(const void *)&s->form, sizeof s->form },
+                           (uint32_t)(c.nsigs - 1));   // 열쇠는 서명 칸 안의 주소 값(서명 표는 이 함수 끝까지 산다)
         // ★★★ **파라미터도 같은 규율** (REQ-0011): 아홉 번째부터 타입이 안 실려서
         //   그 이름을 쓰는 본문이 검사되지 않았다. 이제 한계는 IR 과 같고(16), 넘으면 거절한다
         //   — IR 은 17 번째에서 arity 로 거절하므로 그 사이가 **구멍**이었다.
@@ -4817,6 +5055,12 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                 const low_cst_t *op = blk->kids[j];
                 if (op->kind != LOW_CST_FORM || op->nkids < 3 || op->kids[0]->kind != LOW_CST_ATOM) continue;
                 if (op->kids[0]->tok.kw != LOW_KW_PROC && op->kids[0]->tok.kw != LOW_KW_FN) continue;
+                if (g_nasig >= g_asigcap) {                   // ★ W-20261209-1712 — 두 배로(못 늘리면 표가 찬 것과 같다 — «모름»)
+                    proven_size_t nc = g_asigcap ? g_asigcap * 2 : 64;
+                    tc_asig_t *na = low_realloc(g_asig, g_asigcap * sizeof *g_asig, nc * sizeof *g_asig);
+                    if (!na) break;
+                    g_asig = na; g_asigcap = nc;
+                }
                 low_op_header_t hh = low_op_header(op);
                 tc_asig_t *a = &g_asig[g_nasig++];
                 *a = (tc_asig_t){ .actor = f->kids[1]->tok.lex, .mod = amod, .proc = hh.name, .ret = tk(TK_UNKNOWN) };
@@ -4976,10 +5220,15 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
     // ── pass 3: 브랜드 재사용 (RFC-0104 §8-2 · 위 tc_brand_walk 주석) ──
     //   ★ 마지막에 돈다: 시그니처가 다 모인 뒤라야 *"출력에만 있는가"* 를 물을 수 있다.
     {
-        proven_u8str_view_t seen[TC_MAXSIG]; proven_u32 seenline[TC_MAXSIG]; proven_size_t nseen = 0;
+        tc_seen_t sn = { 0 };
         for (proven_size_t i = 0; i < pr->nforms; i++)
-            tc_brand_walk(&c, pr->forms[i], seen, seenline, &nseen);
+            tc_brand_walk(&c, pr->forms[i], &sn);
+        low_free(sn.v); low_free(sn.line);
     }
 
+    low_nidx_free(&c.sigix); low_nidx_free(&c.formix);
+    low_free(c.sigs);
+    for (proven_size_t i = 0; i < c.nstrs; i++) { low_free(c.strs[i].fname); low_free(c.strs[i].fty); low_free(c.strs[i].fform); }
+    low_nidx_free(&c.strix); low_nidx_free(&c.tnix); low_free(c.strs); low_free(c.tnames);
     return out;
 }

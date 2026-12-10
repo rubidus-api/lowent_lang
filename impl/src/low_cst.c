@@ -4,6 +4,7 @@
 // or a headed do…end block). Four reserved block-heads (op/if/for/loop) need schema
 // awareness because their do…end body belongs to the *statement*, not to the operand
 // immediately before `do` (cf. `if cond do…end` — the block is if's, not cond's).
+#include "low_nidx.h"   // ★ W-20261209-1712
 #include "low_mem.h"   /* ★ W-20261112-0207 — proven 할당기 */
 #include "low_fmt.h"   /* ★ W-20261112-0207 S2 — proven 포매터(low_bfmt) */
 #include "low_cst.h"
@@ -2038,7 +2039,18 @@ typedef struct {
     // ★★ 그리고 **무엇 때문에** 포기했는지 말한다. 숫자만 있고 이유가 없으면 줄일 수 없다.
     proven_u8str_view_t why[16];
     proven_size_t       whyn[16], nwhy;
+    // ★ W-20261209-1712 — 이름 → 번호들(op 표 · 지역 표). 표는 뒤에 붙기만 하므로 찾기 전에 새 몫만 더한다(nest_ix_sync).
+    //   전엔 낱말마다 표를 다 훑었다(op 65535 개 단위에서 문자열 견줌 27 억 번). 못 지으면(모자람) 전처럼 훑는다.
+    low_nidx_t          opix, locix;
+    proven_size_t       opix_n, locix_n;
+    bool                opix_bad, locix_bad;
 } nest_ctx_t;
+static bool nest_ix_sync(low_nidx_t *ix, proven_size_t *done, bool *bad, const proven_u8str_view_t *arr, proven_size_t n) {
+    if (*bad) return false;
+    for (; *done < n; (*done)++)
+        if (!arr[*done].size || !low_nidx_add(ix, arr[*done], (uint32_t)*done)) { *bad = true; return false; }
+    return true;
+}
 
 // 표 한 칸 더 — 모자라면 두 배로(작업 아레나에 새로 잡아 옮긴다). 못 늘리면 false(그 이름은 안 담긴다 — 메모리가 바닥난 때뿐이다).
 static void *nest_grow(nest_ctx_t *c, const void *old, proven_size_t n, proven_size_t cap, proven_size_t elt, proven_size_t al) {
@@ -2108,9 +2120,13 @@ static const char *nest_shape(nest_ctx_t *c, proven_u8str_view_t v) {
     proven_u8str_view_t qmod = { 0 };
     if (vb.size < v.size) qmod = (proven_u8str_view_t){ .ptr = v.ptr, .size = v.size - vb.size - 1 };
     proven_size_t hit = c->nop;
+    // ★ W-20261209-1712 — 같은 이름의 op 만 차례로(색인). 조건은 훑기와 같다 — 맞는 첫 칸이 같다.
+    const bool oix = vb.size && nest_ix_sync(&c->opix, &c->opix_n, &c->opix_bad, c->op, c->nop);
+    #define NEST_OPS(i) for (int64_t i = oix ? low_nidx_first(&c->opix, vb) : 0; oix ? i >= 0 : (proven_size_t)i < c->nop; \
+                             i = oix ? low_nidx_next(&c->opix, i) : i + 1)
     if (qmod.size)
-        for (proven_size_t i = 0; i < c->nop; i++)
-            if (proven_u8str_view_eq(c->op[i], vb) && proven_u8str_view_eq(c->opmod[i], qmod)) { hit = i; break; }
+        NEST_OPS(i)
+            if (proven_u8str_view_eq(c->op[i], vb) && proven_u8str_view_eq(c->opmod[i], qmod)) { hit = (proven_size_t)i; break; }
     if (hit < c->nop) {
         proven_size_t n = c->ar[hit] > LOW_HDR_MAXP ? LOW_HDR_MAXP : c->ar[hit];
         for (proven_size_t q = 0; q < n; q++) buf[q] = 'V';
@@ -2119,9 +2135,9 @@ static const char *nest_shape(nest_ctx_t *c, proven_u8str_view_t v) {
         return buf;
     }
     if (c->curmod.size)                                   // ★ 맨이름 — 제 모듈의 op 을 먼저
-        for (proven_size_t i = 0; i < c->nop; i++)
+        NEST_OPS(i)
             if (proven_u8str_view_eq(c->op[i], vb) && c->opmod[i].size &&
-                proven_u8str_view_eq(c->opmod[i], c->curmod)) { hit = i; break; }
+                proven_u8str_view_eq(c->opmod[i], c->curmod)) { hit = (proven_size_t)i; break; }
     if (hit < c->nop) {
         proven_size_t n = c->ar[hit] > LOW_HDR_MAXP ? LOW_HDR_MAXP : c->ar[hit];
         for (proven_size_t q = 0; q < n; q++) buf[q] = 'V';
@@ -2139,11 +2155,14 @@ static const char *nest_shape(nest_ctx_t *c, proven_u8str_view_t v) {
     //   ☞ 맨이름으로 남의 모듈 op 을 부르는 길은 애초에 없다(한정 이름 `mod.op` 으로 쓴다).
     //     그러니 되짚기는 얻는 것 없이 **지역 이름을 훔치기만** 했다.
     // ★ 되짚기 전에 **이 모듈의 지역 이름인가**를 묻는다(위 주석 참조).
-    if (c->curmod.size)
-        for (proven_size_t i = 0; i < c->nloc; i++)
+    if (c->curmod.size) {
+        const bool lix = vb.size && nest_ix_sync(&c->locix, &c->locix_n, &c->locix_bad, c->loc, c->nloc);
+        for (int64_t i = lix ? low_nidx_first(&c->locix, vb) : 0; lix ? i >= 0 : (proven_size_t)i < c->nloc;
+             i = lix ? low_nidx_next(&c->locix, i) : i + 1)
             if (proven_u8str_view_eq(c->loc[i], vb) &&
                 proven_u8str_view_eq(c->locmod[i], c->curmod)) return "";   // 잎이다 — 호출이 아니다
-    for (proven_size_t i = 0; i < c->nop; i++)
+    }
+    NEST_OPS(i)
         if (proven_u8str_view_eq(c->op[i], vb)) {         // 선언된 op — 인자는 전부 값이다
             proven_size_t n = c->ar[i] > LOW_HDR_MAXP ? LOW_HDR_MAXP : c->ar[i];
             for (proven_size_t q = 0; q < n; q++) buf[q] = 'V';
@@ -2152,6 +2171,7 @@ static const char *nest_shape(nest_ctx_t *c, proven_u8str_view_t v) {
             buf[n] = 0;
             return buf;
         }
+    #undef NEST_OPS
     return "";   // 잎 — 지역·파라미터·리터럴·enum 변형·상수·타입 이름
 }
 
@@ -2495,6 +2515,7 @@ void low_nest(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
     }
     if (nested)  *nested  = c.nested;
     if (gave_up) *gave_up = c.gave_up;
+    low_nidx_free(&c.opix); low_nidx_free(&c.locix);   // ★ g_last 는 이유표만 읽는다
     g_last = c;
 }
 

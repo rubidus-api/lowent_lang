@@ -1892,7 +1892,8 @@ LOW_CHAPOLY_C_SOURCE
 "        return v; }\n"
 "    if (s.i & 0x40000) { lowv v = {0}; v.tag = LWV_VIEW;\n"
 "        v.p = s.p + (size_t)k * (size_t)s.box; v.n = (size_t)s.box;\n"
-"        v.box = (int)((s.i >> 20) & 0xff); return v; }\n"
+// ★ W-20261209-2214 — 구조체 번호는 16 비트(IR_SIDX_MASK)다. 전엔 0xff 라 구조체 256 의 뷰가 구조체 0 의 배치로 읽혔다(check-bigstructs 가 찾았다).
+"        v.box = (int)((s.i >> 20) & 0xffff); return v; }\n"
 "    unsigned long long x = 0; const unsigned char *p = s.p + (size_t)k * (size_t)s.box;\n"
 "    if (s.box == 16) return lw_get16(p, 0);   /* RFC-0151 §9.4.1 */\n"
 "    for (int b = s.box; b-- > 0; ) x = (x << 8) | p[b];\n"
@@ -1974,7 +1975,8 @@ LOW_CHAPOLY_C_SOURCE
 "        return v; }\n"
 "    if (s.i & 0x40000) { lowv v = {0}; v.tag = LWV_VIEW;\n"
 "        v.p = s.p + (size_t)k * (size_t)s.box; v.n = (size_t)s.box;\n"
-"        v.box = (int)((s.i >> 20) & 0xff); return v; }\n"
+// ★ W-20261209-2214 — 구조체 번호는 16 비트(IR_SIDX_MASK)다. 전엔 0xff 라 구조체 256 의 뷰가 구조체 0 의 배치로 읽혔다(check-bigstructs 가 찾았다).
+"        v.box = (int)((s.i >> 20) & 0xffff); return v; }\n"
 "    unsigned long long x = 0; const unsigned char *p = s.p + (size_t)k * (size_t)s.box;\n"
 "    if (s.box == 16) return lw_get16(p, 0);   /* RFC-0151 §9.4.1 */\n"
 "    for (int b = s.box; b-- > 0; ) x = (x << 8) | p[b];\n"
@@ -1998,6 +2000,7 @@ LOW_CHAPOLY_C_SOURCE
 "    size_t db = d.tag == LWV_SLICE ? d.n : d.n * (size_t)d.box, sb = s.tag == LWV_SLICE ? s.n : s.n * (size_t)s.box;\n"
 "    if (db != sb) lw_panic(\"copy: the two slices are not the same length\");\n"
 "    memmove((void *)d.p, s.p, db); }\n"
+"static int lw_st_total_of(int s);\n"
 "static lowv lw_varray(lowv b, long long meta) {\n"
 "    /* IDEMPOTENT: a typed slice passed from op to op must not be wrapped twice. */\n"
 "    if (b.tag == LWV_VARRAY) return b;\n"
@@ -2005,12 +2008,14 @@ LOW_CHAPOLY_C_SOURCE
 "    if (meta & 0x80000) { size_t rb_ = (size_t)((meta >> 32) & 0xffffff); /* ★ §13.10 줄의 배열 */\n"
 "        if (!rb_ || b.n % rb_) lw_panic(\"an array of rows needs a whole number of rows\");\n"
 "        lowv v = {0}; v.tag = LWV_VARRAY; v.p = b.p; v.n = b.n / rb_; v.box = (int)rb_; v.i = 0x80000 | (meta & (0xff | 0x30000 | 0x0ff00000)); return v; }\n"
-"    int esz = (int)(meta & 0xff);\n"
+// ★ W-20261210-0931 — 구조체 원소의 크기는 구조체 표에서 읽는다(메타 바이트는 255 B 를 넘으면 0)
+"    int esz = (meta & 0x40000) ? lw_st_total_of((int)((meta >> 20) & 0xffff)) : (int)(meta & 0xff);\n"
 "    if (b.n % (size_t)esz) lw_panic(\"view_array: slice length is not a multiple of the element size\");\n"
 "    lowv v = {0}; v.tag = LWV_VARRAY; v.p = b.p; v.n = b.n / (size_t)esz; v.box = esz;\n"
 "    /* a STRUCT element type: carry it, so index gives a struct VIEW (zero-copy), not an int */\n"
 "    /* else carry FLT (0x10000) and SIGN (0x20000) bits so index decodes/sign-extends right */\n"
-"    v.i = (meta & 0x40000) ? (0x40000 | (((meta >> 20) & 0xff) << 20)) : ((meta & 0x10000) | (meta & 0x20000));\n"
+// ★ W-20261209-2214 — 구조체 번호는 메타의 20..35 비트(16 비트 · IR_SIDX_MASK)다. 전엔 0xff 였다.
+"    v.i = (meta & 0x40000) ? (0x40000 | (((meta >> 20) & 0xffff) << 20)) : ((meta & 0x10000) | (meta & 0x20000));\n"
 "    return v; }\n"
 /* ★ 타입 있는 배열(LWV_VARRAY)도 자른다 — VM 과 같은 규칙: .n 은 원소 수, .box 는 원소 크기 */
 "static lowv lw_subslice(lowv s, lowv lo, lowv hi) { s = lw_thru(s);\n"

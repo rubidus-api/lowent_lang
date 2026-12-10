@@ -194,7 +194,22 @@ typedef struct {
 } vmv_t;
 // ★ RFC-0132 T2b-3b — `bytes` 는 이 **자리**(슬롯)의 배열 칸 바이트다. 자리마다 하나이고 자리와 함께 산다 — 풀이 되감기면
 //   다음 레코드가 같은 버퍼를 다시 쓰고, 압축이 레코드를 옮기면 버퍼를 **맞바꾼다**(한 버퍼는 늘 한 자리의 것).
-typedef struct { proven_size_t make_idx; vmv_t fields[IR_MAKE_MAXF]; proven_size_t nfields; proven_u8 *bytes; proven_size_t bcap; } vmrec_t;
+// ★ W-20261210-0931 — 칸 16 개는 레코드 안(fields), 17 번째부터는 레코드 칸마다 따로 잡는 넘침 칸(xf · xcap 칸)이다. IR 의 칸 한도가
+//   255(IR_MAXFIELDS)로 올랐는데 안에 255 칸을 두면 레코드 풀(4096)만 약 42 MB 가 된다. 넘침 칸은 바이트 버퍼(bytes)와 같은 규율 —
+//   그 자리와 함께 되쓰이고, 압축이 레코드를 옮기면 맞바꾸고, 풀의 것은 VM 이 끝날 때 푼다. 칸은 늘 VM_F(레코드, i) 로 읽고 쓴다.
+#define VM_RECF_IN 16
+typedef struct { proven_size_t make_idx; vmv_t fields[VM_RECF_IN]; proven_size_t nfields; proven_u8 *bytes; proven_size_t bcap;
+                 vmv_t *xf; proven_size_t xcap; } vmrec_t;
+#define VM_F(rec, i) (*((proven_size_t)(i) < VM_RECF_IN ? &(rec).fields[(i)] : &(rec).xf[(proven_size_t)(i) - VM_RECF_IN]))
+// 칸 n 개를 담을 자리(넘침 칸을 늘린다). 못 늘리면 false.
+static bool vm_rec_room(vmrec_t *r, proven_size_t n) {
+    if (n <= VM_RECF_IN || n - VM_RECF_IN <= r->xcap) return true;
+    const proven_size_t nc = n - VM_RECF_IN;
+    vmv_t *nx = low_realloc(r->xf, r->xcap * sizeof *nx, nc * sizeof *nx);
+    if (!nx) return false;
+    r->xf = nx; r->xcap = nc;
+    return true;
+}
 // ★★ RFC-0132 P4e (§14.8) — **틀 창**: 값 구조체 레코드가 사는 활성 기록의 칸들(손잡이 box = -1 · p = 레코드). 네이티브의 lw_fwin 과 같은 규율 —
 //   칸 수는 IR 의 nwin, 모자라면 풀. 되튐 창(vm->bnw)은 돌려주는 레코드 나무를 부른 쪽이 옮길 때까지 든다.
 typedef struct { vmrec_t *r; proven_size_t n, cap; } vm_win;
@@ -248,7 +263,7 @@ typedef struct {
     proven_u64      budget, steps;
     bool            budget_hit;
     vmrec_t         recs[VM_MAXREC];  proven_size_t nrecs;
-    proven_i16     *mkarr;            // ★ T2b-3b — make 마다 배열 칸을 가진 구조체 번호(-1 없음 · -2 아직 모름)
+    proven_i32     *mkarr;            // ★ T2b-3b — make 마다 배열 칸을 가진 구조체 번호(-1 없음 · -2 아직 모름) · W-20261209-2214 i16 → i32
     vmv_t           boxes[VM_MAXBOX]; proven_size_t nbox;
     vmstk_t         stks[VM_MAXSTK];  proven_size_t nstk;
     proven_u64      bsets[VM_MAXBSET]; proven_u8 bwid[VM_MAXBSET]; proven_size_t nbset;
@@ -543,10 +558,10 @@ static bool vm_vec_outside(const vm_ctx_t *vm, proven_size_t base) {
     #define VM_VEC_HIT(v) ((v).tag == VMV_VEC && (proven_size_t)(v).box >= base)
     if (vm->vec_pinned) return true;   // ★ RFC-0132 P4e — 네이티브의 lw_vec_pinned 와 같다
     for (proven_size_t i = 0; i < vm->bnw.n; i++)
-        for (proven_size_t f = 0; f < vm->bnr[i].nfields; f++) if (VM_VEC_HIT(vm->bnr[i].fields[f])) return true;
+        for (proven_size_t f = 0; f < vm->bnr[i].nfields; f++) if (VM_VEC_HIT(VM_F(vm->bnr[i], f))) return true;
     for (proven_size_t i = 0; i < vm->nbox; i++) if (VM_VEC_HIT(vm->boxes[i])) return true;
     for (proven_size_t i = 0; i < vm->nrecs; i++)
-        for (proven_size_t f = 0; f < vm->recs[i].nfields; f++) if (VM_VEC_HIT(vm->recs[i].fields[f])) return true;
+        for (proven_size_t f = 0; f < vm->recs[i].nfields; f++) if (VM_VEC_HIT(VM_F(vm->recs[i], f))) return true;
     for (proven_size_t i = 0; i < vm->nstk; i++)
         for (proven_size_t k = 0; k < vm->stks[i].n; k++) if (VM_VEC_HIT(vm->stks[i].items[k])) return true;
     for (proven_size_t i = 0; i < vm->nchan; i++)
@@ -751,7 +766,7 @@ static bool act_win(vm_act *a, const low_ir_def_t *d) {
     if (d->nwin > a->wcap_alloc) {
         vmrec_t *nr = low_realloc(a->win.r, sizeof *nr * a->wcap_alloc, sizeof *nr * d->nwin);
         if (!nr) return false;
-        for (proven_size_t i = a->wcap_alloc; i < d->nwin; i++) { nr[i].bytes = NULL; nr[i].bcap = 0; nr[i].nfields = 0; }
+        for (proven_size_t i = a->wcap_alloc; i < d->nwin; i++) { nr[i].bytes = NULL; nr[i].bcap = 0; nr[i].nfields = 0; nr[i].xf = NULL; nr[i].xcap = 0; }
         a->win.r = nr; a->wcap_alloc = d->nwin;
     }
     a->win.n = 0; a->win.cap = d->nwin; return true;
@@ -797,7 +812,7 @@ static void vm_gc_mark_slot(vm_ctx_t *vm, vm_pmap_t *m, proven_i32 idx, vmv_t v,
     if (m == bx) vm_gc_mark(vm, vm->boxes[idx], bx, rc, sk, bs, vc);
     else if (m == rc) {
         for (proven_size_t f = 0; f < vm->recs[idx].nfields; f++)
-            vm_gc_mark(vm, vm->recs[idx].fields[f], bx, rc, sk, bs, vc);
+            vm_gc_mark(vm, VM_F(vm->recs[idx], f), bx, rc, sk, bs, vc);
     } else if (m == sk) {
         for (proven_size_t k = 0; k < vm->stks[idx].n; k++)
             vm_gc_mark(vm, vm->stks[idx].items[k], bx, rc, sk, bs, vc);
@@ -843,14 +858,14 @@ static void vm_gc_fix(vmv_t *v, const vm_pmap_t *bx, const vm_pmap_t *rc,
             for (proven_size_t li_ = 0; li_ < VM_LOCALS; li_++) FN(&a_->locals[li_]); \
             for (proven_size_t si_ = 0; si_ < a_->sp; si_++)     FN(&a_->stack[si_]); \
             for (proven_size_t wi_ = 0; wi_ < a_->win.n; wi_++) \
-                for (proven_size_t wf_ = 0; wf_ < a_->win.r[wi_].nfields; wf_++) FN(&a_->win.r[wi_].fields[wf_]); \
+                for (proven_size_t wf_ = 0; wf_ < a_->win.r[wi_].nfields; wf_++) FN(&VM_F(a_->win.r[wi_], wf_)); \
         } \
     } } while (0)
 
 // ★ RFC-0132 T2b-3b — make 번호 → 배열 칸을 가진 구조체 번호(없으면 -1).
 static proven_i32 vm_mk_arr(vm_ctx_t *vm, proven_size_t mk) {
     if (!vm->mkarr) {
-        vm->mkarr = low_alloc(sizeof(proven_i16) * (vm->ir->nmakes ? vm->ir->nmakes : 1));
+        vm->mkarr = low_alloc(sizeof(proven_i32) * (vm->ir->nmakes ? vm->ir->nmakes : 1));
         if (!vm->mkarr) return -1;
         for (proven_size_t i = 0; i < vm->ir->nmakes; i++) vm->mkarr[i] = -2;
     }
@@ -859,7 +874,7 @@ static proven_i32 vm_mk_arr(vm_ctx_t *vm, proven_size_t mk) {
         vm->mkarr[mk] = -1;
         for (proven_size_t s = 0; s < vm->ir->nstructs; s++) {
             if (!proven_u8str_view_eq(vm->ir->structs[s].name, vm->ir->makes[mk].type_name)) continue;
-            for (proven_size_t q = 0; q < vm->ir->structs[s].nf; q++) if (vm->ir->structs[s].f[q].arrn) vm->mkarr[mk] = (proven_i16)s;
+            for (proven_size_t q = 0; q < vm->ir->structs[s].nf; q++) if (vm->ir->structs[s].f[q].arrn) vm->mkarr[mk] = (proven_i32)s;
             break;
         }
     }
@@ -897,10 +912,11 @@ static bool vm_rec_clone_w(vm_ctx_t *vm, vmv_t *v, int depth, vm_win *w) {
     if (depth > 16) { vm_diag(vm->diags, "E-VM-TYPE", "records nested too deep to copy"); return false; }
     vmrec_t *src = VM_RECV(vm, *v), *dst; vmv_t nv;
     if (!vm_rec_new(vm, w, &dst, &nv)) { vm_diag(vm->diags, "E-VM-RECPOOL", "the VM's record pool is exhausted while copying a nested struct"); return false; }
+    if (!vm_rec_room(dst, src->nfields)) { vm_diag(vm->diags, "E-VM-OOM", "out of memory for a record's fields"); return false; }
     dst->make_idx = src->make_idx; dst->nfields = src->nfields;
-    for (proven_size_t f = 0; f < src->nfields; f++) dst->fields[f] = src->fields[f];
+    for (proven_size_t f = 0; f < src->nfields; f++) VM_F(*dst, f) = VM_F(*src, f);
     *v = nv;
-    for (proven_size_t f = 0; f < dst->nfields; f++) if (!vm_rec_clone_w(vm, &dst->fields[f], depth + 1, w)) return false;
+    for (proven_size_t f = 0; f < dst->nfields; f++) if (!vm_rec_clone_w(vm, &VM_F(*dst, f), depth + 1, w)) return false;
     return vm_rec_arrays(vm, dst);
 }
 static bool vm_rec_clone(vm_ctx_t *vm, vmv_t *v, int depth) { return vm_rec_clone_w(vm, v, depth, NULL); }
@@ -973,8 +989,8 @@ static bool vm_rec_arrays(vm_ctx_t *vm, vmrec_t *r) {
     for (proven_size_t q = 0; q < mk->nfields; q++) {
         const low_ir_sfield_t *sf = vm_arr_field(vm, asx, mk->fields[q]);
         if (!sf) continue;
-        if (!vm_arr_copy(vm, sf, r->fields[q], r->bytes + off)) return false;
-        r->fields[q] = vm_arr_view(sf, r->bytes + off);
+        if (!vm_arr_copy(vm, sf, VM_F(*r, q), r->bytes + off)) return false;
+        VM_F(*r, q) = vm_arr_view(sf, r->bytes + off);
         off += (((proven_size_t)sf->arrn * sf->arresz) + 7u) & ~(proven_size_t)7u;
     }
     return true;
@@ -1003,7 +1019,7 @@ static void vm_pool_gc(vm_ctx_t *vm, const vm_act *a) {
     for (proven_size_t i = 0; i < bx.base; i++) vm_gc_mark(vm, vm->boxes[i], &bx, &rc, &sk, &bs, &vc);
     for (proven_size_t i = 0; i < rc.base; i++)
         for (proven_size_t f = 0; f < vm->recs[i].nfields; f++)
-            vm_gc_mark(vm, vm->recs[i].fields[f], &bx, &rc, &sk, &bs, &vc);
+            vm_gc_mark(vm, VM_F(vm->recs[i], f), &bx, &rc, &sk, &bs, &vc);
     for (proven_size_t i = 0; i < sk.base; i++)
         for (proven_size_t k = 0; k < vm->stks[i].n; k++)
             vm_gc_mark(vm, vm->stks[i].items[k], &bx, &rc, &sk, &bs, &vc);
@@ -1033,8 +1049,9 @@ static void vm_pool_gc(vm_ctx_t *vm, const vm_act *a) {
     for (proven_size_t i = bx.base; i < bx.n; i++) if (mbx[i] >= 0 && (proven_size_t)mbx[i] != i) vm->boxes[mbx[i]] = vm->boxes[i];
     for (proven_size_t i = rc.base; i < rc.n; i++) if (mrc[i] >= 0 && (proven_size_t)mrc[i] != i) {
         proven_u8 *ob = vm->recs[mrc[i]].bytes; proven_size_t oc = vm->recs[mrc[i]].bcap;   // ★ 배열 칸 버퍼는 맞바꾼다
+        vmv_t *ox = vm->recs[mrc[i]].xf; proven_size_t oxc = vm->recs[mrc[i]].xcap;          // ★ 넘침 칸도(W-20261210-0931)
         vm->recs[mrc[i]] = vm->recs[i];
-        vm->recs[i].bytes = ob; vm->recs[i].bcap = oc;
+        vm->recs[i].bytes = ob; vm->recs[i].bcap = oc; vm->recs[i].xf = ox; vm->recs[i].xcap = oxc;
         // ★ 우편함의 인스턴스별 기록도 함께 옮긴다(자리는 늘 아래로 — 오름차순이면 덮을 것이 이미 옮겨졌거나 죽었다).
         const proven_size_t j_ = (proven_size_t)mrc[i];
         vm->mb_hb[j_] = vm->mb_hb[i]; vm->mb_tb[j_] = vm->mb_tb[i]; vm->mb_nq[j_] = vm->mb_nq[i]; vm->mb_busy[j_] = vm->mb_busy[i];
@@ -1056,7 +1073,7 @@ static void vm_pool_gc(vm_ctx_t *vm, const vm_act *a) {
     VM_FOR_ROOTS(FIX_ONE);
     for (proven_size_t i = 0; i < ntop[0]; i++) FIX_ONE(&vm->boxes[i]);
     for (proven_size_t i = 0; i < ntop[1]; i++)
-        for (proven_size_t f = 0; f < vm->recs[i].nfields; f++) FIX_ONE(&vm->recs[i].fields[f]);
+        for (proven_size_t f = 0; f < vm->recs[i].nfields; f++) FIX_ONE(&VM_F(vm->recs[i], f));
     for (proven_size_t i = 0; i < ntop[2]; i++)
         for (proven_size_t k = 0; k < vm->stks[i].n; k++) FIX_ONE(&vm->stks[i].items[k]);
     for (proven_size_t i = 0; i < vm->nchan; i++)
@@ -1074,7 +1091,7 @@ static void vm_fw_mark(vm_win *w, vmv_t v, signed char *mk) {
     if (!vm_in_win(w, v)) return;
     proven_size_t i = (proven_size_t)((const vmrec_t *)(const void *)v.p - w->r);
     if (mk[i]) return; mk[i] = 1;
-    for (proven_size_t f = 0; f < w->r[i].nfields; f++) vm_fw_mark(w, w->r[i].fields[f], mk);
+    for (proven_size_t f = 0; f < w->r[i].nfields; f++) vm_fw_mark(w, VM_F(w->r[i], f), mk);
 }
 static void vm_fw_fix(vm_win *w, proven_size_t n0, vmv_t *v, const int *map) {
     if (v->tag != VMV_REC || v->box >= 0) return;
@@ -1089,12 +1106,12 @@ static void vm_fw_gc(vm_act *a) {
     for (proven_size_t i = 0; i < a->sp; i++) vm_fw_mark(w, a->stack[i], mk);
     int top = 0; for (proven_size_t i = 0; i < n0; i++) map[i] = mk[i] ? top++ : -1;
     for (proven_size_t i = 0; i < n0; i++) if (map[i] >= 0 && (proven_size_t)map[i] != i) {
-        vmrec_t *d = &w->r[map[i]]; proven_u8 *ob = d->bytes; proven_size_t oc = d->bcap;
-        *d = w->r[i]; w->r[i].bytes = ob; w->r[i].bcap = oc;
+        vmrec_t *d = &w->r[map[i]]; proven_u8 *ob = d->bytes; proven_size_t oc = d->bcap; vmv_t *ox = d->xf; proven_size_t oxc = d->xcap;
+        *d = w->r[i]; w->r[i].bytes = ob; w->r[i].bcap = oc; w->r[i].xf = ox; w->r[i].xcap = oxc;
     }
     for (proven_size_t i = 0; i < nloc && i < VM_LOCALS; i++) vm_fw_fix(w, n0, &a->locals[i], map);
     for (proven_size_t i = 0; i < a->sp; i++) vm_fw_fix(w, n0, &a->stack[i], map);
-    for (proven_size_t i = 0; i < (proven_size_t)top; i++) for (proven_size_t f = 0; f < w->r[i].nfields; f++) vm_fw_fix(w, n0, &w->r[i].fields[f], map);
+    for (proven_size_t i = 0; i < (proven_size_t)top; i++) for (proven_size_t f = 0; f < w->r[i].nfields; f++) vm_fw_fix(w, n0, &VM_F(w->r[i], f), map);
     w->n = (proven_size_t)top;
 }
 
@@ -1112,7 +1129,7 @@ static bool vm_encode_into(vm_ctx_t *vm, vmv_t v, const low_ir_struct_t *s, prov
                 const vmrec_t *r = VM_RECV(vm, v);
                 const low_ir_make_t *mk = &vm->ir->makes[r->make_idx];
                 for (proven_size_t j = 0; j < r->nfields && !got; j++)
-                    if (proven_u8str_view_eq(mk->fields[j], s->f[i].name)) { fv = r->fields[j]; got = true; }
+                    if (proven_u8str_view_eq(mk->fields[j], s->f[i].name)) { fv = VM_F(*r, j); got = true; }
             } else if (v.tag == VMV_VIEW) {
                 const low_ir_struct_t *vs = &vm->ir->structs[v.box];
                 for (proven_size_t j = 0; j < vs->nf && !got; j++)
@@ -1132,7 +1149,7 @@ static bool vm_encode_into(vm_ctx_t *vm, vmv_t v, const low_ir_struct_t *s, prov
                 const low_ir_make_t *mk = &vm->ir->makes[r->make_idx];
                 for (proven_size_t j = 0; j < r->nfields && !src; j++)
                     if (proven_u8str_view_eq(mk->fields[j], s->f[i].name)) {
-                        vmv_t fv = r->fields[j];
+                        vmv_t fv = VM_F(*r, j);
                         proven_size_t have = fv.tag == VMV_SLICE ? fv.n : fv.tag == VMV_VARRAY ? fv.n * (proven_size_t)fv.box : 0;
                         if (have != need) { vm_diag(vm->diags, "E-VM-TYPE", "encode: an array field holds the wrong length"); return false; }
                         src = fv.p;
@@ -1154,7 +1171,7 @@ static bool vm_encode_into(vm_ctx_t *vm, vmv_t v, const low_ir_struct_t *s, prov
                 const vmrec_t *r = VM_RECV(vm, v);
                 const low_ir_make_t *mk = &vm->ir->makes[r->make_idx];
                 for (proven_size_t j = 0; j < r->nfields && !got16; j++)
-                    if (proven_u8str_view_eq(mk->fields[j], s->f[i].name)) { w = r->fields[j]; got16 = true; }
+                    if (proven_u8str_view_eq(mk->fields[j], s->f[i].name)) { w = VM_F(*r, j); got16 = true; }
             } else if (v.tag == VMV_VIEW) {
                 const low_ir_struct_t *vs = &vm->ir->structs[v.box];
                 for (proven_size_t j = 0; j < vs->nf && !got16; j++)
@@ -1171,7 +1188,7 @@ static bool vm_encode_into(vm_ctx_t *vm, vmv_t v, const low_ir_struct_t *s, prov
             bool found = false;
             for (proven_size_t j = 0; j < r->nfields && !found; j++)
                 if (proven_u8str_view_eq(mk->fields[j], s->f[i].name)) {
-                    vmv_t fv = r->fields[j];
+                    vmv_t fv = VM_F(*r, j);
                     if (s->f[i].flt) {
                         if (fv.tag == VMV_FLT) x = ir_f_to_bits(vmv_f(fv), s->f[i].size);
                         else if (fv.tag == VMV_INT) x = ir_f_to_bits((double)fv.i, s->f[i].size);
@@ -1441,7 +1458,7 @@ static bool vm_actor_exec(vm_ctx_t *vm, const low_ir_def_t *h, const vmv_t *carg
                     : ast->failure_policy == 3 ? 4096 : 0;               // always(상한)·never
     for (proven_i64 att = 0; att < maxr && !ok; att++) {
         vmrec_t *r = &vm->recs[cargs[0].box];
-        for (proven_size_t f = 0; f < r->nfields; f++) r->fields[f] = vmv_int(0);  // 자기 상태만 초기화
+        for (proven_size_t f = 0; f < r->nfields; f++) VM_F(*r, f) = vmv_int(0);  // 자기 상태만 초기화
         vm->diags->len = diag_base;   // 패닉 진단을 걷는다(재시작했으므로)
         ok = vm_exec(vm, h, cargs, rv, depth);
     }
@@ -2872,7 +2889,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     return false;
                 }
                 if (is_structarr) {
-                    proven_i32 si = (proven_i32)((sv.i >> 20) & 0xff);
+                    proven_i32 si = (proven_i32)((sv.i >> 20) & IR_SIDX_MASK);
                     const low_ir_struct_t *st = &vm->ir->structs[si];
                     proven_u8 *base = (proven_u8 *)(void *)(uintptr_t)sv.p +
                                       (proven_size_t)iv.i * (proven_size_t)sv.box;
@@ -2892,22 +2909,22 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                         for (proven_size_t q = 0; q < r->nfields; q++) {
                             if (!proven_u8str_view_eq(mk->fields[q], st->f[fi].name)) continue;
                             if (st->f[fi].arrn) {                // ★ T2b-3d ⓓ — 배열 칸은 바이트를 그 자리에
-                                if (!vm_arr_copy(vm, &st->f[fi], r->fields[q], base + st->f[fi].off)) return false;
+                                if (!vm_arr_copy(vm, &st->f[fi], VM_F(*r, q), base + st->f[fi].off)) return false;
                                 break;
                             }
                             if (st->is_shadow && st->f[fi].slmeta) {   // ★ 2026-10-31 — 슬라이스 칸(그림자 배치): (주소, 길이) 두 낱말
-                                const vmv_t sv2 = r->fields[q];
+                                const vmv_t sv2 = VM_F(*r, q);
                                 if (sv2.tag != VMV_SLICE && sv2.tag != VMV_VARRAY) { vm_diag(vm->diags, "E-VM-TYPE", "a slice field takes a slice"); return false; }
                                 const proven_u8 *pp = sv2.p; proven_u64 pn = (proven_u64)sv2.n;
                                 memcpy(base + st->f[fi].off, &pp, sizeof pp); memcpy(base + st->f[fi].off + low_ptr_slot(), &pn, 8);
                                 break;
                             }
 #if defined(__SIZEOF_INT128__)
-                            if (st->f[fi].size == 16) { vm_put16(base + st->f[fi].off, r->fields[q], st->f[fi].be); break; }   // ★ RFC-0151 §9.4.1
+                            if (st->f[fi].size == 16) { vm_put16(base + st->f[fi].off, VM_F(*r, q), st->f[fi].be); break; }   // ★ RFC-0151 §9.4.1
 #endif
-                            proven_u64 x = (r->fields[q].tag == VMV_FLT)
-                                             ? ir_f_to_bits(ir_bits_to_f((proven_u64)r->fields[q].i, 8), st->f[fi].size)
-                                             : (proven_u64)r->fields[q].i;
+                            proven_u64 x = (VM_F(*r, q).tag == VMV_FLT)
+                                             ? ir_f_to_bits(ir_bits_to_f((proven_u64)VM_F(*r, q).i, 8), st->f[fi].size)
+                                             : (proven_u64)VM_F(*r, q).i;
                             if (!vm_en_tonum(vm->ir, &st->f[fi], &x)) { vm_diag(vm->diags, "E-VM-TYPE", "an enum field holds no variant"); return false; }
                             proven_u8 *fp = base + st->f[fi].off;
                             if (st->f[fi].be)
@@ -2980,7 +2997,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 }
                 // ★ 구조체 배열의 원소는 **구조체 뷰**다(무복사). `field` 가 바로 먹는다.
                 if (sv.i & IR_STRUCT_BIT) {
-                    proven_i32 si = (proven_i32)((sv.i >> 20) & 0xff);
+                    proven_i32 si = (proven_i32)((sv.i >> 20) & IR_SIDX_MASK);
                     stack[sp++] = (vmv_t){ .tag = VMV_VIEW,
                                            .p = sv.p + (proven_size_t)iv.i * (proven_size_t)sv.box,
                                            .n = (proven_size_t)sv.box, .box = si };
@@ -3075,7 +3092,11 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
             case IRW_VARRAY: {
                 if (sp == 0) return false;
                 vmv_t b = stack[--sp];
-                proven_u8 esz = (proven_u8)(in->a & 0xff);
+                // ★ W-20261210-0931 — 구조체 원소의 크기는 구조체 표에서 읽는다(메타 바이트는 255 B 를 넘으면 0 — IR_SMETA_SZ)
+                const proven_size_t vsx_ = (proven_size_t)((in->a >> 20) & IR_SIDX_MASK);
+                proven_size_t esz = ((in->a & IR_STRUCT_BIT) && !(in->a & IR_ROW_BIT) && vsx_ < vm->ir->nstructs)
+                                        ? (proven_size_t)vm->ir->structs[vsx_].total : (proven_size_t)(in->a & 0xff);
+                if (!esz) { vm_diag(vm->diags, "E-VM-VIEW", "view_array: an element of size 0 (panic)"); return false; }
                 bool eflt = (in->a & IR_FLT_BIT) != 0;
                 // ★★★ **멱등이어야 한다.** `slice T`(T ≠ u8) 파라미터는 진입에서 VARRAY 로 감싼다.
                 //   그런데 그 값을 **다른 op 에 넘기면** 그쪽 진입에서 **또 감쌌다** —
@@ -3099,7 +3120,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 // ★ 원소 종류를 값에 싣는다: 부동(IR_FLT_BIT)·부호(IR_SGN_BIT)·구조체.
                 //   부호 비트가 있어야 `index` 가 부호 확장을 한다(구멍이었다: 부호형이 무부호로 샜다).
                 proven_i64 etag = (in->a & IR_STRUCT_BIT)
-                                    ? (IR_STRUCT_BIT | (((in->a >> 20) & 0xff) << 20))
+                                    ? (IR_STRUCT_BIT | (((in->a >> 20) & IR_SIDX_MASK) << 20))
                                     : ((eflt ? IR_FLT_BIT : 0) | (in->a & IR_SGN_BIT));
                 stack[sp++] = (vmv_t){ .tag = VMV_VARRAY, .i = etag, .p = b.p, .n = b.n / esz, .box = (proven_i32)esz };
                 break;
@@ -4561,8 +4582,8 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 for (proven_size_t q = 0; q < r->nfields && !found; q++)
                     if (proven_u8str_view_eq(mk->fields[q], want)) {
                         // ★ T2b-3b — 배열 칸에 쓰면 바이트를 **제자리에** 베낀다(칸은 계속 이 레코드의 바이트를 본다)
-                        if (asf) { if (!vm_arr_copy(vm, asf, vv, (proven_u8 *)(void *)r->fields[q].p)) return false; }
-                        else r->fields[q] = vv;
+                        if (asf) { if (!vm_arr_copy(vm, asf, vv, (proven_u8 *)(void *)VM_F(*r, q).p)) return false; }
+                        else VM_F(*r, q) = vv;
                         found = true;
                     }
                 if (!found) { vm_diag(vm->diags, "E-VM-FIELD", "no such field on this record"); return false; }
@@ -4578,7 +4599,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     const vmrec_t *r = VM_RECV(vm, v);
                     const low_ir_make_t *mk = &vm->ir->makes[r->make_idx];
                     for (proven_size_t i = 0; i < r->nfields && !found; i++)
-                        if (proven_u8str_view_eq(mk->fields[i], want)) { stack[sp++] = r->fields[i]; found = true; }
+                        if (proven_u8str_view_eq(mk->fields[i], want)) { stack[sp++] = VM_F(*r, i); found = true; }
                 } else if (v.tag == VMV_VIEW) {
                     // zero-copy field read: bytes at the layout offset, endian-decoded
                     const low_ir_struct_t *s = &vm->ir->structs[v.box];
@@ -5004,10 +5025,11 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 vmrec_t *r; vmv_t hv_;
                 (void)vm_rec_new(vm, w_, &r, &hv_);   // 위에서 자리를 확인했다
                 r->make_idx = (proven_size_t)in->a;
+                if (!vm_rec_room(r, mk->nfields)) { vm_diag(vm->diags, "E-VM-OOM", "out of memory for a record's fields"); return false; }
                 r->nfields = mk->nfields;
-                for (proven_size_t i = 0; i < mk->nfields; i++) r->fields[mk->nfields - 1 - i] = stack[--sp];
+                for (proven_size_t i = 0; i < mk->nfields; i++) VM_F(*r, mk->nfields - 1 - i) = stack[--sp];
                 // ★ X-0083 — 안에 든 **값 구조체**는 베낀다(구조체는 값이다 — 전엔 같은 안쪽 레코드를 두 바깥이 나눠 가졌다)
-                for (proven_size_t q = 0; q < mk->nfields; q++) if (!vm_rec_clone_w(vm, &r->fields[q], 1, w_)) return false;
+                for (proven_size_t q = 0; q < mk->nfields; q++) if (!vm_rec_clone_w(vm, &VM_F(*r, q), 1, w_)) return false;
                 // ★ T2b-3b — 배열 칸은 받은 값의 **바이트를 이 레코드의 것으로 베낀다**(값 복사). 칸은 그 바이트를 보는 슬라이스다.
                 if (!vm_rec_arrays(vm, r)) return false;
                 stack[sp++] = hv_;
@@ -5407,7 +5429,7 @@ static void vm_capval(const vm_ctx_t *vm, vmv_t v, low_ir_capture_t *cap, proven
         if (cap->nn + r->nfields > LOW_CAP_NODES || r->nfields > 255) { cap->full = true; return; }
         o->first = (proven_u8)cap->nn; o->nk = (proven_u8)r->nfields;
         cap->nn += r->nfields;
-        for (proven_size_t i = 0; i < r->nfields; i++) vm_capval(vm, r->fields[i], cap, o->first + i);
+        for (proven_size_t i = 0; i < r->nfields; i++) vm_capval(vm, VM_F(*r, i), cap, o->first + i);
         return;
     }
     switch (v.tag) {
@@ -5443,10 +5465,10 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
             proven_size_t o = (proven_size_t)low_bfmt(out, cap, "{{");
             for (proven_size_t i = 0; i < r->nfields && o + 24 < cap; i++) {
                 char fv[48];
-                vmv_render(vm, r->fields[i], fv, sizeof fv);
+                vmv_render(vm, VM_F(*r, i), fv, sizeof fv);
                 // ★ 부호 없는 칸은 부호 없이 찍는다(W-20261113-1253 · BTS 러너가 찾음 — 전엔 `{sum -9223372036854775808, …}`)
-                if (r->fields[i].tag == VMV_INT && r->fields[i].i < 0 && !r->fields[i].n && low_ir_make_field_unsigned(vm->ir, r->make_idx, i))
-                    low_bfmt(fv, sizeof fv, "{}", PROVEN_ARG((unsigned long long)r->fields[i].i));
+                if (VM_F(*r, i).tag == VMV_INT && VM_F(*r, i).i < 0 && !VM_F(*r, i).n && low_ir_make_field_unsigned(vm->ir, r->make_idx, i))
+                    low_bfmt(fv, sizeof fv, "{}", PROVEN_ARG((unsigned long long)VM_F(*r, i).i));
                 o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{} {}", proven_arg_cstr(i ? ", " : ""),
                                              low_sv((const char *)mk->fields[i].ptr, (int)mk->fields[i].size), proven_arg_cstr(fv));
             }
@@ -5771,14 +5793,22 @@ static low_ir_capture_t *g_vm_cap;
 // ★★ RFC-0015 §6.3 (2026-10-31 · W-20261031-0342) — 주소를 품은 상수(low_ir_t.srel): 풀의 바이트는 주소 자리가 0 이다. VM 은 그 항목을 처음 읽을 때
 //   주소를 채운 사본을 지어 IR 이 살아 있는 동안 쓴다(IR 이 풀리면 low_vm_forget_ir 가 버린다).
 static const low_ir_t *g_rel_ir;
-static proven_u8 *g_rel_buf[IR_MAXSTRS];
+static proven_u8 **g_rel_buf; static proven_size_t g_rel_n;   // ★ W-20261209-2214 — 리터럴 표의 칸 수만큼(전엔 256 칸)
 void low_vm_forget_ir(const low_ir_t *ir) {
     if (ir != g_rel_ir) return;
-    for (proven_size_t i = 0; i < IR_MAXSTRS; i++) { low_free(g_rel_buf[i]); g_rel_buf[i] = NULL; }
+    for (proven_size_t i = 0; i < g_rel_n; i++) low_free(g_rel_buf[i]);
+    low_free(g_rel_buf); g_rel_buf = NULL; g_rel_n = 0;
     g_rel_ir = NULL;
 }
 static const proven_u8 *vm_rel_bytes(const low_ir_t *ir, proven_size_t si) {
     if (g_rel_ir != ir) { low_vm_forget_ir(g_rel_ir); g_rel_ir = ir; }
+    if (si >= g_rel_n) {   // 리터럴 표가 그 뒤에 자랐을 수 있다(번역 때 도는 `fn` 이 아직 짓는 IR 을 돌린다) — 표를 늘린다
+        const proven_size_t nn = ir->nstrs > si ? ir->nstrs : si + 1;
+        proven_u8 **nb = low_zalloc(nn, sizeof *nb);
+        if (!nb) return NULL;
+        if (g_rel_buf) { memcpy(nb, g_rel_buf, g_rel_n * sizeof *nb); low_free(g_rel_buf); }
+        g_rel_buf = nb; g_rel_n = nn;
+    }
     if (g_rel_buf[si]) return g_rel_buf[si];
     const proven_u8str_view_t s = ir->strs[si];
     proven_u8 *b = low_alloc(s.size ? s.size : 1);
@@ -5970,7 +6000,8 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
 
     static vm_ctx_t vm;   // pools are large; single-threaded CLI/test use
     vm_roots_free(&vm);   // ★ 앞 실행이 잡은 뿌리를 돌려준다(--test 는 같은 구조체로 여러 번 돈다)
-    for (proven_size_t i = 0; i < VM_MAXREC; i++) low_free(vm.recs[i].bytes);   // ★ T2b-3b 배열 칸 버퍼
+    for (proven_size_t i = 0; i < VM_MAXREC; i++) { low_free(vm.recs[i].bytes); low_free(vm.recs[i].xf); }   // ★ T2b-3b 배열 칸 버퍼 · 넘침 칸
+    for (proven_size_t i = 0; i < 17; i++) low_free(vm.bnr[i].xf);
     low_free(vm.mkarr);
     memset(&vm, 0, sizeof vm);
     vm.ir = ir; vm.diags = diags;

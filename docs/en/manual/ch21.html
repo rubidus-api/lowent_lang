@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>21 Modules — hidden by default — Lowent Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+:not(pre) > code { overflow-wrap:break-word; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif",Georgia,"Noto Serif CJK KR",serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Noto Sans",system-ui,"Noto Sans CJK KR",sans-serif; }
+pre,code,kbd { font-family:"Noto Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 21</span></span><span class="bar-nav"><a class="nb prev" href="ch20.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch22.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../../ko/manual/ch21.html">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.49.0/lowent-manual-v0.2.0-en.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="This book on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- every repository">≡ All repos</a></div><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s21-1"><span class="tf-no">21.1</span>One file, one module</a><a class="lv3" href="#s21-2"><span class="tf-no">21.2</span>Importing</a><a class="lv3" href="#s21-3"><span class="tf-no">21.3</span>What can be exported, and how to shorten a name</a><a class="lv3" href="#s21-4"><span class="tf-no">21.4</span>There is no search path</a><a class="lv3" href="#s21-5"><span class="tf-no">21.5</span>When names collide</a><a class="lv3" href="#s21-6"><span class="tf-no">21.6</span>Top-level order does not matter</a><a class="lv3" href="#s21-7"><span class="tf-no">21.7</span>Common mistakes</a><a class="lv3" href="#s21-8"><span class="tf-no">21.8</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>21 Modules — hidden by default</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 3, The surface · a dotted name is a path to a declared name</div><div>chapter 16, Capabilities · the heads of exported ops show what a library touches</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>In chapter 16′s last case study, what did you need to look at to find out whether an imported library reaches the network?</p><div class="qa-a"><p><span class="dev-label">A.</span> You look through the heads of the ops the library <strong>exports</strong> for any that take <code>cap net</code> (and <code>cap c</code> or <code>cap machine</code>). This chapter covers what “export” means, and how to bring in names from other files.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Once a program is more than one file, two questions come up: <strong>what is visible from outside?</strong> and <strong>what does this file depend on?</strong> If the first answer is blurry, you cannot tell who breaks when internals change; if the second is blurry, the same source brings in different things on different machines. Lowent has both written in the source. As the first chapter of Part VI, “Abstraction”, it starts from the outermost unit of splitting code.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn that one file is one module and that only things marked <code>export</code> are visible outside. You will pick up how to import another file with <code>use … from "place"</code>, how to pass several files as one compilation unit, and how to import standard-library names. You will also see that qualifying with the module name does not reach hidden names, the design decision to have no search path, and that the order of top-level declarations does not matter.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>Where does <code>use geom .</code>, with no <code>from "…"</code>, look?</li></ol></div></div><div></div><h3 id="s21-1">21.1 One file, one module<a class="plink" href="#s21-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-52"></span><p>One source file is one module. A module writes its name on the first line, and the module name need not match the file name.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/geom.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> geom .
+
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">struct</span></strong> point <strong><span class="tok-k">do</span></strong>
+  x <strong><span class="tok-t">i64</span></strong> .
+  y <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> manhattan <strong><span class="tok-k">input</span></strong> a point . <strong><span class="tok-k">input</span></strong> b point . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> ge field a. x . -<span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le field a. x . <span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge field b. x . -<span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le field b. x . <span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge field a. y . -<span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le field a. y . <span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge field b. y . -<span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le field b. y . <span class="tok-n">1000000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add abs sub field b. x . field a. x . . . abs sub field b. y . field a. y . . . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> helper <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> v. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check geom.low
+== check: ok ==
+</code></pre></div></div><p>The <code>geom</code> module exports the <code>point</code> struct and the <code>manhattan</code> op with <code>export</code>. <code>helper</code> has no <code>export</code>, so it can be used only inside this module.</p><pre><code data-lang="text">          module geom (geom.low)                            module app
+  ┌────────────────────────────────────┐
+  │ export struct point      ─────────┼──▶ door ──▶ geom.point       ✔ visible
+  │ export fn manhattan      ─────────┼──▶ door ──▶ geom.manhattan   ✔ visible
+  │ fn helper   (no export)            │            geom.helper      ✘ E-VISIBILITY
+  └────────────────────────────────────┘
+      what is inside the wall leaves only through a door made by export</code></pre><span id="idx-entry-53"></span><p><strong>Hidden is the default.</strong> What is visible from outside is a promise, and hiding something by mistake is easier to fix than promising something by mistake. When emitting native code, too, only <code>export</code>ed ops become symbols callable from C; everything else is <code>static</code>.</p><h3 id="s21-2">21.2 Importing<a class="plink" href="#s21-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>use &lt;module> from "&lt;place>" .</code> imports a module from the file at that place. The place is a path <strong>relative to the file that declares it</strong>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/app.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> app .
+<em><span class="tok-c">rem run: distance 3 4</span></em>
+
+<strong><span class="tok-k">use</span></strong> geom from <span class="tok-s">"</span><span class="tok-s">geom.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> distance <strong><span class="tok-k">input</span></strong> dx <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">input</span></strong> dy <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> ge dx. -<span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le dx. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge dy. -<span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le dy. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">lit</span></strong> geom.point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">0</span> . y <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-k">lit</span></strong> geom.point <strong><span class="tok-k">do</span></strong> x dx. . y dy. . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> geom.manhattan a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run distance app.low 3 4
+distance(3, 4) = 7
+</code></pre></div></div><p>Imported names are called qualified by the module name — <code>geom.point</code>, <code>geom.manhattan</code>. The attached dot is not an operation on a value but a path to a declared name (chapter 3).</p><p>Qualification does not reach hidden names.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/hidden.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> hidden .
+<em><span class="tok-c">rem expect: E-VISIBILITY</span></em>
+
+<strong><span class="tok-k">use</span></strong> geom from <span class="tok-s">"</span><span class="tok-s">geom.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> peek <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> geom.helper v. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check hidden.low
+hidden.low:8:0 E-VISIBILITY: this name belongs to ANOTHER module and is not `export`ed — qualifying it does not open the door. A module that cannot keep anything private is not a module, it is a prefix. Mark it `export`, or stop reaching in (RFC-0011 §6.2)
+</code></pre></div></div><p>In the words of the diagnostic, “a module that cannot keep anything private is not a module, it is a prefix”.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> Where does <code>use geom .</code>, with no <code>from "…"</code>, look?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> Inside the same compilation unit. Passing several files, as in <code>lowentc --check app.low geom.low</code>, makes those files one unit. If the module is not in the unit, the compiler says with <code>W-USE-EXTERNAL</code> that it cannot confirm the module exists, and rejects actual uses of the name. Standard-library names (<code>use allocs .</code>) resolve from where the standard modules are installed.</p></div></div><h3 id="s21-3">21.3 What can be exported, and how to shorten a name<a class="plink" href="#s21-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>export</code> goes on most named declarations. Some do not take it.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Declaration</strong></th><th><strong><code>export</code></strong></th><th><strong>Why</strong></th></tr><tr><td><code>fn</code> · <code>proc</code></td><td>yes</td><td>ops other modules call</td></tr><tr><td><code>struct</code> · <code>enum</code> · <code>type</code> · <code>newtype</code></td><td>yes</td><td>the input and output types of an exported op must be exported too, or it cannot be used</td></tr><tr><td><code>trait</code> · <code>actor</code></td><td>yes</td><td>a promise types in other modules satisfy · an actor other modules spawn</td></tr><tr><td>top-level <code>let</code> (constant)</td><td>no — <code>E-TOPLEVEL</code></td><td>constants stay inside the module; to share one, export a <code>fn</code> that returns the value</td></tr><tr><td><code>test</code></td><td>no — <code>E-TOPLEVEL</code></td><td>tests belong to whoever builds that module</td></tr></table></div><p class="float-caption">Table 21.1 — Declarations that take <code>export</code></p></figure><p>When a module name is long, or two modules share a name, shorten it with <code>as</code>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/alias.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> alias .
+<em><span class="tok-c">rem run: distance 3 4</span></em>
+
+<em><span class="tok-c">rem call the imported module by the short name g</span></em>
+<strong><span class="tok-k">use</span></strong> geom from <span class="tok-s">"</span><span class="tok-s">geom.low</span><span class="tok-s">"</span> as g .
+
+<strong><span class="tok-k">fn</span></strong> distance <strong><span class="tok-k">input</span></strong> dx <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">input</span></strong> dy <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> ge dx. -<span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le dx. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge dy. -<span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">requires</span></strong> le dy. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">lit</span></strong> g.point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">0</span> . y <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-k">lit</span></strong> g.point <strong><span class="tok-k">do</span></strong> x dx. . y dy. . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> g.manhattan a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run distance alias.low 3 4
+distance(3, 4) = 7
+</code></pre></div></div><p>After <code>use geom from "geom.low" as g .</code> you call <code>g.point</code> and <code>g.manhattan</code>. The alias is a name used only inside this file; the module’s real name (<code>geom</code>) does not change. Inside this file, though, the original name no longer stands — writing <code>geom.point</code> is <code>E-USE-ALIASED</code>. An alias is a rename, not a second name: if a module could be called by two spellings, a reader would have to check that they mean the same thing. Importing the same name twice gives <code>E-NAME-COLLISION</code>, and the remedy that diagnostic suggests is this alias.</p><div class="dev antipattern"><p class="dev-label">Counter-example. Writing an alias and then using the original name</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/mistake_aliasold.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_aliasold .
+<em><span class="tok-c">rem expect: E-USE-ALIASED</span></em>
+
+<strong><span class="tok-k">use</span></strong> geom from <span class="tok-s">"</span><span class="tok-s">geom.low</span><span class="tok-s">"</span> as g .
+
+<strong><span class="tok-k">fn</span></strong> origin_x <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ an alias was written, yet the original name is used --- the same module would be called by two spellings</span></em>
+  <strong><span class="tok-k">let</span></strong> p <strong><span class="tok-k">lit</span></strong> geom.point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">7</span> . y <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> field p. x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_aliasold.low
+mistake_aliasold.low:9:13 E-USE-ALIASED: this unit renamed that module with `as`, so its name here is `g` — the original name no longer stands. One thing, one spelling: if both names worked, a reader would have to check that they mean the same module. Write the member under `g.`
+</code></pre></div></div><p>The moment you write <code>as g</code>, the module’s name in this file is <code>g</code> and nothing else. <code>geom.point</code> is refused with <code>E-USE-ALIASED</code>. If both spellings stood, code would get changed on one side only, and a reader would have to keep checking that the two are the same module. The one place the original name belongs is the <code>use</code> line.</p></div></div><h3 id="s21-4">21.4 There is no search path<a class="plink" href="#s21-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Many languages fetch a module from somewhere on a search path when you write just its name. Then what the program depends on becomes knowledge outside the source, and the same source can bring in different files on different machines. Importing in Lowent is one of three things.</p><ul><li>Write the place: <code>use geom from "geom.low" .</code></li><li>Pass it in the same compilation unit: <code>lowentc --check app.low geom.low</code></li><li>Use a reserved standard-library name: <code>use allocs .</code></li></ul><p>The principle is the same when a package manifest (<code>pkg.low</code>) lists external dependencies. Dependencies are pinned <strong>with their content hash</strong>, and if the bytes change the build is refused (chapter 31).</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>A module’s name comes from its file name</strong></p><div class="dev-body">This trips people up in the standard library. What <code>use</code> looks for is the <code>module</code> declaration inside the file. The module name of <code>lib/alloc.low</code> is <code>allocs</code>, <code>lib/str.low</code> is <code>strings</code>, and <code>lib/vec.low</code> is <code>vecs</code>. The list of modules whose names differ is the first table of the standard-library part (chapter 32).</div></div><h3 id="s21-5">21.5 When names collide<a class="plink" href="#s21-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A module cannot declare the same name twice.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/dup.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> dup .
+<em><span class="tok-c">rem expect: E-NAME-DUP</span></em>
+
+<strong><span class="tok-k">fn</span></strong> answer <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">fn</span></strong> answer <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check dup.low
+dup.low:5:4 E-NAME-DUP: `answer` (op) is declared twice in module `dup` — a qualifier cannot tell the two apart (both are `&lt;module>.&lt;name>`), so the second does not hide the first: it silently makes one of them unreachable
+</code></pre></div></div><p>The second does not hide the first; rather, one of the two silently becomes unreachable, so it is rejected. When imported names collide, the call site names the module explicitly. Importing never overwrites a name that already exists (<code>E-NAME-COLLISION</code>).</p><h3 id="s21-6">21.6 Top-level order does not matter<a class="plink" href="#s21-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Top-level declarations in a module are independent of order. An op declared later can be called earlier, and ops can call each other.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/order.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> order .
+<em><span class="tok-c">rem run: is_even 10</span></em>
+<em><span class="tok-c">rem run: is_even 7</span></em>
+
+<strong><span class="tok-k">fn</span></strong> is_even <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq n. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">true</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> is_odd sub n. <span class="tok-n">1</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> is_odd <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq n. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">false</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> is_even sub n. <span class="tok-n">1</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run is_even order.low 10
+is_even(10) = 1
+$ lowentc --run is_even order.low 7
+is_even(7) = 0
+</code></pre></div></div><p><code>is_even</code> calls <code>is_odd</code>, declared after it, and <code>is_odd</code> calls <code>is_even</code> back. Local names <strong>inside an op body</strong>, on the other hand, must be declared before use. A file as a whole is skimmed, but a body is read top to bottom.</p><h3 id="s21-7">21.7 Common mistakes<a class="plink" href="#s21-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Using an imported name without its module name</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/mistake_bare.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_bare .
+<em><span class="tok-c">rem expect: E-VISIBILITY</span></em>
+
+<strong><span class="tok-k">use</span></strong> geom from <span class="tok-s">"</span><span class="tok-s">geom.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> origin_x <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ an imported name is used without its module name</span></em>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-k">lit</span></strong> point <strong><span class="tok-k">do</span></strong> x <span class="tok-n">0</span> . y <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">return</span></strong> field a. x . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_bare.low
+mistake_bare.low:9:0 E-VISIBILITY: this name is another module's export, reached BARE — a cross-module name must be QUALIFIED: write `&lt;module>.&lt;name>` (RFC-0011 qualified-by-default; there is no glob import)
+mistake_bare.low:9:0 E-VISIBILITY: this name is another module's export, reached BARE — a cross-module name must be QUALIFIED: write `&lt;module>.&lt;name>` (RFC-0011 qualified-by-default; there is no glob import)
+</code></pre></div></div><p>Some languages let you use imported names bare, or spill them all with <code>import *</code>. Then you cannot tell by reading whether <code>point</code> belongs to this file or to some module, and names collide quietly as imports grow. Lowent has no spilling: a name from another module is always qualified, as in <code>geom.point</code>. The diagnostic appears twice on the same line because the type position of <code>let</code> and the <code>lit</code> position are counted separately.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Leaving the extension out of the <code>from</code> place</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/mistake_noext.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_noext .
+<em><span class="tok-c">rem expect: E-DEP-MISSING</span></em>
+
+<em><span class="tok-c">rem ✘ the place is the exact file name --- include `.low`</span></em>
+<strong><span class="tok-k">use</span></strong> geom from <span class="tok-s">"</span><span class="tok-s">geom</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> same <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">i64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">i64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> v. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_noext.low
+E-DEP-MISSING: `use geom from "geom"` — cannot read that source. A dependency the tool cannot see is a dependency nobody checked
+</code></pre></div></div><p>The place is never guessed. Write <code>"geom"</code> and the tool looks for a file named exactly <code>geom</code>; if there is none, it is <code>E-DEP-MISSING</code>. The reason is the same as for having no search path: once the tool starts trying <code>.low</code> or searching other directories, what the program depends on moves outside the source again. Write the file name exactly, as in <code>use geom from "geom.low" .</code>.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Importing a standard module by its file name</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/mistake_filename.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_filename .
+<em><span class="tok-c">rem expect: E-IR-UNDEF</span></em>
+
+<em><span class="tok-c">rem ✘ the file is `lib/str.low`, but the module inside it is named `strings`</span></em>
+<strong><span class="tok-k">use</span></strong> str .
+
+<strong><span class="tok-k">fn</span></strong> same <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> str.eq_str a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_filename.low
+mistake_filename.low:5:0 W-USE-EXTERNAL: this module is not in the compilation unit — there is no module search path, so nothing here can confirm it exists. Pass the file that declares it and it WILL be checked (several .low files link into one unit)
+mistake_filename.low:9:0 E-IR-UNDEF: undefined name `str.eq_str` — `str` is not a module used by this unit (`use str .`) nor an enum
+</code></pre></div></div><p>The module in the file <code>lib/str.low</code> is named <code>strings</code>. <code>use str .</code> finds no such module, so it warns with <code>W-USE-EXTERNAL</code> (“cannot confirm it exists”), and the place that actually uses the name is rejected with <code>E-IR-UNDEF</code>. Read the warning first and check the module name.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/filename_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> filename_fixed .
+<em><span class="tok-c">rem run: same [104,105] [104,105]</span></em>
+<em><span class="tok-c">rem run: same [104,105] [104,111]</span></em>
+
+<strong><span class="tok-k">use</span></strong> strings .
+
+<strong><span class="tok-k">fn</span></strong> same <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> strings.eq_str a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run same filename_fixed.low [104,105] [104,105]
+same([104,105], [104,105]) = 1
+  arg0 (written) = [104,105]
+  arg1 (written) = [104,105]
+$ lowentc --run same filename_fixed.low [104,105] [104,111]
+same([104,105], [104,111]) = 0
+  arg0 (written) = [104,105]
+  arg1 (written) = [104,111]
+</code></pre></div></div></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Using a hidden type in an exported op’s signature</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/secretbox.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> secretbox .
+<em><span class="tok-c">rem expect: W-EXPORT-HIDDEN</span></em>
+
+<em><span class="tok-c">rem a type without `export` --- its name cannot be written outside this module</span></em>
+<strong><span class="tok-k">struct</span></strong> secret <strong><span class="tok-k">do</span></strong>
+  v <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem ✘ an exported op returns the hidden type --- the importing side cannot write that name</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> make_secret <strong><span class="tok-k">output</span></strong> secret .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">lit</span></strong> secret <strong><span class="tok-k">do</span></strong> v <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check secretbox.low
+secretbox.low:10:0 W-EXPORT-HIDDEN: this op is exported and its signature names a type this module keeps to itself. An importing module cannot write that type, so it has nowhere to put the value and the export cannot be used from outside (§6.10.1). Export the type too, or give the op a signature made of types the other side can name
+</code></pre></div></div><p><code>secretbox</code> itself translates, but the exporting side is warned with <code>W-EXPORT-HIDDEN</code>: this export cannot be used from outside. Without that warning the problem only shows up in the module that imports it.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/mistake_privtype.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_privtype .
+<em><span class="tok-c">rem expect: E-VISIBILITY</span></em>
+
+<strong><span class="tok-k">use</span></strong> secretbox from <span class="tok-s">"</span><span class="tok-s">secretbox.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> peek <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ the type name needed to hold the result is hidden</span></em>
+  <strong><span class="tok-k">let</span></strong> s secretbox.secret secretbox.make_secret. .
+  <strong><span class="tok-k">return</span></strong> field s. v . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_privtype.low
+mistake_privtype.low:9:0 E-VISIBILITY: this name belongs to ANOTHER module and is not `export`ed — qualifying it does not open the door. A module that cannot keep anything private is not a module, it is a prefix. Mark it `export`, or stop reaching in (RFC-0011 §6.2)
+secretbox.low:10:0 W-EXPORT-HIDDEN: this op is exported and its signature names a type this module keeps to itself. An importing module cannot write that type, so it has nowhere to put the value and the export cannot be used from outside (§6.10.1). Export the type too, or give the op a signature made of types the other side can name
+</code></pre></div></div><p><code>make_secret</code> is exported, but the type of its result, <code>secret</code>, is hidden. The importer cannot write a name to hold the result and is rejected with <code>E-VISIBILITY</code>. The export is unusable. Export the input and output types of an exported op as well.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing another module’s enum variant with the module name in a <code>case</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/sizes.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> sizes .
+
+<em><span class="tok-c">rem an enum for other modules to use; its variants carry no value</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">enum</span></strong> kind <strong><span class="tok-k">do</span></strong>
+  small .
+  big .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> classify <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> kind . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> lt n. <span class="tok-n">100</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> small. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> big. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check sizes.low
+== check: ok ==
+</code></pre></div></div><p>The <code>sizes</code> module exports the enum <code>kind</code> and <code>classify</code>, which returns one. If the importing side qualifies the variants with the module name, this happens.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/mistake_enumcase.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_enumcase .
+<em><span class="tok-c">rem run: describe 5</span></em>
+<em><span class="tok-c">rem run: describe 500</span></em>
+
+<strong><span class="tok-k">use</span></strong> sizes from <span class="tok-s">"</span><span class="tok-s">sizes.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> describe <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> k sizes.kind sizes.classify n. . .
+  <strong><span class="tok-k">match</span></strong> k. <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ a variant with the module name in front; in this edition it matches any value</span></em>
+    <strong><span class="tok-k">case</span></strong> sizes.small <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+    <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> sizes.big <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> .
+    <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run describe mistake_enumcase.low 5
+describe(5) = 1
+$ lowentc --run describe mistake_enumcase.low 500
+describe(500) = 2
+</code></pre></div></div><p><code>describe 500</code> is <code>big</code> and answers 2, and <code>describe 5</code> answers 1: a qualified name is read as a variant. Until 2026-09-16 it was not — lowering read <code>case sizes.small</code> not as a variant but as <strong>a slot that matches any value</strong>, so the first arm took every value and 500 also answered 1. The checker narrowed qualified names to variants and lowering did not; the two layers now read the same tree. Writing only the variant name is still shorter, and the type of <code>k</code> decides which enum it belongs to.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/enumcase_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> enumcase_fixed .
+<em><span class="tok-c">rem run: describe 5</span></em>
+<em><span class="tok-c">rem run: describe 500</span></em>
+
+<strong><span class="tok-k">use</span></strong> sizes from <span class="tok-s">"</span><span class="tok-s">sizes.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">fn</span></strong> describe <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> k sizes.kind sizes.classify n. . .
+  <strong><span class="tok-k">match</span></strong> k. <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem write only the variant name; the type (sizes.kind) decides which variant it is</span></em>
+    <strong><span class="tok-k">case</span></strong> small <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+    <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> big <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> .
+    <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run describe enumcase_fixed.low 5
+describe(5) = 1
+$ lowentc --run describe enumcase_fixed.low 500
+describe(500) = 2
+</code></pre></div></div></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Two modules must not import each other</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch21/cycle_a.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> cycle_a .
+<em><span class="tok-c">rem run: fa 3</span></em>
+<em><span class="tok-c">rem run: fa 4</span></em>
+
+<em><span class="tok-c">rem imports `cycle_b`, and `cycle_b` imports this module too</span></em>
+<strong><span class="tok-k">use</span></strong> cycle_b from <span class="tok-s">"</span><span class="tok-s">cycle_b.low</span><span class="tok-s">"</span> .
+
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> fa <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">10</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq n. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> cycle_b.fb sub n. <span class="tok-n">1</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run fa cycle_a.low 3
+fa(3) = 1
+$ lowentc --run fa cycle_a.low 4
+fa(4) = 0
+</code></pre></div></div><p><code>cycle_a</code> imports <code>cycle_b</code> and <code>cycle_b</code> imports <code>cycle_a</code>, yet it translates and runs. Unlike C headers, where only what was read first is known, names are resolved after the whole translation unit is gathered — the same principle that makes the order of top-level declarations irrelevant. Still, modules that import each other are easier to read merged into one, or with the shared part moved into a third module. The recursion depth is bounded by the contract (<code>requires le n. 10 . .</code>).</p></div></div><h3 id="s21-8">21.8 This chapter’s syntax at a glance<a class="plink" href="#s21-8" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>module geom .</code></td><td>this file is module <code>geom</code> (first line)</td><td>the module name is separate from the file name — <code>use</code> looks for it</td></tr><tr><td><code>export fn manhattan …</code> · <code>export struct point …</code></td><td>make it visible outside</td><td>hidden by default — what is visible is a promise</td></tr><tr><td><code>use geom from "geom.low" .</code></td><td>import from a place relative to the declaring file</td><td>no search path — dependencies are in the source</td></tr><tr><td><code>use allocs .</code></td><td>import from the same unit or the standard library</td><td>otherwise <code>W-USE-EXTERNAL</code></td></tr><tr><td><code>geom.point</code> · <code>geom.manhattan a. b. .</code></td><td>qualify imported names with the module name</td><td>no spilling</td></tr><tr><td><code>geom.helper</code> (a hidden name)</td><td>rejected (<code>E-VISIBILITY</code>)</td><td>qualifying does not open the door</td></tr><tr><td>one name declared twice · two imports with one name</td><td>rejected (<code>E-NAME-DUP</code> · <code>E-NAME-COLLISION</code>)</td><td>never decide quietly which one is reached</td></tr><tr><td>order of top-level declarations</td><td>irrelevant — they may call each other</td><td>a file is scanned; a body is read top to bottom</td></tr><tr><td><code>use geom from "geom.low" as g .</code></td><td>call the imported module <code>g</code> in this file</td><td>untangles long or clashing names — the module’s real name stays</td></tr><tr><td><code>export let …</code> · <code>export test …</code></td><td>refused (<code>E-TOPLEVEL</code>)</td><td>export a constant through a <code>fn</code> that returns it</td></tr><tr><td><code>case small</code> on another module’s enum</td><td>write only the variant name</td><td><code>case sizes.small</code> matches any value in this edition</td></tr></table></div><p class="float-caption">Table 21.2 — Module syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">One file is one module, and only what is <code>export</code>ed is visible outside. <code>use &lt;module> from "&lt;place>" .</code> imports from a place relative to the declaring file; without a place it looks in the same compilation unit or the standard library. There is no search path. Qualification does not reach hidden names, and declaring the same name twice is rejected. Top-level order does not matter, but locals in a body are declared first.</div></div>
+<div class="nav"><a href="ch20.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch22.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

@@ -10,6 +10,8 @@
 #include "low_check.h"
 #include "low_typecheck.h"
 #include "low_contract.h"
+#include "low_depth.h"   // W-20261209-1712
+#include "low_nidx.h"
 #include "low_region.h"
 #include "low_ir.h"
 #include "low_blake3.h"
@@ -667,6 +669,79 @@ static void mc3_enum(mc_ev_t *ev, int *arm_of, int depth, int n, const int *arms
             ev[depth] = (mc_ev_t){ 2, (proven_u8)x, (proven_u8)w };
             mc3_enum(ev, arm_of, depth + 1, n, arms, ntags, tmut2);
         }
+}
+
+
+// ── W-20261209-1712 — low_depth_solve 가 옛 cbe_mark_depth(op × op 표 · 도달 폐포 · 고정점 · 높이)와 같은 답인가 ──────────
+//   아래 dp_old 는 2026-12-09 까지 low_cbe.c 에 있던 셈을 그대로 옮긴 것이다(표를 함수 밖으로 뺐을 뿐).
+#define DP_M 300
+static bool dp_adj[DP_M][DP_M];
+static int  dp_ht[DP_M];
+static void dp_old(size_t n, bool (*e)[DP_M], const size_t *canon, bool *g) {
+    for (size_t i = 0; i < n; i++) for (size_t j = 0; j < n; j++) dp_adj[i][j] = e[i][j];
+    for (size_t m = 0; m < n; m++) for (size_t i = 0; i < n; i++) if (dp_adj[i][m]) for (size_t j = 0; j < n; j++) if (dp_adj[m][j]) dp_adj[i][j] = true;
+    for (size_t i = 0; i < n; i++) if (dp_adj[i][i]) g[i] = true;
+    bool ch = true;
+    while (ch) {
+        ch = false;
+        for (size_t i = 0; i < n; i++) for (size_t j = 0; j < n; j++) { if (!dp_adj[i][j] || g[i] == g[j]) continue; g[i] = g[j] = true; ch = true; }
+        for (size_t i = 0; i < n; i++) {
+            if (canon[i] == (size_t)-1) continue;
+            size_t ci = canon[i]; if (ci >= n || g[i] == g[ci]) continue;
+            g[i] = g[ci] = true; ch = true;
+        }
+    }
+    for (size_t i = 0; i < n; i++) dp_ht[i] = g[i] ? -1 : 1;
+    for (size_t it = 0; it < n; it++) {
+        bool hc = false;
+        for (size_t i = 0; i < n; i++) { if (g[i]) continue; for (size_t j = 0; j < n; j++) if (dp_adj[i][j] && dp_ht[j] + 1 > dp_ht[i]) { dp_ht[i] = dp_ht[j] + 1; hc = true; } }
+        if (!hc) break;
+    }
+    bool deep = false; for (size_t i = 0; i < n; i++) if (!g[i] && dp_ht[i] > 128) deep = true;
+    if (deep) for (size_t i = 0; i < n; i++) g[i] = true;
+}
+static bool dp_E[DP_M][DP_M];
+// 맞댄 경우 수와 다른 경우 수를 돌려준다. 결정적이다(씨앗 고정 · 자체 난수).
+static long dp_compare(long cases, long *ndiff, long *nbound) {
+    unsigned long long st = 1712;
+    #define DP_R() (st = st * 6364136223846793005ULL + 1442695040888963407ULL, (size_t)(st >> 33))
+    long bad = 0, bound = 0;
+    static size_t off[DP_M + 1], dst[2 * DP_M * DP_M + 1], canon[DP_M];
+    static bool g0[DP_M], g1[DP_M];
+    for (long t = 0; t < cases; t++) {
+        size_t n = 1 + DP_R() % (t % 10 == 0 ? DP_M : 40); int mode = (int)(DP_R() % 6);
+        memset(dp_E, 0, sizeof dp_E);
+        for (size_t i = 0; i < n; i++) {
+            canon[i] = (DP_R() % 15 == 0) ? DP_R() % (n + 2) : (size_t)-1;
+            g0[i] = g1[i] = (DP_R() % (mode == 0 ? 3 : 60) == 0);
+        }
+        if (t < 400) {   // 한도(128) 둘레의 정확한 사슬 — 한 칸 어긋남을 잡는다
+            n = 120 + (size_t)t % 21; mode = 1;
+            for (size_t i = 0; i < n; i++) { canon[i] = (size_t)-1; g0[i] = g1[i] = false; }
+            bound++;
+        }
+        if (mode == 1 || mode == 2) for (size_t i = 0; i + 1 < n; i++) if (mode == 1 || DP_R() % 50) dp_E[i + 1][i] = true;
+        size_t ne = t < 400 ? 0 : mode == 3 ? n * 3 : mode == 4 ? n / 3 : n;
+        for (size_t k = 0; k < ne; k++) {
+            size_t a = DP_R() % n, b = DP_R() % n;
+            if (mode >= 4 && a <= b && DP_R() % 4) continue;
+            dp_E[a][b] = true;
+        }
+        if (mode == 5) for (size_t i = 0; i < n; i++) if (!g0[i]) for (size_t j = i; j < n; j++) dp_E[i][j] = false;
+        size_t m = 0;
+        for (size_t i = 0; i < n; i++) {
+            off[i] = m;
+            for (size_t j = 0; j < n; j++) if (dp_E[i][j]) { dst[m++] = j; if (DP_R() % 7 == 0) dst[m++] = j; }   // 겹친 간선도
+        }
+        off[n] = m;
+        dp_old(n, dp_E, canon, g0);
+        (void)low_depth_solve(n, off, dst, canon, g1);
+        bool same = true; for (size_t i = 0; i < n; i++) if (g0[i] != g1[i]) same = false;
+        if (!same) bad++;
+    }
+    #undef DP_R
+    *ndiff = bad; *nbound = bound;
+    return cases;
 }
 
 int main(void) {
@@ -2547,12 +2622,20 @@ int main(void) {
           "names: a name of its own is fine");
 
     // ★★ 임의의 배열 크기가 **조용히 자른다** — 이번 세션 두 번째(prng[8] 에 이어 f[8]).
-    check(TYCK("struct big do f1 u8 . f2 u8 . f3 u8 . f4 u8 . f5 u8 . f6 u8 . f7 u8 . f8 u8 . "
-               "f9 u8 . f10 u8 . f11 u8 . f12 u8 . f13 u8 . f14 u8 . f15 u8 . f16 u8 . f17 u8 . end "
-               "fn f output u8 .  do return 1 . end") == false,
+    // ★ W-20261210-0931 — 한도가 16 → 255 로 넓어졌다. 255 칸은 받고 256 칸은 거절한다(말없이 자르지 않는다).
+    {
+        static char big_[8192]; size_t o_ = 0;
+        o_ += (size_t)snprintf(big_ + o_, sizeof big_ - o_, "struct big do ");
+        for (int i_ = 0; i_ < 255; i_++) o_ += (size_t)snprintf(big_ + o_, sizeof big_ - o_, "f%d u8 . ", i_);
+        (void)snprintf(big_ + o_, sizeof big_ - o_, "end fn f output u8 .  do return 1 . end");
+        check(TYCK(big_) == true, "fields: 255 fields — the widest struct the tool takes (IR_MAXFIELDS)");
+        o_ += (size_t)snprintf(big_ + o_, sizeof big_ - o_, "f255 u8 . ");
+        (void)snprintf(big_ + o_, sizeof big_ - o_, "end fn f output u8 .  do return 1 . end");
+    check(TYCK(big_) == false,
           "fields: ★ past the limit the tool REFUSES (E-TYPE-LIMIT) — the extra fields used to be "
           "DROPPED SILENTLY: check was green, the layout came out short, `encode` wrote too few "
           "bytes, and the runtime error blamed the FIELD ACCESS. Same sin as prng[8]");
+    }
     check(CHECK_WARNS("contract c do requires ge x 0 . end "
                       "fn f input x u8 . output u8 .  do return x . end") > 0,
           "not-yet: a named `contract` is do enforced NOWHERE — no op is bound to it");
@@ -4093,6 +4176,26 @@ int main(void) {
     }
 
     free(amem);
+    printf("op-limit helpers (W-20261209-1712):\n");
+    {
+        long nd = 0, nb = 0; const long nc = dp_compare(3000, &nd, &nb);
+        check(nd == 0 && nb == 400 && nc == 3000, "low_depth_solve = the old N^3 depth closure on 3000 random graphs (400 chains at the 128 bound)");
+    }
+    {
+        low_nidx_t ix = { 0 };
+        const char *nm[] = { "b", "a", "b", "c", "a", "b" };
+        bool ok = true;
+        for (uint32_t i = 0; i < 6; i++) ok = ok && low_nidx_add(&ix, (proven_u8str_view_t){ (const proven_byte_t *)nm[i], 1 }, i);
+        int64_t want_b[] = { 0, 2, 5 }; int k = 0;
+        for (int64_t i = low_nidx_first(&ix, (proven_u8str_view_t){ (const proven_byte_t *)"b", 1 }); i >= 0; i = low_nidx_next(&ix, i)) ok = ok && k < 3 && i == want_b[k++];
+        ok = ok && k == 3 && low_nidx_first(&ix, (proven_u8str_view_t){ (const proven_byte_t *)"z", 1 }) < 0;
+        static char pool[5000][8];   // 열쇠는 이름을 가리키기만 한다 — 이름이 산 채로 있어야 한다
+        for (uint32_t i = 6; i < 5000; i++) { char *t = pool[i]; snprintf(t, 8, "n%u", (unsigned)(i % 1000)); ok = ok && low_nidx_add(&ix, (proven_u8str_view_t){ (const proven_byte_t *)t, strlen(t) }, i); }
+        int cnt = 0; for (int64_t i = low_nidx_first(&ix, (proven_u8str_view_t){ (const proven_byte_t *)"n7", 2 }); i >= 0; i = low_nidx_next(&ix, i)) { ok = ok && (i % 1000) == 7; cnt++; }
+        check(ok && cnt == 5, "low_nidx gives every index of a name in insertion order (and grows past its first table)");
+        low_nidx_free(&ix);
+    }
+
     printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASS", g_fail);
     return g_fail ? 1 : 0;
 }

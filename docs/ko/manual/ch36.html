@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>36 입출력·네트워크·시간·난수·암호 — Lowent 매뉴얼</title><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+:not(pre) > code { overflow-wrap:break-word; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Doc Sans","Noto Sans CJK KR","Noto Sans KR",system-ui,sans-serif; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">본문으로 건너뛰기</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="메뉴" title="메뉴">☰</button><a class="back" href="index.html" title="뒤로">← <span class="lbl">뒤로</span></a><span class="place"><strong><a href="index.html">Lowent 매뉴얼</a></strong><span class="cur"> › 36장</span></span><span class="bar-nav"><a class="nb prev" href="ch35.html">‹ <span class="lbl">이전</span></a><a class="nb toc" href="index.html"><span class="lbl">목차</span></a><a class="nb next" href="ch37.html"><span class="lbl">다음</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">언어</span><span class="seg"><a class="segb" href="../../en/manual/ch36.html">English</a></span></div><div class="setrow"><span class="setlbl">본문 폭</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">창에 맞춤</button></span></div><div class="setrow"><span class="setlbl">배치</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">자동</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">모바일</button></span></div><div class="setrow"><span class="setlbl">테마</span><span class="seg"><button type="button" class="segb" data-theme="auto">시스템</button><button type="button" class="segb" data-theme="light">밝게</button><button type="button" class="segb" data-theme="dark">어둡게</button></span></div><div class="setrow"><span class="setlbl">색</span><label class="col"><span>글자</span><input type="color" id="s-fg"></label><label class="col"><span>배경</span><input type="color" id="s-bg"></label><label class="col"><span>링크</span><input type="color" id="s-link"></label></div><p class="setnote">설정은 이 브라우저에만 저장된다.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ 상세 차례</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.49.0/lowent-manual-v0.2.0-ko.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="이 책의 GitHub 저장소">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- 공개된 모든 프로젝트">⌂ 전체 사이트</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- 모든 저장소">≡ 저장소 목록</a></div><div class="here-head"><strong>이 장의 차례</strong></div><div class="here-body"><a class="lv3" href="#s36-1"><span class="tf-no">36.1</span>버퍼링 출력 — 비우기를 잊으면 번역이 거절한다</a><a class="lv3" href="#s36-2"><span class="tf-no">36.2</span>네트워크 — 핸들은 자원이다</a><a class="lv3" href="#s36-3"><span class="tf-no">36.3</span>난수 — 재현되는 열과 운영체제 엔트로피</a><a class="lv3" href="#s36-4"><span class="tf-no">36.4</span>시간 — 단조 시계와 벽시계</a><a class="lv3" href="#s36-5"><span class="tf-no">36.5</span>HTTP 요청 파서 — 알맹이는 거절이다</a><a class="lv3" href="#s36-6"><span class="tf-no">36.6</span>암호 — 쌓인 차례와 아직 없는 꼭대기</a><a class="lv3" href="#s36-7"><span class="tf-no">36.7</span>흔한 실수</a><a class="lv3" href="#s36-8"><span class="tf-no">36.8</span>이 장의 문법을 한눈에</a></div></div>
+<main id="content"><div class="wrap">
+<h2>36 입출력·네트워크·시간·난수·암호</h2><div></div><div class="dev open prereq"><p class="dev-label">먼저 알아야 할 것</p><div class="open-body"><div>28장 입출력과 파일 · 파일 핸들은 완결이 필요한 소유 값이다</div><div>16장 권한 · <code>cap net</code>·<code>cap clock</code>·<code>cap random</code></div><div>17장 실패를 설계하기 · HTTP 파서의 알맹이는 거절이다</div></div></div><div class="dev open deepqa"><p class="dev-label">돌아보기</p><div class="open-body"><p>28장에서 <code>files.read</code> 의 답이 세 자리로 갈린 까닭은 무엇이었는가?</p><div class="qa-a"><p><span class="dev-label">답.</span> 값 하나가 “끝” 과 “실패” 두 뜻을 나르면, 읽기 실패가 “다 읽었다” 로 보고되기 때문이었다. 실제로 줄 세기 프로그램이 읽기 실패를 “0 줄” 이라는 성공으로 냈다. 이 장의 모듈들도 같은 원칙 — 뜻마다 한 자리, 권한마다 한 종류 — 을 따른다.</p></div></div></div><div class="dev open why"><p class="dev-label">이 장의 필요성과 맥락</p><div class="open-body">바깥과 닿는 모듈은 두 가지를 섞기 쉽다. <strong>셈</strong>과 <strong>권위</strong>다. 출력할 글자를 짓는 것과 표준출력에 내보내는 것, 난수의 다음 값을 계산하는 것과 운영체제에서 엔트로피를 얻는 것, 규약의 바이트를 해석하는 것과 연결을 여는 것은 서로 다른 일이다. 섞으면 순수한 계산까지 권한과 효과를 끌고 다니고, 시험하기 어려워진다. 이 장의 모듈들은 둘을 가른다. 그리고 암호 모듈들이 TLS 를 향해 어떤 차례로 쌓여 있는지를 본다.</div></div><div class="dev open organizer"><p class="dev-label">이 장이 끝나면</p><div class="open-body"><code>outbuf</code> 로 출력을 버퍼에 모았다가 내보내고, 비우지 않으면 번역이 거절한다는 것을 확인한다. <code>net</code> 의 프로세스 안 연결 쌍으로 바이트를 주고받는 법, 결정적인 <code>random.advance_seed</code> 과 운영체제 엔트로피 <code>random.bytes</code> 를 가르는 이유, 단조 시계와 벽시계의 약속이 다르다는 것을 알게 된다. HTTP 요청 파서가 무엇을 거절하는지, 암호 모듈이 어떤 층으로 쌓여 있고 무엇이 아직 없는지도 보게 된다.</div></div><div class="dev open questions"><p class="dev-label">이 장에서 답할 질문</p><div class="open-body"><ol class="qlist"><li>예제가 실제 TCP 포트를 열지 않고 프로세스 안 쌍을 쓰는 이유는 무엇인가?</li></ol></div></div><div></div><h3 id="s36-1">36.1 버퍼링 출력 — 비우기를 잊으면 번역이 거절한다<a class="plink" href="#s36-1" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/buffered.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> buffered .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> outbuf .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">8</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">var</span></strong> p <strong><span class="tok-k">owned</span></strong> outbuf.pending outbuf.buf_open <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> r1 <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">owned</span></strong> outbuf.pending) outbuf.io_error outbuf.buf_write out. p. buf. <span class="tok-s">"</span><span class="tok-s">buffered </span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok r1. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">var</span></strong> p2 <strong><span class="tok-k">owned</span></strong> outbuf.pending ok_value r1. . .
+  <strong><span class="tok-k">let</span></strong> r2 <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">owned</span></strong> outbuf.pending) outbuf.io_error outbuf.buf_write out. p2. buf. <span class="tok-s">"</span><span class="tok-s">output</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok r2. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">var</span></strong> p3 <strong><span class="tok-k">owned</span></strong> outbuf.pending ok_value r2. . .
+  <strong><span class="tok-k">let</span></strong> f <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> outbuf.io_error outbuf.buf_finish out. p3. buf. . .
+  <strong><span class="tok-k">guard</span></strong> is_ok f. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run main buffered.low
+buffered output
+main() = 0
+</code></pre></div></div><ul><li><code>outbuf.buf_open 1 .</code> 은 표준출력(1)에 내보낼 <strong>대기 중 출력</strong>을 만든다. <code>owned outbuf.pending</code> 이다.</li><li><code>outbuf.buf_write out. p. buf. s. .</code> 는 <code>s</code> 를 버퍼에 모으고, 버퍼가 차면 내보낸 뒤 이어 쓴다. 대기 값을 받아 새 대기 값을 돌려준다(소유가 옮겨 다닌다).</li><li><code>outbuf.buf_finish</code> 가 남은 바이트를 내보내고 대기 값을 끝낸다.</li></ul><p>버퍼가 8 바이트뿐이라 “buffered “ 를 쓰는 도중에 한 번 비워진다. 출력은 같다. 한 바이트씩 <code>stdio.write</code> 하는 대신 모아서 내보내는 것이 버퍼링의 값이다. 마지막 <code>buf_finish</code> 를 잊으면 버퍼에 남은 바이트가 사라진다. 그래서 번역이 거절한다.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/unflushed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> unflushed .
+<em><span class="tok-c">rem expect: E-OWN-INCOMPLETE</span></em>
+
+<strong><span class="tok-k">use</span></strong> outbuf .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">64</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">var</span></strong> p <strong><span class="tok-k">owned</span></strong> outbuf.pending outbuf.buf_open <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> r1 <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">owned</span></strong> outbuf.pending) outbuf.io_error outbuf.buf_write out. p. buf. <span class="tok-s">"</span><span class="tok-s">lost?</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok r1. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">var</span></strong> p2 <strong><span class="tok-k">owned</span></strong> outbuf.pending ok_value r1. . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --check unflushed.low
+14:0 E-OWN-INCOMPLETE: this value is dropped automatically at the end of scope — but the program itself declares an op that takes this type `owned` BY VALUE and returns a `result`: finishing it CAN FAIL. An automatic drop is a RELEASE (total, non-suspending), and it has nowhere to hand you that failure — it would SWALLOW it. A fallible finish (flush/commit/close) is a COMPLETION and must be EXPLICIT: call it and handle the `result`. If you really mean to discard the value and its failure, say so with `drop`. RFC-0058
+</code></pre></div></div><p><code>buf_finish</code> 가 <code>owned pending</code> 을 받아 <code>result</code> 를 돌려주므로 <code>pending</code> 은 완결이 필요한 타입이다(19장). “마지막 줄이 안 찍혔다” 는 결함이 실행 전에 드러난다.</p><h3 id="s36-2">36.2 네트워크 — 핸들은 자원이다<a class="plink" href="#s36-2" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/loopback.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> loopback .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> net .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-k">cap</span></strong> net . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> po <strong><span class="tok-k">option</span></strong> net.pair net.pair_of k. . .
+  <strong><span class="tok-k">guard</span></strong> is_some po. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">var</span></strong> p <strong><span class="tok-k">owned</span></strong> net.pair some_value po. . .
+  <strong><span class="tok-k">let</span></strong> sent <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> net.send_all k. net.pair_a p. . <span class="tok-s">"</span><span class="tok-s">ping</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some sent. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">16</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> net.recv_once k. net.pair_b p. . some_value g. . . .
+  <strong><span class="tok-k">let</span></strong> s <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> net.net_error net.shut_pair k. p. . .
+  <strong><span class="tok-k">guard</span></strong> is_some got. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok s. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">5</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u8</span></strong> some_value got. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run main loopback.low
+main() = 4
+</code></pre></div></div><p><code>net.pair_of</code> 는 프로세스 안에서 서로 이어진 연결 한 쌍을 만든다. 한쪽(<code>pair_a</code>)으로 “ping” 을 보내고 다른 쪽(<code>pair_b</code>)에서 받아 4 바이트를 얻는다. <code>net.shut_pair</code> 로 쌍을 닫는다. 닫기는 실패할 수 있고 <code>result</code> 를 준다.</p><p><code>net</code> 의 연결과 리스너는 <code>files</code> 의 핸들처럼 <strong>자원</strong>이다. 소켓을 닫지 않으면 서버가 오래 돌수록 기술자가 바닥난다. <code>serve</code>·<code>dial</code>·<code>take</code> 로 TCP 루프백 연결을 열 수 있고, 모든 op 이 <code>cap net</code> 을 첫 인자로 받는다. 이 모듈을 쓰지 않는 코드는 네트워크에 닿을 수 없다는 것이 머리에 보인다.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">문.</span> 예제가 실제 TCP 포트를 열지 않고 프로세스 안 쌍을 쓰는 이유는 무엇인가?</p></div><div class="dev qa-a"><p><span class="dev-label">답.</span> 예제는 VM 과 네이티브에서 똑같이 돌아 같은 답을 내야 한다. 실제 포트는 기계의 상태(이미 쓰이는 포트, 방화벽)에 따라 결과가 달라진다. 프로세스 안 쌍은 바깥 상태에 기대지 않으므로 결정적이다. 실제 서버 코드는 <code>serve</code> 와 <code>take</code> 로 같은 <code>send_all</code>·<code>recv_once</code> 를 쓴다.</p></div></div><h3 id="s36-3">36.3 난수 — 재현되는 열과 운영체제 엔트로피<a class="plink" href="#s36-3" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/dice.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> dice .
+<em><span class="tok-c">rem run: roll 42</span></em>
+<em><span class="tok-c">rem run: roll 42</span></em>
+<em><span class="tok-c">rem run: roll 43</span></em>
+
+<strong><span class="tok-k">use</span></strong> random .
+
+<strong><span class="tok-k">fn</span></strong> roll <strong><span class="tok-k">input</span></strong> seed <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> s1 <strong><span class="tok-t">u64</span></strong> random.advance_seed seed. . .
+  <strong><span class="tok-k">return</span></strong> add random.below_biased s1. <span class="tok-n">6</span> . <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run roll dice.low 42
+roll(42) = 3
+$ lowentc --run roll dice.low 42
+roll(42) = 3
+$ lowentc --run roll dice.low 43
+roll(43) = 5
+</code></pre></div></div><p><code>random.advance_seed</code> 은 시드에서 다음 값을 <strong>계산</strong>한다. 권한도 효과도 없는 순수한 <code>fn</code> 이다. 같은 시드 42 로 두 번 굴리면 두 번 다 3 이다. 시뮬레이션·시험·절차적 생성처럼 <strong>재현되어야 하는</strong> 난수는 이것을 쓴다.</p><p>운영체제의 엔트로피는 <code>random.bytes k. dst. .</code> 로 얻고 <code>cap random</code> 을 받는다. 키와 논스처럼 <strong>예측되면 안 되는</strong> 난수는 이쪽이다. 두 일에 서로 다른 이름과 권한을 주는 까닭은, 하나로 합치면 재현되어야 할 시험이 운영체제 엔트로피에 기대게 되거나 반대로 키가 예측 가능한 열에서 나오기 때문이다. <code>below_biased</code> 는 이름대로 치우침이 있는 범위 줄이기다. 치우침이 문제인 자리에서는 쓰지 않는다는 뜻이 이름에 들어 있다.</p><h3 id="s36-4">36.4 시간 — 단조 시계와 벽시계<a class="plink" href="#s36-4" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/timing.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> timing .
+
+<strong><span class="tok-k">use</span></strong> clock .
+
+<strong><span class="tok-k">proc</span></strong> elapsed_work <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-k">cap</span></strong> clock . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> start <strong><span class="tok-t">u64</span></strong> clock.now_ns k. . .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> acc <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. <span class="tok-n">1000</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> acc. wrap_add acc. i. . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> clock.since_ns k. start. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --check timing.low
+== check: ok ==
+</code></pre></div></div><p><code>clock.now_ns</code> 는 <strong>단조</strong> 시계다. 뒤로 가지 않으므로 두 번 재서 뺄 수 있다(<code>since_ns</code>). 절대 시각이 아니다. 벽시계(<code>local_packed</code> 와 <code>year_of</code> 따위)는 사람이 쓰는 날짜와 시각이고, 시간대 변경이나 시각 동기화로 뒤로 갈 수 있다. 경과 시간을 벽시계로 재면 음수가 나올 수 있다. 둘은 약속이 다르므로 op 이 다르다.</p><p>시계를 읽으면 같은 입력에 다른 답이 나오므로 결정성이 깨진다. 그래서 <code>cap clock</code> 이 필요하다. 그러나 바깥에 흔적을 남기지는 않으므로 효과는 <code>none</code> 이다(16장). 이 예제는 실행할 때마다 답이 달라서, 이 책의 검증 스크립트는 검사만 한다. <code>sleep_ms</code> 는 기다리므로 <code>wait</code> 효과다.</p><h3 id="s36-5">36.5 HTTP 요청 파서 — 알맹이는 거절이다<a class="plink" href="#s36-5" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/request_line.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> request_line .
+<em><span class="tok-c">rem run: classify [71,69,84,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]</span></em>
+<em><span class="tok-c">rem run: classify [66,82,69,87,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]</span></em>
+
+<strong><span class="tok-k">use</span></strong> http .
+
+<strong><span class="tok-k">fn</span></strong> classify <strong><span class="tok-k">input</span></strong> req <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> m <strong><span class="tok-t">u64</span></strong> http.method_code req. . .
+  <strong><span class="tok-k">guard</span></strong> http.version_ok req. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">99</span> . .
+  <strong><span class="tok-k">return</span></strong> m. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run classify request_line.low [71,69,84,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]
+classify([71,69,84,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]) = 1
+  arg0 (written) = [71,69,84,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]
+$ lowentc --run classify request_line.low [66,82,69,87,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]
+classify([66,82,69,87,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]) = 0
+  arg0 (written) = [66,82,69,87,32,47,32,72,84,84,80,47,49,46,49,13,10,13,10]
+</code></pre></div></div><p><code>http.method_code</code> 는 요청의 메서드를 번호로(<code>GET</code> 은 1), <code>http.version_ok</code> 는 요청 줄의 판이 올바른지 답한다. 모르는 메서드 <code>BREW</code> 는 0 이다. 파서는 순수 계산이라 권한이 없다. 연결에서 바이트를 받는 일(<code>net</code>)과 그 바이트를 해석하는 일(<code>http</code>)이 다른 모듈이다.</p><p>이 파서의 설계 원칙은 <strong>애매한 입력을 받아 주지 않는 것</strong>이다. 요청 밀반입(request smuggling)은 서버와 프록시가 애매한 요청을 서로 다르게 받아들이는 자리에서 산다. 헤더 이름의 공백, 중복된 길이 헤더, 잘못된 줄바꿈 같은 것을 관대하게 받아 주면 그 틈이 생긴다. 이 모듈은 응답을 짓지 않는다 — 요청을 읽는 쪽이다.</p><div class="dev misconception"><p class="dev-label">흔한 오해. <strong>관대한 파서가 사용자에게 친절하다</strong></p><div class="dev-body">사람이 쓰는 설정 파일이라면 그럴 수 있다. 네트워크 규약에서는 한쪽의 관대함이 다른 쪽과의 해석 차이가 되고, 그 차이가 공격면이 된다. 규약의 경계에서 친절한 것은 거절의 이유를 이름으로 말하는 것이다.</div></div><h3 id="s36-6">36.6 암호 — 쌓인 차례와 아직 없는 꼭대기<a class="plink" href="#s36-6" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><p>암호 모듈들은 모두 순수 계산(L0)이고, TLS 1.3 을 향해 층으로 쌓여 있다.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>층</strong></th><th><strong>모듈</strong></th></tr><tr><td>유도</td><td><code>hash</code>(SHA-256) · <code>hmac</code>(HMAC-SHA256·HKDF)</td></tr><tr><td>봉인(스위트 둘)</td><td><code>chacha</code>·<code>poly</code> → <code>aead</code> · <code>aes</code> → <code>gcm</code></td></tr><tr><td>키 합의</td><td><code>x25519</code></td></tr><tr><td>서명 검증</td><td><code>bigint</code>(기계가 폭을 고른다) → <code>rsa</code>(PSS) · <code>p256</code>(ECDSA) · <code>ed25519</code></td></tr><tr><td>서명 생성</td><td><code>p256</code> → <code>ecdsa</code>(논스를 난수 없이 유도한다)</td></tr><tr><td>키·인증서 꺼내기</td><td><code>pem</code> → <code>der</code>(공개키만 꺼내는 최소 파서)</td></tr><tr><td>규격 계산</td><td><code>tls13</code>(키 스케줄·레코드·전사·Finished)</td></tr><tr><td>핸드셰이크</td><td><code>tlssrv</code>(서버 핸드셰이크 양방향 + 응용 데이터 레코드 — 전송은 아직)</td></tr></table></div><p class="float-caption">표 36.1 — 암호 모듈이 쌓인 차례</p></figure><p>각 모듈의 문서 첫머리가 <strong>혼자 쓰면 틀리는 방법</strong>을 경고한다. <code>chacha</code> 는 혼자서는 안전하지 않고(→ <code>aead</code>), <code>aes</code> 는 혼자 쓰면 대개 틀리며 (→ <code>gcm</code>), <code>poly</code> 의 키는 메시지마다 새것이어야 하고, <code>gcm</code> 의 논스를 되풀이하면 안 된다. <code>x25519</code> 의 작은 위수 점 거르기는 부르는 쪽의 일이다. 암호를 쓴다면 봉인은 <code>aead</code> 에서 시작한다.</p><p>그리고 꼭대기는 <strong>아직 없다</strong>. <code>tlssrv</code> 는 핸드셰이크를 모두 하지만 실제 소켓 위의 전송은 아직이고, <code>der</code> 은 인증서 체계(PKI)가 아니며 인증서는 밖에서 받는다. 없는 것을 있는 척하지 않는다는 원칙이 암호에서 가장 중요하다.</p><h3 id="s36-7">36.7 흔한 실수<a class="plink" href="#s36-7" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">반례. <code>outbuf.buf_write</code> 에 넘긴 옛 대기 값으로 또 쓴다</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/mistake_pendingmoved.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_pendingmoved .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">use</span></strong> outbuf .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">64</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">var</span></strong> p <strong><span class="tok-k">owned</span></strong> outbuf.pending outbuf.buf_open <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> r1 <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">owned</span></strong> outbuf.pending) outbuf.io_error outbuf.buf_write out. p. buf. <span class="tok-s">"</span><span class="tok-s">first</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok r1. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <em><span class="tok-c">rem ✘ `write` 가 가져간 옛 대기 값 `p` 로 또 쓴다 --- 새 대기 값은 `r1` 안에 있다</span></em>
+  <strong><span class="tok-k">let</span></strong> r2 <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">owned</span></strong> outbuf.pending) outbuf.io_error outbuf.buf_write out. p. buf. <span class="tok-s">"</span><span class="tok-s">second</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">drop</span></strong> r2. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --check mistake_pendingmoved.low
+mistake_pendingmoved.low:15:0 E-OWN-MOVED: this `owned` value was already MOVED (consumed) — using it again is use-after-move, which SPEC-004 §4.8 has always called a compile error and which nothing enforced. To keep using it, either CONSUME AND PUT IT BACK (`set &lt;name> &lt;new value>` re-initialises the place — that is how a handle threads through a loop), or borrow it LOCALLY with `ref h`. ☞ borrowing across an OP BOUNDARY is not lowered yet (E-IR-UNSUP says so at the call site), so `f (ref h)` is not a way out today
+</code></pre></div></div><p><code>outbuf.buf_write</code> 는 <code>owned pending</code> 을 받아 <strong>새</strong> 대기 값을 <code>result</code> 안에 돌려준다. 넘긴 <code>p</code> 는 이미 옮겨 갔으므로 다시 쓰면 <code>E-OWN-MOVED</code> 다. 대기 값이 옮겨 다니는 까닭은, 버퍼에 무엇이 남았는지를 아는 값이 언제나 하나뿐이어야 마지막 <code>buf_finish</code> 를 잊었는지 번역이 셀 수 있기 때문이다. 이 장의 <code>buffered.low</code> 처럼 <code>p</code> → <code>p2</code> → <code>p3</code> 으로 이어 받는다.</p></div></div><div class="dev antipattern"><p class="dev-label">반례. 같은 시드에서 두 번 굴린다</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/mistake_sameseed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_sameseed .
+<em><span class="tok-c">rem run: two_rolls 2</span></em>
+
+<strong><span class="tok-k">use</span></strong> random .
+
+<em><span class="tok-c">rem ✘ 두 번 모두 같은 시드에서 굴린다 --- 두 주사위가 늘 같다</span></em>
+<strong><span class="tok-k">fn</span></strong> two_rolls <strong><span class="tok-k">input</span></strong> seed <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> add random.below_biased random.advance_seed seed. . <span class="tok-n">6</span> . <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u64</span></strong> add random.below_biased random.advance_seed seed. . <span class="tok-n">6</span> . <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">return</span></strong> add mul a. <span class="tok-n">10</span> . b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run two_rolls mistake_sameseed.low 2
+two_rolls(2) = 55
+</code></pre></div></div><p><code>random.advance_seed</code> 은 순수한 <code>fn</code> 이라 같은 입력에 늘 같은 답을 낸다. 두 굴림에 같은 <code>seed</code> 를 주면 두 주사위가 늘 같다(시드 2 에서 55). 전역 난수 상태가 없으므로 <strong>다음 상태</strong>를 이어 넘기는 일은 부르는 쪽의 몫이다.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/sameseed_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> sameseed_fixed .
+<em><span class="tok-c">rem run: two_rolls 2</span></em>
+
+<strong><span class="tok-k">use</span></strong> random .
+
+<em><span class="tok-c">rem 다음 굴림은 앞 굴림이 낸 상태에서 시작한다</span></em>
+<strong><span class="tok-k">fn</span></strong> two_rolls <strong><span class="tok-k">input</span></strong> seed <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> s1 <strong><span class="tok-t">u64</span></strong> random.advance_seed seed. . .
+  <strong><span class="tok-k">let</span></strong> s2 <strong><span class="tok-t">u64</span></strong> random.advance_seed s1. . .
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> add random.below_biased s1. <span class="tok-n">6</span> . <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u64</span></strong> add random.below_biased s2. <span class="tok-n">6</span> . <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">return</span></strong> add mul a. <span class="tok-n">10</span> . b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run two_rolls sameseed_fixed.low 2
+two_rolls(2) = 56
+</code></pre></div></div><p>고친 판은 첫 걸음이 낸 <code>s1</code> 에서 둘째 걸음을 시작해 56 을 낸다. 같은 시드로 부르면 언제나 같은 두 수가 나오는 것은 결함이 아니라 이 모듈의 약속이다.</p></div></div><div class="dev misconception"><p class="dev-label">흔한 오해. <strong><code>recv_once</code> 는 상대가 보낸 것을 한 번에 다 받는다</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch36/recv_partial.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> recv_partial .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> net .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-k">cap</span></strong> net . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> po <strong><span class="tok-k">option</span></strong> net.pair net.pair_of k. . .
+  <strong><span class="tok-k">guard</span></strong> is_some po. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">var</span></strong> p <strong><span class="tok-k">owned</span></strong> net.pair some_value po. . .
+  <strong><span class="tok-k">let</span></strong> sent <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> net.send_all k. net.pair_a p. . <span class="tok-s">"</span><span class="tok-s">ping pong</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some sent. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <em><span class="tok-c">rem 아홉 바이트를 보냈지만 받는 버퍼는 네 칸이다 --- 한 번에 받는 것은 버퍼만큼</span></em>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> net.recv_once k. net.pair_b p. . some_value g. . . .
+  <strong><span class="tok-k">let</span></strong> s <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> net.net_error net.shut_pair k. p. . .
+  <strong><span class="tok-k">drop</span></strong> s. .
+  <strong><span class="tok-k">guard</span></strong> is_some got. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u8</span></strong> some_value got. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">실행 결과</p><div class="demo-body"><pre><code>$ lowentc --run main recv_partial.low
+main() = 4
+</code></pre></div></div><p>“ping pong” 아홉 바이트를 보냈지만 네 칸 버퍼로 한 번 받으면 4 다. 받기는 버퍼만큼, 그리고 그때 도착한 만큼만 준다. 스트림에는 메시지의 경계가 없다. 보낸 쪽이 두 번에 나눠 보냈어도 한 번에 올 수 있고, 한 번에 보냈어도 나눠 올 수 있다. 메시지 단위가 필요하면 길이를 앞에 붙이거나 구분자를 정하고, 다 모일 때까지 되풀이해 받는다.</p></div></div><h3 id="s36-8">36.8 이 장의 문법을 한눈에<a class="plink" href="#s36-8" aria-label="이 절의 주소" title="이 절의 주소">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>모양</strong></th><th><strong>뜻</strong></th><th><strong>왜 이렇게</strong></th></tr><tr><td><code>var p owned outbuf.pending outbuf.buf_open 1 . .</code></td><td>표준출력으로 내보낼 대기 출력</td><td>잊으면 <code>E-OWN-INCOMPLETE</code></td></tr><tr><td><code>outbuf.buf_write out. p. buf. s. .</code> → <code>result (owned pending) …</code></td><td>모으고, 차면 내보내고, 새 대기 값을 준다</td><td>아는 값이 늘 하나 — 옛 값은 <code>E-OWN-MOVED</code></td></tr><tr><td><code>outbuf.buf_finish out. p. buf. .</code></td><td>남은 바이트를 내보내고 끝낸다</td><td>완결 — 실패할 수 있다</td></tr><tr><td><code>net.pair_of k. .</code> · <code>net.send_all</code> · <code>net.recv_once</code> · <code>net.shut_pair</code></td><td>연결 쌍 · 다 보내기 · 한 번 받기 · 닫기</td><td><code>cap net</code> 이 첫 인자 — 받기는 버퍼만큼</td></tr><tr><td><code>random.advance_seed seed. .</code> · <code>random.bytes k. dst. .</code></td><td>재현되는 다음 상태 · 운영체제 엔트로피(<code>cap random</code>)</td><td>셈과 권위를 가른다</td></tr><tr><td><code>clock.now_ns k. .</code> · <code>clock.since_ns k. start. .</code></td><td>단조 시계 — 경과 시간</td><td>벽시계와 약속이 다르다 — <code>cap clock</code>, 효과 <code>none</code></td></tr><tr><td><code>http.method_code req. .</code> · <code>http.version_ok req. .</code></td><td>요청 줄 해석(순수)</td><td>애매한 입력을 거절한다</td></tr><tr><td><code>aead</code> · <code>gcm</code> · <code>x25519</code> · <code>ed25519</code> · <code>tls13</code> · <code>tlssrv</code></td><td>봉인 · 키 합의 · 서명 · TLS 계산</td><td>혼자 쓰면 틀리는 조각은 문서가 경고한다</td></tr></table></div><p class="float-caption">표 36.2 — 입출력·네트워크·암호 모듈의 모양 — 모양 · 뜻 · 왜 이렇게 생겼나</p></figure><div class="dev recap"><p class="dev-label">복습 정리</p><div class="dev-body"><code>outbuf</code> 는 출력을 모았다가 내보내고, 비우지 않은 대기 값은 번역이 거절한다. <code>net</code> 의 연결은 <code>cap net</code> 으로 여는 자원이며 닫기가 실패할 수 있다. <code>random.advance_seed</code> 은 재현되는 순수 계산이고 <code>random.bytes</code> 는 <code>cap random</code> 으로 얻는 엔트로피다. 단조 시계와 벽시계는 약속이 다르다. <code>http</code> 파서는 애매한 입력을 거절하는 순수 계산이다. 암호 모듈은 유도·봉인·키 합의·서명·TLS 계산 순으로 쌓여 있고, 전송하는 TLS 는 아직 없다.</div></div>
+<div class="nav"><a href="ch35.html">← 이전</a><span class="sp"></span><a href="index.html">목차로</a><span class="sp"></span><a href="ch37.html">다음 →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="\ucc3e\uc740 \uac83\uc774 \uc5c6\ub2e4";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

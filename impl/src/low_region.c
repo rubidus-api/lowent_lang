@@ -11,6 +11,7 @@
 // wrap-around). This precision upgrade was driven by the V1 dynamic verifier
 // (borrow-stack) findings. (SPEC-004 §4.4, SPEC-005 §6.3.)
 #include <stdio.h>   // ★ `--emit-events` 의 방출에만 쓴다
+#include "low_nidx.h"   // ★ W-20261209-1712
 #include "low_region.h"
 
 #include "low_token.h"
@@ -101,11 +102,15 @@ typedef struct {
 //   ★ 다만 피호출자가 **참조를 돌려주면** 그것은 진짜 탈출이다 ⇒ 반환 타입을 본다.
 //   ☞ `ok`/`some`/`error`/`make` 같은 감싸개는 사용자 op 이 아니므로 이 함수가 못 찾고,
 //     따라서 **전파를 계속한다** — `return ok (mut_ref tmp)` 는 여전히 잡힌다(그게 맞다).
+static low_formidx_t g_rg_fx;   // ★ W-20261209-1712 — 이름 → 폼 번호들(low_region 이 끝에서 푼다)
 static bool rg_ret_is_ref(const rg_ctx_t *c, proven_u8str_view_t name, bool *found) {
     *found = false;
     if (!c->pr) return false;
-    for (proven_size_t i = 0; i < c->pr->nforms; i++) {
-        const low_cst_t *f = c->pr->forms[i];
+    // ★ 색인이 있으면 같은 이름의 폼만 차례로 본다(답은 훑기와 같다 — 아래 조건을 그대로 건다)
+    const low_nidx_t *ix = name.size ? low_formidx(&g_rg_fx, (low_cst_t *const *)c->pr->forms, c->pr->nforms) : NULL;
+    for (int64_t q = ix ? low_nidx_first(ix, name) : 0; ix ? q >= 0 : (proven_size_t)q < c->pr->nforms;
+         q = ix ? low_nidx_next(ix, q) : q + 1) {
+        const low_cst_t *f = c->pr->forms[q];
         if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0]) || !is_atom(f->kids[1])) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
         if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
@@ -744,5 +749,6 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
                        PROVEN_ARG((int)(c.owns[oi].write ? 1 : 0)), PROVEN_ARG((size_t)((size_t)c.owns[oi].t)));
         }
     }
+    low_formidx_free(&g_rg_fx);
     return out;
 }

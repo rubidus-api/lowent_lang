@@ -51,15 +51,15 @@ extern char **environ;   // ★ cap env (RFC-0030 D2′) — 호스트 프로파
 //   ★ 실측 시점의 픽스처 전체가 **122 op** 이었다. **벼랑에서 여섯 걸음.**
 /* IR_MAXOPS — low_ir_priv.h */
 #define IR_MAXDEFS   IR_MAXOPS
-/* IR_MAXENUMV — low_ir_priv.h */
+/* IR_INIT_ENUMV — low_ir_priv.h */
 /* IR_MAXENUMPF — low_ir_priv.h */
-/* IR_MAXALIAS — low_ir_priv.h */
-/* IR_MAXMAKES — low_ir_priv.h */
-/* IR_MAXERRS — low_ir_priv.h */
-// ★ 문자열 리터럴은 **자기 한계**를 가진다(2026-07-26). 전에는 IR_MAXERRS(64)를 같이 썼는데,
+/* IR_INIT_ALIAS — low_ir_priv.h */
+/* IR_INIT_MAKES — low_ir_priv.h */
+/* IR_INIT_ERRS — low_ir_priv.h */
+// ★ 문자열 리터럴은 **자기 한계**를 가진다(2026-07-26). 전에는 IR_INIT_ERRS(64)를 같이 썼는데,
 //   유니코드 속성 표처럼 리터럴이 곧 데이터인 모듈이 들어오자 오류 이름 개수와 무관한 이유로
 //   한계에 부딪혔다 — 상수를 빌려 쓰면 한계가 **엉뚱한 이름**으로 나타난다.
-/* IR_MAXSTRS — low_ir_priv.h */
+/* IR_INIT_STRS — low_ir_priv.h */
 /* IR_STRBUF — low_ir_priv.h */
 /* IR_MAXCOND — low_ir_priv.h */
 
@@ -956,7 +956,7 @@ void ir_emit_sinkfull_guard(ir_ctx_t *c, proven_size_t out_local, proven_size_t 
 //   (슬롯 0 = 인스턴스). 그래서 `value` 는 `field self value` 로 낮춰진다.
  bool ir_is_sfield(const ir_ctx_t *c, proven_u8str_view_t name) {
     for (proven_size_t i = 0; i < c->nsfield; i++)
-        if (proven_u8str_view_eq(c->sfield[i], name)) return true;
+        if (proven_u8str_view_eq(c->sfst->f[i].name, name)) return true;
     return false;
 }
  proven_size_t ir_local_find(ir_ctx_t *c, proven_u8str_view_t name, bool *found) {
@@ -1456,8 +1456,8 @@ static proven_i32 ir_hexdig(proven_u8 ch) {
 static bool ir_unescape(ir_ctx_t *c, proven_u8str_view_t raw, proven_u32 line,
                         proven_u8str_view_t *out) {
     low_ir_t *ir = c->out;
-    if (ir->strbuf_len + raw.size > ir->strbuf_cap) {
-        ir_fail(c, "E-IR-UNSUP", "too many bytes of string literal in one unit", line);
+    if (!ir_strbuf_room(ir, raw.size)) {
+        ir_fail(c, "E-IR-UNSUP", "out of memory for string literal bytes", line);
         return false;
     }
     proven_u8 *dst = ir->strbuf + ir->strbuf_len;
@@ -1615,8 +1615,8 @@ static bool ir_widen_units(ir_ctx_t *c, proven_u8str_view_t utf8, proven_i32 w,
                            proven_u32 line, proven_u8str_view_t *out) {
     low_ir_t *ir = c->out;
     // 최악의 경우: 모든 바이트가 ASCII 한 글자 ⇒ 바이트마다 원소 하나.
-    if (ir->strbuf_len + utf8.size * (proven_size_t)w > ir->strbuf_cap) {
-        ir_fail(c, "E-IR-UNSUP", "too many bytes of string literal in one unit", line);
+    if (!ir_strbuf_room(ir, utf8.size * (proven_size_t)w)) {
+        ir_fail(c, "E-IR-UNSUP", "out of memory for string literal bytes", line);
         return false;
     }
     proven_u8 *dst = ir->strbuf + ir->strbuf_len;
@@ -2035,7 +2035,8 @@ proven_i64 ir_variant_index_ty(const ir_ctx_t *c, proven_u8str_view_t ety, prove
 static proven_size_t ir_err_intern(ir_ctx_t *c, proven_u8str_view_t name) {
     for (proven_size_t i = 0; i < c->out->nerrs; i++)
         if (proven_u8str_view_eq(c->out->errs[i], name)) return i;
-    if (c->out->nerrs < IR_MAXERRS) { c->out->errs[c->out->nerrs] = name; return c->out->nerrs++; }
+    if (ir_room_errs(c->out)) { c->out->errs[c->out->nerrs] = name; return c->out->nerrs++; }
+    ir_fail(c, "E-IR-LIMIT", "out of memory for the error-name table", 0);   // ★ W-20261209-2214 — 전엔 64 개를 넘으면 0(다른 이름)을 **조용히** 돌려줬다
     return 0;
 }
  proven_size_t ir_struct_find(const low_ir_t *ir, proven_u8str_view_t name, bool *found) {
@@ -2205,7 +2206,7 @@ bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si) {
             off = (proven_u16)(off + asz);
             continue;
         }
-        proven_u8 sz = s->f[i].size;
+        proven_u16 sz = s->f[i].size;   // ★ W-20261210-0931 — u8 이면 255 B 넘는 안쪽 구조체 칸이 잘렸다
         // ★ 2026-11-01 (W-20261101-1150) — 크기 0 칸(컨테이너가 든 액터 `al a .` — 바이트가 아니라 그 액터 하나를 가리킨다)에서
         //   멈추면 뒤 칸의 오프셋이 전부 0 이다(`vec` 의 `n` · `tail` 이 한 자리). 아래 `boxed` 와 같은 병이다: `viewable` 만 끄고
         //   자리는 끝까지 센다 — 그 칸은 바이트를 안 차지한다. 뷰 · encode · `size_of` 는 `viewable` 로 막혀 이 수를 안 읽는다.
@@ -2233,6 +2234,7 @@ bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si) {
             if (al > maxal) maxal = al;
         }
         s->f[i].off = off;
+        if ((proven_u32)off + sz > 0xffffu) { s->viewable = false; return; }   // ★ W-20261210-0931 — 배치는 65535 B 까지(off · total 이 u16). 감지 않는다
         off = (proven_u16)(off + sz);
     }
     if (s->align > maxal) maxal = s->align;         // declared contract wins
@@ -2245,7 +2247,8 @@ bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si) {
  proven_size_t ir_field_intern(ir_ctx_t *c, proven_u8str_view_t name) {
     for (proven_size_t i = 0; i < c->out->nfields; i++)
         if (proven_u8str_view_eq(c->out->fields[i], name)) return i;
-    if (c->out->nfields < IR_MAXERRS) { c->out->fields[c->out->nfields] = name; return c->out->nfields++; }
+    if (ir_room_fields(c->out)) { c->out->fields[c->out->nfields] = name; return c->out->nfields++; }
+    ir_fail(c, "E-IR-LIMIT", "out of memory for the field-name table", 0);   // ★ W-20261209-2214 — 전엔 64 개를 넘으면 0 번 필드를 **조용히** 읽었다
     return 0;
 }
 
@@ -2884,19 +2887,22 @@ static void ir_make(ir_ctx_t *c, const low_cst_t *arg, proven_u32 line) {
         ir_fail(c, "E-IR-UNSUP", "malformed make literal", line);
         return;
     }
-    if (c->out->nmakes >= IR_MAXMAKES) { ir_fail(c, "E-IR-UNSUP", "too many make sites", line); return; }
+    if (!ir_room_makes(c->out)) { ir_fail(c, "E-IR-UNSUP", "too many make sites", line); return; }
     proven_size_t my = c->out->nmakes++;   // reserve first: field values may nest more makes
     low_ir_make_t mk = { .type_name = form->kids[0]->tok.lex, .nfields = 0 };
     const low_cst_t *blk = form->kids[form->nkids - 1];
     for (proven_size_t i = 0; i < blk->nkids; i++) {
         const low_cst_t *fld = blk->kids[i];
-        if (fld->kind != LOW_CST_FORM || fld->nkids < 2 || !is_atom(fld->kids[0]) ||
-            mk.nfields >= IR_MAKE_MAXF) {
+        if (fld->kind != LOW_CST_FORM || fld->nkids < 2 || !is_atom(fld->kids[0])) {
             ir_fail(c, "E-IR-UNSUP", "malformed make field", line);
             c->out->makes[my] = mk;
             return;
         }
-        mk.fields[mk.nfields++] = fld->kids[0]->tok.lex;
+        if (!ir_mk_add(c->out, &mk, fld->kids[0]->tok.lex)) {   // ★ W-20261210-0931 — 전엔 16 칸에서 «malformed make field» 라 했다(틀린 진단)
+            ir_fail(c, "E-IR-LIMIT", "this struct literal has more than 255 fields (IR_MAXFIELDS)", line);
+            c->out->makes[my] = mk;
+            return;
+        }
         ir_run(c, fld->kids, 1, fld->nkids - 1);   // field value (declaration order)
     }
     c->out->makes[my] = mk;
@@ -2909,6 +2915,87 @@ static void ir_make(ir_ctx_t *c, const low_cst_t *arg, proven_u32 line) {
 // ★★ RFC-0135 D13 (소유자 «슬라이스 칸만 연다») — 슬라이스 칸을 가진 구조체의 **할당기 배치**. 칸마다 원래 배치 규칙을 따르고,
 //   슬라이스 칸만 (주소, 길이) 16 바이트(정렬 8)다 — C 의 `struct { const T *p; size_t n; }`. `owned`·actor·cap 칸, 원소를
 //   모르는 슬라이스(구조체의 슬라이스), 배치 없는 안쪽 구조체가 있으면 짓지 못한다(-1). 한 구조체에 그림자 하나.
+// ★★ W-20261209-2214 — 자라는 표. 두 배로 잡아 옮기고 옛것을 푼다. 표의 칸을 가리키는 포인터를 들고 있는 자리가 없어야 한다
+//   (make·오류·필드·리터럴 표는 번호로만 읽는다). 구조체 표는 여기로 오지 않는다 — 미리 잡는다.
+bool ir_tab_grow(low_ir_t *ir, void **p, proven_size_t *cap, proven_size_t used, proven_size_t esz, proven_size_t al) {
+    const proven_size_t nc = *cap ? *cap * 2 : 64;
+    proven_result_mem_mut_t m = ir->tabwork.alloc_fn(ir->tabwork.ctx, nc * esz, al);
+    if (m.err != PROVEN_OK) return false;
+    if (used) memcpy(m.value.ptr, *p, used * esz);
+    if (*p) ir->tabwork.free_fn(ir->tabwork.ctx, *p);
+    *p = m.value.ptr; *cap = nc;
+    return true;
+}
+static bool ir_list_grow(low_ir_t *ir, void **p, proven_size_t *cap, proven_size_t used, proven_size_t esz, proven_size_t al) {
+    if (used < *cap) return true;
+    if (used >= IR_MAXFIELDS) return false;
+    proven_size_t nc = *cap ? *cap * 2 : 8;
+    if (nc > IR_MAXFIELDS) nc = IR_MAXFIELDS;
+    proven_result_mem_mut_t m = ir->tabwork.alloc_fn(ir->tabwork.ctx, nc * esz, al);
+    if (m.err != PROVEN_OK) return false;
+    memset(m.value.ptr, 0, nc * esz);
+    if (used) memcpy(m.value.ptr, *p, used * esz);
+    if (*p) ir->tabwork.free_fn(ir->tabwork.ctx, *p);
+    *p = m.value.ptr; *cap = nc;
+    return true;
+}
+bool ir_room_sf(low_ir_t *ir, low_ir_struct_t *s) {
+    return ir_list_grow(ir, (void **)&s->f, &s->capf, s->nf, sizeof *s->f, alignof(low_ir_sfield_t));
+}
+bool ir_mk_add(low_ir_t *ir, low_ir_make_t *mk, proven_u8str_view_t name) {
+    if (!ir_list_grow(ir, (void **)&mk->fields, &mk->capf, mk->nfields, sizeof *mk->fields, alignof(proven_u8str_view_t))) return false;
+    mk->fields[mk->nfields++] = name;
+    return true;
+}
+bool ir_sf_own(low_ir_t *ir, low_ir_struct_t *g) {
+    const low_ir_sfield_t *src = g->f; const proven_size_t n = g->nf;
+    g->f = NULL; g->capf = 0; g->nf = 0;
+    if (!n) return true;
+    proven_result_mem_mut_t m = ir->tabwork.alloc_fn(ir->tabwork.ctx, n * sizeof *g->f, alignof(low_ir_sfield_t));
+    if (m.err != PROVEN_OK) return false;
+    memcpy(m.value.ptr, src, n * sizeof *g->f);
+    g->f = (low_ir_sfield_t *)(void *)m.value.ptr; g->capf = g->nf = n;
+    return true;
+}
+// ★ W-20261210-0931 — 리터럴 값 바이트는 덩이로 잡는다. 덩이가 차면 새 덩이를 연다(max(IR_STRBUF, n)) — 앞 덩이는 그대로 남으니
+//   이미 내준 보기(`strs[i].ptr`)는 옮겨지지 않는다(전엔 256 KiB 한 덩이라 넘으면 단위를 거절했다). 덩이는 표 할당자(아레나)에 있고 IR 과 함께 풀린다.
+bool ir_strbuf_room(low_ir_t *ir, proven_size_t n) {
+    if (ir->strbuf_len + n <= ir->strbuf_cap) return true;
+    const proven_size_t nc = n > IR_STRBUF ? n : IR_STRBUF;
+    proven_result_mem_mut_t m = ir->tabwork.alloc_fn(ir->tabwork.ctx, nc, 1);
+    if (m.err != PROVEN_OK) return false;
+    ir->strbuf = (proven_u8 *)(void *)m.value.ptr; ir->strbuf_cap = nc; ir->strbuf_len = 0;
+    return true;
+}
+// ★ W-20261210-0931 — 주소를 품은 상수의 주소 자리(srel)도 자란다(전엔 IR_MAXSREL 1024 칸).
+bool ir_room_srel(low_ir_t *ir, proven_size_t n) {
+    while (ir->nsrel + n > ir->cap_srel)
+        if (!ir_tab_grow(ir, (void **)&ir->srel, &ir->cap_srel, ir->nsrel, sizeof *ir->srel, alignof(struct low_ir_srel))) return false;
+    return true;
+}
+// 리터럴 표는 세 줄(값 · 원소폭 · 주소를 품었나)이 함께 자란다. 원소폭의 기본은 1 이다(0 이면 나눗셈에서 죽는다).
+bool ir_room_strs(low_ir_t *ir) {
+    if (ir->nstrs < ir->cap_strs) return true;
+    proven_size_t c1 = ir->cap_strs, c2 = ir->cap_strs, c3 = ir->cap_strs;
+    if (!ir_tab_grow(ir, (void **)&ir->strs, &c1, ir->nstrs, sizeof *ir->strs, alignof(proven_u8str_view_t))) return false;
+    if (!ir_tab_grow(ir, (void **)&ir->strew, &c2, ir->nstrs, 1, 1)) return false;
+    if (!ir_tab_grow(ir, (void **)&ir->strrel, &c3, ir->nstrs, 1, 1)) return false;
+    for (proven_size_t i = ir->nstrs; i < c1; i++) { ir->strew[i] = 1; ir->strrel[i] = 0; }
+    ir->cap_strs = c1;
+    return true;
+}
+// ★ W-20261210-0931 — 구조체 표(16 비트 번호 · 65535 칸)가 차서 그림자 배치를 둘 수 없으면 **그 까닭을 한 번 말한다**. 전엔 -1 만 돌려주고,
+//   부른 자리가 제 진단(예: «여기에 배치할 수 없다» E-COMPTIME-NONCONST)을 냈다 — 프로그램이 틀린 것처럼 읽혔다.
+static void ir_shadow_full(low_ir_t *ir) {
+    if (ir->shadow_full_said) return;
+    ir->shadow_full_said = true;
+    low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
+                     .msg = "the struct table is full (65535 entries, shadow layouts included — a struct number is 16 bits), so a "
+                            "shadow layout this unit needs (alignment / canonical copy) could not be added. Split the unit",
+                     .line = 0, .col = 0 };
+    (void)proven_array_push(&ir->diags, &d);
+    ir->ok = false;
+}
 proven_i32 ir_alloc_shadow(low_ir_t *ir, proven_size_t si) {
     low_ir_struct_t *s = &ir->structs[si];
     if (s->viewable) return (proven_i32)si;
@@ -2921,14 +3008,15 @@ proven_i32 ir_alloc_shadow(low_ir_t *ir, proven_size_t si) {
         if (f->arrn || f->slmeta || f->sidx >= 0) continue;
         if (f->boxed || !f->size) return -1;
     }
-    if (ir->nstructs >= 32) return -1;            // ★ 구조체 표는 32 칸이다(low_ir_build 의 잡은 수)
+    if (ir->nstructs >= ir->cap_structs) { ir_shadow_full(ir); return -1; }   // ★ 구조체 표의 칸 수(low_ir_build 가 단위의 꼴 수로 잡는다 · W-20261209-2214)
     proven_size_t ni = ir->nstructs++;
     ir->structs[ni] = *s;
     low_ir_struct_t *g = &ir->structs[ni];
+    if (!ir_sf_own(ir, g)) { ir->nstructs--; return -1; }   // ★ W-20261210-0931 — 칸 목록은 그림자의 것이어야 한다(아래가 칸을 고친다)
     g->is_shadow = true; g->ashadow1 = 0; g->align = 0;
     for (proven_size_t q = 0; q < g->nf; q++)
         if (g->f[q].slmeta) { g->f[q].boxed = false; g->f[q].size = (proven_u8)(low_ptr_slot() + 8); }   // ★ (포인터 칸, 길이 8) — RFC-0137 P3
-        else if (g->f[q].bxself) { g->f[q].boxed = false; g->f[q].size = (proven_u8)low_ptr_slot(); g->f[q].bxs1 = (proven_i16)(ni + 1); }
+        else if (g->f[q].bxself) { g->f[q].boxed = false; g->f[q].size = (proven_u8)low_ptr_slot(); g->f[q].bxs1 = (proven_i32)(ni + 1); }
     ir_struct_layout(ir, g);
     if (!g->viewable) { ir->nstructs--; return -1; }
     ir->structs[si].ashadow1 = (proven_u16)(ni + 1);
@@ -2941,20 +3029,27 @@ proven_i32 ir_canon_shadow(low_ir_t *ir, proven_size_t si, int depth) {
     if (s->canon) return (proven_i32)si;
     if (s->cshadow1) return (proven_i32)s->cshadow1 - 1;
     if (!s->viewable || !s->nf || s->is_mmio || s->is_reserve || s->is_actor_state) return -1;
-    proven_i32 inner[IR_MAKE_MAXF];
-    for (proven_size_t q = 0; q < s->nf; q++) {
-        inner[q] = -1;
-        if (s->f[q].sidx >= 0 && !s->f[q].arrn) { inner[q] = ir_canon_shadow(ir, (proven_size_t)s->f[q].sidx, depth + 1); if (inner[q] < 0) return -1; }
+    // ★ W-20261210-0931 — 안쪽 칸의 정규 그림자 번호는 그 칸의 `sidx` 자리에 바로 적는다(전엔 inner[16] 스택 배열).
+    //   먼저 모두 짓고(안쪽이 하나라도 안 되면 -1), 그다음 베낀 목록에서 고친다.
+    const proven_size_t nf0 = s->nf;
+    for (proven_size_t q = 0; q < nf0; q++) {
+        s = &ir->structs[si];
+        if (s->f[q].sidx >= 0 && !s->f[q].arrn && ir_canon_shadow(ir, (proven_size_t)s->f[q].sidx, depth + 1) < 0) return -1;
     }
-    if (ir->nstructs >= 32) return -1;            // ★ 구조체 표는 32 칸이다
+    if (ir->nstructs >= ir->cap_structs) { ir_shadow_full(ir); return -1; }   // ★ 구조체 표의 칸 수
     s = &ir->structs[si];
     proven_size_t ni = ir->nstructs++;
     ir->structs[ni] = *s;
     low_ir_struct_t *g = &ir->structs[ni];
+    if (!ir_sf_own(ir, g)) { ir->nstructs--; return -1; }
     g->canon = true; g->cshadow1 = 0; g->ashadow1 = 0; g->packed = true; g->align = 0; g->is_shadow = true;
     for (proven_size_t q = 0; q < g->nf; q++) {
         g->f[q].be = false;
-        if (inner[q] >= 0) { g->f[q].sidx = (proven_i16)inner[q]; g->f[q].size = (proven_u8)ir->structs[inner[q]].total; }
+        if (g->f[q].sidx >= 0 && !g->f[q].arrn) {
+            const proven_i32 in_ = (proven_i32)ir->structs[g->f[q].sidx].cshadow1 - 1;   // 위에서 지었다 — canon 이면 제 번호
+            const proven_i32 iq = ir->structs[g->f[q].sidx].canon ? g->f[q].sidx : in_;
+            g->f[q].sidx = iq; g->f[q].size = ir->structs[iq].total;
+        }
     }
     ir_struct_layout(ir, g);
     if (!g->viewable) { ir->nstructs--; return -1; }
@@ -3020,8 +3115,8 @@ static bool ir_intern_bytes(ir_ctx_t *c, const proven_u8 *src, proven_size_t len
     low_ir_t *ir = c->out;
     for (proven_size_t i2 = 0; i2 < ir->nstrs; i2++)
         if (ir->strew[i2] == 1 && !ir->strrel[i2] && ir->strs[i2].size == len && (len == 0 || memcmp(ir->strs[i2].ptr, src, len) == 0)) { *si_out = i2; return true; }
-    if (ir->strbuf_len + len > ir->strbuf_cap) { ir_fail(c, "E-IR-UNSUP", "too many bytes of literal data in one unit", line); return false; }
-    if (ir->nstrs >= IR_MAXSTRS) { ir_fail(c, "E-IR-UNSUP", "too many string literals", line); return false; }
+    if (!ir_strbuf_room(ir, len)) { ir_fail(c, "E-IR-UNSUP", "out of memory for literal data", line); return false; }
+    if (!ir_room_strs(ir)) { ir_fail(c, "E-IR-UNSUP", "too many string literals", line); return false; }
     proven_u8 *dst = ir->strbuf + ir->strbuf_len;
     if (len) memmove(dst, src, len);
     ir->strbuf_len += len;
@@ -3051,13 +3146,13 @@ static void ir_ctfe_struct_emit(ir_ctx_t *c, const ctfe_call_t *ac, proven_size_
     const ctfe_node_t *nd = &ac->tn[at];
     bool sf; proven_size_t si = ir_struct_find(c->out, ir_strip_mod(c, nd->tname), &sf);
     if (!sf) { ir_fail(c, "E-COMPTIME-NONCONST", "the struct of this compile-time answer is not known here", line); return; }
-    if (c->out->nmakes >= IR_MAXMAKES) { ir_fail(c, "E-IR-UNSUP", "too many make sites", line); return; }
+    if (!ir_room_makes(c->out)) { ir_fail(c, "E-IR-UNSUP", "too many make sites", line); return; }
     const low_ir_struct_t *sd = &c->out->structs[si];
     proven_size_t my = c->out->nmakes++;   // 먼저 잡는다 — 칸의 구조체가 제 자리를 잡는다
     low_ir_make_t mk = { .type_name = sd->name, .nfields = 0 };
-    for (proven_size_t q = 0; q < nd->nk && q < IR_MAKE_MAXF; q++) {
+    for (proven_size_t q = 0; q < nd->nk; q++) {
         const ctfe_node_t *ch = &ac->tn[nd->first + q];
-        mk.fields[mk.nfields++] = nd->fname[q];
+        IR_MKADD(c, mk, nd->fname[q]);
         if (ch->kind == 1) ir_emit(c, IRW_CONST, ch->v);
         else if (ch->kind == 6) { ir_emit(c, IRW_CONST, ch->v); ir_emit(c, IRW_MK128, ch->vhi); }   // 128 비트 칸 — 아래 절반 위에 위 절반을 얹는다(128 비트 상수와 같은 명령)
         else if (ch->kind == 2) ir_emit(c, IRW_FCONST, ch->v);
@@ -3092,7 +3187,7 @@ static bool ir_ctfe_answer_emit(ir_ctx_t *c, const low_cst_t *ce, proven_u32 lin
         if (sh < 0) { ir_fail(c, "E-COMPTIME-NONCONST", "the struct elements of this compile-time answer cannot be laid out here", line); return true; }
         low_ir_t *o = c->out;
         if (ac->emit_gen != g_ir_build_gen) {
-            if (o->nstrs >= IR_MAXSTRS || o->nsrel + ac->nrel > IR_MAXSREL || o->strbuf_len + ac->nbytes > o->strbuf_cap) {
+            if (!ir_room_strs(o) || !ir_room_srel(o, ac->nrel)) {
                 ir_fail(c, "E-IR-UNSUP", "too many bytes or addresses of constant data in one unit", line); return true;
             }
             proven_u32 tsi[IR_CTFE_MAXREL];
@@ -3101,9 +3196,13 @@ static bool ir_ctfe_answer_emit(ir_ctx_t *c, const low_cst_t *ce, proven_u32 lin
                 if (!ir_intern_bytes(c, ac->rel[q].b, ac->rel[q].n, &t2, line)) return true;
                 tsi[q] = (proven_u32)t2;
             }
+            if (!ir_strbuf_room(o, ac->nbytes) || !ir_room_strs(o)) {   // ★ 위의 intern 이 덩이를 바꿨을 수 있다 — 여기서 잰다
+                ir_fail(c, "E-IR-UNSUP", "out of memory for constant data", line); return true;
+            }
             proven_u8 *dst = o->strbuf + o->strbuf_len;
             if (ac->nbytes) memcpy(dst, ac->bytes, ac->nbytes);
             o->strbuf_len += ac->nbytes;
+            if (!ir_room_strs(o)) { ir_fail(c, "E-IR-LIMIT", "out of memory for the literal table", line); return true; }
             const proven_size_t me = o->nstrs++;
             o->strs[me] = (proven_u8str_view_t){ .ptr = dst, .size = ac->nbytes };
             o->strew[me] = 1; o->strrel[me] = 1;
@@ -3111,7 +3210,7 @@ static bool ir_ctfe_answer_emit(ir_ctx_t *c, const low_cst_t *ce, proven_u32 lin
             ac->emit_gen = g_ir_build_gen; ac->emit_si = me;
         }
         ir_emit(c, IRW_STR, (proven_i64)ac->emit_si);
-        ir_emit(c, IRW_VARRAY, (proven_i64)o->structs[sh].total | IR_STRUCT_BIT | ((proven_i64)sh << 20));
+        ir_emit(c, IRW_VARRAY, IR_SMETA_SZ(o->structs[sh].total) | IR_STRUCT_BIT | ((proven_i64)sh << 20));
         return true;
     }
     if ((ac->arr || ac->sl) && ac->selem) {   // 구조체 원소 — 상수 `lit array N S …` 과 같은 보기(구조체 표시 · 배치 번호)
@@ -3564,15 +3663,15 @@ static void ir_lit_struct_list(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *
         if (sh >= 0) { si = (proven_size_t)sh; want_frame = want_frame || !into; }
     }
     const low_ir_struct_t *st = &c->out->structs[si];
-    if ((!st->viewable && !st->is_shadow) || !st->total || st->total > 255) {
+    if ((!st->viewable && !st->is_shadow) || !st->total) {
         ir_fail(c, "E-LIT-UNBUILT", "the elements of a list literal must have a byte layout — a struct with a slice, `owned` or "
-                "array field (or larger than 255 bytes) cannot be laid out in a list yet (RFC-0132 T2b-3d)", line);
+                "array field cannot be laid out in a list yet (RFC-0132 T2b-3d)", line);
         return;
     }
     for (proven_size_t q = 0; q < st->nf; q++)
         if (st->f[q].sidx >= 0) { ir_fail(c, "E-LIT-UNBUILT", "a struct element whose field is itself a struct is not laid out in a list yet (RFC-0132 T2b-3d)", line); return; }
     proven_size_t esz = st->total;
-    proven_i64 vmeta = (proven_i64)esz | IR_STRUCT_BIT | ((proven_i64)si << 20);
+    proven_i64 vmeta = IR_SMETA_SZ(esz) | IR_STRUCT_BIT | ((proven_i64)si << 20);
     proven_i64 n = -1;
     if (is_array) {
         if (*pos >= end || !is_atom(k[*pos]) || !ir_int_lit(k[*pos]->tok.lex, &n) || n < 0) { ir_fail(c, "E-LIT-COUNT", "`lit array N T …` needs its length N as a literal", line); return; }
@@ -3851,7 +3950,7 @@ static void ir_lit_list_in(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
     // ★★ ⓑ — **읽기 전용 상수**(T2b-1): 원소를 T 의 폭으로 작은 끝에 싸서 문자열 상수 풀에 넣는다 — 같은 바이트면
     //   한 자리(L4: 합치는 곳은 이 풀 한 곳이고 VM 과 C 뒤끝이 같이 쓴다).
     low_ir_t *ir = c->out;
-    if (ir->strbuf_len + cap_elems * esz > ir->strbuf_cap) { ir_fail(c, "E-IR-UNSUP", "too many bytes of literal data in one unit", line); return; }
+    if (!ir_strbuf_room(ir, cap_elems * esz)) { ir_fail(c, "E-IR-UNSUP", "out of memory for literal data", line); return; }
     proven_u8 *dst = ir->strbuf + ir->strbuf_len;
     proven_size_t m = 0;
     for (*pos = e0; *pos < end; (*pos)++) {
@@ -3881,7 +3980,7 @@ static void ir_lit_list_in(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
     for (proven_size_t i2 = 0; i2 < ir->nstrs; i2++)
         if (ir->strew[i2] == 1 && !ir->strrel[i2] && proven_u8str_view_eq(ir->strs[i2], val)) { si = i2; break; }
     if (si == ir->nstrs) {
-        if (ir->nstrs >= IR_MAXSTRS) { ir_fail(c, "E-IR-UNSUP", "too many string literals", line); return; }
+        if (!ir_room_strs(ir)) { ir_fail(c, "E-IR-UNSUP", "too many string literals", line); return; }
         ir->strbuf_len += val.size;
         ir->strew[ir->nstrs] = 1;
         ir->strs[ir->nstrs++] = val;
@@ -4052,19 +4151,19 @@ static bool ir_enum_ctor(ir_ctx_t *c, const low_cst_t *nd,
         ir_emit(c, IRW_CONST, ir_variant_tag(c, (proven_i64)vi));
         return true;
     }
-    if (c->out->nmakes >= IR_MAXMAKES) { ir_fail(c, "E-IR-UNSUP", "too many make sites", nd->line); return true; }
+    if (!ir_room_makes(c->out)) { ir_fail(c, "E-IR-UNSUP", "too many make sites", nd->line); return true; }
     proven_size_t my = c->out->nmakes++;
     low_ir_make_t mk = { .type_name = ehead, .nfields = 0 };
-    mk.fields[mk.nfields++] = (proven_u8str_view_t){ IR_ENUM_TAGF, 2 };   // field 0 = 태그
+    IR_MKADD(c, mk, ((proven_u8str_view_t){ IR_ENUM_TAGF, 2 }));   // field 0 = 태그
     ir_emit(c, IRW_CONST, ir_variant_tag(c, (proven_i64)vi));            //   값 = 변형 인덱스(인스턴스는 틀의 첫 자리 — D7)
     proven_u8 np = c->enum_np[vi];
-    for (proven_u8 fld = 0; fld < np && mk.nfields < IR_MAKE_MAXF; fld++) {
+    for (proven_u8 fld = 0; fld < np; fld++) {
         if (*pos >= end) {
             ir_fail(c, "E-ENUM-ARITY", "this enum variant needs more payload arguments than were "
                     "given (RFC-0080 §4.3)", nd->line);
             c->out->makes[my] = mk; return true;
         }
-        mk.fields[mk.nfields++] = c->enum_pname[vi][fld];
+        IR_MKADD(c, mk, c->enum_pname[vi][fld]);
         ir_value(c, k, pos, end);                                        // 페이로드 피연산자 하나
         if (c->failed) { c->out->makes[my] = mk; return true; }
     }
@@ -4406,11 +4505,11 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
             bool af; proven_size_t as = ir_struct_find(c->out, ir_strip_mod(c, k[*pos]->tok.lex), &af);
             if (!af) { ir_fail(c, "E-IR-UNDEF", "spawn names something that is not a declared actor", nd->line); return; }
             const low_ir_struct_t *st = &c->out->structs[as];
-            if (c->out->nmakes >= IR_MAXMAKES) { ir_fail(c, "E-IR-UNSUP", "too many make sites", nd->line); return; }
+            if (!ir_room_makes(c->out)) { ir_fail(c, "E-IR-UNSUP", "too many make sites", nd->line); return; }
             proven_size_t my = c->out->nmakes++;
             low_ir_make_t mk = { .type_name = st->name, .nfields = 0 };
-            for (proven_size_t q = 0; q < st->nf && q < IR_MAKE_MAXF; q++) {
-                mk.fields[mk.nfields++] = st->f[q].name;
+            for (proven_size_t q = 0; q < st->nf; q++) {
+                IR_MKADD(c, mk, st->f[q].name);
                 ir_emit(c, IRW_CONST, 0);          // 상태의 초기값 — 0 (선언적 초기화는 후속)
             }
             c->out->makes[my] = mk;
@@ -4733,7 +4832,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     bool sfnd_; proven_size_t csi = ir_struct_find(c->out, ir_strip_mod(c, tw), &sfnd_);
                     if (sfnd_ && ir_enum_nvariants(c, ir_enum_base(tw)) == 0) {
                         const low_ir_struct_t *sd = &c->out->structs[csi];
-                        if (!sd->nf || sd->nf > IR_MAKE_MAXF || c->out->nmakes >= IR_MAXMAKES || sd->is_mmio) {
+                        if (!sd->nf || !ir_room_makes(c->out) || sd->is_mmio) {
                             ir_fail(c, "E-IR-UNSUP", "`cast <struct> <window>` copies a struct with fields, not a register block", nd->line); return;
                         }
                         (*pos)++;
@@ -4745,7 +4844,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         proven_size_t my = c->out->nmakes++;
                         low_ir_make_t mk = { .type_name = sd->name, .nfields = 0 };
                         for (proven_size_t q = 0; q < sd->nf; q++) {
-                            mk.fields[mk.nfields++] = sd->f[q].name;
+                            IR_MKADD(c, mk, sd->f[q].name);
                             ir_emit(c, IRW_LOAD, (proven_i64)tmp);
                             ir_emit(c, IRW_FIELD, (proven_i64)ir_field_intern(c, sd->f[q].name));
                         }
@@ -4770,14 +4869,43 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         }
                         if (from_enum) en = ir_enum_base(en);
                     }
-                    if (to_enum || from_enum) {
+                    // ★ W-20261210-0931 — **상수 갈래는 번역 때 접는다**: `cast u64 color.red .` · `cast color 3 .` 처럼 원천이 낱말 하나(갈래 이름 ·
+                    //   정수 리터럴)면 사슬 없이 상수 하나다. 전엔 갈래 500 개 enum 의 cast 500 개가 비교 25만 개를 냈다(`--emit-c` 15.6 s).
+                    //   맞는 갈래가 없는 리터럴은 접지 않는다 — 사슬이 실행 때 멈춘다(지금과 같은 뜻).
+                    bool folded_ = false; proven_i64 fold_v_ = 0;
+                    if ((to_enum || from_enum) && *pos + 2 == end && is_atom(k[*pos + 1])) {
+                        const proven_u8str_view_t w_ = k[*pos + 1]->tok.lex;
+                        if (from_enum) {
+                            proven_u8str_view_t vs_ = w_, eh_ = en;
+                            for (proven_size_t q = w_.size; q > 0; q--)
+                                if (w_.ptr[q - 1] == (proven_byte_t)'.') { vs_ = (proven_u8str_view_t){ w_.ptr + q, w_.size - q }; eh_ = ir_enum_base((proven_u8str_view_t){ w_.ptr, q - 1 }); break; }
+                            proven_size_t vi_;
+                            bool local_ = false; (void)ir_local_find(c, w_, &local_);
+                            if (!local_ && proven_u8str_view_eq(eh_, en) && ir_enum_variant_of(c, en, vs_, &vi_) && !c->enum_np[vi_]) {
+                                folded_ = true; fold_v_ = c->enum_num[vi_];
+                            }
+                        } else if (k[*pos + 1]->tok.kind == LOW_TOK_NUMBER) {
+                            proven_i64 lv_ = 0;
+                            if (ir_int_lit(w_, &lv_))
+                                for (proven_size_t vi = 0; vi < c->nenumv; vi++)
+                                    if (c->enum_owner[vi].size && proven_u8str_view_eq(c->enum_owner[vi], en) && c->enum_num[vi] == lv_ && !c->enum_np[vi]) {
+                                        folded_ = true; fold_v_ = (proven_i64)vi; break;
+                                    }
+                        }
+                    }
+                    if (folded_) {
+                        *pos += 2;
+                        ir_emit(c, IRW_CONST, fold_v_);
+                    }
+                    if ((to_enum || from_enum) && !folded_) {
                         (*pos)++;
                         ir_value(c, k, pos, end);
                         if (c->failed) return;
                         proven_size_t tmp = ir_hidden_local(c, nd->line);
                         if (c->failed) return;
                         ir_emit(c, IRW_STORE, (proven_i64)tmp);
-                        proven_size_t ends[IR_MAXENUMV]; proven_size_t nend = 0;
+                        proven_size_t *ends = low_alloc((c->nenumv + 1) * sizeof *ends); proven_size_t nend = 0;   // ★ W-20261209-2214 — 갈래 수만큼(전엔 64 칸)
+                        if (!ends) { ir_fail(c, "E-IR-LIMIT", "out of memory", nd->line); return; }
                         for (proven_size_t vi = 0; vi < c->nenumv; vi++) {
                             if (!c->enum_owner[vi].size || !proven_u8str_view_eq(c->enum_owner[vi], en)) continue;
                             ir_emit(c, IRW_LOAD, (proven_i64)tmp);
@@ -4790,6 +4918,9 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         }
                         ir_emit(c, IRW_PANIC, IR_PANIC_ENUMCAST);
                         for (proven_size_t e = 0; e < nend; e++) ir_at(c, ends[e])->a = (proven_i64)c->code.len;
+                        low_free(ends);
+                    }
+                    if (to_enum || from_enum) {
                         if (from_enum) {   // 번호를 대상 정수 타입에 담는다 — 안 들어가면 보통의 `cast` 처럼 멈춘다
                             proven_u8 sz = ir_field_size(tw); bool tsign = ity_of_word(tw).sign;
                             if (!sz) { ityp_t a = ity_alias_lookup(c, tw); if (a.known) { sz = (proven_u8)(a.bits / 8); tsign = a.sign; } }
@@ -5059,13 +5190,13 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 return;
             }
             if (veq(nd->tok.lex, "view_segments")) {
-                if (c->out->nmakes >= IR_MAXMAKES) {
+                if (!ir_room_makes(c->out)) {
                     ir_fail(c, "E-IR-UNSUP", "too many make sites", nd->line); return;
                 }
                 proven_size_t my = c->out->nmakes++;
                 low_ir_make_t mk = { .type_name = proven_u8str_view_from_cstr("segments"), .nfields = 0 };
-                mk.fields[mk.nfields++] = proven_u8str_view_from_cstr("back");
-                mk.fields[mk.nfields++] = proven_u8str_view_from_cstr("descs");
+                IR_MKADD(c, mk, proven_u8str_view_from_cstr("back"));
+                IR_MKADD(c, mk, proven_u8str_view_from_cstr("descs"));
                 ir_value(c, k, pos, end);      // 백업 슬라이스
                 ir_value(c, k, pos, end);      // 서술자 슬라이스 (at, n) 쌍
                 c->out->makes[my] = mk;
@@ -5125,12 +5256,11 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     //   파라미터를 감쌀 때 쓰던 바로 그 경로). 표면만 안 이어져 있었고,
                     //   그래서 제네릭 컨테이너가 스칼라에 갇혀 있었다.
                     bool sf; proven_size_t si = ir_struct_find(c->out, k[*pos]->tok.lex, &sf);
-                    if (!sf || !c->out->structs[si].viewable || !c->out->structs[si].total ||
-                        c->out->structs[si].total > 255) {
+                    if (!sf || !c->out->structs[si].viewable || !c->out->structs[si].total) {
                         ir_fail(c, "E-IR-UNDEF",
                                 "view_array element type must be a SIZED scalar or a VIEWABLE struct "
                                 "(a struct whose fields all have a byte layout — no slices, no owned "
-                                "handles, total <= 255). A type with no layout has no array either",
+                                "handles, at most 65535 bytes). A type with no layout has no array either",
                                 nd->line);
                         return;
                     }
@@ -5143,8 +5273,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                             return;
                         }
                     }
-                    esz = (proven_u8)c->out->structs[si].total;
-                    meta = (proven_i64)esz | IR_STRUCT_BIT | ((proven_i64)si << 20);
+                    meta = IR_SMETA_SZ(c->out->structs[si].total) | IR_STRUCT_BIT | ((proven_i64)si << 20);
                 }
                 (*pos)++;
                 ir_value(c, k, pos, end);
@@ -5162,10 +5291,10 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     for (proven_size_t i = 0; i < c->out->nstrs; i++)
                         if (proven_u8str_view_eq(c->out->strs[i], msg)) { si = i; break; }
                     if (si == c->out->nstrs) {
-                        if (c->out->nstrs >= IR_MAXSTRS) { ir_fail(c, "E-IR-UNSUP", "too many string literals", nd->line); return; }
+                        if (!ir_room_strs(c->out)) { ir_fail(c, "E-IR-UNSUP", "too many string literals", nd->line); return; }
                         c->out->strs[c->out->nstrs++] = msg;
                     }
-                } else { si = IR_MAXSTRS; }   // 메시지 없는 panic
+                } else { si = IR_PANIC_NOMSG; }   // 메시지 없는 panic
                 ir_emit(c, IRW_PANIC, (proven_i64)si);
                 return;
             }
@@ -5704,8 +5833,8 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     // ★★★★ RFC-0112 D6 (WO-0213) — **actor 의 권한 칸**으로 깎는다(`alloc_bytes root capacity n`).
                     if (aroot < 0 && *pos < end && is_atom(k[*pos]))
                         for (proven_size_t q = 0; q < c->nsfield; q++)
-                            if (proven_u8str_view_eq(c->sfield[q], k[*pos]->tok.lex) && c->sfcap[q])
-                                { aroot = (int)c->sfcap[q] - 1; break; }
+                            if (proven_u8str_view_eq(c->sfst->f[q].name, k[*pos]->tok.lex) && c->sfst->f[q].capkind)
+                                { aroot = (int)c->sfst->f[q].capkind - 1; break; }
                     if (aroot < 0 && *pos < end && is_atom(k[*pos]) && c->def_form) {
                         low_op_header_t ah = low_op_header(c->def_form);
                         for (proven_size_t q = 0; q < ah.np && aroot < 0; q++) {
@@ -6767,7 +6896,7 @@ static void ir_types_line(ir_ctx_t *c, const low_cst_t *nd) {
                     if (c->out->strew[i] == (proven_u8)ew && !c->out->strrel[i] &&
                         proven_u8str_view_eq(c->out->strs[i], val)) { si = i; break; }
                 if (si == c->out->nstrs) {
-                    if (c->out->nstrs >= IR_MAXSTRS) { ir_fail(c, "E-IR-UNSUP", "too many string literals", nd->line); return; }
+                    if (!ir_room_strs(c->out)) { ir_fail(c, "E-IR-UNSUP", "too many string literals", nd->line); return; }
                     c->out->strew[c->out->nstrs] = (proven_u8)ew;
                     c->out->strs[c->out->nstrs++] = val;
                 }
@@ -7421,7 +7550,8 @@ static void ir_encode_def(const low_ir_t *ir, const low_ir_def_t *d, hbuf_t *h,
         proven_i64 a = d->code[i].a;
         int ar = ir_word_arity(ir, w, a);
         if (ar >= 0) {   // expression node
-            if ((proven_size_t)ar > sp || ar > TR_MAXKID || nnodes >= TR_MAXNODE) { ok = false; break; }
+            // ★ W-20261209-2214 — 식 더미(stk)도 256 칸이다. 전엔 재지 않고 넣었다(갈래가 64 를 넘는 enum 이 열리자 ASan 이 찾았다).
+            if ((proven_size_t)ar > sp || ar > TR_MAXKID || nnodes >= TR_MAXNODE || sp - (proven_size_t)ar >= sizeof stk / sizeof stk[0]) { ok = false; break; }
             tr_node_t nd = { .w = (proven_u8)w, .a = a, .nk = (proven_u8)ar };
             for (int k = ar; k-- > 0; ) nd.kid[k] = stk[--sp];
             nodes[nnodes] = nd;
@@ -7474,11 +7604,12 @@ static void ir_encode_def(const low_ir_t *ir, const low_ir_def_t *d, hbuf_t *h,
 
 typedef struct {
     const low_ir_t *ir;
-    int  index[IR_MAXDEFS], low[IR_MAXDEFS], scc_of[IR_MAXDEFS];
-    bool onstack[IR_MAXDEFS];
-    int  stack[IR_MAXDEFS], sp, next_index, nsccs;
-    int  scc_members[IR_MAXDEFS];   // members grouped by emission; see scc_start
-    int  scc_start[IR_MAXDEFS + 1];
+    // ★ W-20261209-1712 — 칸은 ir_def_hashes 가 op 수만큼 잡는다(전엔 스택에 [IR_MAXDEFS] 칸씩 일곱 — 한도를 올리면 스택이 넘쳤다).
+    int  *index, *low, *scc_of;
+    bool *onstack;
+    int  *stack, sp, next_index, nsccs;
+    int  *scc_members;   // members grouped by emission; see scc_start
+    int  *scc_start;     // ndefs + 1
     int  nmembers;
 } scc_t;
 
@@ -7525,12 +7656,19 @@ static void scc_visit(scc_t *s, int u) {
         if (!ir->defs[i].lowered) memcpy(ir->defs[i].def_hash, ir->defs[i].iface_hash, 32);
 
     scc_t s = { .ir = ir, .sp = 0, .next_index = 0, .nsccs = 0, .nmembers = 0 };
+    static int *g_sccw; static bool *g_sccb; static proven_size_t g_sccw_cap, g_sccb_cap;   // ★ W-20261209-1712 — 자라는 칸
+    {   const proven_size_t n1 = ir->ndefs + 1;
+        LOW_FIT(g_sccw, g_sccw_cap, 7 * n1); LOW_FIT(g_sccb, g_sccb_cap, n1);
+        s.index = g_sccw; s.low = g_sccw + n1; s.scc_of = g_sccw + 2 * n1; s.stack = g_sccw + 3 * n1;
+        s.scc_members = g_sccw + 4 * n1; s.scc_start = g_sccw + 5 * n1; s.onstack = g_sccb;
+        memset(g_sccw + 6 * n1, 0, n1 * sizeof *g_sccw);   // canon_idx — 전엔 `= { 0 }` 로 비웠다
+    }
     for (proven_size_t i = 0; i < ir->ndefs; i++) { s.index[i] = -1; s.scc_of[i] = -1; s.onstack[i] = false; }
     for (proven_size_t i = 0; i < ir->ndefs; i++)
         if (ir->defs[i].lowered && s.index[i] < 0) scc_visit(&s, (int)i);
     s.scc_start[s.nsccs] = s.nmembers;
 
-    int canon_idx[IR_MAXDEFS] = { 0 };
+    int *canon_idx = g_sccw + 6 * (ir->ndefs + 1);
     for (int g = 0; g < s.nsccs; g++) {
         int *members = &s.scc_members[s.scc_start[g]];
         int n = s.scc_start[g + 1] - s.scc_start[g];
@@ -7692,7 +7830,7 @@ const char *low_irw_name(low_irw_t w) {
 //   len 이 원소 수가 아니라 **바이트 수**를 내고, index 가 **바이트**를 냈다.
 //   컴파일되고, 실행되고, **틀린 값을 냈다.** 미구현보다 나쁘다.
 // ★ 원소 크기. 스칼라면 폭, **구조체면 레이아웃 크기**(sidx 로 그 구조체를 알려 준다).
- proven_u8 ir_slice_esz_ex(const low_ir_t *ir, const low_cst_t *f, proven_size_t from,
+ proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_cst_t *f, proven_size_t from,
                                  proven_size_t to, bool *eflt, int *sidx, bool *esgn) {
     *eflt = false; if (sidx) *sidx = -1; if (esgn) *esgn = false;
     for (proven_size_t i = from; i < to && i < f->nkids; i++) {
@@ -7703,10 +7841,9 @@ const char *low_irw_name(low_irw_t w) {
         if (e.known && e.bits) { *eflt = e.flt; if (esgn) *esgn = e.sign; return (proven_u8)(e.bits / 8); }
         if (ir) {   // ★ 구조체 원소
             bool sf; proven_size_t si = ir_struct_find(ir, f->kids[i + 1]->tok.lex, &sf);
-            if (sf && ir->structs[si].viewable && ir->structs[si].total &&
-                ir->structs[si].total <= 255) {
+            if (sf && ir->structs[si].viewable && ir->structs[si].total) {
                 if (sidx) *sidx = (int)si;
-                return (proven_u8)ir->structs[si].total;
+                return ir->structs[si].total;
             }
         }
         return 0;
@@ -8927,7 +9064,7 @@ bool low_ir_word_safe(const low_ir_ins_t *in) {
 }
 static bool ir_notrap_dfs(const low_ir_t *ir, proven_size_t i, const bool *loc_ok,
                           proven_u8 *vis, bool *memo) {
-    if (i >= ir->ndefs || i >= IR_MAXOPS) return false;
+    if (i >= ir->ndefs) return false;
     if (!loc_ok[i]) { vis[i] = 2; memo[i] = false; return false; }
     if (vis[i] == 2) return memo[i];
     if (vis[i] == 1) return false;   // 재귀 순환 — 종료 보장이 없다
@@ -8959,9 +9096,9 @@ bool low_ir_cast_never_traps(const low_ir_ins_t *in) {
 }
 void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap) {
     if (!ir || !notrap) return;
-    static bool loc_ok[IR_MAXOPS];
-    static proven_u8 vis[IR_MAXOPS];
-    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+    static bool *loc_ok; static proven_u8 *vis; static proven_size_t lcap, vcap;   // ★ W-20261209-1712 — op 수만큼
+    LOW_FIT(loc_ok, lcap, ir->ndefs); LOW_FIT(vis, vcap, ir->ndefs);
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
         const low_ir_def_t *d = &ir->defs[i];
         bool ok = d->lowered && d->is_calc && !d->is_test && !d->is_actor && !d->is_extern && !d->par_wrap && d->bulk_id < 0;
         for (proven_size_t k = 0; ok && k < d->ncode; k++) {
@@ -8980,14 +9117,14 @@ void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap) {
         vis[i] = 0;
         notrap[i] = false;
     }
-    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++)
+    for (proven_size_t i = 0; i < ir->ndefs; i++)
         notrap[i] = ir_notrap_dfs(ir, i, loc_ok, vis, notrap);
 }
 void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap) {
     if (!ir || !notrap) return;
-    static bool loc_ok[IR_MAXOPS];
-    static proven_u8 vis[IR_MAXOPS];
-    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++) {
+    static bool *loc_ok; static proven_u8 *vis; static proven_size_t lcap, vcap;   // ★ W-20261209-1712 — op 수만큼
+    LOW_FIT(loc_ok, lcap, ir->ndefs); LOW_FIT(vis, vcap, ir->ndefs);
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
         const low_ir_def_t *d = &ir->defs[i];
         bool ok = d->lowered && d->is_calc && !d->is_test && !d->is_actor && !d->is_extern;
         for (proven_size_t k = 0; ok && k < d->ncode; k++) {
@@ -8999,6 +9136,6 @@ void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap) {
         vis[i] = 0;
         notrap[i] = false;
     }
-    for (proven_size_t i = 0; i < ir->ndefs && i < IR_MAXOPS; i++)
+    for (proven_size_t i = 0; i < ir->ndefs; i++)
         notrap[i] = ir_notrap_dfs(ir, i, loc_ok, vis, notrap);
 }

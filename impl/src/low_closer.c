@@ -36,7 +36,20 @@ typedef struct {
     unsigned      depth;     // 지금 몇 겹 안인가(값 + 블록) — 렉서의 괄호 한도와 같은 한도를 여기서도 지킨다
     jmp_buf       jb;
     low_diag_t    err;
+    // ★ W-20261209-1712 — `cl_ty_try` 의 되돌리기 기록. 전엔 시도마다 `del` 을 **통째로** 떠 두었다(낱말 수만큼 ·
+    //   op 머리마다 두 번) — op 이 N 개면 N² 바이트를 옮겼다. 이제 시도 안에서 0 → 1 로 바뀐 칸만 적고, 실패하면
+    //   그 칸만 0 으로 되돌린다(답은 통째 복사와 같다 — `del` 에는 1 만 쓴다). 칸 하나는 한 번만 적히고 되돌리면
+    //   지워지므로 기록은 낱말 수(`n`)를 넘지 않는다.
+    proven_size_t *jl;       // 기록(칸 번호들)
+    proven_size_t  jn;       // 기록의 길이
+    unsigned       jdepth;   // 시도가 몇 겹인가(0 = 기록 안 함)
 } cl_t;
+// `del[j] = 1` 은 모두 여기로 — 시도 안이면 되돌릴 수 있게 적는다.
+static inline void cl_del(cl_t *c, proven_size_t j) {
+    if (c->del[j]) return;
+    if (c->jdepth) c->jl[c->jn++] = j;
+    c->del[j] = 1;
+}
 
 #define NOPE ((proven_size_t)-1)
 
@@ -186,7 +199,7 @@ static proven_size_t cl_tyend(cl_t *c, proven_size_t i, bool top) {
     if (t->kind == LOW_TOK_LPAREN) {
         proven_size_t j = cl_mate(c, i);
         const low_token_t *h = &c->T[i + 1];
-        if (top && h->kind == LOW_TOK_IDENT && !cl_in(h, CL_T_ZERO) && !cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) { c->del[i] = 1; c->del[j] = 1; }
+        if (top && h->kind == LOW_TOK_IDENT && !cl_in(h, CL_T_ZERO) && !cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) { cl_del(c, i); cl_del(c, j); }
         if (h->kind == LOW_TOK_IDENT && cl_eq(h, "matrix") && cl_matrix_ty(c, i + 1) != j)   // `(matrix u32 2 3 4)` — 괄호 안도 같은 타입이다
             cl_fail(c, i + 1, "E-MATRIX-TYPE", "the parentheses hold one `matrix` type and nothing else");
         return j + 1;
@@ -218,16 +231,16 @@ static proven_size_t cl_tyq(cl_t *c, proven_size_t i) {  // 한정사 뒤의 맨
 // 타입으로 읽히면 읽고(괄호를 벗기고), 아니면 아무것도 하지 않는다. want != NOPE 면 그 자리에서 끝나야 한다.
 static bool cl_ty_try(cl_t *c, proven_size_t i, proven_size_t want, bool qual) {
     jmp_buf saved; memcpy(saved, c->jb, sizeof saved);
-    unsigned char *snap = (unsigned char *)low_alloc(c->n);
-    if (!snap) return false;
-    memcpy(snap, c->del, c->n);
-    bool ok = false;
+    volatile proven_size_t jn0 = c->jn; volatile unsigned jd0 = c->jdepth;   // setjmp 을 건너 읽는다(-Wclobbered)
+    c->jdepth = jd0 + 1;
+    volatile bool ok = false;                            // setjmp 뒤에 읽는다(-Wclobbered)
     if (setjmp(c->jb) == 0) {
         proven_size_t j = qual ? cl_tyq(c, i) : cl_tyend(c, i, true);
         ok = want == NOPE || j == want;
     }
-    if (!ok) memcpy(c->del, snap, c->n);
-    low_free(snap);
+    c->jdepth = jd0;
+    if (!ok) { while (c->jn > jn0) c->del[c->jl[--c->jn]] = 0; }   // 이 시도가 지운 칸만 되살린다
+    if (!c->jdepth) c->jn = 0;                           // 바깥 시도가 없으면 기록은 더 쓸 데가 없다
     memcpy(c->jb, saved, sizeof saved);
     return ok;
 }
@@ -239,7 +252,7 @@ static proven_size_t cl_args(cl_t *c, proven_size_t j) {
 // 닫는 점의 자리 j 에서 마무리한다: 점을 지우고(keep 이 아니면), 인자 자리의 호출이면 괄호로 싼다.
 static proven_size_t cl_done(cl_t *c, proven_size_t i, proven_size_t j, bool wrap, bool keep) {
     cl_need_dot(c, j, "a stop `.` must close this call");
-    if (!keep) c->del[j] = 1;
+    if (!keep) cl_del(c, j);
     if (wrap && !keep && j - 1 > i) cl_wrap(c, i, j - 1);
     return j + 1;
 }
@@ -340,7 +353,7 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
             const low_token_t *s = cl_tk(c, j);
             if (s->kind != LOW_TOK_IDENT || !cl_dot(c, j + 1))
                 cl_fail(c, j, "E-DYN-FORM", "`dyn <value> <op name>. <arguments> .` — the op name is a name closed by a stop, right after the value");
-            c->del[j + 1] = 1;                               // op 이름의 점
+            cl_del(c, j + 1);                               // op 이름의 점
             c->T[j].aux = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)".", .size = 1 };   // 서식기가 이 이름 뒤에 점을 다시 찍는다
             return cl_done(c, i, cl_args(c, j + 2), wrap, keep);
         }
@@ -359,7 +372,7 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
         cl_fail(c, i, "E-FORM-UNEXPECTED", "a value belongs here, not a reserved word");
     }
     if (cl_dot(c, i + 1)) {                              // 곧바로 닫힌 이름 — 값(또는 인자 없는 호출)
-        if (!keep) c->del[i + 1] = 1;
+        if (!keep) cl_del(c, i + 1);
         return i + 2;
     }
     bool is_bulk = cl_eq(t, "bulk");
@@ -428,7 +441,7 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
                 cl_fail(c, j, "E-FORM-UNEXPECTED", "`method <value> <segments> <op name>. <arguments> .` — the op name is the first name closed by a stop");
             j++;
         }
-        c->del[j + 1] = 1;                               // op 이름의 점
+        cl_del(c, j + 1);                               // op 이름의 점
         c->T[j].aux = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)".", .size = 1 };   // 서식기가 이 이름 뒤에 점을 다시 찍는다
         return cl_done(c, i, cl_args(c, j + 2), wrap, keep);
     }
@@ -480,7 +493,7 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
     }
 }
 static proven_size_t cl_endstop(cl_t *c, proven_size_t j, const char *what) {   // 블록으로 끝난 것의 닫는 점
-    cl_need_dot(c, j, what); c->del[j] = 1; return j + 1;
+    cl_need_dot(c, j, what); cl_del(c, j); return j + 1;
 }
 static proven_size_t cl_block_in(cl_t *c, proven_size_t i);
 static proven_size_t cl_block(cl_t *c, proven_size_t i) {
@@ -530,7 +543,7 @@ static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
         cl_tk(c, j);
         if (cl_kw(c, j, "use") || cl_kw(c, j, "keep")) {
             if (!cl_dot(c, j + 2)) cl_fail(c, j, "E-USING-FORM", "`use` / `keep` is followed by the allocator, a variable — `let b use g. mut slice u8 … .`");
-            c->del[j + 2] = 1; j += 3;
+            cl_del(c, j + 2); j += 3;
         }
         if (cl_id(c, j) && c->T[j].kw == LOW_KW_BE) cl_fail(c, j, "E-LET-BE", "`be` is gone — the type follows the name: `let x u8 4 .`");
         if (cl_word(c, j, "using")) cl_fail(c, j, "E-USING-OLD", "the allocator clause is `use <allocator>.` or `keep <allocator>.` — `let b use g. mut slice u8 … .`");
@@ -568,9 +581,9 @@ static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
     }
     if (kw && cl_eq(t, "expect")) return cl_need_dot(c, cl_term(c, i + 1, false, false), "a stop `.` must close `expect`") + 1;
     if (kw && cl_eq(t, "drop")) {
-        c->del[cl_need_dot(c, i + 2, "the dropped name is a variable — write `drop x. .`")] = 1;
+        cl_del(c, cl_need_dot(c, i + 2, "the dropped name is a variable — write `drop x. .`"));
         if (cl_kw(c, i + 3, "use")) {   // ★ RFC-0150 §6.0.6 — `drop n. use al. .` 마디를 그 얼로케이터에 돌려준다
-            c->del[cl_need_dot(c, i + 5, "the allocator is a variable — write `drop n. use al. .`")] = 1;
+            cl_del(c, cl_need_dot(c, i + 5, "the allocator is a variable — write `drop n. use al. .`"));
             return cl_need_dot(c, i + 6, "a stop `.` must close `drop`") + 1;
         }
         return cl_need_dot(c, i + 3, "a stop `.` must close `drop`") + 1;
@@ -810,14 +823,15 @@ bool low_closer_lower(proven_allocator_t heap, proven_array_t *tokens, proven_ar
     if (c.n == 0) return true;
     // ★ W-20261112-0207 — 이 패스의 작업 배열 다섯은 한 아레나에서(끝에서 한 번에 돌려준다)
     low_scratch_t sc_;
-    (void)low_scratch_open(&sc_, low_scratch_need(c.n, 1) + 2 * low_scratch_need(c.n, sizeof(unsigned short)) + 2 * low_scratch_need(c.n, sizeof(proven_size_t)));
+    (void)low_scratch_open(&sc_, low_scratch_need(c.n, 1) + 2 * low_scratch_need(c.n, sizeof(unsigned short)) + 3 * low_scratch_need(c.n, sizeof(proven_size_t)));
     c.del = (unsigned char *)low_scratch_zalloc(&sc_, c.n, 1);
     c.lp = (unsigned short *)low_scratch_zalloc(&sc_, c.n, sizeof *c.lp);
     c.rp = (unsigned short *)low_scratch_zalloc(&sc_, c.n, sizeof *c.rp);
     c.mate = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *c.mate);
     proven_size_t *st = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *st);
+    c.jl = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *c.jl);   // ★ W-20261209-1712 — 되돌리기 기록
     volatile bool ok = false;                            // setjmp 뒤에 읽는다(-Wclobbered)
-    if (c.del && c.lp && c.rp && c.mate && st) {
+    if (c.del && c.lp && c.rp && c.mate && st && c.jl) {
         proven_size_t np = 0, nd = 0;                    // 괄호 · do/end 의 짝 — 두 벌의 더미를 한 배열의 양끝에 둔다
         for (proven_size_t i = 0; i < c.n; i++) c.mate[i] = NOPE;
         for (proven_size_t i = 0; i < c.n; i++) {

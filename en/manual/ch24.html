@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>24 pipe — one line for each thing you mean to do — Lowent Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+:not(pre) > code { overflow-wrap:break-word; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif",Georgia,"Noto Serif CJK KR",serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Noto Sans",system-ui,"Noto Sans CJK KR",sans-serif; }
+pre,code,kbd { font-family:"Noto Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 24</span></span><span class="bar-nav"><a class="nb prev" href="ch23.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch25.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../../ko/manual/ch24.html">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.50.0/lowent-manual-v0.2.0-en.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="This book on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- every repository">≡ All repos</a></div><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s24-1"><span class="tf-no">24.1</span>The same work, two shapes</a><a class="lv3" href="#s24-2"><span class="tf-no">24.2</span>Stages and terminals</a><a class="lv4" href="#s24-2-1"><span class="tf-no">24.2.1</span>Context — with</a><a class="lv3" href="#s24-3"><span class="tf-no">24.3</span>Walking once is the definition</a><a class="lv3" href="#s24-4"><span class="tf-no">24.4</span>Reading only as much as needed</a><a class="lv3" href="#s24-5"><span class="tf-no">24.5</span>Copying, keeping, folding — write it with pipe</a><a class="lv4" href="#s24-5-1"><span class="tf-no">24.5.1</span>When the element type carries the work — the module collection</a><a class="lv3" href="#s24-6"><span class="tf-no">24.6</span>Common mistakes</a><a class="lv3" href="#s24-7"><span class="tf-no">24.7</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>24 <code>pipe</code> — one line for each thing you mean to do</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 7, Flow · <code>for</code> walks slices and counting loops use <code>while</code></div><div>chapter 9, Sequences · elements can be written only through a <code>mut slice</code></div><div>chapter 22, Generics · named ops are passed instead of values</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>When chapter 7 asked “how do you write a loop counting from 0 to <code>n</code> with <code>for</code>?”, what did it say takes care of filtering, counting and collecting over a slice?</p><div class="qa-a"><p><span class="dev-label">A.</span> <code>pipe</code>. Counting loops are written with <code>while</code> and <code>var</code>, and filtering, transforming and collecting over a slice with <code>pipe</code>. This chapter covers that <code>pipe</code>.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">A loop walking a slice almost always has the same skeleton: keep an index, check for the end, take an element, test it, accumulate something, advance the index. Written by hand, <strong>what you mean to do</strong> (“keep only the digits and count them”) gets buried among indices and counters, and off-by-one mistakes happen there. <code>pipe</code> hands the skeleton to the language and lets people write only what they mean, one word per line. And it still walks once, just like the hand-written loop. As the last chapter of Part VI on abstraction, it shows an abstraction that hides no cost.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn the shape <code>pipe &lt;source> do &lt;stages…> &lt;terminal> end .</code> and its seven stages and five terminals. You will pick up how to pass named ops to stages, how to collect into the caller’s buffer with <code>collect into</code>, and that <code>fold</code>, <code>any</code>, <code>all</code> and <code>take</code> read only as much as needed. You will also understand that walking once without intermediate arrays is not an optimisation but <strong>the definition</strong> of <code>pipe</code>.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>An op that uses <code>collect into</code> has <code>effects none</code> in its head. It changes the caller’s buffer — is that not an effect?</li></ol></div></div><div></div><h3 id="s24-1">24.1 The same work, two shapes<a class="plink" href="#s24-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/digits.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> digits .
+<em><span class="tok-c">rem run: digits_loop [97,49,50,98,51]</span></em>
+<em><span class="tok-c">rem run: digits_pipe [97,49,50,98,51]</span></em>
+
+<strong><span class="tok-k">fn</span></strong> is_digit <strong><span class="tok-k">input</span></strong> c <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> and ge c. <span class="tok-n">48</span> . le c. <span class="tok-n">57</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> digits_loop <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">usize</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. len s. . . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">if</span></strong> is_digit idx s. i. . . <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">set</span></strong> n. add n. <span class="tok-n">1</span> . .
+    <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> digits_pipe <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> s. <strong><span class="tok-k">do</span></strong>
+    filter is_digit .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run digits_loop digits.low [97,49,50,98,51]
+digits_loop([97,49,50,98,51]) = 3
+  arg0 (written) = [97,49,50,98,51]
+$ lowentc --run digits_pipe digits.low [97,49,50,98,51]
+digits_pipe([97,49,50,98,51]) = 3
+  arg0 (written) = [97,49,50,98,51]
+</code></pre></div></div><p>The two ops give the same answer. <code>digits_loop</code> has a person line up the counter <code>n</code>, the index <code>i</code>, the end condition and the increments. <code>digits_pipe</code> is two lines.</p><span id="idx-entry-58"></span><ul><li><code>filter is_digit .</code> — keeps only elements for which <code>is_digit</code> is true.</li><li><code>count .</code> — counts what is left. The word that ends the flow (the <strong>terminal</strong>) is exactly one.</li></ul><p><code>pipe</code> is a statement, but when it ends with a value-producing terminal (<code>count</code>, <code>fold</code>, <code>any</code>, <code>all</code>) it can be used like an expression, as in <code>return pipe s do … end .</code> — the final stop belongs to the <code>return</code> statement (<code>end</code> closes only the <code>pipe</code> block).</p><p>Drawn as a tube that elements flow through:</p><pre><code data-lang="text"> s = "a1b22"
+               ┌─────────────────┐            ┌───────┐
+  a 1 b 2 2 ─▶ │ filter is_digit │ ─▶ 1 2 2 ─▶ │ count │ ─▶ 3
+               └─────────────────┘            └───────┘
+                 stage: filters                 terminal: ends the flow and gives a value</code></pre><p>Elements pass through the tube one at a time. No separate “array of just the digits” is built in between.</p><h3 id="s24-2">24.2 Stages and terminals<a class="plink" href="#s24-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Word</strong></th><th><strong>Shape of the op</strong></th><th><strong>What it does</strong></th><th><strong>End · empty flow</strong></th></tr><tr><td><code>filter &lt;op></code></td><td><code>t → bool</code></td><td>Passes only elements for which the op is true</td><td>—</td></tr><tr><td><code>map &lt;op></code></td><td><code>t → u</code></td><td>Passes the op’s answer for each element; the type may become <code>u</code></td><td>—</td></tr><tr><td><code>take &lt;n></code></td><td>—</td><td>Passes the first <code>n</code></td><td><strong>stops walking</strong> after <code>n</code></td></tr><tr><td><code>skip &lt;n></code></td><td>—</td><td>Drops the first <code>n</code></td><td>—</td></tr><tr><td><code>enumerate &lt;op></code></td><td><code>(u64, t) → u</code></td><td>Gives the position (from 0) and the element to the op</td><td>—</td></tr><tr><td><code>zip &lt;slice> &lt;op></code></td><td><code>(t, t2) → u</code></td><td>Gives the element and the other slice’s element at the same place to the op</td><td>ends when the shorter side ends</td></tr><tr><td><code>scan &lt;init> &lt;op></code></td><td><code>(a, t) → a</code></td><td>Passes the accumulator <strong>after</strong> each step (the initial value is not passed)</td><td>—</td></tr><tr><td><code>collect into &lt;buffer></code></td><td>—</td><td><strong>Terminal.</strong> Fills the buffer from the front and gives <strong>how many it stored</strong> (<code>u64</code>)</td><td>a buffer too short is refused at translation when the lengths are known (<code>E-COLLECT-FULL</code>), otherwise the run stops</td></tr><tr><td><code>fold &lt;init> &lt;op></code></td><td><code>(a, t) → a</code></td><td><strong>Terminal.</strong> Gives the last accumulator (<code>a</code>)</td><td>empty: the initial value</td></tr><tr><td><code>count</code></td><td>—</td><td><strong>Terminal.</strong> Gives the number of elements (<code>u64</code>)</td><td>empty: 0</td></tr><tr><td><code>any &lt;op></code></td><td><code>t → bool</code></td><td><strong>Terminal.</strong> Is any element true</td><td>stops at the first true · empty: false</td></tr><tr><td><code>all &lt;op></code></td><td><code>t → bool</code></td><td><strong>Terminal.</strong> Are all elements true</td><td>stops at the first false · empty: true</td></tr></table></div><p class="float-caption">Table 24.1 — The words of <code>pipe</code> — element type <code>t</code>, accumulator type <code>a</code></p></figure><p>The op given to <code>filter</code>·<code>any</code>·<code>all</code> is a <strong>predicate</strong> and must answer <code>bool</code>. An op that answers a number is refused with <code>E-PIPE-PRED</code> — there is no rule here that reads a nonzero number as true (the same reason as <code>cast</code> in chapter 13).</p><p>Used as a value — <code>return pipe … end .</code> — a <code>pipe</code> is worth what its terminal gives. Each stage hands elements on to the next line, and the terminal takes them last and makes one value.</p><pre><code data-lang="text"> xs = [1, 5, 2, 7]
+      │
+      ▼  filter big      (big = gt x 2)       5, 7          1 and 2 are dropped here
+      ▼  map dbl         (dbl = x + x)        10, 14
+      ▼  collect into out                     out = [10, 14, …]   answer = 2 (how many stored)</code></pre><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/stages.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> stages .
+<em><span class="tok-c">rem run: big_doubled [1,2,3,4,5] [0,0,0,0,0]</span></em>
+<em><span class="tok-c">rem run: sum_big [1,2,3,4,5]</span></em>
+<em><span class="tok-c">rem run: has_zero [4,0,9]</span></em>
+<em><span class="tok-c">rem run: all_small [1,2,3]</span></em>
+<em><span class="tok-c">rem run: middle [10,20,30,40] [0,0]</span></em>
+
+<strong><span class="tok-k">fn</span></strong> over2 <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> gt a. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> dbl <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> wrap_add a. a. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> addu <strong><span class="tok-k">input</span></strong> acc <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> wrap_add acc. widen <strong><span class="tok-t">u64</span></strong> x. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> is_zero <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> eq a. <span class="tok-n">0</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> under10 <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> lt a. <span class="tok-n">10</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> big_doubled <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter over2 .
+    map dbl .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> len out. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> sum_big <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter over2 .
+    fold <span class="tok-n">0</span> addu .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> has_zero <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    any is_zero .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> all_small <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    all under10 .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> middle <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    skip <span class="tok-n">1</span> .
+    take <span class="tok-n">2</span> .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> len out. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run big_doubled stages.low [1,2,3,4,5] [0,0,0,0,0]
+big_doubled([1,2,3,4,5], [6,8,10,0,0]) = 5
+  arg0 (written) = [1,2,3,4,5]
+  arg1 (written) = [6,8,10,0,0]
+$ lowentc --run sum_big stages.low [1,2,3,4,5]
+sum_big([1,2,3,4,5]) = 12
+  arg0 (written) = [1,2,3,4,5]
+$ lowentc --run has_zero stages.low [4,0,9]
+has_zero([4,0,9]) = 1
+  arg0 (written) = [4,0,9]
+$ lowentc --run all_small stages.low [1,2,3]
+all_small([1,2,3]) = 1
+  arg0 (written) = [1,2,3]
+$ lowentc --run middle stages.low [10,20,30,40] [0,0]
+middle([10,20,30,40], [20,30]) = 2
+  arg0 (written) = [10,20,30,40]
+  arg1 (written) = [20,30]
+</code></pre></div></div><ul><li><code>big_doubled</code> keeps only elements greater than 2 (<code>filter</code>), doubles them (<code>map</code>) and puts them into <code>out</code> (<code>collect into</code>). In the result <code>[6,8,10,0,0]</code>, positions not filled stay as they were. The buffer is <strong>given by the caller</strong>; <code>pipe</code> does not allocate.</li><li><code>fold 0 addu</code> in <code>sum_big</code> starts from 0 and accumulates with <code>addu</code>.</li><li><code>has_zero</code> is <code>any is_zero</code>, and <code>all_small</code> is <code>all under10</code>.</li><li><code>middle</code> puts the middle two elements into <code>out</code> with <code>skip 1</code> and <code>take 2</code>.</li></ul><p>A stage is given a <strong>named op</strong>. This language has no anonymous functions (lambdas). A stage op takes one element and receives no capabilities. The ops of <code>fold</code> and <code>scan</code> take the accumulator and an element.</p><p>Without tuples, how are positions or pairs handled? The pair is <strong>not built but passed to the op as arguments</strong>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/pairs.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> pairs .
+<em><span class="tok-c">rem run: with_index [10,10,10] [0,0,0]</span></em>
+<em><span class="tok-c">rem run: added [1,2,3] [10,20,30] [0,0,0]</span></em>
+<em><span class="tok-c">rem run: running [1,2,3,4] [0,0,0,0]</span></em>
+
+<strong><span class="tok-k">fn</span></strong> idxadd <strong><span class="tok-k">input</span></strong> i <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> e <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> wrap_add e. narrow_wrap <strong><span class="tok-t">u8</span></strong> i. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> addb <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> wrap_add a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> with_index <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    enumerate idxadd .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> added <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> ys <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    zip ys. addb .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> running <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    scan <span class="tok-n">0</span> addb .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run with_index pairs.low [10,10,10] [0,0,0]
+with_index([10,10,10], [10,11,12]) = 0
+  arg0 (written) = [10,10,10]
+  arg1 (written) = [10,11,12]
+$ lowentc --run added pairs.low [1,2,3] [10,20,30] [0,0,0]
+added([1,2,3], [10,20,30], [11,22,33]) = 0
+  arg0 (written) = [1,2,3]
+  arg1 (written) = [10,20,30]
+  arg2 (written) = [11,22,33]
+$ lowentc --run running pairs.low [1,2,3,4] [0,0,0,0]
+running([1,2,3,4], [1,3,6,10]) = 0
+  arg0 (written) = [1,2,3,4]
+  arg1 (written) = [1,3,6,10]
+</code></pre></div></div><p><code>enumerate idxadd</code> gives <code>idxadd</code> the position and the element. <code>zip ys addb</code> gives <code>addb</code> an element of <code>xs</code> and the element of <code>ys</code> at the same position; when the shorter one ends the whole flow ends, so pairs always match. <code>scan 0 addb</code> passes the running sum on as the element. Since pairs are never built and immediately taken apart, there is no hidden allocation.</p><h4 id="s24-2-1">24.2.1 Context — <code>with</code><a class="plink" href="#s24-2-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>To hand a stage op a value <strong>decided at run time</strong>, such as a threshold, write <code>with &lt;expr></code> after the op name. The expression is computed <strong>once, before the pass</strong>, and its value goes to every call as the <strong>last argument</strong>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/context.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> context .
+<em><span class="tok-c">rem run: count_above [1,5,9,12] 4 3</span></em>
+<em><span class="tok-c">rem run: clamp_all [1,5,9,12] [0,0,0,0] 4 9</span></em>
+
+<strong><span class="tok-k">struct</span></strong> band <strong><span class="tok-k">do</span></strong>
+  lo <strong><span class="tok-t">u8</span></strong> .
+  hi <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> above <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> limit <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> gt x. limit. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a threshold known only at run time --- computed once before the pass and handed over as the last argument</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> count_above <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> base <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> margin <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter above with wrap_add base. margin. . .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> clamp <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> b band . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> lt x. field b. lo . . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> field b. lo . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">if</span></strong> gt x. field b. hi . . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> field b. hi . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> x. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem several settings go into one struct without references</span></em>
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">proc</span></strong> clamp_all <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> lo <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> hi <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    map clamp with <strong><span class="tok-k">lit</span></strong> band <strong><span class="tok-k">do</span></strong> lo lo. . hi hi. . <strong><span class="tok-k">end</span></strong> . .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run count_above context.low [1,5,9,12] 4 3
+count_above([1,5,9,12], 4, 3) = 2
+  arg0 (written) = [1,5,9,12]
+$ lowentc --run clamp_all context.low [1,5,9,12] [0,0,0,0] 4 9
+clamp_all([1,5,9,12], [4,5,9,9], 4, 9) = 4
+  arg0 (written) = [1,5,9,12]
+  arg1 (written) = [4,5,9,9]
+</code></pre></div></div><ul><li>The op of <code>filter</code>·<code>map</code>·<code>any</code>·<code>all</code> takes (element, context), <code>fold</code>·<code>scan</code> take (accumulator, element, context), <code>zip</code> takes (element, partner, context), and <code>enumerate</code> takes (position, element, context). <code>take</code>·<code>skip</code>·<code>count</code>·<code>collect</code> call no op, so they take no context.</li><li>A context is a <strong>value without references</strong> — numbers, <code>bool</code>, enums, and structs made only of those. A slice or a reference is refused, which closes the path of copying just an address and watching outside storage for the whole pass. Even with an empty source the context expression runs once.</li></ul><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/mistake_context.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_context .
+<em><span class="tok-c">rem expect: E-PIPE-CONTEXT-TYPE</span></em>
+
+<em><span class="tok-c">rem ✘ a context is a value without references --- a slice carries an address, so it cannot be one</span></em>
+<strong><span class="tok-k">fn</span></strong> over <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> gt x. idx s. <span class="tok-n">0</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">export</span></strong> <strong><span class="tok-k">fn</span></strong> count_over <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter over with xs. .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_context.low
+mistake_context.low:13:0 E-PIPE-CONTEXT-TYPE: a `with` context is a value without references (RFC-0121 §6.2) — this op's context parameter `s` holds a slice (it carries an address — the context would keep watching storage outside the pipe). Put the settings into a struct of numbers, bools and enums, or call the op in an explicit loop
+</code></pre></div></div><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> An op that uses <code>collect into</code> has <code>effects none</code> in its head. It changes the caller’s buffer — is that not an effect?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> The specification’s examples also write <code>effects none</code>. <code>collect into</code> does not <strong>require</strong> <code>effects state</code>, but if you write it the processor counts the write to caller storage, so no “declared but not performed” warning appears — the same judgement it makes for writes through a <code>mut</code> or <code>mut_ref</code> parameter. Either way, the caller knows writes may happen where it hands over a <code>mut slice</code> (chapter 12).</p></div></div><h3 id="s24-3">24.3 Walking once is the definition<a class="plink" href="#s24-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A single <code>pipe</code> runs <strong>in one pass</strong>, and no intermediate arrays are created between stages. This is not an optimisation the processor may try but the definition of <code>pipe</code>, and a processor that creates intermediate arrays does not conform.</p><p>Why make it the definition? If fusion were an optimisation, “how far fusion goes” would differ between processors, and users would hit <strong>cliffs</strong> — change one line and suddenly an intermediate array appears and things slow down. That cliff is invisible in the source. Lowent <strong>left operations that cannot be fused out of the stage words entirely</strong>. That is why operations needing to see everything, such as sorting, are not stages.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/bad_stage.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> bad_stage .
+<em><span class="tok-c">rem expect: E-PIPE-STAGE</span></em>
+
+<strong><span class="tok-k">fn</span></strong> is_digit <strong><span class="tok-k">input</span></strong> c <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> and ge c. <span class="tok-n">48</span> . le c. <span class="tok-n">57</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> broken <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> s. <strong><span class="tok-k">do</span></strong>
+    sort .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check bad_stage.low
+bad_stage.low:12:0 E-PIPE-STAGE: this word is not a `pipe` stage. The stage vocabulary is CLOSED (RFC-0010 G5/D-A): stages are `filter &lt;op> .`, `map &lt;op> .`, `take &lt;n> .`, `skip &lt;n> .`, `enumerate &lt;op> .`, `zip &lt;other> &lt;op> .` and `scan &lt;init> &lt;op> .`, and the pipeline ends with exactly one terminal — `collect into &lt;mut slice> .`, `fold &lt;init> &lt;op> .`, `count .`, `any &lt;op> .` or `all &lt;op> .`. Fusion here is the MEANING, not an optimization, so anything that could not fuse into the single loop is not writable as a stage — use an explicit loop, or break the pipeline with an explicit intermediate collect
+</code></pre></div></div><p>The list of stages is closed. <code>pipe</code> being a statement rather than an expression has the same reason: as an expression, stages could be detached and passed as values, and where one stream ends would not be visible in the source. <code>do … end</code> makes that boundary visible.</p><h3 id="s24-4">24.4 Reading only as much as needed<a class="plink" href="#s24-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>any</code> stops at the first element giving true, <code>all</code> at the first giving false, and <code>take n</code> after passing <code>n</code> elements. Elements after the stop are not read, and stages are not run for them. <code>has_zero [4,0,9]</code> never looks at 9. Only because this property is written into the meaning can <code>pipe</code> handle sources without an end.</p><p>A terminal ends the flow. A stage after the terminal is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/no_terminal.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> no_terminal .
+<em><span class="tok-c">rem expect: E-PIPE-NO-TERMINAL</span></em>
+
+<strong><span class="tok-k">fn</span></strong> is_digit <strong><span class="tok-k">input</span></strong> c <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> and ge c. <span class="tok-n">48</span> . le c. <span class="tok-n">57</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> broken <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> s. <strong><span class="tok-k">do</span></strong>
+    count .
+    filter is_digit .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check no_terminal.low
+no_terminal.low:13:0 E-PIPE-NO-TERMINAL: a `pipe` stage may not come AFTER the terminal — the terminal ends the pipeline (RFC-0010 G1)
+</code></pre></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong><code>pipe</code> is convenient but slower than a hand-written loop</strong></p><div class="dev-body">In many languages iterator chains leave intermediate objects or indirect calls behind, or hope the optimiser removes them. For <code>pipe</code>, walking once is the definition, and stage ops are monomorphised direct calls. One <code>pipe</code> lowers to one loop, and its costs arise at the same places as in a hand-written loop. The words were chosen so that the convenient way and the fast way do not diverge.</div></div><h3 id="s24-5">24.5 Copying, keeping, folding — write it with <code>pipe</code><a class="plink" href="#s24-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>To copy one slice into another, keep only what matches, or fold a slice into one value, write a <code>pipe</code>. The core ops <code>map</code>, <code>filter</code> and <code>fold</code> used to do this outside <code>pipe</code>, and in 1.13 the module <code>collection</code> took over. But <code>pipe</code> already does the job, and does it better — <code>collection</code> is not needed for it (RFC-0150 §8-24, 2026-10-21).</p><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> pipe_move .
+
+<strong><span class="tok-k">fn</span></strong> scale <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u16</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u16</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul cast <strong><span class="tok-t">u16</span></strong> x. . k. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> scaled <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u16</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u16</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    map scale with k. .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .</code></pre><p><code>scaled [1,2,3] 300</code> puts 300, 600 and 900 into <code>out</code> and answers 3. This short text does three things <code>collection</code> cannot.</p><ul><li><strong>A value known only at run time</strong>: <code>with k.</code> hands <code>k</code> to every element (<code>with</code>, earlier in this chapter).</li><li><strong>The element type changes</strong>: <code>scale</code> produces <code>u16</code>, so the flow goes from <code>u8</code> to <code>u16</code>.</li><li><strong>The op is chosen by name</strong>: one <code>u8</code> can have any number of conversions and tests, and nothing is wrapped in a one-field struct.</li></ul><p>An op used in one place only goes inside that body as a local op. Writing the 1.12 prefix <code>map f. src. dst. .</code> makes the compiler point to this shape.</p><h4 id="s24-5-1">24.5.1 When the element type carries the work — the module <code>collection</code><a class="plink" href="#s24-5-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p><code>map</code>, <code>filter</code> and <code>fold</code> of <code>collection</code> remain for generic code where <strong>the element type has to carry the work</strong>. This language has no way to pass an op as a value, and a trait does not take the element type as a parameter. So the element is wrapped in a struct of one field, and that struct satisfies the traits <code>collection.mappable</code> (<code>apply</code>), <code>collection.keepable</code> (<code>keep</code>) and <code>collection.foldable</code> (<code>combine</code>). It is the same way the sorting module <code>sortgen</code> finds its comparison in the element type.</p><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> sink_map .
+
+<strong><span class="tok-k">use</span></strong> collection .
+
+<strong><span class="tok-k">struct</span></strong> twice <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">satisfies</span></strong> collection.mappable .
+  v <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> twice.apply <strong><span class="tok-k">input</span></strong> x twice . <strong><span class="tok-k">output</span></strong> twice . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">lit</span></strong> twice <strong><span class="tok-k">do</span></strong> v wrap_add field x. v . field x. v . . . <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> doubled <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> collection.map twice. view_array twice xs. . view_array twice out. . . .
+<strong><span class="tok-k">end</span></strong> .</code></pre><p>Putting <code>[1,2]</code> into a three-slot <code>out</code> gives <code>[2,4,0]</code>, and the answer is the number written, 2. The other way round, putting <code>[1,2,3]</code> into two slots stops the run as the third is written — a full sink never drops the rest in silence (the same as <code>collect into</code>). <code>view_array twice xs.</code> sees the bytes as a slice of <code>twice</code>; a struct of one field has the same layout. One element type has one <code>apply</code>, so moving the same bytes in two ways takes two wrapper types — write such jobs with the <code>pipe</code> above.</p><h3 id="s24-6">24.6 Common mistakes<a class="plink" href="#s24-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing an expression in a stage to imitate a lambda</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/mistake_lambda.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_lambda .
+<em><span class="tok-c">rem expect: E-FOLD-OP</span></em>
+
+<strong><span class="tok-k">fn</span></strong> count_big <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ imitates an anonymous function --- a stage takes one named op</span></em>
+    filter gt <span class="tok-n">2</span> .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_lambda.low
+mistake_lambda.low:8:0 E-FOLD-OP: this `pipe` stage names an op that does not exist
+</code></pre></div></div><p>Carrying over <code>filter(x => x > 2)</code> from another language easily gives <code>filter gt 2</code>. A stage takes <strong>one named op</strong>, so this is <code>E-FOLD-OP</code> (the diagnostic only says “no such op”). Naming a condition may feel like extra work, but the name <code>over2</code> becomes the explanation of that line, and the same condition can be reused in other <code>pipe</code>s.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/lambda_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> lambda_fixed .
+<em><span class="tok-c">rem run: count_big [1,2,3,4,5]</span></em>
+
+<em><span class="tok-c">rem give the condition a name --- the name becomes its explanation</span></em>
+<strong><span class="tok-k">fn</span></strong> over2 <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> gt a. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> count_big <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter over2 .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run count_big lambda_fixed.low [1,2,3,4,5]
+count_big([1,2,3,4,5]) = 3
+  arg0 (written) = [1,2,3,4,5]
+</code></pre></div></div></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Collecting a <code>map</code> that produces wide values into a narrow buffer</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/mistake_widecollect.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_widecollect .
+<em><span class="tok-c">rem expect: E-TYPE-COLLECT</span></em>
+
+<strong><span class="tok-k">fn</span></strong> times1000 <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul widen <strong><span class="tok-t">u64</span></strong> a. . <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> scale <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ a `map` producing `u64` is collected into a `u8` buffer --- 1000 becomes 232</span></em>
+    map times1000 .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_widecollect.low
+mistake_widecollect.low:14:0 E-TYPE-COLLECT: this `collect into` would put a WIDER value into a narrower buffer, and that loses bits silently (measured: 1000 became 232). A conversion that loses value never happens implicitly here (§6.2.5) — put a `map` in front that says which narrowing you mean (`narrow`, `narrow_wrap`, `narrow_sat`, `narrow_try`), or collect into a buffer of the produced width
+</code></pre></div></div><p><code>times1000</code> produces <code>u64</code>, but <code>out</code> is a <code>u8</code> buffer. A narrowing that loses value happens only where it is written (§6.2.5), so this is refused with <code>E-TYPE-COLLECT</code>. Until 2026-09-16 it passed and 1000 and 2000 were stored silently as 232 and 208. If narrowing is needed, write <code>narrow</code>, <code>narrow_wrap</code> or <code>narrow_sat</code> inside the op given to <code>map</code>, so the place where it may stop is visible.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Swapping the accumulator and the element in a <code>fold</code> op</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/mistake_foldorder.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_foldorder .
+<em><span class="tok-c">rem expect: E-FOLD-ORDER</span></em>
+
+<em><span class="tok-c">rem ✘ takes the element first --- the accumulator arrives as `x`, the element as `acc`</span></em>
+<strong><span class="tok-k">fn</span></strong> add_small_swapped <strong><span class="tok-k">input</span></strong> x <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> acc <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le acc. <span class="tok-n">1000000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">guard</span></strong> lt x. <span class="tok-n">100</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> acc. . .
+  <strong><span class="tok-k">return</span></strong> add acc. widen <strong><span class="tok-t">u64</span></strong> x. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> sum_small_wrong <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    fold <span class="tok-n">0</span> add_small_swapped .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_foldorder.low
+mistake_foldorder.low:15:0 E-FOLD-ORDER: the accumulator of a `fold`/`scan` is the FIRST input of its op and also its output, because each step computes `acc = op(acc, element)`. Here the first input and the output are declared with different types, so the running total is handed to a parameter that cannot hold it — a `u8` first input takes a total of 600 as 88 and the answer is silently wrong. Write the op as `input acc &lt;out-type> . input x &lt;element-type> .`
+</code></pre></div></div><p><code>fold</code> gives its op <strong>the accumulator first and the element second</strong>. <code>add_small_swapped</code> takes them the other way round, so <code>x</code> receives the accumulator and <code>acc</code> receives the element. Each step is <code>acc = op(acc, element)</code>, so the first input must have the same type as the output; here they are <code>u8</code> and <code>u64</code>, and the program is refused with <code>E-FOLD-ORDER</code>. Always write the op of <code>fold</code> or <code>scan</code> in the order <code>input acc … . input x … .</code>.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Using a stage op that can stop, in a <code>fn</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/mistake_stageeffect.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_stageeffect .
+<em><span class="tok-c">rem expect: E-EFFECT-CALC</span></em>
+
+<strong><span class="tok-k">proc</span></strong> nonzero <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> . <strong><span class="tok-k">effects</span></strong> panic .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> eq a. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> panic <span class="tok-s">"</span><span class="tok-s">zero in input</span><span class="tok-s">"</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">true</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem ✘ the stage op can stop, yet the op using the `pipe` is written as a `fn`</span></em>
+<strong><span class="tok-k">fn</span></strong> count_checked <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter nonzero .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_stageeffect.low
+mistake_stageeffect.low:12:1 E-EFFECT-CALC: this fn is declared pure but performs `panic` — make it a `proc` with `effects …`, or remove the effect
+</code></pre></div></div><p>A <code>pipe</code> is a loop that calls its stage ops, so the effects of a stage op spread to the op containing the <code>pipe</code>. <code>nonzero</code> may <code>panic</code>, so <code>count_checked</code> performs <code>panic</code> too, and as a <code>fn</code> it is <code>E-EFFECT-CALC</code>. Write it as <code>proc … effects panic .</code>, or instead of stopping, use a pure op that filters out the elements that do not meet the condition.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong><code>collect into</code> drops the rest when the buffer is full</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch24/short_buffer.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> short_buffer .
+<em><span class="tok-c">rem run: big_doubled [1,3,4] [0,0]</span></em>
+<em><span class="tok-c">rem trap: big_doubled [3,4,5,6] [0,0]</span></em>
+
+<strong><span class="tok-k">fn</span></strong> over2 <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> gt a. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> dbl <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> wrap_add a. a. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem the buffer has two slots --- two remaining elements fit; with four, the run stops as the third is stored</span></em>
+<strong><span class="tok-k">proc</span></strong> big_doubled <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">pipe</span></strong> xs. <strong><span class="tok-k">do</span></strong>
+    filter over2 .
+    map dbl .
+    collect into out. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> len out. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run big_doubled short_buffer.low [1,3,4] [0,0]
+big_doubled([1,3,4], [6,8]) = 2
+  arg0 (written) = [1,3,4]
+  arg1 (written) = [6,8]
+$ lowentc --run big_doubled short_buffer.low [3,4,5,6] [0,0]
+== ir diagnostics (1) ==
+0:0 E-VM-BOUNDS: collect into / map / filter: the receiving slice is full and the source still has elements (panic). A full sink never drops the rest in silence (X-0062): give a longer buffer, or say how many with take N
+</code></pre></div></div><p>From <code>[1,3,4]</code> two elements remain (3, 4), and they fit in two slots. <code>[3,4,5,6]</code> leaves four, so the run <strong>stops</strong> as the third is stored. It used to end quietly after two, and nobody learned that the other two were gone. When both lengths are known at translation (an <code>array 5 u8</code> input, say), there is nothing to stop: it is refused with <code>E-COLLECT-FULL</code>. A <code>pipe</code> does not allocate, so it does not grow the buffer either. To keep only what fits, <strong>write</strong> <code>take 2</code>.</p></div></div><h3 id="s24-7">24.7 This chapter’s syntax at a glance<a class="plink" href="#s24-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>pipe xs. do … end .</code></td><td>scan the source <code>xs</code> once</td><td>the language owns the skeleton (index, end test)</td></tr><tr><td><code>filter over2 .</code> · <code>map dbl .</code></td><td>keep · transform — pass a named op</td><td>no lambdas — the name is the explanation</td></tr><tr><td><code>take 2 .</code> · <code>skip 1 .</code></td><td>only the first few · drop the first few</td><td>read only as much as needed</td></tr><tr><td><code>enumerate idxadd .</code> · <code>zip ys addb .</code></td><td>pass the index or partner as op arguments</td><td>no tuples are built</td></tr><tr><td><code>scan 0 addb .</code> · <code>fold 0 addu .</code></td><td>emit running values · accumulate into one value</td><td>the op takes the accumulator first, then the element</td></tr><tr><td><code>filter above with limit .</code></td><td>context — computed once before the pass, the op’s last argument</td><td>a run-time value without a lambda — values without references only</td></tr><tr><td><code>count .</code> · <code>any is_zero .</code> · <code>all under10 .</code></td><td>terminators that produce a value</td><td>usable as <code>return pipe … end . .</code></td></tr><tr><td><code>collect into out .</code></td><td>store into the caller’s buffer</td><td>a <code>pipe</code> never allocates — a buffer too short is refused or stops the run</td></tr><tr><td>exactly one terminator, at the end</td><td>a stage after it is <code>E-PIPE-NO-TERMINAL</code></td><td>the end of the flow is in one place</td></tr><tr><td>a word like <code>sort</code></td><td>does not exist — <code>E-PIPE-STAGE</code></td><td>operations that cannot fuse were left out</td></tr></table></div><p class="float-caption">Table 24.2 — <code>pipe</code> syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body"><code>pipe &lt;source> do … end .</code> passes through stages (<code>filter</code>, <code>map</code>, <code>take</code>, <code>skip</code>, <code>enumerate</code>, <code>zip</code>, <code>scan</code>) and ends with one terminal (<code>collect into</code>, <code>fold</code>, <code>count</code>, <code>any</code>, <code>all</code>). Stages take named ops, and the buffer to collect into is given by the caller. Walking once with no intermediate arrays is the definition, and operations that cannot be fused are not in the vocabulary. <code>any</code>, <code>all</code> and <code>take</code> read only as much as needed.</div></div>
+<div class="nav"><a href="ch23.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch25.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

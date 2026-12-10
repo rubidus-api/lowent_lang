@@ -1,0 +1,16 @@
+module par_form .
+rem expect: E-PAR-FORM
+
+fn index_sum input s slice u8 . output u64 .
+  parallel s split .
+  reduce acc add .
+do
+  var acc u64 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    rem ko: ✘ 첨자를 값으로 쓴다 --- 나누면 조각마다 0 부터 센다 /// en: ✘ uses the index as a value --- once split, every piece counts from 0
+    set acc. add acc. cast u64 i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .

@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>31 Building and testing — packages, configuration, tests, cross-checks — Lowent Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+:not(pre) > code { overflow-wrap:break-word; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:"Doc Serif","Noto Serif",Georgia,"Noto Serif CJK KR",serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:"Noto Sans",system-ui,"Noto Sans CJK KR",sans-serif; }
+pre,code,kbd { font-family:"Noto Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 31</span></span><span class="bar-nav"><a class="nb prev" href="ch30.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch32.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../../ko/manual/ch31.html">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v0.2.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang/releases/download/v1.50.0/lowent-manual-v0.2.0-en.pdf">⤓ PDF</a><a class="tool" href="https://github.com/rubidus-api/lowent_lang" title="This book on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io --- every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api --- every repository">≡ All repos</a></div><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s31-1"><span class="tf-no">31.1</span>The manifest and the project</a><a class="lv3" href="#s31-2"><span class="tf-no">31.2</span>Dependencies are pinned by hash</a><a class="lv3" href="#s31-3"><span class="tf-no">31.3</span>Installing a library, and adding a dependency by its address</a><a class="lv3" href="#s31-4"><span class="tf-no">31.4</span>A different program per build — build option and config</a><a class="lv4" href="#s31-4-1"><span class="tf-no">31.4.1</span>Branching on the target machine — machine.*</a><a class="lv3" href="#s31-5"><span class="tf-no">31.5</span>Tests</a><a class="lv3" href="#s31-6"><span class="tf-no">31.6</span>How the compiler is verified</a><a class="lv3" href="#s31-7"><span class="tf-no">31.7</span>Asking where it is slow</a><a class="lv3" href="#s31-8"><span class="tf-no">31.8</span>Common mistakes</a><a class="lv3" href="#s31-9"><span class="tf-no">31.9</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>31 Building and testing — packages, configuration, tests, cross-checks</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 2, A first program · the modes of <code>lowentc</code> and its two back ends</div><div>chapter 21, Modules · there is no search path</div><div>chapter 26, Tasks and channels · <code>schedule explore_interleavings</code> tests</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>In chapter 2, whose defect was it when the VM and native code give different output? And what does a quiet <code>--check</code> <strong>not</strong> guarantee?</p><div class="qa-a"><p><span class="dev-label">A.</span> The compiler’s, because the two back ends start from the same intermediate representation. A quiet <code>--check</code> goes only as far as the head’s promises and the body not disagreeing; it does not guarantee that tests pass or that the program is right. This chapter covers the tools filling the gap — tests, configuration and cross-checks — and how to build a project.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">This is the last chapter of Part VIII. Earlier chapters ran <code>--check</code> and <code>--run</code> on one file. Real projects have a manifest, configurations that differ per build, tests and dependencies. Lowent’s tools apply the same principle to all of them — what is written is checked, defaults are visible in the source, and nothing changes quietly. And the compiler itself is verified by the same principle.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn to build a project with the <code>pkg.low</code> manifest and <code>lowentc run</code> and <code>build</code>. You will see that <code>build option</code> and <code>config</code> build different programs per build while switched-off branches are still checked. You will also see what <code>test</code> blocks look like when they pass and fail, how cross-checking the two back ends and contracts verifies the compiler, and how dependencies are pinned by content hash.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>If there are tests, must contracts be written too?</li></ol></div></div><div></div><h3 id="s31-1">31.1 The manifest and the project<a class="plink" href="#s31-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-71"></span><p>Put <code>pkg.low</code> at the project root and the entry point in <code>src/main.low</code>.</p><pre><code data-lang="lowent">package name <span class="tok-s">"</span><span class="tok-s">greeter</span><span class="tok-s">"</span> .
+package version <span class="tok-s">"</span><span class="tok-s">0.1.0</span><span class="tok-s">"</span> .
+package license <span class="tok-s">"</span><span class="tok-s">MIT</span><span class="tok-s">"</span> .</code></pre><p>The manifest is a few flat declarations. The keys are a closed set and <code>version</code> is checked against semantic versioning. This file exists so that tools and people can know a project’s identity from it alone without reading all the source, so here too what is written is checked. If it cannot be trusted when read, it may as well not exist.</p><pre><code data-lang="text">$ lowentc run
+hello from a package
+main() = 0
+$ lowentc build
+built …/out/greeter
+$ ./out/greeter main
+hello from a package</code></pre><p><code>lowentc run</code> finds the manifest and runs the entry point on the VM, and <code>lowentc build</code> emits C and builds an executable in <code>out/</code>. Builds are cached by the content hash of the emitted C, so unchanged code is not compiled again. The manifest is found by walking upwards from the first file’s folder.</p><p><code>lowentc build --pad-branches</code> asks the C compiler to keep branches off 32-byte boundaries (gcc and clang on x86 only). Most Intel CPUs from 2015–2020 (the Skylake family) do not keep a branch that crosses such a boundary in their fast instruction cache, so when one branch in a hot loop lands there the same program runs 20–35 % slower. Which branch lands there depends on how many bytes the code moved, so an unrelated edit can make a program faster or slower. This switch removes that luck. The executable grows by a few percent, and a CPU without the defect may gain nothing, so it is off by default. If the compiler does not take the option, nothing is built and the tool says so.</p><pre><code data-lang="text"> pkg.low ──▶ entry src/main.low
+                  │
+                  ▼
+             the same checks as --check ──▶ rejected: stop here (neither run nor built)
+                  │
+        ┌─────────┴──────────┐
+        ▼                    ▼
+   lowentc run          lowentc build
+   run on the VM        emit C ──▶ same hash: cache ──▶ out/greeter
+                               └─▶ first time: cc ───▶ out/greeter</code></pre><p>Both commands pass the same checks as <code>--check</code> <strong>before</strong> running or building. A program the language rejects neither runs nor becomes an executable. <code>run</code> has done so since 2026-09-16, <code>build</code> since 2026-09-26 — before that, <code>build</code> skipped the checks and built even a program with a mistake like <code>return true .</code> (found by measuring while this chapter was revised).</p><h3 id="s31-2">31.2 Dependencies are pinned by hash<a class="plink" href="#s31-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>lowentc add &lt;name> &lt;place></code> writes a dependency into the manifest <strong>with a hash pin</strong>. <code>--lock-write</code> records in a lock file what is being built against now, and <code>--lock &lt;file></code> refuses to build if the bytes differ from that hash. Even with the same version number, changed bytes are a different dependency.</p><p>Checking authenticity is a separate layer. <code>lowentc key new</code>, <code>sign</code> and <code>verify</code> make and check ed25519 detached signatures. <code>verify</code> splits its answer into four layers — integrity (do hash and pin match), authenticity (signed with a trusted key), transport and access — because green in one layer does not mean green in another. The only environment variable read to find settings is <code>HOME</code>, and the precedence of settings (command line > project > user > global) is written in the help. This is to reduce places where behaviour is changed secretly outside the source. A few other switches whose names start with <code>LOW</code> exist, all off by default and meant for testing and migration — the fault injector <code>LOW_HOST_FAULT</code> (chapter 28), the rollback door <code>LOWENT_ALLOW_GLUED_FIELD</code> that briefly re-admits the removed glued-dot field access, and the step limit <code>LOWENT_ORACLE_BUDGET</code> of the oracle tools. There is no everyday reason to set them, and setting one shows on the command line.</p><p>This is how <code>verify</code> reports its four layers separately (measured on an unsigned file).</p><pre><code data-lang="text"> [3 integrity]     BLAKE3 a19e7c93…      are these bytes the pinned ones
+ [2 authenticity]  unsigned — LOCAL       who published it --- a trusted key's signature
+ [1 transport]     TLS (curl's job)       who the server is --- not what the bytes are
+ [4 access]        tokens in tool config  may you get in --- separate from integrity</code></pre><p>Each layer is looked at on its own even when another is green. A successful TLS connection means the server is the right one, not that the bytes received are.</p><h3 id="s31-3">31.3 Installing a library, and adding a dependency by its address<a class="plink" href="#s31-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>lowentc install &lt;file> [--user | --system | --prefix &lt;folder>]</code> puts a library where other projects can use it (by default <code>~/.lowent/lib</code>). An install is finished when <strong>a consumer’s build works without the source folder</strong>. So the installer follows the dependencies to the end, by the same rules the build uses, and decides what goes where before it writes anything.</p><ul><li>Copied: files named by <code>from "&lt;relative path>"</code>, sibling files named without a path (<code>use d .</code> and <code>d.low</code> in the same folder), and files that <code>include_text</code> reads. The sub-folder layout is kept. A file that several modules use is installed once.</li><li>Referenced as they are: standard modules shipped with the tool.</li><li>Refused: a dependency that the source package’s manifest (<code>pkg.low</code>) resolves, a URL, an absolute path, and a name that resolves nowhere. A consumer could not find them. The installer stops with <code>E-INSTALL-UNSUPPORTED</code> <strong>before writing anything</strong> and names the declaration and the chain that led to it. A path that leaves the package folder is <code>E-INSTALL-ESCAPE</code>; a file it cannot read is <code>E-DEP-MISSING</code>.</li></ul><p>If the destination already holds different content under the same name, the install is refused with <code>E-INSTALL-CONFLICT</code> and that file is kept, because it may belong to another package. Identical content is shared. So installing the same thing again, or again after an install that stopped part-way, does not rewrite files that are already in place. Dependencies are written first and the main file, the one a consumer finds, last. If a write fails, only the files this call placed are removed. Two installs into the same destination take turns.</p><pre><code data-lang="text">$ lowentc install geom.low
+installed dep vecops → ~/.lowent/lib/sub/vecops.low
+installed geom → ~/.lowent/lib/geom.low (e3f7ccb5c541…) — 2 file(s) written, 0 already there
+
+$ lowentc install geom.low          # after editing the main file
+lowentc install: E-INSTALL-CONFLICT: ~/.lowent/lib/geom.low already exists with DIFFERENT content … An earlier install of `geom`
+put it there and it is unchanged — pass `--replace` to replace it with this version. Nothing was changed
+
+$ lowentc install geom.low --replace
+replaced 1 file(s) an earlier install of geom had put there</code></pre><p>Every install that finishes writes the files it placed, with their content fingerprints, to <code>.lowent-install/&lt;module>.list</code> in the destination. To move to a new version, add <code>--replace</code>. It replaces only the files that record lists as <strong>placed by this package</strong> and that are <strong>still exactly as recorded</strong>. An old file the new version no longer has is removed under the same condition. A file edited by hand, a file another package placed first, and an old install with no record (installs up to 1.48.1, or files put there by hand) are refused even with <code>--replace</code>, and nothing is changed (with no record, <code>E-INSTALL-NO-RECORD</code>). In that case remove the old files yourself once and install again; from then on a record is kept. If a write fails while replacing, the replaced files are put back. There is no command that removes an installation. Files placed at the top of the user scope are found by name. So after <code>--user</code> installs a package whose main file calls the <code>d.low</code> beside it with <code>use d .</code>, building the source folder again under the same HOME stops with <code>E-NAME-RESERVED</code>: the source’s <code>d.low</code> is read as shadowing the installed <code>d</code>. Writing the path in the source, <code>use d from "d.low" .</code>, avoids the clash.</p><p><code>lowentc add &lt;name> &lt;URL></code> adds a dependency fetched from an address, as one manifest line. Whether to trust content seen for the first time is a person’s decision. On a terminal the tool shows the BLAKE3 hash of what arrived and asks whether to record it. A script gives the hash it already has with <code>--hash</code>. With neither, nothing is downloaded: the tool prints the usage and stops.</p><pre><code data-lang="text">$ lowentc add webop https://example.org/webop.low
+  name    webop
+  source  https://example.org/webop.low
+  BLAKE3  4c3fe5ac1d41e624f84d13086622e6be5ae1980abd38417fc73c35daa0264466
+  … Record it in pkg.low? [y/N] y
+added webop from "https://example.org/webop.low" (pinned 4c3fe5ac1d41…) to pkg.low
+
+$ lowentc add webop https://example.org/webop.low --hash 4c3fe5ac…0264466   # in a script</code></pre><p>The very bytes that were confirmed go into the content cache (<code>~/.lowent/cache</code>), so <code>lock</code>, <code>run</code> and <code>build</code> work after the server is gone. A file whose <code>module</code> declaration differs from the requested name is <code>E-ADD-NAME</code>; a different hash is <code>E-DEP-HASH</code>; a failed download is <code>E-PKG-FETCH</code>. Under the <code>local-only</code> policy a URL is refused before any download. Under <code>official-only</code>, accepting the hash is not enough: a trusted key must verify the publisher’s signature (<code>E-POLICY-UNSIGNED</code>). On failure or cancel, <code>pkg.low</code> and <code>pkg.lock</code> stay byte for byte as they were. Repeating the same name, address and hash does not add a second line; a different declaration of the same name is reported as <code>E-PKG-DUP</code>. This command does not write the lock file; that is the job of <code>lock</code>.</p><h3 id="s31-4">31.4 A different program per build — <code>build option</code> and <code>config</code><a class="plink" href="#s31-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/knobs.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> knobs .
+<em><span class="tok-c">rem run: tick_rate</span></em>
+<em><span class="tok-c">rem run: cpus</span></em>
+
+build <strong><span class="tok-k">option</span></strong> smp <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">true</span> .
+build <strong><span class="tok-k">option</span></strong> hz choice <span class="tok-n">100</span> <span class="tok-n">250</span> <span class="tok-n">1000</span> default <span class="tok-n">250</span> .
+build <strong><span class="tok-k">option</span></strong> maxcpu int default <span class="tok-n">64</span> .
+
+<strong><span class="tok-k">fn</span></strong> tick_rate <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config smp . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> config hz . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> cpus <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> config maxcpu . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run tick_rate knobs.low
+tick_rate() = 250
+$ lowentc --run cpus knobs.low
+cpus() = 64
+</code></pre></div></div><span id="idx-entry-72"></span><p><code>build option &lt;name> &lt;kind> …</code> declares a knob. There are three kinds: <code>bool</code>, <code>int</code> and <code>choice</code>. <code>config &lt;name></code> reads its value as a <strong>translation-time constant</strong>. Without a configuration file, the declaration’s default is used.</p><p>The same source is built with a different configuration. A configuration file is a set of <code>name value</code> lines.</p><pre><code data-lang="text">smp false
+maxcpu 8</code></pre><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/knobs_small.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> knobs_small .
+<em><span class="tok-c">rem flags: --config small.config</span></em>
+<em><span class="tok-c">rem run: tick_rate</span></em>
+<em><span class="tok-c">rem run: cpus</span></em>
+
+build <strong><span class="tok-k">option</span></strong> smp <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">true</span> .
+build <strong><span class="tok-k">option</span></strong> hz choice <span class="tok-n">100</span> <span class="tok-n">250</span> <span class="tok-n">1000</span> default <span class="tok-n">250</span> .
+build <strong><span class="tok-k">option</span></strong> maxcpu int default <span class="tok-n">64</span> .
+
+<strong><span class="tok-k">fn</span></strong> tick_rate <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config smp . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> config hz . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> cpus <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> config maxcpu . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --config small.config --run tick_rate knobs_small.low
+tick_rate() = 100
+$ lowentc --config small.config --run cpus knobs_small.low
+cpus() = 8
+</code></pre></div></div><p>With <code>smp</code> switched off, <code>tick_rate</code> gives 100 and <code>cpus</code> gives 8. Once the value is fixed, switched-off branches do not remain in the output. The cost is zero.</p><pre><code data-lang="text"> build option smp bool default true .           ← the source declares the knob
+ small.config:  smp false                       ← the config file gives a value (default if absent)
+
+ if config smp . do return config hz . . end .  ← the branch when smp is on
+ return 100 .                                   ← the branch when it is off
+
+ translation  both branches are parsed and type-checked
+ output       only the chosen branch stays (the off branch costs 0)</code></pre><p>There is a decisive difference from C’s <code>#ifdef</code>. <strong>Switched-off branches are still parsed and type-checked.</strong> In C, code for combinations nobody switches on rots unread, and in kernel-scale projects “that option combination does not even build” happens. Here what folds away is <strong>code emission</strong>, not checking.</p><p>For that reason, you cannot hide syntax errors, unknown names, or missing fields inside a switched-off branch. Compile-time folding applies to <code>if config &lt;name></code>, <code>if machine.&lt;prop></code>, and <code>match config</code> / <code>match comptime</code> inside op bodies, rather than stripping top-level <code>fn</code>, <code>struct</code>, or <code>extern</code> declarations at the text level like a C preprocessor.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/config_match.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> config_match .
+<em><span class="tok-c">rem run: sched_mode</span></em>
+<em><span class="tok-c">rem run: traced</span></em>
+
+build <strong><span class="tok-k">option</span></strong> smp <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">true</span> .
+build <strong><span class="tok-k">option</span></strong> hz choice <span class="tok-n">100</span> <span class="tok-n">250</span> <span class="tok-n">1000</span> default <span class="tok-n">250</span> depends smp .
+build <strong><span class="tok-k">option</span></strong> trace <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">false</span> depends smp .
+
+<strong><span class="tok-k">fn</span></strong> sched_mode <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config smp . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">match</span></strong> config hz . <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">case</span></strong> <span class="tok-n">100</span> <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . <strong><span class="tok-k">end</span></strong> .
+      <strong><span class="tok-k">case</span></strong> <span class="tok-n">250</span> <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . <strong><span class="tok-k">end</span></strong> .
+      <strong><span class="tok-k">case</span></strong> <span class="tok-n">1000</span> <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . <strong><span class="tok-k">end</span></strong> .
+      <strong><span class="tok-k">case</span></strong> _ <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> traced <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config trace . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run sched_mode config_match.low
+sched_mode() = 2
+$ lowentc --run traced config_match.low
+traced() = 0
+</code></pre></div></div><p>Placing a knob in <code>match config &lt;name></code> also folds to the matching <code>case</code> arm at compile time with no runtime comparison (chapter 11). The <code>depends</code> rule distinguishes knob kinds as well: a <code>bool</code> knob switched on while what it depends on is off is rejected with <code>E-CONFIG-DEPENDS</code>, whereas a <code>choice</code> or <code>int</code> knob (which always holds a value) emits only a warning (<code>W-CONFIG-DEPENDS</code>).</p><div class="dev realcase"><p class="dev-label">In practice. A knob that could not be switched off</p><div class="dev-body">The specification’s example makes the <code>hz</code> knob depend on <code>smp</code> (<code>depends smp</code>). The rule is that if the dependent is on while what it depends on is off, no such build exists, so it is rejected. Running that example while writing this book, a <code>choice</code> knob always had a value and read as “on”, so every configuration switching <code>smp</code> off was rejected with <code>E-CONFIG-DEPENDS</code>. The development repository’s test looked only at running with that configuration, not at checking, and missed the discrepancy. That is why this chapter’s example leaves out <code>depends</code>. The lesson that a green light says nothing when what the test sees differs from what users do applies here too. The rule has since been refined so only <code>bool</code> dependents trigger <code>E-CONFIG-DEPENDS</code>, while <code>choice</code> and <code>int</code> give <code>W-CONFIG-DEPENDS</code>.</div></div><p>A knob declared but read by no code is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/unused.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> unused_opt .
+<em><span class="tok-c">rem expect: E-OPT-UNUSED</span></em>
+
+build <strong><span class="tok-k">option</span></strong> trace <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">false</span> .
+
+<strong><span class="tok-k">fn</span></strong> answer <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">42</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check unused.low
+unused.low:4:0 E-OPT-UNUSED: this build option is declared and NO code reads it (`config &lt;name>`). It shows up in the configuration, the user turns it off — and nothing happens. A knob that does nothing is worse than no knob: it is a decision that LOOKS like it was made
+</code></pre></div></div><p>Such a knob appears in the configuration, a user switches it off, and nothing happens. It looks like a decision but is not one. A configuration file giving a value not among the choices (<code>E-CONFIG-TYPE</code>) or naming a knob that does not exist (<code>E-CONFIG-UNDEF</code>) is rejected too.</p><h4 id="s31-4-1">31.4.1 Branching on the target machine — <code>machine.*</code><a class="plink" href="#s31-4-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/machine_cond.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> machine_cond .
+<em><span class="tok-c">rem run: endian_tag</span></em>
+<em><span class="tok-c">rem run: fpu_path 10</span></em>
+<em><span class="tok-c">rem run: word_size</span></em>
+
+<strong><span class="tok-k">fn</span></strong> endian_tag <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> machine.big_endian. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+  <strong><span class="tok-k">end</span></strong>
+  <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> fpu_path <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> machine.has_fpu. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong>
+  <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> word_size <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> machine.addr_bits. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run endian_tag machine_cond.low
+endian_tag() = 0
+$ lowentc --run fpu_path machine_cond.low 10
+fpu_path(10) = 11
+$ lowentc --run word_size machine_cond.low
+word_size() = 64
+</code></pre></div></div><p>When branching on properties of the target machine rather than build options, use the <code>machine.*</code> translation-time constants. <code>if machine.&lt;prop></code> follows the same rule as <code>if config &lt;name></code>: both arms are parsed and type-checked, and the arm that does not match the target is omitted from the IR and emitted C (cost zero).</p><ul><li><strong>Byte order</strong>: <code>machine.big_endian</code> · <code>machine.little_endian</code></li><li><strong>Widths and layout</strong>: <code>machine.addr_bits</code> · <code>machine.ptr_bytes</code> · <code>machine.ptr_align</code> · <code>machine.ptr_caps</code> · <code>machine.mul_bits</code> · <code>machine.limb_bits</code> · <code>machine.cache_line</code> · <code>machine.page_size</code> · <code>machine.max_slice_len</code></li><li><strong>Hardware features</strong>: <code>machine.has_fpu</code> · <code>machine.no_heap</code> · <code>machine.no_float</code></li><li><strong>Architecture predicates</strong>: <code>machine.is_x86_64</code> · <code>machine.is_arm64</code> · <code>machine.is_cortex_m</code> · <code>machine.is_cortex_m0</code> · <code>machine.is_riscv64</code></li></ul><h3 id="s31-5">31.5 Tests<a class="plink" href="#s31-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>expect</code> inside a <code>test &lt;name> do … end .</code> block is an assertion. <code>--test</code> runs every test.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/tests_clause.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> tests_clause .
+<em><span class="tok-c">rem test</span></em>
+
+<strong><span class="tok-k">fn</span></strong> clamp8 <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> narrow_sat <strong><span class="tok-t">u8</span></strong> v. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">test</span></strong> clamp_keeps_small
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">expect</span></strong> eq clamp8 <span class="tok-n">7</span> . <span class="tok-n">7</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">test</span></strong> clamp_saturates
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">expect</span></strong> eq clamp8 <span class="tok-n">1000</span> . <span class="tok-n">255</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --test tests_clause.low
+  [PASS] clamp_keeps_small
+  [PASS] clamp_saturates
+== tests: 2 run, 2 passed, 0 FAILED ==
+</code></pre></div></div><p>When a test fails, it looks like this.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/failing.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> failing .
+<em><span class="tok-c">rem test-fail</span></em>
+
+<strong><span class="tok-k">fn</span></strong> clamp8 <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> narrow_wrap <strong><span class="tok-t">u8</span></strong> v. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">test</span></strong> clamp_saturates
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">expect</span></strong> eq clamp8 <span class="tok-n">1000</span> . <span class="tok-n">255</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --test failing.low
+  [FAIL] clamp_saturates
+         E-TEST-FAIL: an `expect` in this test is FALSE — the test failed (this is not a contract violation: it is the test telling you the code is wrong)
+== tests: 1 run, 0 passed, 1 FAILED ==
+</code></pre></div></div><p><code>E-TEST-FAIL</code> is a different diagnostic from a contract violation. A contract violation is <strong>code breaking its own promise</strong>; a test failure is <strong>a test saying the code is wrong</strong>. What to fix differs. Here <code>narrow_wrap</code> must become <code>narrow_sat</code>. And the processor does not optimise <code>expect</code> away. A vanished test is a test that did not run.</p><p><code>expect</code> belongs inside a test block only. Written in an op body it is refused with <code>E-EXPECT-PLACE</code>; a promise an op keeps is written as <code>requires</code> or <code>ensures</code>. Test names share one namespace with ops, so <code>fn check</code> next to <code>test check</code> is <code>E-NAME-DUP</code>.</p><p>Concurrent code uses <code>test &lt;name> schedule explore_interleavings . do … end .</code> to run every possible ordering of flows and see whether the answers agree (chapter 26). When there are many cases, <code>limit &lt;number></code> sets a ceiling.</p><p>An op head also has clauses for documentation and tests.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/clauses.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> clauses .
+<em><span class="tok-c">rem run: first_two [65,66]</span></em>
+<em><span class="tok-c">rem test</span></em>
+
+<strong><span class="tok-k">enum</span></strong> parse_error <strong><span class="tok-k">do</span></strong>
+  too_short .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> first_two
+  <em><span class="tok-c">rem lowdoc is a description for people; tools extract it as documentation</span></em>
+  <strong><span class="tok-k">lowdoc</span></strong> <span class="tok-s">"</span><span class="tok-s">Add the first two bytes; refuses input shorter than two.</span><span class="tok-s">"</span> .
+  <strong><span class="tok-k">input</span></strong> data <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u64</span></strong> parse_error .
+  <strong><span class="tok-k">errors</span></strong> too_short lt len data. . <span class="tok-n">2</span> . .
+  <em><span class="tok-c">rem tests names the ops that test this op; the tool checks that those names exist</span></em>
+  <strong><span class="tok-k">tests</span></strong> first_two_ok first_two_short .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">guard</span></strong> ge len data. . <span class="tok-n">2</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> error too_short . . .
+  <strong><span class="tok-k">return</span></strong> ok add widen <strong><span class="tok-t">u64</span></strong> idx data. <span class="tok-n">0</span> . . widen <strong><span class="tok-t">u64</span></strong> idx data. <span class="tok-n">1</span> . . . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> first_two_ok <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> r <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u64</span></strong> parse_error first_two <span class="tok-s">"</span><span class="tok-s">AB</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">return</span></strong> is_ok r. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> first_two_short <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> r <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u64</span></strong> parse_error first_two <span class="tok-s">"</span><span class="tok-s">A</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">return</span></strong> is_error r. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem the test block calls the testing ops; lowentc --test runs it</span></em>
+<strong><span class="tok-k">test</span></strong> first_two_cases <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">expect</span></strong> first_two_ok. .
+  <strong><span class="tok-k">expect</span></strong> first_two_short. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run first_two clauses.low [65,66]
+first_two([65,66]) = ok 131
+  arg0 (written) = [65,66]
+$ lowentc --test clauses.low
+  [PASS] first_two_cases
+== tests: 1 run, 1 passed, 0 FAILED ==
+</code></pre></div></div><ul><li><code>lowdoc "…" .</code> is a description for people. Unlike a comment (<code>rem</code>), it stays attached to the op as documentation that tools extract. For a long one, write several lines with <code>lowdoc text DOC … DOC .</code> (chapter 3).</li><li><code>tests first_two_ok first_two_short .</code> lists <strong>the names of the ops</strong> that test this op, not the names of <code>test</code> blocks. The tool checks that those names exist and refuses with <code>E-CONTRACT-UNDEF</code> if they do not. If a test is renamed or removed, the head tells you.</li><li><code>errors too_short lt len data. . 2 . .</code> is a failure with a condition. The two testing ops check the success arm and the failure arm, and the <code>test</code> block ties them together with <code>expect</code>.</li></ul><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> If there are tests, must contracts be written too?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> They catch different things. A test checks answers on inputs the author picked; a contract checks that promises hold on every call. And contracts become <strong>material for making tests</strong>. The development repository’s contract cross-check tool uses <code>requires</code>, <code>ensures</code> and <code>errors</code> as the verdict without writing expected output separately, and generates boundary-value inputs. Write contracts honestly and tests grow for free.</p></div></div><h3 id="s31-6">31.6 How the compiler is verified<a class="plink" href="#s31-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-73"></span><p>The proofs (Part X) are about a <strong>model</strong>. Whether the actual compiler follows that model must be confirmed separately. There is one principle — <strong>make the same thing in two ways, and treat a different answer as a defect.</strong></p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Method</strong></th><th><strong>What is compared with what</strong></th><th><strong>What it catches</strong></th></tr><tr><td>Back-end cross-check</td><td>VM run ↔ native run</td><td>Places where the two back ends answer differently</td></tr><tr><td>Contract cross-check</td><td>Written contracts ↔ actual run results</td><td>Places where contracts differ from the facts</td></tr><tr><td>Analysis self-check</td><td>Indices believed “safe” ↔ actual indices</td><td>Places where the analysis is wrong (<code>E-VM-ANALYSIS</code>)</td></tr><tr><td>Certificate recheck</td><td>Grounds for removing a check ↔ an independent checker’s arithmetic</td><td>Places where rules were misapplied</td></tr><tr><td>One-line changes</td><td>A program ↔ the program with one fact removed</td><td>Broken relations, even without knowing the right answer</td></tr></table></div><p class="float-caption">Table 31.1 — Ways of checking the compiler against something</p></figure><p>Such checks show that defects <strong>exist</strong> but cannot show that they <strong>do not</strong>. Two implementations giving the same answer are not thereby both right. Absence is the job of proofs. What you can run yourself in the public repository is <code>make check</code> in <code>impl/</code>. It covers unit tests, checking the whole standard library, VM/native cross-checks over many ops, and the diagnostic codes of programs that must be rejected, all at once. This book’s verification script applies the same cross-check to every example — and while this book was written, that cross-check exposed several discrepancies in the compiler.</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>A green light means it was checked</strong></p><div class="dev-body">A green light speaks only about <strong>what it saw</strong>. An operation not on the cross-check list shows neither green nor red. So the development repository makes the cross-check <strong>count</strong> and report opcodes it has never seen. “The knob that could not be switched off” above is the same: the test looked at running, not checking, so it was green. What is not counted is not managed.</div></div><h3 id="s31-7">31.7 Asking where it is slow<a class="plink" href="#s31-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Native emission lowers ops by two paths. Ops whose types are settled lower naturally to C integers and arrays; the rest stay on a slow path running on tagged values. <code>--why-slow</code> names the ops left on the slow path and why.</p><pre><code data-lang="text">$ lowentc --why-slow bounds.low
+why-slow: 0 / 1 op(s) still on the tagged path</code></pre><p>A model whose performance is not visible in signatures becomes knowledge outside the source. So the tool says it. <code>--no-fast</code> is a contrast switch lowering every op by the slow path, used to see whether both paths give the same answer.</p><h3 id="s31-8">31.8 Common mistakes<a class="plink" href="#s31-8" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Misspelling a knob name in the config file</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/mistake_configtypo.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_configtypo .
+<em><span class="tok-c">rem flags: --config typo.config</span></em>
+<em><span class="tok-c">rem expect: E-CONFIG-UNDEF</span></em>
+
+<em><span class="tok-c">rem ✘ the config file spells `maxcpu` as `maxcpus`</span></em>
+
+build <strong><span class="tok-k">option</span></strong> smp <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">true</span> .
+build <strong><span class="tok-k">option</span></strong> hz choice <span class="tok-n">100</span> <span class="tok-n">250</span> <span class="tok-n">1000</span> default <span class="tok-n">250</span> .
+build <strong><span class="tok-k">option</span></strong> maxcpu int default <span class="tok-n">64</span> .
+
+<strong><span class="tok-k">fn</span></strong> tick_rate <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config smp . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> config hz . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> cpus <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> config maxcpu . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check --config typo.config mistake_configtypo.low
+0:0 E-CONFIG-UNDEF: the config selects an option that is not declared. A setting nobody reads changes nothing — and it LOOKS like it does
+</code></pre></div></div><p><code>maxcpus 8</code> is a setting nobody reads. Passing over it quietly would leave <code>maxcpu</code> at its default of 64 while the user believes the build used 8. So it stops with <code>E-CONFIG-UNDEF</code>. The line number <code>0:0</code> is because the mistake is in the config file, not in the source.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Giving a <code>choice</code> knob a value that is not one of its choices</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/mistake_configvalue.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_configvalue .
+<em><span class="tok-c">rem flags: --config badvalue.config</span></em>
+<em><span class="tok-c">rem expect: E-CONFIG-TYPE</span></em>
+
+<em><span class="tok-c">rem ✘ the config file gives `hz` the value 300, which is not one of its choices</span></em>
+
+build <strong><span class="tok-k">option</span></strong> smp <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">true</span> .
+build <strong><span class="tok-k">option</span></strong> hz choice <span class="tok-n">100</span> <span class="tok-n">250</span> <span class="tok-n">1000</span> default <span class="tok-n">250</span> .
+build <strong><span class="tok-k">option</span></strong> maxcpu int default <span class="tok-n">64</span> .
+
+<strong><span class="tok-k">fn</span></strong> tick_rate <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config smp . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> config hz . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> cpus <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> config maxcpu . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check --config badvalue.config mistake_configvalue.low
+8:0 E-CONFIG-TYPE: the config picks a value this `choice` option does not offer
+</code></pre></div></div><p><code>hz</code> is one of 100, 250 and 1000. Given 300, the tool neither rounds to the nearest nor falls back to the default; it stops with <code>E-CONFIG-TYPE</code>. The choices also mean “tested with these values”. If you need a new value, add it to the declaration in the source.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>An op that takes a capability cannot be called with <code>--run</code></strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/runcap.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> runcap .
+<em><span class="tok-c">rem run: say 5</span></em>
+<em><span class="tok-c">rem run: say 0 5</span></em>
+
+<strong><span class="tok-k">use</span></strong> stdio .
+
+<em><span class="tok-c">rem `--run` FILLS capability positions when you leave them out (2026-09-20). The old placeholder `0` still works too</span></em>
+<strong><span class="tok-k">proc</span></strong> say <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">effects</span></strong> io .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">100</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> stdio.write out. <span class="tok-n">1</span> <span class="tok-s">"</span><span class="tok-s">hi</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run say runcap.low 5
+hi
+say(5) = 3
+$ lowentc --run say runcap.low 0 5
+hi
+say(0, 5) = 3
+</code></pre></div></div><p>That was true until 2026-09-20: capability positions counted among the arguments, so <code>say 5</code> was <code>E-VM-ARITY</code> and only <code>say 0 5</code>, with a placeholder <code>0</code>, ran. The cost was quiet: <strong>witness programs</strong> taking <code>cap io</code> or <code>cap allocator</code> ran on the native back end only, so the two-back-end oracle this book relies on was broken exactly there. The tool now FILLS capability positions — but only when arguments are missing — so both <code>say 5</code> and <code>say 0 5</code> run. The placeholder is still only a convenience of the tool: inside a program, passing a number where a capability belongs is refused with <code>E-CAP-FORGE</code> (chapter 16).</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Branches switched off by the configuration are not checked</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch31/dead_branch.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> dead_branch .
+<em><span class="tok-c">rem flags: --config smp_off.config</span></em>
+<em><span class="tok-c">rem expect: E-TYPE-RETURN</span></em>
+
+build <strong><span class="tok-k">option</span></strong> smp <strong><span class="tok-t">bool</span></strong> default <span class="tok-n">true</span> .
+
+<strong><span class="tok-k">fn</span></strong> rate <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> config smp . <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem this branch is switched off in this configuration --- it is checked all the same</span></em>
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">true</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check --config smp_off.config dead_branch.low
+dead_branch.low:11:0 E-TYPE-RETURN: the returned value does not match the op's `output` — expected `u64`, found `bool`
+</code></pre></div></div><p>With <code>smp</code> switched off, <code>return true .</code> never runs. Even so, this line, which returns a <code>bool</code> where a <code>u64</code> belongs, is rejected with <code>E-TYPE-RETURN</code>. Code inside C’s <code>#ifdef</code> goes unread in combinations that are not enabled, but a switched-off <code>config</code> branch is parsed and type-checked; it is only left out of the output once the value is known. So whichever configuration you build, the other combinations do not rot.</p></div></div><h3 id="s31-9">31.9 This chapter’s syntax at a glance<a class="plink" href="#s31-9" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>package name "greeter" .</code> · <code>package version "0.1.0" .</code></td><td>the <code>pkg.low</code> manifest</td><td>here, what is written is checked — a closed set of keys</td></tr><tr><td><code>lowentc run</code> · <code>lowentc build</code></td><td>run the project on the VM · build into <code>out/</code></td><td>the manifest is found by walking upward</td></tr><tr><td><code>lowentc add &lt;name> &lt;place></code> · <code>--lock-write</code> · <code>--lock</code></td><td>pin dependencies with hashes</td><td>same version, different bytes: a different dependency</td></tr><tr><td><code>lowentc install &lt;file></code> · <code>lowentc add &lt;name> &lt;URL> [--hash &lt;hash>]</code></td><td>install a library with its dependencies · add a dependency by address</td><td>the installed copy must work without the source · a person decides the first hash</td></tr><tr><td><code>build option smp bool default true .</code></td><td>a build knob — <code>bool</code>·<code>int</code>·<code>choice</code></td><td>a knob nobody reads is <code>E-OPT-UNUSED</code></td></tr><tr><td><code>config smp .</code> · <code>--config small.config</code></td><td>read a knob as a translation-time constant · a config file</td><td>switched-off branches are checked too</td></tr><tr><td><code>match config hz .</code> · <code>if machine.big_endian.</code></td><td>fold arms at translation time by knob or target property</td><td>inactive branches do not stay in the output</td></tr><tr><td><code>test &lt;name> do expect &lt;condition> . end .</code> · <code>--test</code></td><td>test blocks and assertions</td><td>failure is <code>E-TEST-FAIL</code> — not a contract violation</td></tr><tr><td><code>test … schedule explore_interleavings limit &lt;n> . do … end .</code></td><td>a test that runs every order</td><td>bugs of rare orders</td></tr><tr><td><code>lowentc --run &lt;op> &lt;file> &lt;args…></code></td><td>run one op on the VM</td><td>the tool fills capability positions — a rejected unit does not run</td></tr><tr><td><code>--why-slow</code> · <code>--no-fast</code></td><td>ops left on the slow path and why · everything on the slow path</td><td>the tool speaks about performance</td></tr><tr><td><code>lowdoc "…" .</code> · <code>tests op1 op2 .</code></td><td>documentation attached to the op · names of ops testing it</td><td>docs move with the op, and a missing test is reported by the head</td></tr></table></div><p class="float-caption">Table 31.2 — Build and test syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body"><code>pkg.low</code> is a checked manifest, and <code>lowentc run</code> and <code>build</code> run and build the project. Dependencies are pinned by content hash, and authenticity is checked separately by signatures. <code>build option</code>, <code>config</code> and <code>machine.*</code> build different programs per build and target while switched-off branches are still checked, and unread knobs are rejected. A failing <code>test</code> block is a different diagnostic from a contract violation. The compiler is verified against two back ends, contracts, analysis, certificates and one-line changes, and <code>--why-slow</code> says where it is slow.</div></div>
+<div class="nav"><a href="ch30.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch32.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

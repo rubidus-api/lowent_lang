@@ -1,0 +1,13 @@
+module mistake_parcall .
+rem expect: E-PAR-CALL
+
+fn size input s slice u8 . output usize .
+do
+  return len s. . .
+end .
+
+export proc f input s slice u8 . output usize . effects concurrent .
+do
+  rem ko: ✘ size 에는 parallel 절이 없다 /// en: ✘ size carries no parallel clause
+  return parallel size s. . .
+end .

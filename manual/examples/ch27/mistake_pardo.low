@@ -1,0 +1,22 @@
+module mistake_pardo .
+rem expect: E-PARDO-MAY-TRAP
+
+fn per input a u64 . output u64 .
+do
+  return div 100 a. . .
+end .
+
+fn inc input a u64 . output u64 .
+do
+  return wrap_add a. 1 . .
+end .
+
+export proc f input a u64 . output u64 . effects concurrent .
+do
+  parallel do
+    rem ko: ✘ per 는 0 으로 나눌 수 있다 /// en: ✘ per may divide by zero
+    let x u64 per a. . .
+    let y u64 inc a. . .
+  end .
+  return wrap_add x. y. . .
+end .

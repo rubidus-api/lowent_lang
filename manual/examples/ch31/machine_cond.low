@@ -1,0 +1,29 @@
+module machine_cond .
+rem run: endian_tag
+rem run: fpu_path 10
+rem run: word_size
+
+fn endian_tag output u64 .
+do
+  if machine.big_endian. do
+    return 1 .
+  end
+  else do
+    return 0 .
+  end .
+end .
+
+fn fpu_path input a u64 . output u64 .
+do
+  if machine.has_fpu. do
+    return add a. 1 . .
+  end
+  else do
+    return add a. 2 . .
+  end .
+end .
+
+fn word_size output u64 .
+do
+  return machine.addr_bits. .
+end .

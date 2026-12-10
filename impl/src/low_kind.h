@@ -28,7 +28,8 @@ typedef struct {            // 명령 하나의 앞에서의 스택 — 위에�
 } low_kind_ins;
 typedef struct {            // 칸 하나
     kind_t   k;             // 종류의 바탕: K_INT … K_W128(0–14) 또는 K_REC · K_VIEW · K_SVIEW(구조체 번호는 sidx 로 뗐다)
-    uint8_t  ebytes, lanes, flt, sgn;   // kstack_t.ve · .vn · .fl 의 CBE_FL_FLT 비트 · CBE_FL_SGN 비트
+    uint32_t ebytes;        // kstack_t.ve — 원소 폭, 또는 option 이 싼 구조체 번호+1 (★ W-20261210-2240 — uint8 → uint32)
+    uint8_t  lanes, flt, sgn;   // kstack_t.vn · .fl 의 CBE_FL_FLT 비트 · CBE_FL_SGN 비트
     uint8_t  marks;         // ★ B1-3 에서 더한 칸 — kstack_t.fl 의 나머지 비트(CBE_FL_NOID · K_ROWS 의 CBE_FL_RSUB 등)
     int32_t  sidx;          // 구조체 번호(REC · VIEW · SVIEW) — 없으면 -1 (★ W-20261209-2214 — int16 → int32)
     int16_t  from_local;    // 이 레코드가 실려 온 지역(kstack_t.o, 없으면 -1) — 태그 길의 레코드는 참조라 쓰기가 원래 지역에 보여야 한다
@@ -98,7 +99,7 @@ typedef struct {            // op 하나
 // ★★★ **구조체 슬라이스** (`slice pt`) — 바이트 위의 **구조체 배열 뷰**. 시스템 코드의 기본 모양.
 //   sidx 를 **종류에 담는다**(128 + sidx) — 스트라이드는 레이아웃(`total`)에서 계산한다.
 //   ss[] 에 (포인터, **원소 수**) 로 산다. `index` 는 `total` 스트라이드로 **구조체 뷰**를 낸다.
-#define K_SVIEW (2 << 16)   /* ★ O8 2단계 — 갈래 바탕을 떼어 놓았다(전엔 128) */
+#define K_SVIEW (2 << 17)   /* ★ O8 2단계 — 갈래 바탕을 떼어 놓았다(전엔 128) · ★ W-20261210-2240 — 번호 65535 까지 들게 2 << 17 */
 #define K_MASK 9
 #define K_STK_CAP 128
 // ★★★ **구조체는 값이다 — 박스가 아니다.**
@@ -107,7 +108,7 @@ typedef struct {            // op 하나
 //   비교**다. 우리는 그 이름을 **컴파일 시점에 안다.**
 //   ⇒ 레코드 값 = **필드가 곧 슬롯**인 작은 배열. 이름은 방출 때 **슬롯 번호로 사라진다.**
 #define K_REC 16          /* K_REC  + <구조체 인덱스> — `make` 로 만든 **값** */
-#define K_VIEW (1 << 16)  /* K_VIEW + <구조체 인덱스> — 바이트 위의 **무복사 뷰** (★ O8 2단계 — 전엔 64) */
+#define K_VIEW (1 << 17)  /* K_VIEW + <구조체 인덱스> — 바이트 위의 **무복사 뷰** (★ O8 2단계 — 전엔 64 · ★ W-20261210-2240 — 1 << 17: K_REC + 65535 가 겹치지 않게) */
 /* ★★★★ **상한은 이제 "칸에 들어가는가" 다** (RFC-0039 §9-5, 2026-08-03).
  *   그전에는 레코드가 `long long [8]` 슬롯이라 **필드 8개**가 상한이었다 — 그런데 IR 은 16 을
  *   허용했고(`IR_MAKE_MAXF`), 이 매크로의 옛 주석은 **둘이 같다고 적어 두었다**(안 같았다).
@@ -128,8 +129,10 @@ typedef struct {            // op 하나
 //   ⇒ `ve[]` 가 **슬롯의 원소 폭**을 든다(벡터의 레인 폭도 같은 자리다).
 // ★ W-20261210-0931 (O8) — 종류는 바이트가 아니다: 구조체 번호를 싣는 갈래(K_REC · K_VIEW · K_SVIEW)가 번호 48 에서 막혔다.
 //   kind_t 는 32 비트다. 종류를 바이트에 담는 자리(옛 unsigned char)는 이 꼴로 옮긴다 — 담는 자리가 하나라도 남으면 넓힌 번호가 잘린다.
+// ★ W-20261210-2240 — 번호+1 을 싣는 칸(ve · lez · retopt · retnode · retve)도 32 비트다(kx_t). 바이트이던 동안 번호 253 이 끝이었다.
+typedef uint32_t kx_t;
 typedef struct { kind_t k[64]; signed char o[64];
-                 unsigned char vn[64], ve[64];   // 벡터: 레인 수 · 원소 폭 / 슬라이스: 원소 폭
+                 unsigned char vn[64]; kx_t ve[64];   // 벡터: 레인 수 · 원소 폭 / 슬라이스: 원소 폭 / option · 액터 칸: 구조체 번호+1
                  unsigned char fl[64];           // ★ 부동 원소/레인 표식(슬라이스·벡터가 f32/f64 인가)
                  int n; bool set; } kstack_t;
 
@@ -143,7 +146,7 @@ typedef struct { kind_t k[64]; signed char o[64];
 //   ☞ 새 상수를 만들지 않는다 — 상수를 만들면 그것이 다음 번의 «낡은 한 곳» 이 된다(교훈 7).
 //   ★ 한 번 잡으면 컴파일이 끝날 때까지 **다시 쓴다**(줄이지 않는다). 컴파일러의 수명이
 //     한 번의 실행이므로 이것이 arena 와 같은 값을 한다.
-typedef struct { kind_t *lk, *slot; unsigned char *rmap, *lez, *lln, *lfl; int *smap; proven_size_t cap; } cbe_lbuf_t;   // ★ O8 — lk · slot(종류)은 제 할당(바이트 버퍼와 나눠 쓰지 않는다)
+typedef struct { kind_t *lk, *slot; kx_t *lez; unsigned char *rmap, *lln, *lfl; int *smap; proven_size_t cap; } cbe_lbuf_t;   // ★ O8 — lk · slot(종류)은 제 할당(바이트 버퍼와 나눠 쓰지 않는다)
 
 // ── 종류 실행이 쓰는 표식 · 한도 — low_cbe.c 의 여러 자리에서 글자 그대로 옮겼다 ──
 // ★ 슬롯의 `fl` 값 — 0 = 무부호 정수 원소 · 1 = 부동 원소 · 2 = 부호 있는 정수 원소(8 바이트 미만, 읽을 때 부호를 늘린다).
@@ -180,21 +183,25 @@ typedef struct {
     cbe_lbuf_t lb;
     // ★ W-20261209-1712 — op 마다의 칸은 포인터다(전엔 [IR_MAXOPS]). 크기는 g_optab_n · low_optabs_fit 이 맞춘다.
     kind_t *retk;
-    unsigned char *retopt;   // ★ K_OPT 반환이 **레코드**를 감쌌으면 그 sidx+1 (0=스칼라)
-    unsigned char ret_optrec;   // cbe_kind_run 이 RET 에서 채운다 → cbe_kind_ok 가 retopt 로
-    unsigned char *retnode, ret_optnode;
-    unsigned char *retve, *retfl;
-    unsigned char ret_ve, ret_fl; bool ret_veset;
+    kx_t *retopt;   // ★ K_OPT 반환이 **레코드**를 감쌌으면 그 sidx+1 (0=스칼라)
+    kx_t ret_optrec;   // cbe_kind_run 이 RET 에서 채운다 → cbe_kind_ok 가 retopt 로
+    kx_t *retnode, ret_optnode;
+    kx_t *retve; unsigned char *retfl;
+    kx_t ret_ve; unsigned char ret_fl; bool ret_veset;
     unsigned char *retrb, ret_rb;   // ★ 2026-11-01 — 줄의 나열을 돌려주면 그 줄 바이트(K_ROWS · 원소 폭은 retve)
     int kj, kw;   // 종류 추론이 **어디서** 멈췄나
     char sub[64];   // …그리고 **왜**
-    const low_ir_t *kir; bool kind_over_actor;   // ★ O8 — kc_sx 가 액터 상태를 알아보려고(cbe_kind_ok 가 채운다)
+    const low_ir_t *kir;   // ★ O8 — cbe_kind_ok 가 채운다
     bool kind_over;   // ★ W-20261209-2214 — 이 op 의 종류에 실을 구조체 번호가 종류 바이트를 넘었다(kc_sx) — 그러면 빠른 경로를 사양한다
     const low_ir_t *pmut_ir;
     bool pmut_ready;
     bool *pmut;
-    bool aid_need[64];   // 이 유닛의 어떤 `make` 가 이 액터 상태를 칸에 담는가(sidx < 64)
-    unsigned long long *acap;   // 액터 상태 sidx 의 비트 — 담을 수 있다
+    // ★ W-20261210-2240 — 액터 표는 유닛의 크기만큼 자란다(전엔 aid_need[64] 와 op 마다 64 비트 하나 — 액터 상태 번호 64 부터 빠른 길을 사양했다).
+    //   비트는 구조체 번호가 아니라 **액터 서수**(aord — 액터 상태 구조체만 센 차례)다: 구조체가 65535 개라도 액터가 몇이면 op 마다 낱말 하나.
+    bool *aid_need; proven_size_t aid_cap;   // 이 유닛의 어떤 `make` 가 이 액터 상태를 칸에 담는가(구조체 번호 칸 — naid 개)
+    int *aord; proven_size_t aord_cap;       // 구조체 번호 → 액터 서수(액터 상태가 아니면 -1)
+    proven_size_t naid, aw, aops;            // naid = 구조체 수 · aw = op 하나의 낱말 수 · aops = 표가 잡힌 op 수(cbe_mark_aref 가 채운다)
+    unsigned long long *acap; proven_size_t acap_cap;   // op × aw 낱말 — 액터 서수의 비트: 담을 수 있다
     unsigned long long *faloc;
     bool *qthunk;
     bool conc_t0;   // --conc-t0 (low_cbe_set_conc_t0 가 채운다)
@@ -213,12 +220,27 @@ extern low_kind_ctx g_kc;
 //   뷰, 칸이 가리키는 액터(K_AREF)의 번호+1 을 kstack_t.ve · lez · retopt · retnode 가 바이트로 든다 ⇒ 번호 253 까지(254 부터 사양).
 //   그리고 **액터 상태**는 64 미만이다: 액터의 자리표(aid_need[64] · acap/faloc 의 64 비트)가 그 번호를 비트로 든다 — 넘는 번호는
 //   그 표의 거절 검사(`< 64 &&`)를 조용히 건너뛰었을 것이다. 그래서 그 둘을 여기서 함께 막는다(`--why-slow` 가 까닭을 말한다).
-#define K_SX_FAST 254
-#define K_SX_ACTOR 64
+// ★ W-20261210-2240 (소유자 «빠른길 더 넓히고») — 번호+1 칸도 32 비트(kx_t)가 되었고 갈래 바탕을 1 << 17 간격으로 벌렸다 ⇒ 구조체 번호의
+//   끝은 IR 의 끝(IR_MAXSTRUCTS)과 같다. kc_sx 는 그대로 한 길목으로 남는다(음수 · 표 밖 번호를 막는다) — 아래 단언이 구간이 겹치지 않음을 본다.
+#define K_SX_FAST (IR_MAXSTRUCTS + 1)
+_Static_assert(K_REC + IR_MAXSTRUCTS < K_VIEW && K_VIEW + IR_MAXSTRUCTS < K_SVIEW && (unsigned long long)K_SVIEW + IR_MAXSTRUCTS < K_NONE,
+               "struct-number kind classes overlap: widen K_VIEW / K_SVIEW");
+_Static_assert((unsigned long long)IR_MAXSTRUCTS + 1 <= UINT32_MAX, "kx_t carries a struct number + 1");
+// ★ W-20261210-2240 — 액터 상태의 끝(전엔 K_SX_ACTOR 64)은 없어졌다: 아래 kc_aid · kc_abit 가 자라는 표를 읽는다.
 static inline int kc_sx(long sx) {
     if (sx < 0 || sx >= K_SX_FAST) { g_kc.kind_over = true; return 0; }
-    if (sx >= K_SX_ACTOR && g_kc.kir && (proven_size_t)sx < g_kc.kir->nstructs && g_kc.kir->structs[sx].is_actor_state) { g_kc.kind_over = true; g_kc.kind_over_actor = true; return 0; }
     return (int)sx;
+}
+static inline bool kc_aid(long sx) { return sx >= 0 && (proven_size_t)sx < g_kc.naid && g_kc.aid_need[sx]; }
+static inline bool kc_abit(const unsigned long long *t, proven_size_t op, long sx) {
+    if (!t || op >= g_kc.aops || sx < 0 || (proven_size_t)sx >= g_kc.naid || g_kc.aord[sx] < 0) return false;
+    const proven_size_t o_ = (proven_size_t)g_kc.aord[sx];
+    return (t[op * g_kc.aw + o_ / 64] >> (o_ % 64)) & 1u;
+}
+static inline void kc_abit_set(unsigned long long *t, proven_size_t op, long sx) {
+    if (!t || op >= g_kc.aops || sx < 0 || (proven_size_t)sx >= g_kc.naid || g_kc.aord[sx] < 0) return;
+    const proven_size_t o_ = (proven_size_t)g_kc.aord[sx];
+    t[op * g_kc.aw + o_ / 64] |= 1ull << (o_ % 64);
 }
 //   방출 쪽: 판정에서 통과한 op 이므로 넘을 수 없다 — 넘으면 처리기의 결함이고, 그렇게 말한다.
 int kc_sx_emit(long sx);
@@ -266,7 +288,7 @@ const char *cbe_rec_why(const low_ir_t *ir, int sidx);
 bool cbe_rec_nest_ok(const low_ir_t *ir, int sidx);
 bool cbe_view_ok(const low_ir_t *ir, int sidx);
 int cbe_nodeview(const low_ir_t *ir, int sidx);
-void cbe_nodeview_seed(const low_ir_t *ir, const low_ir_def_t *d, kind_t *lk, unsigned char *lez, unsigned char *lfl, proven_size_t n);
+void cbe_nodeview_seed(const low_ir_t *ir, const low_ir_def_t *d, kind_t *lk, kx_t *lez, unsigned char *lfl, proven_size_t n);
 int cbe_pnode(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t q);
 int cbe_pnodeopt(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t q);
 int cbe_view_slot(const low_ir_t *ir, int sidx, proven_i64 fi);
@@ -283,7 +305,7 @@ bool cbe_abox(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t j, int sx
 bool cbe_struct_has_sl(const low_ir_t *ir, int sx);
 const char *cbe_w128_pop(kind_t k);
 int cbe_w128_step(kstack_t *st, const low_ir_ins_t *in, low_out_t *out);
-bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc, kstack_t *at, kind_t *lk, kind_t *slot, kind_t *retk, unsigned char *rmap, unsigned char *lez, unsigned char *lln, unsigned char *lfl);
+bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc, kstack_t *at, kind_t *lk, kind_t *slot, kind_t *retk, unsigned char *rmap, kx_t *lez, unsigned char *lln, unsigned char *lfl);
 bool cbe_kind_ok(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc);
 bool cbe_ret_flt(const low_ir_def_t *d);
 bool cbe_sty_ok(const low_ir_t *ir, proven_size_t s);
@@ -306,7 +328,7 @@ const char *low_kind_cmp(const kstack_t *a, const kstack_t *b, int *q);   // 처
 //   <칸> = <종류>[/e<ebytes>][/n<lanes>][/f][/s][/m<marks>][#<sidx>][@<from_local>]
 //   <종류> = int sl bad opt flt bset stk ref vec mask optsl rows opt2 aref w128 rec view sview (K_* 와 같은 차례)
 void low_kind_dump_begin(low_out_t *out);   // 이 뒤의 방출은 op 마다 한 번 자료를 out 에 낸다
-void low_kind_dump_def(const low_ir_t *ir, const low_ir_def_t *d, const kind_t *lk, const unsigned char *lez,
+void low_kind_dump_def(const low_ir_t *ir, const low_ir_def_t *d, const kind_t *lk, const kx_t *lez,
                        const unsigned char *lln, const unsigned char *lfl, proven_size_t nloc);
 void low_kind_dump_end(const low_ir_t *ir, const char *(*why_of)(proven_size_t));   // 태그 길의 op 과 끝줄
 #endif

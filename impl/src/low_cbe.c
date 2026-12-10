@@ -602,7 +602,13 @@ static void cbe_mark_pmut(const low_ir_t *ir) {
 }
 
 
-static unsigned long long *g_aderef, *g_aunp;   // 액터 상태 sidx 의 비트 — 칸을 거쳐 말한다 · 풀어 든다(★ B1 — 방출기만 쓴다 · «담을 수 있다» 는 g_kc.acap)
+static unsigned long long *g_aderef, *g_aunp; static proven_size_t g_aderef_cap, g_aunp_cap;   // ★ W-20261210-2240 — op × g_kc.aw 낱말(액터 서수의 비트) · 액터 상태 sidx 의 비트 — 칸을 거쳐 말한다 · 풀어 든다(★ B1 — 방출기만 쓴다 · «담을 수 있다» 는 g_kc.acap)
+// 풀어 든 사본과 칸을 거친 원본이 한 op 에서 같은 액터인가(아래 cbe_mark_aref).
+static bool cbe_aoverlap(proven_size_t i) {
+    if (i >= g_kc.aops || !g_aunp || !g_aderef) return false;
+    for (proven_size_t w_ = 0; w_ < g_kc.aw; w_++) if (g_aunp[i * g_kc.aw + w_] & g_aderef[i * g_kc.aw + w_]) return true;
+    return false;
+}
 static bool *g_abox;         // 이 op(이나 그것이 부르는 op)이 태그 쪽 액터 레코드를 짓는다(빠른 경로의 `spawn` — 아래 cbe_abox)
 // ★★★ 2026-11-10 (W-20261110-1548 · 2 단계 2a, 소유자 «(b)») — **빠른 경로의 `spawn send`**. 이 op 이 띄운 액터(갓 띄운 지역 · CBE_FL_NOID)
 //   앞으로 메시지를 넣으면 그 액터는 레코드 풀 밖의 자기 자리(프렐류드 lw_fa_mem)에 살고, 우편함 칸은 **그 바이트와 처리 코드의 빠른 판**을
@@ -626,7 +632,8 @@ static bool cbe_actor_holdable(const low_ir_t *ir, proven_size_t h) {
 //   없으면 **구조체를 돌려주는 op 을 안 내린다**(경계에서 되돌릴 방법이 없으니까).
 
 
-// ★★ 2026-11-01 (W-20261101-1150) — 액터를 가리키는 칸의 **유닛 전체 판정**. 비트는 액터 상태 구조체의 sidx(64 미만)다.
+// ★★ 2026-11-01 (W-20261101-1150) — 액터를 가리키는 칸의 **유닛 전체 판정**. 비트는 액터 상태 구조체의 서수다(★ W-20261210-2240 — 전엔 sidx 64 미만).
+//   표는 여기서 이 유닛의 크기로 잡는다: aid_need 는 구조체 수, acap · g_aderef · g_aunp 는 op 수 × g_kc.aw 낱말.
 //   g_kc.aid_need — 어떤 `make` 가 그 액터를 칸에 담는다(그러면 그 액터 레코드는 제 자리를 평행 칸 CBE_AID 에 나른다).
 //   g_kc.acap   — 이 op(이나 그것이 부르는 op)이 그 액터를 칸에 담을 수 있다.
 //   g_aderef — 이 op(이나 그것이 부르는 op)이 칸을 거쳐 그 액터에게 말한다(태그 쪽 레코드를 풀고, 부르고, 되쓴다).
@@ -634,34 +641,41 @@ static bool cbe_actor_holdable(const low_ir_t *ir, proven_size_t h) {
 //   ★ 풀어 든 사본과 칸을 거친 원본이 한 op 안에서 함께 살면 둘이 갈린다(사본에 쓴 것을 원본이 모르고, 원본에 쓴 것을 사본이
 //     모르며, 사본은 돌아갈 때 원본을 덮는다). 그래서 g_aunp & g_aderef 가 겹치는 op 은 태그 경로에 둔다 — 거기서는 둘이 같은 박스다.
 static void cbe_mark_aref(const low_ir_t *ir) {
-    for (proven_size_t i = 0; i < 64; i++) g_kc.aid_need[i] = false;
-    for (proven_size_t i = 0; i < g_optab_n; i++) { g_kc.acap[i] = g_aderef[i] = g_aunp[i] = 0; g_abox[i] = false; }
+    const proven_size_t ns_ = ir->nstructs ? ir->nstructs : 1;
+    LOW_FIT(g_kc.aid_need, g_kc.aid_cap, ns_); LOW_FIT(g_kc.aord, g_kc.aord_cap, ns_);
+    proven_size_t na_ = 0;
+    for (proven_size_t s = 0; s < ir->nstructs; s++) { g_kc.aid_need[s] = false; g_kc.aord[s] = ir->structs[s].is_actor_state ? (int)na_++ : -1; }
+    g_kc.naid = ir->nstructs; g_kc.aw = na_ ? (na_ + 63) / 64 : 1; g_kc.aops = g_optab_n;
+    const proven_size_t nt_ = g_optab_n * g_kc.aw;
+    LOW_FIT(g_kc.acap, g_kc.acap_cap, nt_); LOW_FIT(g_aderef, g_aderef_cap, nt_); LOW_FIT(g_aunp, g_aunp_cap, nt_);
+    for (proven_size_t i = 0; i < nt_; i++) g_kc.acap[i] = g_aderef[i] = g_aunp[i] = 0;
+    for (proven_size_t i = 0; i < g_optab_n; i++) g_abox[i] = false;
     for (proven_size_t m = 0; m < ir->nmakes; m++) {
         const int sx = cbe_make_sidx(ir, (proven_i64)m);
         if (sx < 0) continue;
         for (proven_size_t z = 0; z < ir->structs[sx].nf; z++) {
             const int as_ = cbe_aref_sidx(ir, &ir->structs[sx].f[z]);
-            if (as_ >= 0 && as_ < 64) g_kc.aid_need[as_] = true;
+            if (as_ >= 0 && (proven_size_t)as_ < ir->nstructs) g_kc.aid_need[as_] = true;
         }
     }
     for (proven_size_t i = 0; i < ir->ndefs && i < g_optab_n; i++) {
         const low_ir_def_t *d = &ir->defs[i];
         for (proven_size_t q = 0; q < d->nparams && q < LOW_MAX_PARAMS; q++)
-            if (((d->param_struct >> q) & 1u) && d->param_sidx[q] < 64 && (proven_size_t)d->param_sidx[q] < ir->nstructs &&
-                ir->structs[d->param_sidx[q]].is_actor_state && d->param_sidx[q] < 64) g_aunp[i] |= 1ull << d->param_sidx[q];
+            if (((d->param_struct >> q) & 1u) && (proven_size_t)d->param_sidx[q] < ir->nstructs &&
+                ir->structs[d->param_sidx[q]].is_actor_state) kc_abit_set(g_aunp, i, d->param_sidx[q]);
         for (proven_size_t k = 0; k < d->ncode; k++) {
             const low_ir_ins_t *in = &d->code[k];
             if (in->w == IRW_MAKE) {
                 const int sx = cbe_make_sidx(ir, in->a);
                 if (sx < 0) continue;
-                if (sx < 64 && ir->structs[sx].is_actor_state) {
+                if (ir->structs[sx].is_actor_state) {
                     // ★ 컨테이너가 담는 액터를 이 op 이 띄우면 처음부터 태그 쪽 레코드로 짓는다(cbe_abox) — 풀어 든 사본이 없다.
                     if (g_kc.aid_need[sx] && ir->structs[sx].nf <= CBE_AID && cbe_make_zero(ir, d, k, sx, ir->makes[in->a].nfields)) g_abox[i] = true;
-                    else g_aunp[i] |= 1ull << sx;
+                    else kc_abit_set(g_aunp, i, sx);
                 }
                 for (proven_size_t z = 0; z < ir->structs[sx].nf; z++) {
                     const int as_ = cbe_aref_sidx(ir, &ir->structs[sx].f[z]);
-                    if (as_ >= 0 && as_ < 64) g_kc.acap[i] |= 1ull << as_;
+                    if (as_ >= 0) kc_abit_set(g_kc.acap, i, as_);
                     if (cbe_obox_sidx(ir, &ir->structs[sx].f[z]) >= 0) g_abox[i] = true;   // ★ 소유 칸의 레코드를 짓는다
                 }
             } else if (in->w == IRW_FIELD && in->a >= 0 && (proven_size_t)in->a < ir->nfields) {
@@ -670,7 +684,7 @@ static void cbe_mark_aref(const low_ir_t *ir) {
                     for (proven_size_t z = 0; z < ir->structs[t].nf; z++)
                         if (proven_u8str_view_eq(ir->structs[t].f[z].name, ir->fields[in->a])) {
                             const int as_ = cbe_aref_sidx(ir, &ir->structs[t].f[z]);
-                            if (as_ >= 0 && as_ < 64) g_aderef[i] |= 1ull << as_;
+                            if (as_ >= 0) kc_abit_set(g_aderef, i, as_);
                         }
             }
         }
@@ -683,8 +697,11 @@ static void cbe_mark_aref(const low_ir_t *ir) {
                 if (d->code[k].w != IRW_CALL) continue;
                 const proven_size_t c = IR_CALL_IDX(d->code[k].a);
                 if (c >= ir->ndefs || c >= g_optab_n) continue;
-                const unsigned long long cap = g_kc.acap[i] | g_kc.acap[c], der = g_aderef[i] | g_aderef[c];
-                if (cap != g_kc.acap[i] || der != g_aderef[i]) { g_kc.acap[i] = cap; g_aderef[i] = der; changed = true; }
+                for (proven_size_t w_ = 0; w_ < g_kc.aw; w_++) {
+                    unsigned long long *ci_ = &g_kc.acap[i * g_kc.aw + w_], *di_ = &g_aderef[i * g_kc.aw + w_];
+                    const unsigned long long cap = *ci_ | g_kc.acap[c * g_kc.aw + w_], der = *di_ | g_aderef[c * g_kc.aw + w_];
+                    if (cap != *ci_ || der != *di_) { *ci_ = cap; *di_ = der; changed = true; }
+                }
                 if (g_abox[c] && !g_abox[i]) { g_abox[i] = true; changed = true; }
             }
         }
@@ -874,7 +891,7 @@ static void cbe_emit_rec_unpack(low_out_t *out, const low_ir_t *ir, int sidx, co
                     low_sv(S->f[z].name.ptr, (int)S->f[z].name.size));
     }
     // ★ 액터 상태 레코드의 **제 자리** — `make` 가 그 액터를 컨테이너의 칸에 담을 때 쓴다(CBE_AID).
-    if (slots && S->is_actor_state && sidx < 64 && g_kc.aid_need[sidx] && S->nf <= CBE_AID)
+    if (slots && S->is_actor_state && kc_aid(sidx) && S->nf <= CBE_AID)
         low_fpf(out, "    {}[{} * LW_RECF + {}] = lw_aref_in({});\n", proven_arg_cstr(rx), PROVEN_ARG((size_t)(q)), PROVEN_ARG((int)(CBE_AID)), proven_arg_cstr(val));
 }
 static void cbe_emit_rec_writeback(low_out_t *out, const low_ir_t *ir, int sidx, const char *val, const char *buf, const char *rx, size_t q, bool slots) {
@@ -1210,7 +1227,7 @@ static void cbe_mark_scalar(const low_ir_t *ir, bool *sc) {
         }
         // ★★ 2026-11-01 (W-20261101-1150) — 같은 액터를 **풀어 든 사본**과 **칸을 거친 원본**으로 함께 쓰는 op 은 태그 경로에 둔다
         //   (cbe_mark_aref — 둘이 갈린다). 그 둘이 한 박스인 곳은 태그 경로뿐이다.
-        if (i < g_optab_n && (g_aunp[i] & g_aderef[i])) {
+        if (i < g_optab_n && cbe_aoverlap(i)) {
             sc[i] = false;
             low_bfmt(g_why[i], sizeof g_why[0], "it holds an actor unpacked (a parameter or a `spawn`) and also reaches an actor of "
                      "the same type through a container's field — the fast path would keep two copies that drift apart");
@@ -1332,7 +1349,7 @@ static void cbe_mark_scalar(const low_ir_t *ir, bool *sc) {
 
 // ★ 2026-11-01 (W-20261031-2053) — 이 option · result 가 **슬라이스 칸을 가진 레코드**를 쌌는가(ve = sidx+1 · fl 0).
 //   그런 값의 슬라이스 칸은 `lw_r` 안에 없다 — 스택 자리마다 하나인 평행 칸 `wssl`, 지역마다 하나인 `wlocsl` 을 따라간다.
-static bool cbe_optrec_sl(const low_ir_t *ir, kind_t k, unsigned char ve, unsigned char fl) {
+static bool cbe_optrec_sl(const low_ir_t *ir, kind_t k, kx_t ve, unsigned char fl) {
     if (k != K_OPT || !ve || fl || (proven_size_t)(ve - 1) >= ir->nstructs) return false;
     return cbe_struct_has_sl(ir, ve - 1);
 }
@@ -1882,7 +1899,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
     for (proven_size_t i = 0; i < g_kc.lb.cap; i++) slot[i] = K_NONE;
     cbe_local_kinds(d, lk, g_kc.lb.cap);
     for (proven_size_t q = 0; q < d->nparams && q < g_kc.lb.cap; q++) slot[q] = lk[q];
-    kind_t rk_ = K_NONE; unsigned char *rmap = g_kc.lb.rmap, *lez = g_kc.lb.lez, *lln = g_kc.lb.lln, *lfl = g_kc.lb.lfl;
+    kind_t rk_ = K_NONE; kx_t *lez = g_kc.lb.lez; unsigned char *rmap = g_kc.lb.rmap, *lln = g_kc.lb.lln, *lfl = g_kc.lb.lfl;
     for (proven_size_t q = 0; q < g_kc.lb.cap; q++) { rmap[q] = 0xff; lez[q] = 0; lln[q] = 0; lfl[q] = 0; }
     cbe_nodeview_seed(ir, d, lk, lez, lfl, g_kc.lb.cap);   // ★ 2026-11-02 — 마디의 뷰 매개변수(kind_ok 와 같다)
     for (proven_size_t q = 0; q < d->nparams && q < g_kc.lb.cap; q++) slot[q] = lk[q];
@@ -3279,7 +3296,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 if (cbe_abox(ir, d, j, sx, nf)) {   // ★ 2026-11-01 — 태그 쪽 레코드로 짓는다(칸은 모두 0 — 태그 경로의 `spawn` 과 같다)
                     low_fpf(out, "    {{ static const lowv z_[{}]; sp -= {}; ss[ssp++] = lw_aref_in(lw_make({}, {}, z_)); }}\n",
                             PROVEN_ARG((size_t)(nf ? nf : (proven_size_t)1)), PROVEN_ARG((size_t)(nf)), PROVEN_ARG((long long)((long long)in->a)), PROVEN_ARG((size_t)(nf)));
-                    ks.n -= (int)nf; ks.o[ks.n] = -1; ks.k[ks.n] = K_AREF; ks.ve[ks.n] = (unsigned char)(kc_sx_emit(sx) + 1); ks.vn[ks.n] = 0; ks.fl[ks.n] = 0; ks.n++;
+                    ks.n -= (int)nf; ks.o[ks.n] = -1; ks.k[ks.n] = K_AREF; ks.ve[ks.n] = (kx_t)(kc_sx_emit(sx) + 1); ks.vn[ks.n] = 0; ks.fl[ks.n] = 0; ks.n++;
                     break;
                 }
                 // ★★★ **평탄 임시 버퍼**에 필드를 놓고 마지막에 레코드로 민다. 중첩 필드는 그
@@ -3308,7 +3325,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                         if (sl >= 0 && ir->structs[sx].f[sl].boxed && ir->structs[sx].f[sl].elem)
                             low_fpf(out, "      rssl[rsp][{}].p = LW_UNINIT; rssl[rsp][{}].n = 0;\n", PROVEN_ARG((int)(sl)), PROVEN_ARG((int)(sl)));
                     }
-                    if (cbe_struct_has_sl(ir, sx) && sx < 64 && g_kc.aid_need[sx])   // 제 자리가 없다(종류 실행이 CBE_FL_NOID 로 막는다)
+                    if (cbe_struct_has_sl(ir, sx) && kc_aid(sx))   // 제 자리가 없다(종류 실행이 CBE_FL_NOID 로 막는다)
                         low_fpf(out, "      rssl[rsp][{}].p = 0; rssl[rsp][{}].n = 0;\n", PROVEN_ARG((int)(CBE_AID)), PROVEN_ARG((int)(CBE_AID)));
                 } else
                 for (proven_size_t q = nf; q-- > 0; ) {
@@ -3399,7 +3416,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                         low_fpf(out, "    rsp--; {{ const unsigned char *p_; memcpy(&p_, rs[rsp] + {}, sizeof p_);"
                                      " if (p_) {{ ws[wsp].s.p = p_; ws[wsp].s.n = {}; ws[wsp].v = 0; ws[wsp].tag = 1; }} else {{ ws[wsp].v = 0; ws[wsp].tag = 2; }} wsp++; }}\n",
                                 PROVEN_ARG((unsigned)((unsigned)ir->structs[sx0].f[sl0].off)), PROVEN_ARG((unsigned)((unsigned)ir->structs[no0].total)));
-                        ks.n--; ks.o[ks.n] = -1; ks.k[ks.n] = K_OPT; ks.ve[ks.n] = (unsigned char)(kc_sx_emit(no0) + 1); ks.vn[ks.n] = 0; ks.fl[ks.n] = 1;
+                        ks.n--; ks.o[ks.n] = -1; ks.k[ks.n] = K_OPT; ks.ve[ks.n] = (kx_t)(kc_sx_emit(no0) + 1); ks.vn[ks.n] = 0; ks.fl[ks.n] = 1;
                         ks.n++;
                         break;
                     }
@@ -3407,7 +3424,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     if (as0 >= 0) {   // ★ 2026-11-01 — 액터를 가리키는 칸: 평행 칸의 자리를 그대로 꺼낸다
                         if (ks.o[ks.n-1] >= 0) low_fpf(out, "    rsp--; ss[ssp++] = rlocsl[{}][{}];\n", PROVEN_ARG((int)((int)ks.o[ks.n-1])), PROVEN_ARG((int)(sl0)));
                         else low_fpf(out, "    rsp--; ss[ssp++] = rssl[rsp][{}];\n", PROVEN_ARG((int)(sl0)));
-                        ks.n--; ks.o[ks.n] = -1; ks.k[ks.n] = K_AREF; ks.ve[ks.n] = (unsigned char)(kc_sx_emit(as0) + 1); ks.vn[ks.n] = 0; ks.fl[ks.n] = 0;
+                        ks.n--; ks.o[ks.n] = -1; ks.k[ks.n] = K_AREF; ks.ve[ks.n] = (kx_t)(kc_sx_emit(as0) + 1); ks.vn[ks.n] = 0; ks.fl[ks.n] = 0;
                         ks.n++;
                         break;
                     }
@@ -3455,7 +3472,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                         low_fpf(out, "    {{ const unsigned char *p_; memcpy(&p_, ss[--ssp].p + {}, sizeof p_);"
                                      " if (p_) {{ ws[wsp].s.p = p_; ws[wsp].s.n = {}; ws[wsp].v = 0; ws[wsp].tag = 1; }} else {{ ws[wsp].v = 0; ws[wsp].tag = 2; }} wsp++; }}\n",
                                 PROVEN_ARG((unsigned)((unsigned)S->f[sl].off)), PROVEN_ARG((unsigned)((unsigned)ir->structs[S->f[sl].bxs1 - 1].total)));
-                        ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (unsigned char)S->f[sl].bxs1; ks.fl[ks.n-1] = 1; ks.vn[ks.n-1] = 0; ks.o[ks.n-1] = -1;
+                        ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (kx_t)S->f[sl].bxs1; ks.fl[ks.n-1] = 1; ks.vn[ks.n-1] = 0; ks.o[ks.n-1] = -1;
                         break;
                     }
                     if (S->is_shadow && S->f[sl].slmeta) {
@@ -3649,7 +3666,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 low_puts(out, ")");
                 low_puts(out, " { ws[wsp].tag = 2; wsp++; }\n"
                       "      else { ws[wsp].s = b_; ws[wsp].tag = 1; wsp++; } }\n");
-                ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (unsigned char)(kc_sx_emit(sx) + 1); ks.fl[ks.n-1] = 1;
+                ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (kx_t)(kc_sx_emit(sx) + 1); ks.fl[ks.n-1] = 1;
                 ks.o[ks.n-1] = -1;
                 break;
             }
@@ -3789,25 +3806,25 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_WRAP_SOME:
                 if (ks.k[ks.n-1] >= K_REC && ks.k[ks.n-1] < K_VIEW) {   // ★ 레코드를 감싼다 → ws[].r
                     int wsx = ks.k[ks.n-1] - K_REC;
-                    if (cbe_optrec_sl(ir, K_OPT, (unsigned char)(kc_sx_emit(wsx) + 1), 0))   // ★ 슬라이스 칸도 함께 싼다(평행 칸 wssl)
+                    if (cbe_optrec_sl(ir, K_OPT, (kx_t)(kc_sx_emit(wsx) + 1), 0))   // ★ 슬라이스 칸도 함께 싼다(평행 칸 wssl)
                         low_fpf(out, "    memcpy(ws[wsp].r, rs[--rsp], sizeof ws[0].r); memcpy(wssl[wsp], rssl[rsp], sizeof wssl[0]); ws[wsp].tag = 1; wsp++;\n");
                     else
                     low_fpf(out, "    memcpy(ws[wsp].r, rs[--rsp], sizeof ws[0].r); ws[wsp].tag = 1; wsp++;\n");
                     // ★ 레코드를 감싼 option 은 **뷰가 아니다** → fl=0. 안 지우면 슬롯에 남은 낡은 fl(예:
                     //   `len view_array f32` 가 남긴 fl=1)을 물려받아 some_value 가 뷰 분기(ss[])로 새어
                     //   레코드 첫 필드를 포인터로 역참조한다(native SEGV · VM≠native). 시뮬레이터도 동일.
-                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (unsigned char)(kc_sx_emit(wsx) + 1); ks.fl[ks.n-1] = 0;
+                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (kx_t)(kc_sx_emit(wsx) + 1); ks.fl[ks.n-1] = 0;
                     break;
                 }
                 if (ks.k[ks.n-1] >= K_VIEW && ks.k[ks.n-1] < K_SVIEW) {   // ★ 2026-11-01 — 구조체 뷰를 감싼다(`try.view` 와 같은 모양)
                     const int vsx_ = ks.k[ks.n-1] - K_VIEW;
                     low_puts(out, "    ws[wsp].s = ss[--ssp]; ws[wsp].v = 0; ws[wsp].tag = 1; wsp++;\n");
-                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (unsigned char)(kc_sx_emit(vsx_) + 1); ks.fl[ks.n-1] = 1; ks.vn[ks.n-1] = 0; ks.o[ks.n-1] = -1;
+                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (kx_t)(kc_sx_emit(vsx_) + 1); ks.fl[ks.n-1] = 1; ks.vn[ks.n-1] = 0; ks.o[ks.n-1] = -1;
                     break;
                 }
                 if (ks.k[ks.n-1] == K_SL) {   // ★ WO-0222 — 슬라이스를 감싼다(폭 · 표식은 vn · fl 로 — 시뮬레이터와 같다)
                     low_puts(out, "    ws[wsp].s = ss[--ssp]; ws[wsp].v = 0; ws[wsp].tag = 1; wsp++;\n");
-                    { const unsigned char w_ = ks.ve[ks.n-1] ? ks.ve[ks.n-1] : 1;
+                    { const kx_t w_ = ks.ve[ks.n-1] ? ks.ve[ks.n-1] : 1;
                       ks.k[ks.n-1] = K_OPTSL; ks.ve[ks.n-1] = 0; ks.vn[ks.n-1] = (unsigned char)(w_ > 1 ? w_ : 0); ks.o[ks.n-1] = -1; }
                     break;
                 }
@@ -3834,12 +3851,12 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_WRAP_OK:
                 if (ks.k[ks.n-1] >= K_REC && ks.k[ks.n-1] < K_VIEW) {   // ★ 레코드를 감싼다 → ws[].r
                     int wsx = ks.k[ks.n-1] - K_REC;
-                    if (cbe_optrec_sl(ir, K_OPT, (unsigned char)(kc_sx_emit(wsx) + 1), 0))   // ★ 슬라이스 칸도 함께 싼다(평행 칸 wssl)
+                    if (cbe_optrec_sl(ir, K_OPT, (kx_t)(kc_sx_emit(wsx) + 1), 0))   // ★ 슬라이스 칸도 함께 싼다(평행 칸 wssl)
                         low_fpf(out, "    memcpy(ws[wsp].r, rs[--rsp], sizeof ws[0].r); memcpy(wssl[wsp], rssl[rsp], sizeof wssl[0]); ws[wsp].tag = 3; wsp++;\n");
                     else
                     low_fpf(out, "    memcpy(ws[wsp].r, rs[--rsp], sizeof ws[0].r); ws[wsp].tag = 3; wsp++;\n");
                     // ★ 레코드를 감싼 result 도 뷰가 아니다 → fl=0(WRAP_SOME 과 같은 이유·같은 SEGV).
-                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (unsigned char)(kc_sx_emit(wsx) + 1); ks.fl[ks.n-1] = 0;
+                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = (kx_t)(kc_sx_emit(wsx) + 1); ks.fl[ks.n-1] = 0;
                     break;
                 }
                 if (ks.k[ks.n-1] == K_OPT && ks.ve[ks.n-1] == 0 && ks.fl[ks.n-1] == 0) {   // ★ 겹 — 안 태그를 t2 로
@@ -4267,7 +4284,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                           //   곱해 **바이트로 되돌린다**(안 하면 피호출자가 또 나눠 트랩한다 —
                           //   `pass_typed → take_typed` 에서 차등 스윕이 잡은 결함).
                           kind_t ak = ks.k[ks.n - ce->nparams + q];
-                          unsigned char sve = ks.ve[ks.n - ce->nparams + q];
+                          kx_t sve = ks.ve[ks.n - ce->nparams + q];
                           if (!g_kc.no_elemsl) {
                               // ★ RFC-0109 단계 1 — 피호출자는 **원소 단위**로 받는다. 우리 슬롯이 이미 그 모양이면
                               //   그대로, 아직 바이트(레코드 필드에서 꺼낸 것 따위)면 **여기가 경계**다: 검사하고 나눈다.
@@ -6634,7 +6651,7 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 int sx_ = g_kc.retk[i] - K_SVIEW;
                 int stride_ = (int)ir->structs[sx_].total;
                 low_fpf(out, "    if (r_.tag == 9) {{ lowv sv_ = {{0}}; sv_.tag = LWV_VARRAY;"
-                             " sv_.p = r_.s.p; sv_.n = r_.s.n; sv_.box = {}; sv_.i = 0x40000 | ({} << 20);"
+                             " sv_.p = r_.s.p; sv_.n = r_.s.n; sv_.box = {}; sv_.i = 0x40000 | ({}LL << 20);"
                              " return sv_; }}\n", PROVEN_ARG((int)(stride_)), PROVEN_ARG((int)(sx_)));
             }
             if (i < g_optab_n && g_kc.retk[i] == K_OPT && g_kc.retnode[i])   // ★ 2026-11-03 (W-20261103-1518) — 마디의 뷰를 싼 option: some 이면 그 바이트의 뷰를 싼다(태그 경로의 마디 값)
@@ -8218,7 +8235,8 @@ void low_optabs_fit(proven_size_t n) {
     proven_size_t nc = g_optab_n ? g_optab_n : 64;
     while (nc < n) nc *= 2;
     #define CGROW(t) do { proven_size_t c_ = g_optab_n; (t) = low_fit((t), &c_, nc, sizeof *(t)); } while (0)
-    CGROW(g_argmask); CGROW(g_needdepth); CGROW(g_why); CGROW(g_rv_why); CGROW(g_aderef); CGROW(g_aunp);
+    CGROW(g_argmask); CGROW(g_needdepth); CGROW(g_why); CGROW(g_rv_why);   // ★ W-20261210-2240 — g_aderef · g_aunp 는 cbe_mark_aref 가 잡는다
+   
     CGROW(g_abox); CGROW(g_mdel); CGROW(g_upanic); CGROW(g_scbase_); CGROW(g_wide); CGROW(pure_tab); CGROW(sc_tab);
     CGROW(g_plan); CGROW(g_plan_why); CGROW(g_vecfn);
     #undef CGROW

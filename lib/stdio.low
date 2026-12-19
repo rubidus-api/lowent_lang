@@ -16,7 +16,9 @@ export proc write input k cap io . input d u64 . input b slice u8 . output usize
   return call_builtin write_out k. d. b. . .
 end .
 
-rem 통로 `d` 에서 `dst` 로 읽는다. 읽은 바이트 수를 낸다 — 0 은 입력의 끝이고, `none` 은 읽지 못한 것이다.
+rem 통로 `d` 에서 `dst` 로 읽는다. **채운 만큼** 읽은 바이트 수를 낸다 — `len dst` 보다 적으면 입력이 끝났고(0 포함),
+rem   `len dst` 와 같으면 남은 입력은 다음 읽기가 받는다. `none` 은 한 바이트도 못 읽고 오류가 난 것이다
+rem   (RFC-0069 §8-11, 2026-12-16 — 전엔 «가득 찼는데 더 있으면 none» 이었고, 그 none 은 채운 바이트를 버렸다).
 export proc read input k cap io . input d u64 . input dst mut slice u8 . output option usize . effects io . do
   return call_builtin read_in k. d. dst. . .
 end .

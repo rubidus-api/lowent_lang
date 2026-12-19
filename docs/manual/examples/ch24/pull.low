@@ -1,0 +1,36 @@
+module pull_source .
+rem run: first_big
+
+rem ko: 1, 2, 3, … 을 끝없이 내는 액터 --- `pull` 은 입력이 없고 `option` 을 낸다 /// en: an actor that yields 1, 2, 3, … without end --- `pull` takes no input and returns an `option`
+actor counter do
+  state do
+    n u64 .
+  end .
+  proc pull output option u64 . effects state . do
+    set n. add n. 1 . .
+    return some n. . .
+  end .
+end .
+
+fn sq input x u64 . output u64 . do
+  return wrap_mul x. x. . .
+end .
+
+fn plus input acc u64 . input x u64 . output u64 . do
+  return wrap_add acc. x. . .
+end .
+
+fn big input x u64 . output bool . do
+  return gt x. 50 . .
+end .
+
+rem ko: 끝없는 원천은 멈추는 낱말(`take` · `any` · `all`)로 끝낸다 /// en: an endless source is ended by a word that stops (`take` · `any` · `all`)
+proc first_big output u64 . effects state . do
+  let it counter spawn actor counter . .
+  return pipe it. do
+    map sq .
+    filter big .
+    take 3 .
+    fold 0 plus .
+  end . .
+end .

@@ -20,6 +20,16 @@ The current codebase still uses a bigint exact fallback as the main
 correctness path for difficult inputs. Additional fast paths must preserve the
 same clean-room rule: use original code and project-local constants only.
 
+## nob.h (the build driver's library)
+
+`nob.h` at the repository root is nob v3.8.2 (https://github.com/tsoding/nob.h),
+offered by its author under either the MIT License (Copyright (c) 2024 Alexey
+Kutepov) or the Unlicense (public domain); both texts are at the end of the file.
+It is used only to build this repository (`nob.c`) and is not part of any of
+the libraries. This copy is changed in one place, marked "proven_c_lib change"
+in the file: on POSIX `nob_needs_rebuild` compares modification times to the
+nanosecond and rebuilds on a tie, where the original compares whole seconds.
+
 ## Brotli static dictionary and transforms (RFC 7932)
 
 `codec/src/brotli_dict.h` holds data generated from the text of RFC 7932,
@@ -103,6 +113,14 @@ GNU MPFR. The integer path in `math/src/float_math.c` and its constants
 Locale Data Repository 49.0.0 (the cldr-json packages), (c) Unicode, Inc., under the Unicode License V3 given below.
 The packages themselves are not included.
 
+`locale/src/collation_tables.h`, `locale/src/coll/` and `locale/include/proven/collation_ready.h` are generated
+(`scripts/generate_collation_data.py`) from CLDR 49's root collation and collation rules (cldr-common-49.zip:
+`common/uca/allkeys_CLDR.txt`, `FractionalUCA.txt`, `common/collation/`, `common/supplemental/supplementalData.xml`),
+UCA 18.0.0's allkeys.txt (its implicit weight ranges) and UnicodeData.txt and PropList.txt of UCD 18.0.0;
+`tests/collation_conformance.h` holds every 200th line of CLDR 49's `CollationTest_CLDR_NON_IGNORABLE.txt` and
+`CollationTest_CLDR_SHIFTED.txt`. All (c) Unicode, Inc., under the Unicode License V3 given below; the files
+themselves are not included.
+
 ## Umm al-Qura month lengths (ICU)
 
 `hi_umalqura` in `locale/src/calendar_hijri_tables.h` is ICU's UMALQURA_MONTHLENGTH
@@ -112,8 +130,10 @@ next section.
 ## Unicode Character Database
 
 `src/proven/unicode_tables.h` is generated (`scripts/generate_unicode_tables.py`) from UnicodeData.txt,
-SpecialCasing.txt, CaseFolding.txt, DerivedCoreProperties.txt and PropList.txt of the Unicode Character
-Database 18.0.0 (https://www.unicode.org/Public/18.0.0/ucd/). The files themselves are not included. The
+SpecialCasing.txt, CaseFolding.txt, DerivedCoreProperties.txt, PropList.txt and DerivedNormalizationProps.txt of
+the Unicode Character Database 18.0.0 (https://www.unicode.org/Public/18.0.0/ucd/); `tests/normalization_sample.h`
+holds 982 lines of its NormalizationTest.txt (Parts 0, 3 and 5 whole, every 10th line of Parts 2 and 4, every
+40th of Part 1). The files themselves are not included. The
 code that reads the tables is this repository's own.
 
 > UNICODE LICENSE V3

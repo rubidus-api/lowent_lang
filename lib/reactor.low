@@ -11,7 +11,12 @@ export proc new input k cap io . input backing mut slice u8 . input n u64 . outp
   return call_builtin reactor_new k. backing. n. . .
 end .
 
-rem 통로 `d` 에서 `dst` 로 읽는다. 읽은 바이트 수(지금 없으면 0), 못 읽으면 `none`.
+rem 통로 `d` 에서 `dst` 로 읽는다 — `dst` 가 차거나 입력이 끝날 때까지 기다린다(그동안 형제 태스크가 돈다).
+rem `some n` — n 바이트를 읽었다. n 이 `len dst` 보다 작으면 입력이 끝났다(0 포함). 같으면 나머지는 다음 읽기가 받는다.
+rem `none` — 한 바이트도 못 읽고 오류가 났다. 읽은 뒤에 난 오류는 그 진행을 먼저 돌려주고, 다음 읽기가 `none` 을 낸다.
+rem (RFC-0069 §8-9, 2026-12-16. 그 전에는 "가득 찼는데 더 있으면 `none`" 이었다.)
+rem `none` 은 또 — 이 통로를 읽던 태스크가 기다리다 **취소된 뒤** 의 모든 읽기다. 취소된 읽기가 가져간 바이트의 수는 아무도 모르므로
+rem   중간부터 읽게 두지 않는다(RFC-0069 §8-12, 2026-12-16. 네이티브 — VM 은 읽기를 끝까지 돌리므로 그런 취소가 없다).
 export proc read input k cap io . input r u64 . input d u64 . input dst mut slice u8 . output option usize . effects io . do
   return call_builtin r_read k. r. d. dst. . .
 end .

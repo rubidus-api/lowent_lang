@@ -1,0 +1,48 @@
+rem ★★★ **취소된 읽기가 남긴 통로는 못 쓴다** (RFC-0069 §8-12, 2026-12-16 · 소유자 결정 2-③).
+rem
+rem   reader 가 `r_read` 로 100 바이트를 기다리다(앞 60 바이트는 이미 가져갔다) 형제 failer 의 실패로 취소된다.
+rem   그 60 바이트는 취소된 태스크의 버퍼에만 있고, 몇 바이트인지는 아무도 모른다. 옛 판은 main 의 다음 읽기가
+rem   **중간부터** 받았다(poll·epoll 60 바이트, aio 2 바이트를 말없이 잃었다 — 백엔드마다 답이 달랐다).
+rem   ⇒ 이제 그 통로의 다음 `r_read` 는 곧바로 `none` 이다. main 은 72 로 끝난다(세 백엔드 같다).
+rem   VM 은 reader 를 끝까지 돌린 뒤 failer 를 돌리므로(다른, 유효한 차례) 취소가 읽기 중간에 끼지 않는다.
+
+module rread_cancel .
+enum oops do
+  bad .
+end .
+proc reader input k cap io . input buf mut slice u8 . output result u64 oops .
+  effects io . errors bad .
+do
+  let r option u64 call_builtin reactor_new k. subslice buf. 0 32 . 1 . .
+  guard is_some r. . else return error bad . . .
+  let n option usize call_builtin r_read k. some_value r. . 0 subslice buf. 32 132 . . .
+  if is_some n. . do return ok cast u64 some_value n. . . . . end .
+  return ok 0 . .
+end .
+proc failer input k cap io . output result usize oops . effects io . errors bad . do
+  let w usize call_builtin write_out k. 2 "FAIL\n" . .
+  guard eq w. 0 . else return error bad . . .
+  return ok w. . .
+end .
+proc main input k cap io . input al cap allocator . output u8 .
+  effects alloc io state .
+do
+  let b0 option mut slice u8 alloc_bytes al. capacity 132 . .
+  guard is_some b0. . else return 69 . .
+  var buf mut slice u8 some_value b0. . .
+  task_group cancel_on_error do
+    spawn reader k. buf. .
+    spawn failer k. .
+  end .
+  let b1 option mut slice u8 alloc_bytes al. capacity 232 . .
+  guard is_some b1. . else return 68 . .
+  let m mut slice u8 some_value b1. . .
+  let r option u64 call_builtin reactor_new k. subslice m. 0 32 . 1 . .
+  guard is_some r. . else return 70 . .
+  let n option usize call_builtin r_read k. some_value r. . 0 subslice m. 32 232 . . .
+  guard is_some n. . else return 72 . .
+  let g usize some_value n. . .
+  let w usize call_builtin write_out k. 1 subslice m. 32 add 32 g. . . . .
+  guard eq w. g. . else return 71 . .
+  return 0 .
+end .

@@ -2723,6 +2723,12 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 bool ok = in->w == IRW_ADD ? iv_add(ops[0].v, ops[1].v, &r)
                         : in->w == IRW_SUB ? iv_sub(ops[0].v, ops[1].v, &r)
                         :                    iv_mul(ops[0].v, ops[1].v, &r);
+                // ★ 2026-12-16 (W-20261216-1915 · 소유자 5-A) — 셈이 넘칠 수 있으면(ok == false) iv_* 는 r 을 **쓰지 않는다**.
+                //   그런데 아래 «이진 탐색 가운데»(mid_bound)는 ok 와 상관없이 r 을 좁혀 결과로 싣는다 — 초기화되지 않은 구간이
+                //   다음 셈(`mul mid 12`)으로 흘러, 그 곱에 PROVEN 이 서는지가 **처리기를 지은 방식**에 따라 갈렸다
+                //   (ASan 에서는 섰고 -O2 에서는 안 섰다 → 정의 지문이 달랐다 · MSan 이 low_iv.c:112 에서 잡았다).
+                //   모르는 r 은 타입 전체다 — mid_bound 가 거기서 좁힌다.
+                if (!ok) r = iv_ty(t);
                 // ★★ R5 — **차분 제약을 여기서 쓴다.** `sub x y` 에서 y ≤ x 를 알면 x − y ≥ 0.
                 //   구간만 보면 x,y ∈ [0,255] 이므로 x − y ∈ [−255,255] 다 → u8 언더플로 검사가
                 //   **절대** 안 지워졌다. `requires le a b .` 를 써도 소용없었다: 그 사실이
@@ -3190,6 +3196,31 @@ static void iv_counter_bounds(const low_ir_def_t *d, iv_indvar_t *iv, const ivst
         iv->cmax[cslot] = iv->step[cslot] * prod;
     }
 }
+// ★ 2026-12-16 (W-20261216-1915 · 소유자 5-A) — 빈 상태(아무 사실도 모른다)를 한 곳에서 짓는다. low_ir_stmt.c 의 오라클용 `rs` 가
+//   lerel · lestr 만 비우고 iv_apply_rel_requires 를 불러, 그 안의 iv_put_lenlt 가 **초기화되지 않은 lenlt** 를 읽었다(MSan).
+//   진입 상태와 같은 함수로 비워야 두 자리가 갈리지 않는다.
+void iv_state_blank(ivstate_t *st) {
+    for (proven_size_t i = 0; i < IR_MAXLOCALS; i++) {
+        st->loc[i] = IV_TOP; st->lenlt[i] = -1; st->lenstr[i] = 0; st->lenoff[i] = 0;
+        st->lenofloc[i] = -1;
+        st->lenge_p[i] = -1; st->lenge_q[i] = -1;
+        st->slenle_t[i] = -1; st->slenle_str[i] = 0;
+        st->divofloc_s[i] = -1; st->divofloc_c[i] = 0;
+        st->hdiffloc_l[i] = -1; st->hdiffloc_r[i] = -1; st->hdiffloc_c[i] = 0;
+        st->prodloc_l[i] = -1; st->prodloc_r[i] = -1;
+        st->affloc_s[i] = -1; st->affloc_c[i] = 0;
+        // ★★★★★ **길이에는 상한이 있다** (2026-08-27, WO-0131 — 소유자 결정).
+        //   `IV_LEN` 의 hi 는 INT64_MAX 였고 그것은 *"음수가 아니다"* 라는 **하한의
+        //   자리 표시자**이지 상계가 아니었다(§7148 이 그렇게 경고한다).
+        //   ⇒ 상한은 **주소공간에서 나온다**: `machine.max_slice_len`(목표 표).
+        //   ★ 이것은 **언어의 약속**이다 — SPEC-004 에 명문화했다. 약속 없이
+        //     상계를 쓰는 것이 이 파일이 경고하는 바로 그 잘못이다.
+        st->lenv[i].lo = 0; st->lenv[i].hi = low_ir_target()->max_slice_len; st->lenv[i].wide = 0;
+        st->lerel[i] = -1; st->lestr[i] = 0; st->leoff[i] = 0; st->lerel2[i] = -1; st->leoff2[i] = 0; st->vlanesloc[i] = 0;
+        st->elemv[i] = IV_TOP;                    // ★ 원소 구간 — 기본 미지(⊤)
+    }
+    st->nfacts = 0;
+}
 
  void ir_interval(ir_ctx_t *c, const low_cst_t *f, low_ir_def_t *d,
                         proven_size_t *proven, proven_size_t *total) {
@@ -3218,26 +3249,7 @@ static void iv_counter_bounds(const low_ir_def_t *d, iv_indvar_t *iv, const ivst
     static bool seen[4096];
     memset(seen, 0, sizeof(bool) * n);
     ivstate_t e0;
-    for (proven_size_t i = 0; i < IR_MAXLOCALS; i++) {
-        e0.loc[i] = IV_TOP; e0.lenlt[i] = -1; e0.lenstr[i] = 0; e0.lenoff[i] = 0;
-        e0.lenofloc[i] = -1;
-        e0.lenge_p[i] = -1; e0.lenge_q[i] = -1;
-        e0.slenle_t[i] = -1; e0.slenle_str[i] = 0;
-        e0.divofloc_s[i] = -1; e0.divofloc_c[i] = 0;
-        e0.hdiffloc_l[i] = -1; e0.hdiffloc_r[i] = -1; e0.hdiffloc_c[i] = 0;
-        e0.prodloc_l[i] = -1; e0.prodloc_r[i] = -1;
-        e0.affloc_s[i] = -1; e0.affloc_c[i] = 0;
-        // ★★★★★ **길이에는 상한이 있다** (2026-08-27, WO-0131 — 소유자 결정).
-        //   `IV_LEN` 의 hi 는 INT64_MAX 였고 그것은 *"음수가 아니다"* 라는 **하한의
-        //   자리 표시자**이지 상계가 아니었다(§7148 이 그렇게 경고한다).
-        //   ⇒ 상한은 **주소공간에서 나온다**: `machine.max_slice_len`(목표 표).
-        //   ★ 이것은 **언어의 약속**이다 — SPEC-004 에 명문화했다. 약속 없이
-        //     상계를 쓰는 것이 이 파일이 경고하는 바로 그 잘못이다.
-        e0.lenv[i].lo = 0; e0.lenv[i].hi = low_ir_target()->max_slice_len; e0.lenv[i].wide = 0;
-        e0.lerel[i] = -1; e0.lestr[i] = 0; e0.leoff[i] = 0; e0.lerel2[i] = -1; e0.leoff2[i] = 0; e0.vlanesloc[i] = 0;
-        e0.elemv[i] = IV_TOP;                    // ★ 원소 구간 — 기본 미지(⊤)
-    }
-    e0.nfacts = 0;
+    iv_state_blank(&e0);
     for (proven_size_t i = 0; i < c->nlocals && i < IR_MAXLOCALS; i++) e0.loc[i] = iv_ty(c->locals[i].ty);
     iv_apply_requires(c, f, e0.loc);
     iv_apply_rel_requires(c, f, &e0);        // ★ R5: 변수 **사이의** 관계도 사실이다

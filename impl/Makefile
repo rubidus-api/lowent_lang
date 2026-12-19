@@ -15,7 +15,7 @@ WARN    := -Wall -Wextra -Wshadow
 #   1.4–2.5 배 빠르다). 디버거로 볼 때는 `make clean && make OPT='-g -O0'`. `asan` · `alloccheck` 는 제 OPT 를 따로 쓴다.
 OPT     ?= -g -O2
 PROVEN  := vendor/proven
-INC     := -Isrc -I$(PROVEN)/include -I$(PROVEN)/platform
+INC     := -Isrc -I$(PROVEN)/include -I$(PROVEN)/io/include -I$(PROVEN)/fmt/include -I$(PROVEN)/float/include -I$(PROVEN)/platform
 # ★ 지연 확장(=)이어야 한다 — `dist: OPT := -O2` 같은 **목표별 변수**가 CFLAGS 에 반영되려면.
 #   `:=` 로는 파스 시점의 OPT(-O0)가 박제돼, dist 가 -O2 를 말하고 -O0 를 짓고 있었다.
 # ★★★ **POSIX feature 매크로가 돌아왔다** (RFC-0090 N1, 2026-08-07). 아래 주석이 v26.07.13m
@@ -34,17 +34,27 @@ PROVEN_SRC := \
   $(PROVEN)/src/proven/array.c \
   $(PROVEN)/src/proven/panic.c \
   $(PROVEN)/src/proven/heap.c \
-  $(PROVEN)/src/proven/float_parse.c \
-  $(PROVEN)/src/proven/float_decimal.c \
-  $(PROVEN)/src/proven/fmt.c \
-  $(PROVEN)/src/proven/float_format.c \
+  $(PROVEN)/float/src/float_parse.c \
+  $(PROVEN)/float/src/decimal_common.c \
+  $(PROVEN)/float/src/decimal_input.c \
+  $(PROVEN)/float/src/decimal_output.c \
+  $(PROVEN)/fmt/src/fmt.c \
+  $(PROVEN)/fmt/src/fmt_float.c \
+  $(PROVEN)/fmt/src/fmt_grow.c \
+  $(PROVEN)/float/src/float_format.c \
   $(PROVEN)/src/proven/utf.c \
   $(PROVEN)/src/proven/u16str.c \
   $(PROVEN)/src/proven/alloc_check.c \
-  $(PROVEN)/src/proven/stream.c \
-  $(PROVEN)/src/proven/sysio.c \
-  $(PROVEN)/src/proven/fs.c \
-  $(PROVEN)/src/proven/scan.c \
+  $(PROVEN)/io/src/stream.c \
+  $(PROVEN)/io/src/stream_file.c \
+  $(PROVEN)/io/src/stream_input.c \
+  $(PROVEN)/io/src/stream_output.c \
+  $(PROVEN)/io/src/stream_memory.c \
+  $(PROVEN)/io/src/stream_string.c \
+  $(PROVEN)/io/src/stream_text.c \
+  $(PROVEN)/io/src/sysio.c \
+  $(PROVEN)/io/src/fs.c \
+  $(PROVEN)/fmt/src/scan.c \
   $(PROVEN)/src/proven/algorithm.c \
   $(PROVEN)/src/proven/random.c \
   $(PROVEN)/platform/proven_sys_env.c \

@@ -127099,7 +127099,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_lowent(void) {
     .max_reserved_word_set_size = 0,
     .metadata = {
       .major_version = 1,
-      .minor_version = 50,
+      .minor_version = 51,
       .patch_version = 0,
     },
   };

@@ -1648,7 +1648,7 @@ static void cbe_scalar_body(const low_ir_t *ir, const low_ir_def_t *d, low_out_t
     if (!m) { cbe_scalar_body_raw(ir, d, out); return; }   // 못 잡으면 옛길 — 느릴 뿐 틀리지 않는다
     cbe_scalar_body_raw(ir, d, m);
     if (low_out_failed(m)) { (void)low_out_close(m); cbe_scalar_body_raw(ir, d, out); return; }   // 메모리가 모자랐다 — 옛길
-    const char *buf = (const char *)low_out_mem_view(m).ptr;   // NUL 로 끝난다(proven u8str)
+    const char *buf = low_out_mem_cstr(m);   // ★ NUL 을 스스로 붙인다 — proven 0.137 의 u8str 은 붙이지 않는다(RFC-0077)
     const char *mark = strstr(buf, "@@LWFRAME@@\n");
     if (!mark) { low_puts(out, buf); (void)low_out_close(m); return; }
     low_write(out, buf, (size_t)(mark - buf));
@@ -6357,7 +6357,7 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         proven_size_t save = g_cur_di; g_cur_di = i2;
         cbe_scalar_body(ir, &ir->defs[i2], pm);
         g_cur_di = save;
-        if (!low_out_failed(pm)) g_argmask[i2] = cbe_argmask_of((const char *)low_out_mem_view(pm).ptr);
+        if (!low_out_failed(pm)) g_argmask[i2] = cbe_argmask_of(low_out_mem_cstr(pm));
         (void)low_out_close(pm);
         if (!g_argmask[i2]) g_argmask[i2] = LWA_AI;   // 빈 목록은 안 만든다(호출 표기가 단순해진다)
     }
@@ -7157,7 +7157,7 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_RRESET:
                     low_fpf(out, "    lw_root_reset({}, (size_t)st[--sp].i);\n", PROVEN_ARG((int)((int)in->a)));
                     break;
-                // ★ RFC-0069 A5 — 표준입력. VM 과 같은 의미: fd 0 만 · 안 들어가면 none.
+                // ★ RFC-0069 A5 — 표준입력. VM 과 같은 의미: fd 0 만 · 채운 만큼 some(§8-11, 2026-12-16) · 못 읽고 오류면 none.
                 case IRW_RDIN:
                     low_puts(out, "    { lowv dv = st[--sp]; lowv fv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_rdin(fv.i, (unsigned char *)(void *)(uintptr_t)dv.p, dv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
@@ -7179,7 +7179,7 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
                     break;
                 // ★★★ **A2 — 논블로킹 + 양보.** 읽을 것이 없으면 **형제에게 넘긴다.**
-                //   ☞ 의미는 A1 과 같다: 버퍼가 차면 `none`(더 남았다), EOF 면 `some(읽은 수)`.
+                //   ☞ (옛) 의미는 A1 과 같았다: 버퍼가 차면 `none`, EOF 면 `some`. 2026-12-16 부터는 아래 1C 규칙이다.
                 //     ★ **떠보기(peek)가 사라졌다** — 버퍼가 찼는지로 판정하므로 필요가 없다.
                 //       A1 이 물어 온 데이터 손실의 **원인 자체가 없어졌다.**
                 //   ★ fd 는 이제 **아무 것이나** 된다(A1 은 stdin 만). 그래야 파이프 둘로
@@ -7199,32 +7199,43 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "        if (lw_rmem && d_ < lw_rmem + lw_rmem_n && lw_rmem < d_ + dv.n)\n"
                           "          lw_panic(\"the reactor's backing bytes are ITS OWN: a read destination may not overlap them (RFC-0022 D-B)\");\n"
                           "        lw_rb_pick();\n"
+                          // ★★ RFC-0069 §8-12 (2026-12-16 · 소유자 2-③) — 취소된 읽기가 남긴 통로는 못 쓴다: 곧바로 none.
+                          //   그리고 이 태스크가 어느 fd 를 **읽는 중인지** 적어 둔다 — 기다리다 취소되면 그 fd 가 못 쓰게 된다.
+                          "        if (fd_ < 4096 && lw_rd_poison[fd_]) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
+                          "        else {\n"
+                          "        if (lw_in_gsched) lw_gthr[lw_cur_gthr].blk_rd = fd_ + 1;\n"
                           // ★★★ **completion 경로** — 제출하고 자고, 완료되면 수확한다.
                           //   readiness 와 **의미가 같아야 한다**: 버퍼가 차면 none, EOF 면 some(읽은 수).
+                          // ★★ RFC-0069 §8-9 (2026-12-16, 소유자 결정 1C) — **채운 만큼 돌려준다**: 가득 차면 `some len`,
+                          //   끝을 보면 `some g`(g < len, 0 포함), **진행 0 에 오류**일 때만 `none`. 옛 판은 가득 차면
+                          //   none 이었는데 VM 은 한 바이트를 엿봐 "정확히 가득 참" 을 끝으로 쳤다 — 4096 바이트에서 갈렸다.
+                          //   ☞ 완료 백엔드에 슬롯이 없으면(`s_ < 0`) 남은 범위를 준비성 경로가 잇는다 — 옛 판은
+                          //     거기서 멈춰 짧은 `some` 을 냈다. 새 규칙에서 짧은 `some` 은 "끝" 이므로 그러면 안 된다.
+                          "        int err_ = 0;\n"
                           "        if (lw_rb == LW_RB_AIO) {\n"
                           "          while (g_ < dv.n) {\n"
                           "            int s_ = lw_aio_submit(fd_, d_ + g_, dv.n - g_);\n"
                           "            if (s_ < 0) break;\n"                 /* 슬롯이 없다 → 아래 readiness 로 */
                           "            long r_ = lw_aio_reap(s_);\n"
-                          "            while (r_ < 0) { lw_io_wait_aio(s_); r_ = lw_aio_reap(s_); }\n"
+                          "            while (r_ == -1) { lw_io_wait_aio(s_); r_ = lw_aio_reap(s_); }\n"
+                          "            if (r_ == -2) { err_ = 1; break; }\n"
                           "            if (r_ == 0) { eof_ = 1; break; }\n"
                           "            g_ += (size_t)r_;\n"
                           "          }\n"
-                          "          if (!eof_ && g_ >= dv.n) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
-                          "          else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "                 lw_boxes[lw_nbox] = lw_int((long long)g_);\n"
-                          "                 st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; }\n"
-                          "        } else {\n"
-                          "        lw_nonblock(fd_);\n"
-                          "        while (g_ < dv.n) {\n"
-                          "          ssize_t r_ = read(fd_, d_ + g_, dv.n - g_);\n"
-                          "          if (r_ > 0) { g_ += (size_t)r_; continue; }\n"
-                          "          if (r_ == 0) { eof_ = 1; break; }\n"
-                          "          if (errno == EAGAIN || errno == EWOULDBLOCK) { lw_io_wait(fd_); continue; }\n"
-                          "          if (errno == EINTR) continue;\n"
-                          "          eof_ = 1; break;\n"
                           "        }\n"
-                          "        if (!eof_) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
+                          "        if (!eof_ && !err_ && g_ < dv.n) {\n"
+                          "          lw_nonblock(fd_);\n"
+                          "          while (g_ < dv.n) {\n"
+                          "            ssize_t r_ = read(fd_, d_ + g_, dv.n - g_);\n"
+                          "            if (r_ > 0) { g_ += (size_t)r_; continue; }\n"
+                          "            if (r_ == 0) { eof_ = 1; break; }\n"
+                          "            if (errno == EAGAIN || errno == EWOULDBLOCK) { lw_io_wait(fd_); continue; }\n"
+                          "            if (errno == EINTR) continue;\n"
+                          "            err_ = 1; break;\n"
+                          "          }\n"
+                          "        }\n"
+                          "        if (lw_in_gsched) lw_gthr[lw_cur_gthr].blk_rd = 0;\n"
+                          "        if (err_ && g_ == 0) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
                           "        else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
                           "               lw_boxes[lw_nbox] = lw_int((long long)g_);\n"
                           "               st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } } } }\n");

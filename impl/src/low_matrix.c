@@ -1268,7 +1268,9 @@ static void or_node(or_t *o, low_cst_t *n) {
     } else {
         if (!or_seq(o, n->kids, n->nkids, &nk, &nn)) return;
     }
-    if (nn != n->nkids || memcmp(nk, n->kids, sizeof(low_cst_t *) * nn) != 0) (void)low_refit(&o->c->p, n, nk, nn);
+    // ★ nn == 0 이면 견주지 않는다 — 그때 nk 가 NULL 일 수 있고, 크기 0 이어도 memcmp 에 NULL 은 정의되지 않은 동작이다
+    //   (2026-12-16 ASan/UBSan 이 grep.low 에서 잡았다 · ops/known-defects/asan-build-differs.md ②).
+    if (nn != n->nkids || (nn && memcmp(nk, n->kids, sizeof(low_cst_t *) * nn) != 0)) (void)low_refit(&o->c->p, n, nk, nn);
 }
 bool low_order_lower(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, int mode) {
     mx_t *c = (mx_t *)work.alloc_fn(work.ctx, sizeof(mx_t), alignof(mx_t)).value.ptr;

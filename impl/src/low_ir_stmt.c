@@ -6469,7 +6469,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             d->nprel = 0;
             {
                 ivstate_t rs;
-                for (proven_size_t k2 = 0; k2 < IR_MAXLOCALS; k2++) { rs.lerel[k2] = -1; rs.lestr[k2] = 0; }
+                iv_state_blank(&rs);   // ★ 2026-12-16 — 전엔 lerel · lestr 만 비웠다(lenlt 를 모른 채 읽었다 · MSan)
                 iv_apply_rel_requires(&c, f, &rs);
                 for (proven_size_t k2 = 0; k2 < c.nlocals && k2 < LOW_MAX_PARAMS && d->nprel < 4; k2++) {
                     if (rs.lerel[k2] < 0 || (proven_size_t)rs.lerel[k2] >= LOW_MAX_PARAMS) continue;

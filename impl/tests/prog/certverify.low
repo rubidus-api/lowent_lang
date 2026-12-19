@@ -18,6 +18,8 @@ do
   let buf mut slice u8 some_value g. . .
   let rn option usize call_builtin read_in k. 0 buf. . .
   guard is_some rn. . else return 9 . .
+  rem read_in 은 채운 만큼 돌려준다(RFC-0069 §8-11, 2026-12-16) — 버퍼가 꽉 찼으면 입력이 더 있을 수 있으니 너무 큰 입력으로 거절한다.
+  guard lt some_value rn. . len buf. . . else return 9 . .
   let n usize some_value rn. . .
   guard gt n. 8 . else return 9 . .
 
@@ -56,6 +58,8 @@ do
   let buf mut slice u8 some_value g. . .
   let rn option usize call_builtin read_in k. 0 buf. . .
   guard is_some rn. . else return 99 . .
+  rem read_in 은 채운 만큼 돌려준다(RFC-0069 §8-11, 2026-12-16) — 버퍼가 꽉 찼으면 입력이 더 있을 수 있으니 너무 큰 입력으로 거절한다.
+  guard lt some_value rn. . len buf. . . else return 99 . .
   let l1 usize cast usize add add mul cast u64 idx buf. 0 . . 16777216 . mul cast u64 idx buf. 1 . . 65536 . .
                     add mul cast u64 idx buf. 2 . . 256 . cast u64 idx buf. 3 . . . . . .
   let o2 usize add 4 l1. . .
@@ -75,6 +79,8 @@ do
   let buf mut slice u8 some_value g. . .
   let rn option usize call_builtin read_in k. 0 buf. . .
   guard is_some rn. . else return 99 . .
+  rem read_in 은 채운 만큼 돌려준다(RFC-0069 §8-11, 2026-12-16) — 버퍼가 꽉 찼으면 입력이 더 있을 수 있으니 너무 큰 입력으로 거절한다.
+  guard lt some_value rn. . len buf. . . else return 99 . .
   let l1 usize cast usize add add mul cast u64 idx buf. 0 . . 16777216 . mul cast u64 idx buf. 1 . . 65536 . .
                     add mul cast u64 idx buf. 2 . . 256 . cast u64 idx buf. 3 . . . . . .
   let c1 slice u8 subslice buf. 4 add 4 l1. . . .

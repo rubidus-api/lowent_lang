@@ -6,7 +6,7 @@
 #include "low_cst.h"
 
 /* ★ 단형화의 타입 파라미터 상한 — `mono_gen_t` 가 이 수로 칸을 잡으므로 **타입보다 먼저** 와야 한다. */
-#define MONO_MAXT 4
+#define MONO_MAXT 16   // ★ RFC-0175 §8-2 (2026-12-16 소유자 3-②) — 4 에서 올렸다. 넘으면 E-TYPE-LIMIT(low_mono.c mono_limit_diag)
 
 typedef struct {
     const low_token_t  *toks;

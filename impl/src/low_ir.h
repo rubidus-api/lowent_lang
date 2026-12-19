@@ -141,7 +141,7 @@ typedef enum {
     IRW_ENVGET,   // ★ cap env  — 이름으로 조회 → option str (없으면 none)
     IRW_WRITE,    // ★ cap io   — 바이트열을 fd 로 (1=stdout, 2=stderr) → 쓴 바이트 수
     IRW_ALLOCB,   // ★ cap allocator — n 바이트를 얻는다 → option slice u8 (모자라면 none)
-    IRW_RDIN,     // ★ cap io   — 표준입력에서 호출자 버퍼로 → option u64 (EOF 까지 · 안 들어가면 none)
+    IRW_RDIN,     // ★ cap io   — 표준입력에서 호출자 버퍼로 → option u64 (채운 만큼 · 못 읽고 오류면 none — §8-11, 2026-12-16)
     // ★★★ **reactor** (RFC-0071 A1) — IO 를 **중단 가능**하게 만들 자리.
     //   A1 은 **블로킹 폴백만** 짓는다: 답이 `read_in` 과 **한 바이트도 다르지 않아야** 하고,
     //   그것이 A1 의 게이트다. 뒤 단계(epoll·io_uring)가 그 게이트를 깨면 즉시 보인다.

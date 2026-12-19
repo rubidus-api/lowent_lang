@@ -94,6 +94,18 @@ low_out_t *low_out_null(void) {
     return o;
 }
 
+const char *low_out_mem_cstr(low_out_t *o) {
+    if (!o || o->kind != LOW_OUT_MEM) return "";
+    proven_u8str_view_t v = proven_u8str_as_view(&o->mem);
+    if (v.size == 0 || v.ptr[v.size - 1] != 0) {
+        static const char nul = 0;
+        low_write(o, &nul, 1);
+        if (low_out_failed(o)) return "";
+        v = proven_u8str_as_view(&o->mem);
+    }
+    return (const char *)v.ptr;
+}
+
 proven_u8str_view_t low_out_mem_view(low_out_t *o) {
     if (!o || o->kind != LOW_OUT_MEM) return (proven_u8str_view_t){ (const proven_u8 *)"", 0 };
     return proven_u8str_as_view(&o->mem);
@@ -170,6 +182,24 @@ size_t low_stdin_read(void *dst, size_t n) {
     while (got < n) {
         proven_result_size_t r = proven_reader_read(g_in, (proven_mem_mut_t){ .ptr = d + got, .size = (proven_size_t)(n - got) });
         if (!proven_is_ok(r.err) || r.value == 0) break;
+        got += (size_t)r.value;
+    }
+    return got;
+}
+
+// ★ RFC-0069 §8-9 (2026-12-16, 소유자 결정 1C) — `r_read` 의 VM 쪽. 위와 같되 **오류를 따로 알린다**:
+//   끝(EOF)은 오류가 아니다. 읽은 것이 있으면 오류가 나도 그 진행을 돌려주고(`*err` 는 참), 부르는 쪽이
+//   "진행 0 + 오류" 일 때만 none 을 낸다 — 기록한 부분은 되돌리지 않는다(RFC-0069 §7.1 공통 계약 2).
+size_t low_stdin_read_err(void *dst, size_t n, bool *err) {
+    in_ready();
+    unsigned char *d = (unsigned char *)dst;
+    size_t got = 0;
+    *err = false;
+    if (n && g_in_push >= 0) { d[got++] = (unsigned char)g_in_push; g_in_push = -1; }
+    while (got < n) {
+        proven_result_size_t r = proven_reader_read(g_in, (proven_mem_mut_t){ .ptr = d + got, .size = (proven_size_t)(n - got) });
+        if (!proven_is_ok(r.err)) { if (r.err != PROVEN_ERR_EOF) *err = true; break; }
+        if (r.value == 0) break;
         got += (size_t)r.value;
     }
     return got;

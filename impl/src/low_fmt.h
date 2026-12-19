@@ -29,10 +29,9 @@ static inline int low_bfmt_end_(proven_fmt_result_t r, const char *fmt) {
     return r.required > (proven_size_t)0x7fffffff ? 0x7fffffff : (int)r.required;
 }
 
-#define low_bfmt(buf, cap, fmt, ...) \
-    low_bfmt_end_(proven_u8str_append_fmt_trunc( \
-        ((proven_u8str_t[]){ proven_u8str_borrow((proven_byte_t *)(buf), (proven_size_t)(cap)) }), \
-        fmt __VA_OPT__(,) __VA_ARGS__), fmt)
+/* ★ proven 0.137 (RFC-0077): 서식기는 NUL 을 붙이지 않는다. 그래서 칸 하나를 남겨 **우리가** 붙인다 —
+ *   C 문자열로 읽는 자리(strstr · strlen · 경로)가 이 저장소에 많다. 잘림의 경계는 전과 같다(cap-1 바이트 + NUL). */
+#define low_bfmt(buf, cap, fmt, ...) low_bfmt_args((char *)(buf), (size_t)(cap), fmt, LOW_FMT_ARGS(__VA_ARGS__))
 
 static inline proven_arg_t low_sv(const void *p, int n) {
     if (!p) return proven_arg_str_view((proven_u8str_view_t){ (const proven_u8 *)"", 0 });
@@ -50,9 +49,11 @@ static inline proven_arg_t low_sv(const void *p, int n) {
  *     안 쓴다. 지은 글은 *out 에 보기로 준다. */
 static inline proven_size_t low_bcopy(void *buf, size_t cap, const void *p, size_t n) {
     if (!buf || !cap) return 0;
-    proven_u8str_t s = proven_u8str_borrow((proven_byte_t *)buf, (proven_size_t)cap);
-    if (!n || !p) return 0;
+    ((char *)buf)[0] = 0;
+    if (!n || !p || cap < 2) return 0;
+    proven_u8str_t s = proven_u8str_borrow((proven_byte_t *)buf, (proven_size_t)(cap - 1));   /* ★ NUL 칸 하나를 남긴다(RFC-0077) */
     proven_result_size_t r = proven_u8str_append_partial(&s, (proven_u8str_view_t){ (const proven_u8 *)p, (proven_size_t)n });
+    ((char *)buf)[r.value] = 0;
     return r.value;
 }
 static inline bool low_qname(void *buf, size_t cap, proven_u8str_view_t a, proven_u8str_view_t b, proven_u8str_view_t *out) {
@@ -68,8 +69,10 @@ static inline bool low_qname(void *buf, size_t cap, proven_u8str_view_t a, prove
 #define LOW_FMT_ARGS(...) ((const proven_arg_t[]){ proven_arg_none() __VA_OPT__(,) __VA_ARGS__ }), \
     (sizeof((proven_arg_t[]){ proven_arg_none() __VA_OPT__(,) __VA_ARGS__ }) / sizeof(proven_arg_t))
 static inline int low_bfmt_args(char *buf, size_t cap, const char *fmt, const proven_arg_t *args, proven_size_t n) {
-    proven_u8str_t s = proven_u8str_borrow((proven_byte_t *)buf, (proven_size_t)cap);
-    return low_bfmt_end_(proven_u8str_fmt_internal((proven_allocator_t){0}, &s, true, fmt, (proven_allocator_t){0}, args, n), fmt);
+    if (!buf || cap == 0) return low_bfmt_end_(proven_fmt_to_v2_internal(NULL, 0, fmt, args, n), fmt);   /* 재기만 한다 */
+    proven_fmt_result_t r = proven_fmt_to_v2_internal(buf, (proven_size_t)(cap - 1), fmt, args, n);
+    buf[r.written < cap ? r.written : cap - 1] = 0;
+    return low_bfmt_end_(r, fmt);
 }
 
 /* ★ P4 단계 A (W-20261112-0207 · 소유자 «printf/sprintf/snprintf/fprintf 류 … 프로븐 쪽 입출력 포매팅 함수로») — 흐름(FILE *)에 쓰는 자리.

@@ -30,6 +30,8 @@ low_out_t *low_out_mem(void);
 low_out_t *low_out_null(void);
 int  low_out_close(low_out_t *o);              /* 비우고 닫고 돌려준다 — 표준 통로에는 비우기만 한다 */
 proven_u8str_view_t low_out_mem_view(low_out_t *o);   /* 메모리 통로의 지금까지 글(닫기 전까지 산다) */
+const char *low_out_mem_cstr(low_out_t *o);          /* 위 글 끝에 NUL 한 바이트를 **써 넣고** 그 시작을 준다 — strstr·strlen 용.
+                                                        proven 0.137 부터 u8str 은 NUL 을 붙이지 않는다(RFC-0077). 쓴 뒤에는 이 통로에 더 쓰지 않는다. */
 proven_size_t low_out_count(const low_out_t *o);      /* 이 통로가 받은 바이트 수 */
 bool low_out_failed(const low_out_t *o);
 
@@ -46,6 +48,7 @@ long long low_out_seek(low_out_t *o, long long off, int whence);   /* 파일 통
  *   low_stdin_read_some(dst, n) — 한 번만 읽는다(read(0) 의 자리 · 터미널). 오류면 -1.
  *   ★ 기다리기 전에, 표준 출력이 터미널(줄 모드)이면 비운다 — stdio 가 하던 그대로다(물음을 찍고 답을 기다리는 프로그램). */
 size_t low_stdin_read(void *dst, size_t n);
+size_t low_stdin_read_err(void *dst, size_t n, bool *err);   /* 위와 같되 오류를 따로 — `r_read` (RFC-0069 §8-9) */
 bool   low_stdin_more(void);
 long long low_stdin_read_some(void *dst, size_t n);
 

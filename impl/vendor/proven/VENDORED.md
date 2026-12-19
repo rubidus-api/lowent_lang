@@ -1,8 +1,21 @@
 # Vendored: proven_c_lib
 
 - Upstream: `../../../../proven_c_lib`
-- Version: `proven_c_lib-v0.129.0` (릴리스 커밋 `67a477b3` — 상류 사본에 `v0.129.0` 태그가 없다)
-- Vendored: 2026-12-06 v0.129.0 (was v0.115.0 / 2026-11-15 · 그전 v0.114.2 / 2026-11-14 · 그전 v0.114.1 / 2026-11-13 · 그전 v0.114.0 / 2026-11-12 · 그전 v0.113.0 / 같은 날 · 그전 2026-11-02 v0.108.0 · was v0.107.3 / `9d26e22f` / 같은 날 · 그전 v0.107.2 / `def42831` / 같은 날 · 그전 전체 재벤더 was v0.6.0 / `e62cee2` / 2026-10-02 · 그전 v0.1.1 / `22f964e` / 2026-09-22 · 그전 v0.1.0 / `e30a517` / 2026-09-12 · v26.07.23d / `c0e4d09` / 2026-07-24 · v26.07.13m+두파일 혼합 / v26.06.24b / 1d64286)
+- Version: `proven_c_lib-v0.137.1` (릴리스 커밋 `afd927f2` — 상류 사본에 `v0.137.1` 태그가 없다)
+- Vendored: 2026-12-16 v0.137.1 (was v0.129.0 / 2026-12-06 · 그전 v0.115.0 / 2026-11-15 · 그전 v0.114.2 / 2026-11-14 · 그전 v0.114.1 / 2026-11-13 · 그전 v0.114.0 / 2026-11-12 · 그전 v0.113.0 / 같은 날 · 그전 2026-11-02 v0.108.0 · was v0.107.3 / `9d26e22f` / 같은 날 · 그전 v0.107.2 / `def42831` / 같은 날 · 그전 전체 재벤더 was v0.6.0 / `e62cee2` / 2026-10-02 · 그전 v0.1.1 / `22f964e` / 2026-09-22 · 그전 v0.1.0 / `e30a517` / 2026-09-12 · v26.07.23d / `c0e4d09` / 2026-07-24 · v26.07.13m+두파일 혼합 / v26.06.24b / 1d64286)
+
+> **2026-12-16 재벤더 (v0.129.0 → v0.137.1 · W-20261216-1449 · 소유자 결정 «2A»).** 상류의 알림 둘(RFC-0077 · v0.137.0)이 예고한
+> 깨지는 변경을 받았다. `git archive afd927f2 include src platform io fmt float LICENSE THIRD_PARTY_NOTICES.md` 로 꺼내 통째로 바꿨다.
+> ★ **모양이 바뀌었다**: 상류가 `io/` · `fmt/` · `float/` 를 최상위 모듈로 갈랐다(RFC-0076). `impl/Makefile` 의 `-I` 에 셋을 더하고 짓는
+> 목록을 새 자리로 옮겼다 — `float_decimal.c` 는 `float/src/decimal_{common,input,output}.c` 셋으로, `stream.c` 는 `io/src/stream*.c`
+> 일곱으로, `fmt.c` 는 `fmt/src/fmt{,_float,_grow}.c` 로 나뉘었다. 상류의 `codec/` `crypto/` `net/` `locale/` `math/` `regex/` 는
+> 처리기가 짓지 않으므로 가져오지 않았다.
+> ★ **뜻이 바뀌었다**(RFC-0077): u8str 과 서식기가 끝에 NUL 을 **붙이지 않는다**. 처리기에서 그것에 기댄 자리는 넷이었다 —
+> `low_fmt.h` 의 `low_bfmt` · `low_bfmt_args`(이제 `proven_fmt_to_v2_internal` 로 cap-1 까지 쓰고 NUL 을 스스로 붙인다 — 잘리는 경계는
+> 전과 같다) · `low_bcopy`(경로를 OS 에 넘기므로 NUL 칸을 남긴다) · `low_cbe.c` 가 메모리 통로를 `strstr` 하던 두 자리(`low_out_mem_cstr`,
+> 05eabcf4 에서 먼저 고쳤다). `proven_u8str_fmt_internal` 은 `_v2_internal` 로 이름이 바뀌었다.
+> ★ 확인: 오라클이 `--version` 한 줄 말고 같다(1,123 파일 × 여덟 모드) · `make test` 통과 · 짓기 경고 66 은 모두 처리기 쪽이고 바꾸기 전에도
+> 66 이었다(벤더 경고 0).
 
 > **2026-12-06 재벤더 (v0.115.0 → v0.129.0 · W-20261206-2119 · 소유자 결정 «일단 벤더링»).**
 > 상류 사본에 `v0.129.0` 태그가 없어 릴리스 커밋 `67a477b3`(«Release v0.129.0», 2026-12-03)을 `git archive 67a477b3 include src platform LICENSE THIRD_PARTY_NOTICES.md`
@@ -141,8 +154,13 @@ is exactly proven's region allocator. We reuse proven for: arena/allocator (memo
 *"짓는 것은 한 줄도 안 바뀌었다"* 는 잘못된 안심이 세 곳에 퍼졌다(실제로는 `proven_sys_random.c` 가 바뀌었다).
 ☞ *같은 목록을 두 곳에 두면 한 곳만 낡고, 낡은 쪽이 인용된다*(교훈 7).
 
-오늘(2026-11-13) `PROVEN_SRC` 가 짓는 것: `arena · buffer · u8str · array · panic · heap ·
-float_parse · float_decimal · fmt · float_format · utf · u16str · alloc_check · stream · sysio · fs · scan · algorithm · random`(19) + `platform/proven_sys_{mem,time,random,fs,io,env}.c`(6).
+오늘(2026-12-16, v0.137.1) `PROVEN_SRC` 가 짓는 것: `arena · buffer · u8str · array · panic · heap · utf · u16str · alloc_check · algorithm · random`(11)
++ `float/src/{float_parse,decimal_common,decimal_input,decimal_output,float_format}.c`(5)
++ `fmt/src/{fmt,fmt_float,fmt_grow,scan}.c`(4)
++ `io/src/{stream,stream_file,stream_input,stream_output,stream_memory,stream_string,stream_text,sysio,fs}.c`(9)
++ `platform/proven_sys_{mem,time,random,fs,io,env}.c`(6).
+(v0.129.0 까지 `src/proven/` 에 있던 `float_parse · float_decimal · fmt · float_format · stream · sysio · fs · scan` 여덟이 상류 RFC-0076 으로
+`float/` · `fmt/` · `io/` 모듈로 옮겨 갔고, 몇은 여러 파일로 나뉘었다.)
 (`float_parse`·`float_decimal` 은 부동 리터럴과 부동 인자 읽기 · `utf` 는 소스 검증과 `u"…"` 리터럴의 해독 · `u16str` 은 `utf` 가 부르는 덧붙이기 하나 · `buffer` 는 `u8str`·`u16str` 이 부른다 ·
 `alloc_check` 은 `make alloccheck` 용이고 `panic` 은 그것이 부른다. 2026-11-02 에 아무도 부르지 않던 `memory · pool · scan ·
 float_parse · float_decimal` 다섯을 뺐다 — 그리고 같은 날 소유자 요청으로 `float_parse · float_decimal` 둘이 돌아왔다: 부동 리터럴과

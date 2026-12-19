@@ -1,0 +1,39 @@
+rem ★★★ **`r_read` 는 채운 만큼 돌려준다** (RFC-0069 §8-9, 2026-12-16 · 소유자 결정 1C).
+rem
+rem   옛 규칙은 "가득 찼는데 더 있으면 `none`" 이었다. VM 은 그것을 알려고 한 바이트를 **엿봤고**,
+rem   방출 C 는 엿보기를 빠뜨려 **정확히 가득 찬** 입력(4096 바이트)에서 답이 갈렸다 — VM 0 · C 42.
+rem   두 뒤끝이 다르면 그것은 컴파일러 결함이다. 그리고 엿보기는 열린 파이프에서 **기다린다.**
+rem   ⇒ 이제: `some n` 은 n 바이트를 읽었다. n < len 이면 끝이다. n == len 이면 다음 읽기가 나머지를 받는다.
+rem
+rem   두 번 읽고, 무엇을 받았는지 수로 답한다:
+rem     50  — 입력이 비었다            10 — 덜 찼다(끝), 다음 읽기는 0
+rem     100 — 가득 찼고 다음 읽기는 0   101 — 가득 찼고 다음 읽기는 1
+rem   경계는 4095 · 4096 · 4097 바이트다(골든이 VM 과 C 둘로 잰다).
+
+module rread_edge .
+
+proc main input k cap io . input al cap allocator . output u8 . effects alloc io . do
+  let b0 option mut slice u8 alloc_bytes al. capacity 4096 . .
+  guard is_some b0. . else return 69 . .
+  let buf mut slice u8 some_value b0. . .
+  let b1 option mut slice u8 alloc_bytes al. capacity 64 . .
+  guard is_some b1. . else return 68 . .
+  let rmem mut slice u8 some_value b1. . .
+  let r option u64 call_builtin reactor_new k. rmem. 1 . .
+  guard is_some r. . else return 70 . .
+  let rh u64 some_value r. . .
+  let n1 option usize call_builtin r_read k. rh. 0 buf. . .
+  guard is_some n1. . else return 72 . .
+  let g1 usize some_value n1. . .
+  let n2 option usize call_builtin r_read k. rh. 0 buf. . .
+  guard is_some n2. . else return 73 . .
+  let g2 usize some_value n2. . .
+  if eq g1. 0 . do return 50 . end .
+  if lt g1. len buf. . . do
+    if eq g2. 0 . do return 10 . end .
+    return 11 .
+  end .
+  if eq g2. 0 . do return 100 . end .
+  if eq g2. 1 . do return 101 . end .
+  return 102 .
+end .

@@ -496,6 +496,7 @@ bool ir_cert_emit_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, cons
 void ir_interval(ir_ctx_t *c, const low_cst_t *f, low_ir_def_t *d, proven_size_t *proven, proven_size_t *total);
 void iv_apply_named(ir_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *f, iv_t *sig);
 void iv_apply_rel_requires(ir_ctx_t *c, const low_cst_t *f, ivstate_t *e0);
+void iv_state_blank(ivstate_t *st);   // 아무 사실도 모르는 상태(low_iv.c)
 void iv_apply_requires(ir_ctx_t *c, const low_cst_t *f, iv_t *sig);
 iv_t iv_ty(ityp_t t);
 #define IR_CERT_MAX 4096

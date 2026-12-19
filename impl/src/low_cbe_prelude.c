@@ -446,12 +446,15 @@ const char LW_PRELUDE[] =
 "    size_t w_ = fwrite(p, 1, (hf_ == 2) ? lw_hf_cap(n, hfk_) : n, fp_); fflush(fp_);\n"
 "    return (long long)w_;\n"
 "}\n"
+// ★ RFC-0069 §8-12 — 취소된 `r_read` 가 남긴 통로는 `read_in` 에도 못 쓴다(표는 스케줄러 블록과 같은 것 — 먼저 오는 쪽이 선언한다).
+//   전엔 aio 에서 취소 뒤 `read_in` 이 2 바이트를 말없이 건너뛰고 읽었다(2026-12-16 잼).
+"#ifndef LW_RD_POISON_DECL\n#define LW_RD_POISON_DECL\nstatic unsigned char lw_rd_poison[4096];\n#endif\n"
 "static inline int lw_h_rdin(long long fd, unsigned char *p, size_t n, long long *got) {\n"
 "    if (fd != 0) lw_panic(\"only 0 (stdin) is readable\");\n"
+"    if (lw_rd_poison[fd]) return 0;\n"
+// ★ RFC-0069 §8-11 (2026-12-16 · 소유자 1A) — 채운 만큼 돌려준다(VM IRW_RDIN 과 같은 규칙). none 은 한 바이트도 못 읽고 오류가 났을 때만.
 "    size_t g_ = fread(p, 1, n, stdin);\n"
-"    int more_ = 0;\n"
-"    if (g_ == n) { int pk_ = fgetc(stdin); if (pk_ != EOF) { ungetc(pk_, stdin); more_ = 1; } }\n"
-"    if (more_) return 0;\n"
+"    if (g_ == 0 && n && ferror(stdin)) { clearerr(stdin); return 0; }\n"
 "    *got = (long long)g_; return 1;\n"
 "}\n"
 "static inline int lw_h_argv(long long i, lw_sl *s) {\n"
@@ -2360,7 +2363,7 @@ const char LW_CONC[] =
 //   ☞ 스택은 코루틴의 실행 스택(C 스택과 같은 범주) — pthread 가 이미 워커 OS 스택을 잡는 것과
 //     같은 종류의 할당이지, 언어가 세는 데이터 힙이 아니다(RFC-0043 위반 아님).
 "static struct { ucontext_t ctx; int box; lowv (*fn)(const lowv *restrict); void (*qf)(unsigned char *, const lowv *); unsigned char *self; unsigned char nargs;\n"
-"                lowv args[LW_MAXP]; int state; int blk_chan; int blk_recv; int job; int blk_job; int blk_fd; int blk_aio; int blk_box; int peer; long sb; int rmax; int nfs; int hold; int noy; jmp_buf fs[8]; } _Thread_local *lw_gthr; static _Thread_local int lw_ngthr, lw_gthr_cap;\n"
+"                lowv args[LW_MAXP]; int state; int blk_chan; int blk_recv; int job; int blk_job; int blk_fd; int blk_aio; int blk_rd; int blk_box; int peer; long sb; int rmax; int nfs; int hold; int noy; jmp_buf fs[8]; } _Thread_local *lw_gthr; static _Thread_local int lw_ngthr, lw_gthr_cap;\n"
 // ★★ 2026-11-09 (W-20261109-1922) — **다시 세우기의 경계는 그린스레드마다 따로다.** 경계(`lw_fault`)는 setjmp 의
 //   스택이라, 메시지가 경계 안에서 양보하고 다른 메시지가 같은 칸에 경계를 세우면 패닉이 **남의 스택으로** 뛴다.
 //   그래서 협조 스케줄러가 그린스레드로 들어갈 때 그 것의 경계를 위에 다시 얹고, 나올 때 떼어 그 것의 자리에 둔다.
@@ -2406,6 +2409,9 @@ const char LW_CONC[] =
 "#endif\n"
 // ★ 취소가 io 대기 fd 를 reactor 에서 **지워야** 하므로 취소 경로도 reactor 를 본다.
 "static void lw_io_forget(int fd);\n"
+// ★ RFC-0069 §8-12 — 취소된 읽기가 남긴 통로(fd)의 표. 4096 미만의 fd 만 적는다 — 넘으면 멈춘다(조용히 잊지 않는다).
+"#ifndef LW_RD_POISON_DECL\n#define LW_RD_POISON_DECL\nstatic unsigned char lw_rd_poison[4096];\n#endif\n"
+"static void lw_rd_poison_set(int fd) { if (fd < 0) return; if (fd >= 4096) lw_panic(\"a cancelled read left fd >= 4096 — the poisoned-channel table holds fds below 4096 (RFC-0069 §8-12)\"); lw_rd_poison[fd] = 1; }\n"
 "static void lw_io_wait_aio(int s);\n"
 "static void lw_aio_drop(int s);\n"
 "static void lw_gt_tramp(void) {\n"
@@ -2428,7 +2434,11 @@ const char LW_CONC[] =
 //     다음 `epoll_wait` 가 그것 때문에 깨어난다(유령 깨움).
 "        for (int q = 0; q < lw_ngthr; q++) { if (q == gi) continue;\n"
 "            if (lw_gthr[q].state == 1 || lw_gthr[q].state == 5 || lw_gthr[q].state == 6 || lw_gthr[q].state == 7 || lw_gthr[q].state == 8) {\n"
-"                if (lw_gthr[q].state == 7) { lw_io_forget(lw_gthr[q].blk_fd); lw_aio_drop(lw_gthr[q].blk_aio); }\n"
+"                if (lw_gthr[q].state == 7) { lw_io_forget(lw_gthr[q].blk_fd); lw_aio_drop(lw_gthr[q].blk_aio);\n"
+// ★★ RFC-0069 §8-12 (2026-12-16 · 소유자 2-③) — `r_read` 안에서 기다리다 취소된 태스크의 통로는 **못 쓰게 됨** 이다.
+//   그 태스크가 이미 가져간 바이트(진행량)는 방출 C 의 지역에만 있어 아무도 모른다 — 다시 읽으면 중간부터 받는다
+//   (poll·epoll 60 바이트, aio 2 바이트를 잃었다). 틀린 데이터 대신 **오류(none)** 를 주고, 세 백엔드의 답을 같게 한다.
+"                    if (lw_gthr[q].blk_rd > 0) { lw_rd_poison_set(lw_gthr[q].blk_rd - 1); lw_gthr[q].blk_rd = 0; } }\n"
 "                lw_gthr[q].state = 4;\n"
 "                if (lw_gthr[q].job >= 0) { int cj = lw_gthr[q].job; lw_jobs[cj].result = lw_promote(rv); atomic_store_explicit(&lw_jobs[cj].done, 1, memory_order_release);\n"
 "                    for (int w = 0; w < lw_ngthr; w++) if (lw_gthr[w].state == 6 && lw_gthr[w].blk_job == cj) lw_gthr[w].state = 2; } } } }\n"
@@ -2494,7 +2504,7 @@ const char LW_CONC[] =
 "            const struct lw_job_desc *d = &W->q->jobs[i];\n"
 "            lw_gthr[gi].box = -1; lw_gthr[gi].qf = 0; lw_gthr[gi].fn = d->fn; lw_gthr[gi].nargs = d->np; lw_gthr[gi].job = d->job; lw_gthr[gi].rmax = -1; lw_gthr[gi].nfs = 0;\n"
 "            for (int x = 0; x < d->np; x++) lw_gthr[gi].args[x] = d->a[x];\n"
-"            lw_gthr[gi].state = 1;\n"
+"            lw_gthr[gi].state = 1; lw_gthr[gi].blk_rd = 0;\n"
 "        }\n"
 "        int *ready = lw_ready, nready = 0;\n"
 "        for (int i = 0; i < lw_ngthr; i++) if (lw_gthr[i].state == 1 || lw_gthr[i].state == 2) ready[nready++] = i;\n"
@@ -2532,7 +2542,7 @@ const char LW_CONC[] =
 "    lw_gthr[gi].qf = lw_ambox[q0_].qf; lw_gthr[gi].self = lw_ambox[q0_].self;\n"
 "    lw_gthr[gi].job = lw_ambox[q0_].job; lw_gthr[gi].rmax = lw_ambox[q0_].rmax; lw_gthr[gi].nfs = 0;\n"
 "    for (int x = 0; x < lw_ambox[q0_].nargs; x++) lw_gthr[gi].args[x] = lw_ambox[q0_].args[x];\n"
-"    lw_gthr[gi].state = 1; lw_gthr[gi].hold = 0; lw_gthr[gi].noy = lw_ambox[q0_].noy;\n"
+"    lw_gthr[gi].state = 1; lw_gthr[gi].blk_rd = 0; lw_gthr[gi].hold = 0; lw_gthr[gi].noy = lw_ambox[q0_].noy;\n"
 "    if (lw_gthr[gi].box >= 0 && lw_gthr[gi].box < LW_AIDS) { lw_gthr[gi].hold = 1; lw_amb_busy[lw_gthr[gi].box] = 1; lw_amb_holdg[lw_gthr[gi].box] = gi + 1; }\n"
 "    lw_amb_take(q0_);\n"
 "}\n"
@@ -2769,7 +2779,7 @@ const char LW_CONC[] =
 "    if (got > 0) { off_t *o_ = lw_aoff_of(lw_aio[s].cb.aio_fildes); if (o_) *o_ += got; }\n"
 "    if (got > 0 && lw_aio[s].dst) memcpy(lw_aio[s].dst, (const void *)lw_aio[s].cb.aio_buf, (size_t)got);\n"
 "    lw_aio[s].used = 0;\n"
-"    return got < 0 ? 0 : (long)got;\n"
+"    return got < 0 ? -2 : (long)got;\n"   /* ★ -2 = 오류(RFC-0069 §8-9) — 끝(0)과 섞지 않는다 */
 "}\n"
 // ★★★ **취소 — 그리고 커널이 아직 쓰고 있으면 버퍼를 살려 둔다**(D-B).
 //   `AIO_NOTCANCELED` 는 *"못 멈춘다"* 이고, 그때 우리가 할 수 있는 정직한 일은

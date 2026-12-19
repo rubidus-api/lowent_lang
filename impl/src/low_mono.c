@@ -250,7 +250,9 @@ static proven_size_t mono_tparams(const low_cst_t *f, low_op_header_t *h,
     if (kw != LOW_KW_FN && kw != LOW_KW_PROC) return 0;
     *h = low_op_header(f);
     proven_size_t n = 0;
-    for (proven_size_t i = 0; i < h->np && n < max; i++) {
+    // ★ RFC-0175 §8-2 (2026-12-16 소유자 3-②) — 끝까지 **센다**. 칸은 max 까지만 채우고, 넘은 수는 부른 쪽이 보고
+    //   `E-TYPE-LIMIT` 로 말한다. 전엔 max 에서 조용히 멈춰 다섯째가 보통 인자로 남았고 엉뚱한 진단이 났다(정본 §4.5 (1)).
+    for (proven_size_t i = 0; i < h->np; i++) {
         if (!h->p[i].is_comptime || h->p[i].core >= f->nkids ||
             f->kids[h->p[i].core]->kind != LOW_CST_ATOM) continue;
         // ★★★ **타입 파라미터는 늘 접는다**(원래 동작).
@@ -262,7 +264,7 @@ static proven_size_t mono_tparams(const low_cst_t *f, low_op_header_t *h,
         //     파라미터로 살고(직접 `--run f 3 4`·`parallel` 과 함께), 상수 강제는 E-COMPTIME-ARG 가
         //     한다. 무조건 접었더니 그 계약 여섯 가지가 깨졌다 — 접기는 **필요한 곳에만**.
         if (!fold) fold = mono_used_as_lane(f, h->p[i].name);
-        if (fold) out[n++] = h->p[i].name;
+        if (fold) { if (n < max) out[n] = h->p[i].name; n++; }
     }
     return n;
 }
@@ -326,9 +328,20 @@ static proven_size_t mono_struct_gen(const low_cst_t *f, proven_u8str_view_t *tp
     const low_cst_t *blk = f->kids[f->nkids - 1];
     if (blk->kind != LOW_CST_BLOCK || !blk->nkids) return 0;
     proven_size_t n = 0;
-    while (n < blk->nkids && n < max && mono_is_tparam_form(blk->kids[n], tp ? &tp[n] : NULL)) n++;
+    // ★ RFC-0175 §8-2 — 위 mono_tparams 와 같다: 끝까지 세고, 칸은 max 까지만.
+    while (n < blk->nkids && mono_is_tparam_form(blk->kids[n], tp && n < max ? &tp[n] : NULL)) n++;
     return n;
 }
+
+// ★ RFC-0175 §8-2 (2026-12-16) — 타입 매개변수가 처리기 한도(MONO_MAXT)를 넘었다. 정본 §4.5 (1)·(3): 조용히 자르지 않고
+//   `E-TYPE-LIMIT` 로 말한다. 한도 값은 impl/README.md «처리기 한도» 에 적는다(§4.5 (2)).
+static void mono_limit_diag(low_parser_t *p, const low_cst_t *f, proven_size_t n) {
+    (void)n;   // ★ 진단은 글을 복사하지 않는다(low_pdiag) — 수를 넣으려면 아레나에 써야 하므로, 한도를 글로 적는다.
+    low_pdiag(p, "E-TYPE-LIMIT",
+              "this generic declares more than 16 type parameters; this compiler takes at most 16 "
+              "(a compiler limit, not a mistake in your program — canon §4.5)", f->tok.line, f->tok.col);
+}
+_Static_assert(MONO_MAXT == 16, "mono_limit_diag's message names the limit — keep them in step");
 
 // 제네릭 struct 인스턴스: `t` 를 치환하고, 이름을 `gvec#u32` 로 바꾸고, 파라미터 줄을 뺀다.
 static low_cst_t *mono_struct_instance(mono_ctx_t *c, const mono_struct_t *g,
@@ -959,6 +972,7 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
             low_op_header_t h;
             proven_u8str_view_t tp[MONO_MAXT];
             proven_size_t nt = mono_tparams(f0, &h, tp, MONO_MAXT);
+            if (nt > MONO_MAXT) { mono_limit_diag(&c.p, f0, nt); continue; }
             if (nt) {
                 c.g[c.ng].name = h.name; c.g[c.ng].form = f0; c.g[c.ng].mod = curmod;
                 for (proven_size_t q = 0; q < nt; q++) c.g[c.ng].tparam[q] = tp[q];
@@ -971,6 +985,7 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
         {
             proven_u8str_view_t tp2[MONO_MAXT];
             proven_size_t nt2 = mono_struct_gen(f0, tp2, MONO_MAXT);
+            if (nt2 > MONO_MAXT) { mono_limit_diag(&c.p, f0, nt2); continue; }
             if (nt2) {
                 sg[ns].name = f0->kids[1]->tok.lex;
                 sg[ns].mod  = curmod;

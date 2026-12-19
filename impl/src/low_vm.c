@@ -1472,7 +1472,7 @@ static void gthr_trampoline(void) {
     vmv_t cargs[VM_LOCALS]; proven_u8 base = 0;
     if (g->box >= 0) cargs[base++] = (vmv_t){ .tag = VMV_REC, .box = g->box };
     for (proven_u8 x = 0; x < g->nargs; x++) cargs[base + x] = g->args[x];
-    vmv_t rv;
+    vmv_t rv = { .tag = VMV_NONE };   // ★ 2026-12-16 (소유자 5-A) — 실행이 실패하면 rv 가 비어 있는 채 아래 vm_promote 가 읽었다(MSan)
     if (!vm_actor_exec(vm, &vm->ir->defs[g->handler], cargs, &rv, g->base)) g_gt_err = true;   // ★ 창 시작 = g->base (메인 위)
     vm->gthr[gi].state = 4;   // 완료 — uc_link(sched_ctx) 로 자동 복귀
     // ★ job 결과를 담고 await 하던 태스크를 깨운다(완료가 awaiter 를 runnable 로).
@@ -3353,11 +3353,15 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 //     그리고 버퍼보다 **큰 입력을 흘려 본 픽스처가 하나도 없었다**(교훈 6).
                 //   ⇒ 고침: ① 짧게 읽혔으면 그것이 곧 EOF 다 — **떠볼 필요가 없다.**
                 //           ② 가득 찼을 때만 떠보고, 읽었으면 `ungetc` 로 **되돌려 놓는다.**
+                // ★★ RFC-0069 §8-11 (2026-12-16 · W-20261216-1915 · 소유자 1A) — `r_read` 와 같은 «채운 만큼» 규칙이다.
+                //   옛 규칙(«가득 찼는데 더 있으면 none»)은 4096 바이트를 버퍼에 **채우고 입력에서 가져간 뒤** none 을 냈다 —
+                //   설명(«none 은 읽지 못한 것»)대로 오류로 다룬 호출자는 그 바이트를 **말없이 잃었다**(4904 바이트를 흘려 잼).
+                //   이제: `some n` — n 바이트를 읽었다. n < len(dst) 면 입력이 끝났다(0 포함), n == len 이면 다음 읽기가 나머지를
+                //   받는다. `none` — **한 바이트도 못 읽고** 오류가 났다. 엿보지 않는다(위 2026-07-20 의 떠보기도 이제 없다).
                 proven_u8 *dst = (proven_u8 *)(void *)(uintptr_t)dv.p;
-                size_t got = low_stdin_read(dst, dv.n);   // ★ W-20261113-0024 — proven 의 stdin 읽기 도구(전엔 fread · fgetc · ungetc)
-                int more = 0;
-                if (got == dv.n && low_stdin_more()) more = 1;   // 가득 찼을 때만 떠 보고, 그 바이트는 되돌려 둔다
-                if (more) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
+                bool rerr = false;
+                size_t got = low_stdin_read_err(dst, dv.n, &rerr);
+                if (rerr && got == 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)got);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -3408,11 +3412,16 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 // ★ A1 = **블로킹 폴백**: `read_in` 과 **글자 그대로 같은 일**을 한다.
                 //   ☞ 그리고 그 "같은 일" 을 짓다가 `read_in` 의 **데이터 손실**이 나왔다 —
                 //     A1 이 벌써 값을 했다(위 IRW_RDIN 의 주석 참조).
+                // ★★ RFC-0069 §8-9 (2026-12-16, 소유자 결정 1C) — **채운 만큼 돌려준다.** 옛 규칙은
+                //   "가득 찼는데 더 있으면 none" 이었고, 그것을 알려고 한 바이트를 **엿봤다** — 열린 파이프에서는
+                //   그 엿보기가 막히고, 방출 C 는 엿보기를 빠뜨려 정확히 가득 찬 입력에서 답이 갈렸다(4096: VM 0 · C 42).
+                //   이제: `some n` — n 바이트를 읽었다. n < len(dst) 이면 입력이 끝났다(0 포함). n == len 이면 다음
+                //   읽기가 나머지를 받는다. `none` — **아무것도 못 읽고** 오류가 났다. 엿보지 않는다.
+                //   ☞ `read_in` 도 같은 날 같은 규칙이 됐다(§8-11 · 소유자 1A) — 두 읽기는 다시 글자 그대로 같다.
                 proven_u8 *dst = (proven_u8 *)(void *)(uintptr_t)dv.p;
-                size_t got = low_stdin_read(dst, dv.n);   // ★ W-20261113-0024 — proven 의 stdin 읽기 도구(전엔 fread · fgetc · ungetc)
-                int more = 0;
-                if (got == dv.n && low_stdin_more()) more = 1;   // 가득 찼을 때만 떠 보고, 그 바이트는 되돌려 둔다
-                if (more) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
+                bool rerr = false;
+                size_t got = low_stdin_read_err(dst, dv.n, &rerr);
+                if (rerr && got == 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)got);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };

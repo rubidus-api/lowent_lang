@@ -2230,7 +2230,7 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
                     }
                     if (cbe_pnodeopt(ir, ce, q) >= 0) {
                         const int ai_ = st.n - (int)ce->nparams + (int)q;
-                        if (have == K_OPT && ((st.ve[ai_] == 0 && st.fl[ai_] == 0) || (st.fl[ai_] == 1 && st.ve[ai_] == (unsigned char)(cbe_pnodeopt(ir, ce, q) + 1)))) continue;
+                        if (have == K_OPT && ((st.ve[ai_] == 0 && st.fl[ai_] == 0) || (st.fl[ai_] == 1 && st.ve[ai_] == (kx_t)(cbe_pnodeopt(ir, ce, q) + 1)))) continue;
                         low_bfmt(g_kc.sub, sizeof g_kc.sub, "argument {} is not an option of a node in allocator bytes", PROVEN_ARG((int)((int)q))); return false;
                     }
                     // ★ 구조체 파라미터는 레코드 또는 (같은 구조체의) 뷰를 받는다 — 위에서 검증됨.

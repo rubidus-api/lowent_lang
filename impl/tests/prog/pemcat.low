@@ -34,6 +34,8 @@ do
 
   let rn option usize call_builtin read_in k. 0 buf. . .
   guard is_some rn. . else return 71 . .
+  rem read_in 은 채운 만큼 돌려준다(RFC-0069 §8-11, 2026-12-16) — 버퍼가 꽉 찼으면 입력이 더 있을 수 있으니 너무 큰 입력으로 거절한다.
+  guard lt some_value rn. . len buf. . . else return 71 . .
   let got usize some_value rn. . .
   guard ne got. 0 . else return 46 . .
   let src slice u8 subslice buf. 0 got. . .

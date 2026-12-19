@@ -1,0 +1,33 @@
+rem ★★★ **`read_in` 도 채운 만큼 돌려준다** (RFC-0069 §8-11, 2026-12-16 · 소유자 결정 1A).
+rem
+rem   옛 규칙은 "가득 찼는데 더 있으면 `none`" 이었다. 그런데 그 `none` 을 내기 전에 버퍼를 **이미 채우고**
+rem   입력에서 가져갔다 — 설명대로 `none` 을 «읽지 못했다» 로 다룬 호출자는 그 바이트를 **말없이 잃었다.**
+rem   ⇒ 이제 `r_read`(rread_edge.low)와 같다: `some n` 은 n 바이트를 읽었다. n < len 이면 끝이다.
+rem   n == len 이면 다음 읽기가 나머지를 받는다. `none` 은 한 바이트도 못 읽고 오류가 났을 때만.
+rem
+rem   두 번 읽고, 무엇을 받았는지 수로 답한다:
+rem     50  — 입력이 비었다            10 — 덜 찼다(끝), 다음 읽기는 0
+rem     100 — 가득 찼고 다음 읽기는 0   101 — 가득 찼고 다음 읽기는 1
+rem   경계는 4095 · 4096 · 4097 바이트다(골든이 VM 과 C 둘로 잰다).
+
+module rdin_edge .
+
+proc main input k cap io . input al cap allocator . output u8 . effects alloc io . do
+  let b0 option mut slice u8 alloc_bytes al. capacity 4096 . .
+  guard is_some b0. . else return 69 . .
+  let buf mut slice u8 some_value b0. . .
+  let n1 option usize call_builtin read_in k. 0 buf. . .
+  guard is_some n1. . else return 72 . .
+  let g1 usize some_value n1. . .
+  let n2 option usize call_builtin read_in k. 0 buf. . .
+  guard is_some n2. . else return 73 . .
+  let g2 usize some_value n2. . .
+  if eq g1. 0 . do return 50 . end .
+  if lt g1. len buf. . . do
+    if eq g2. 0 . do return 10 . end .
+    return 11 .
+  end .
+  if eq g2. 0 . do return 100 . end .
+  if eq g2. 1 . do return 101 . end .
+  return 102 .
+end .

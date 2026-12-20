@@ -10,7 +10,7 @@
 
 CC      ?= gcc
 CSTD    := -std=c23
-WARN    := -Wall -Wextra -Wshadow
+WARN    := -Wall -Wextra -Wshadow -Werror=switch
 # ★ RFC-0145 (소유자 2026-10-11): 시험이 부르는 처리기를 최적화해서 짓는다 — 골든은 이 바이너리를 수만 번 부른다(`-O0` 보다 한 번에
 #   1.4–2.5 배 빠르다). 디버거로 볼 때는 `make clean && make OPT='-g -O0'`. `asan` · `alloccheck` 는 제 OPT 를 따로 쓴다.
 OPT     ?= -g -O2
@@ -100,7 +100,7 @@ $(BIN): $(PROVEN_OBJ) $(LOW_OBJ) $(BUILD)/src/main.o
 # ★ 링크 뒤에 **소스 지문**을 남긴다(WO-0161). 이것이 없으면 *"이 바이너리가 어느 소스에서
 #   나왔나"* 를 물을 방법이 없고, 그러면 잰 수가 누구 것인지 모른다. 실패해도 빌드는 죽이지
 #   않는다(`-`) — 지문이 없으면 `check-binfresh` 가 **없다고 말한다**.
-	-@python3 ../scripts/check-binfresh.py --stamp
+	-@if [ -f ../scripts/check-binfresh.py ]; then python3 ../scripts/check-binfresh.py --stamp; fi
 
 $(TESTBIN): $(PROVEN_OBJ) $(LOW_OBJ) $(BUILD)/tests/run_tests.o
 	$(CC) $(CFLAGS) $^ -o $@ -lm

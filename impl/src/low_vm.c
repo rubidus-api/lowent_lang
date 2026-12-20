@@ -1090,7 +1090,8 @@ static void vm_pool_gc(vm_ctx_t *vm, const vm_act *a) {
 static void vm_fw_mark(vm_win *w, vmv_t v, signed char *mk) {
     if (!vm_in_win(w, v)) return;
     proven_size_t i = (proven_size_t)((const vmrec_t *)(const void *)v.p - w->r);
-    if (mk[i]) return; mk[i] = 1;
+    if (mk[i]) return;
+    mk[i] = 1;
     for (proven_size_t f = 0; f < w->r[i].nfields; f++) vm_fw_mark(w, VM_F(w->r[i], f), mk);
 }
 static void vm_fw_fix(vm_win *w, proven_size_t n0, vmv_t *v, const int *map) {
@@ -2979,7 +2980,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 // ★ §13.10 — 줄의 배열의 원소는 **그 줄을 보는 슬라이스**다(무복사)
                 if (sv.i & IR_ROW_BIT) {
                     proven_u8 ie = (proven_u8)(sv.i & 0xff);
-                    proven_u8 *rp = sv.p + (proven_size_t)iv.i * (proven_size_t)sv.box;
+                    const proven_u8 *rp = sv.p + (proven_size_t)iv.i * (proven_size_t)sv.box;
                     proven_size_t sub = (proven_size_t)((sv.i & IR_ROWSUB_MASK) >> IR_ROWSUB_SHIFT);
                     if (sub && sub < vm->ir->nrowsh && vm->ir->rowsh_rb[sub]) {   // ★ RFC-0155 §8-6 — 줄이 다시 줄의 배열이다: 아래 줄의 배열 보기
                         proven_size_t crb = vm->ir->rowsh_rb[sub];
@@ -3218,9 +3219,9 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 // 원소 크기 = 타입 있는 배열이면 box, 아니면 1(바이트 슬라이스).
                 proven_size_t esz = (sv.tag == VMV_VARRAY && sv.box > 0) ? (proven_size_t)sv.box : 1;
                 proven_u8 *base = (proven_u8 *)(void *)(uintptr_t)sv.p;
-                proven_u8 *a = base + (proven_size_t)iv.i * esz;
-                proven_u8 *b = base + (proven_size_t)jv.i * esz;
-                for (proven_size_t z = 0; z < esz; z++) { proven_u8 tmp = a[z]; a[z] = b[z]; b[z] = tmp; }
+                proven_u8 *pa = base + (proven_size_t)iv.i * esz;
+                proven_u8 *pb = base + (proven_size_t)jv.i * esz;
+                for (proven_size_t z = 0; z < esz; z++) { proven_u8 tmp = pa[z]; pa[z] = pb[z]; pb[z] = tmp; }
                 // ★ 값을 하나 남긴다 — 문장 자리에서 뒤따르는 `drop` 과 짝을 맞춘다.
                 //   안 남기면 drop 이 **밑의 값을 지운다**(VM 은 우연히 통과하고 네이티브는
                 //   태그 경로로 떨어져 조용히 아무 일도 안 했다 — 조용히 틀린 답의 전형).
@@ -3954,12 +3955,12 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
             }
             case IRW_SAMESL: {   // (slice, slice) → bool — 같은 시작·같은 길이 (RFC-0112 D10)
                 if (sp < 2) return false;
-                bool thr_b; vmv_t b = vm_through(vm, stack[--sp], false, &thr_b);
-                bool thr_a; vmv_t a = vm_through(vm, stack[--sp], false, &thr_a);
-                bool sa = a.tag == VMV_SLICE || a.tag == VMV_VARRAY || a.tag == VMV_VIEW;
-                bool sb = b.tag == VMV_SLICE || b.tag == VMV_VARRAY || b.tag == VMV_VIEW;
+                bool thr_b; vmv_t sb_v = vm_through(vm, stack[--sp], false, &thr_b);
+                bool thr_a; vmv_t sa_v = vm_through(vm, stack[--sp], false, &thr_a);
+                bool sa = sa_v.tag == VMV_SLICE || sa_v.tag == VMV_VARRAY || sa_v.tag == VMV_VIEW;
+                bool sb = sb_v.tag == VMV_SLICE || sb_v.tag == VMV_VARRAY || sb_v.tag == VMV_VIEW;
                 if (!sa || !sb) { vm_diag(vm->diags, "E-VM-TYPE", "same_slice needs two slices"); return false; }
-                stack[sp++] = vmv_int((a.p == b.p && a.n == b.n) ? 1 : 0);
+                stack[sp++] = vmv_int((sa_v.p == sb_v.p && sa_v.n == sb_v.n) ? 1 : 0);
                 break;
             }
             case IRW_CRC32: {    // (slice) → u64  반사 CRC-32 (0xEDB88320)
@@ -5031,7 +5032,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                             "box them at all (DECISION-0018)");
                     return false;
                 }
-                vmrec_t *r; vmv_t hv_;
+                vmrec_t *r = NULL; vmv_t hv_;
                 (void)vm_rec_new(vm, w_, &r, &hv_);   // 위에서 자리를 확인했다
                 r->make_idx = (proven_size_t)in->a;
                 if (!vm_rec_room(r, mk->nfields)) { vm_diag(vm->diags, "E-VM-OOM", "out of memory for a record's fields"); return false; }
@@ -5305,7 +5306,7 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     break;
                 }
                 if (av.tag != VMV_INT || bv.tag != VMV_INT) { vm_diag(vm->diags, "E-VM-TYPE", "arithmetic/compare needs ints"); return false; }
-                proven_i64 a = av.i, b = bv.i, r = 0;
+                proven_i64 va = av.i, vb = bv.i, r = 0;
                 // RFC-0052 S2/D5: div·mod·순서 비교는 **선언된 부호**를 따른다.
                 // 로워링이 IR_TY_KNOWN 을 실어 주지 못한 자리는 종전(부호 있음)으로 후퇴한다.
                 bool ty_known  = (in->a & IR_TY_KNOWN) != 0;
@@ -5316,15 +5317,15 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if ((in->w == IRW_ADD || in->w == IRW_SUB || in->w == IRW_MUL) && ty_known && ty_bits) {
                     bool ovf; proven_i64 e = 0;
                     if (!ty_signed && ty_bits >= 64) {          // u64 — 무부호 캐리로 판정
-                        proven_u64 ua = (proven_u64)a, ub = (proven_u64)b, ur = 0;
+                        proven_u64 ua = (proven_u64)va, ub = (proven_u64)vb, ur = 0;
                         ovf = in->w == IRW_ADD ? __builtin_add_overflow(ua, ub, &ur)
                             : in->w == IRW_SUB ? __builtin_sub_overflow(ua, ub, &ur)
                             :                    __builtin_mul_overflow(ua, ub, &ur);
                         e = (proven_i64)ur;
                     } else {
-                        ovf = in->w == IRW_ADD ? __builtin_add_overflow(a, b, &e)
-                            : in->w == IRW_SUB ? __builtin_sub_overflow(a, b, &e)
-                            :                    __builtin_mul_overflow(a, b, &e);
+                        ovf = in->w == IRW_ADD ? __builtin_add_overflow(va, vb, &e)
+                            : in->w == IRW_SUB ? __builtin_sub_overflow(va, vb, &e)
+                            :                    __builtin_mul_overflow(va, vb, &e);
                         if (!ovf && !ity_fits(e, ty_bits, ty_signed)) ovf = true;   // 선언 폭 초과
                     }
                     if (in->a & IR_POL_CHK) {   // chk_*: 오버플로를 **값으로** 돌려준다(none)
@@ -5343,12 +5344,12 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     if (pol & IR_POL_SAT) {
                         proven_i64 sat;
                         if (in->w == IRW_MUL) {
-                            bool pos = ty_signed ? ((a < 0) == (b < 0)) : true;
+                            bool pos = ty_signed ? ((va < 0) == (vb < 0)) : true;
                             sat = pos ? ity_hi(ty_bits, ty_signed) : ity_lo(ty_bits, ty_signed);
                         } else if (in->w == IRW_ADD) {
-                            sat = (!ty_signed || a > 0) ? ity_hi(ty_bits, ty_signed) : ity_lo(ty_bits, ty_signed);
+                            sat = (!ty_signed || va > 0) ? ity_hi(ty_bits, ty_signed) : ity_lo(ty_bits, ty_signed);
                         } else {
-                            sat = (!ty_signed || a < b) ? ity_lo(ty_bits, ty_signed) : ity_hi(ty_bits, ty_signed);
+                            sat = (!ty_signed || va < vb) ? ity_lo(ty_bits, ty_signed) : ity_hi(ty_bits, ty_signed);
                         }
                         if (!ty_signed && ty_bits >= 64) sat = (in->w == IRW_SUB) ? 0 : (proven_i64)~0ull;
                         stack[sp++] = vmv_int(sat);
@@ -5365,11 +5366,11 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 }
                 // 폭 미상(리터럴·추적 불가) — 종전대로 64비트 랩(회귀 없음)
                 switch (in->w) {
-                    case IRW_ADD: r = (proven_i64)((proven_u64)a + (proven_u64)b); break;
-                    case IRW_SUB: r = (proven_i64)((proven_u64)a - (proven_u64)b); break;
-                    case IRW_MUL: r = (proven_i64)((proven_u64)a * (proven_u64)b); break;
+                    case IRW_ADD: r = (proven_i64)((proven_u64)va + (proven_u64)vb); break;
+                    case IRW_SUB: r = (proven_i64)((proven_u64)va - (proven_u64)vb); break;
+                    case IRW_MUL: r = (proven_i64)((proven_u64)va * (proven_u64)vb); break;
                     case IRW_DIV:
-                        if (!b) {
+                        if (!vb) {
                             vm_diag(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-DIV0",
                                     (in->a & IR_POL_PROVEN)
                                       ? "interval analysis claimed the divisor cannot be zero, but it was"
@@ -5381,33 +5382,33 @@ static bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                             //   사용자 결정 2026-07-23). 전엔 INT64_MIN 만 봐 i32 의 -2^31/-1=+2^31 을 놓쳤다
                             //   (i64 로는 안 넘쳐 통과). add/sub/mul 은 이미 폭에서 트랩하는데 div 만 빠졌다.
                             proven_i64 wmin = (ty_known && ty_bits && ty_bits < 64) ? ity_lo(ty_bits, true) : INT64_MIN;
-                            if (a == wmin && b == -1) {
+                            if (va == wmin && vb == -1) {
                                 vm_diag(vm->diags, "E-VM-OVERFLOW", "division overflow (MIN / -1) at the declared width"); return false;
                             }
-                            r = a / b;
-                        } else r = (proven_i64)((proven_u64)a / (proven_u64)b);
+                            r = va / vb;
+                        } else r = (proven_i64)((proven_u64)va / (proven_u64)vb);
                         break;
                     case IRW_MOD:
-                        if (!b) { vm_diag(vm->diags, "E-VM-DIV0", "modulo by zero"); return false; }
+                        if (!vb) { vm_diag(vm->diags, "E-VM-DIV0", "modulo by zero"); return false; }
                         if (ty_signed) {
-                            if (a == INT64_MIN && b == -1) { r = 0; break; }
+                            if (va == INT64_MIN && vb == -1) { r = 0; break; }
                             // ★★★★ **제수 부호**(SPEC-004 · RFC-0052 D7, 2026-08-02 수리).
                             //   여기는 `rem — 피제수 부호(D7)` 라고 적고 C 의 `%` 를 냈다 —
                             //   D7 을 거꾸로 읽은 것이다. D7 은 *"관례를 이름으로 고른다"* 이고
                             //   이 낱말의 이름은 `mod` 이므로 짝은 `div_floor` 다. 그 어긋남이
                             //   SPEC-004 가 인용하는 **기계 증명을 깨고 있었다**
                             //   (`mod_is_a_safe_index` — Qed: 0 < n → 0 ≤ i mod n < n, i 가 음수여도).
-                            r = a % b;
-                            if (r && ((r < 0) != (b < 0))) r += b;
-                        } else r = (proven_i64)((proven_u64)a % (proven_u64)b);
+                            r = va % vb;
+                            if (r && ((r < 0) != (vb < 0))) r += vb;
+                        } else r = (proven_i64)((proven_u64)va % (proven_u64)vb);
                         break;
-                    case IRW_AND: r = (a != 0) && (b != 0); break;
-                    case IRW_OR:  r = (a != 0) || (b != 0); break;
-                    case IRW_EQ:  r = a == b && av.n == bv.n; break;  case IRW_NE: r = a != b || av.n != bv.n; break;   // ★ RFC-0151 — 위 절반까지(64 비트 이하는 늘 0)
-                    case IRW_LT:  r = ty_signed ? (a <  b) : ((proven_u64)a <  (proven_u64)b); break;
-                    case IRW_LE:  r = ty_signed ? (a <= b) : ((proven_u64)a <= (proven_u64)b); break;
-                    case IRW_GT:  r = ty_signed ? (a >  b) : ((proven_u64)a >  (proven_u64)b); break;
-                    case IRW_GE:  r = ty_signed ? (a >= b) : ((proven_u64)a >= (proven_u64)b); break;
+                    case IRW_AND: r = (va != 0) && (vb != 0); break;
+                    case IRW_OR:  r = (va != 0) || (vb != 0); break;
+                    case IRW_EQ:  r = va == vb && av.n == bv.n; break;  case IRW_NE: r = va != vb || av.n != bv.n; break;   // ★ RFC-0151 — 위 절반까지(64 비트 이하는 늘 0)
+                    case IRW_LT:  r = ty_signed ? (va <  vb) : ((proven_u64)va <  (proven_u64)vb); break;
+                    case IRW_LE:  r = ty_signed ? (va <= vb) : ((proven_u64)va <= (proven_u64)vb); break;
+                    case IRW_GT:  r = ty_signed ? (va >  vb) : ((proven_u64)va >  (proven_u64)vb); break;
+                    case IRW_GE:  r = ty_signed ? (va >= vb) : ((proven_u64)va >= (proven_u64)vb); break;
                     default: return false;
                 }
                 stack[sp++] = vmv_int(r);
@@ -5719,14 +5720,14 @@ low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t wor
                 if (rr.ok) npass++; else if (!any_fail) { any_fail = true; first_fail_run = nrun; }
                 // ★ backtrack — 이 실행이 기록한 단계별 ready 크기(g_sched_sizes[0..g_sched_step))에서
                 //   가장 깊은 곳부터, 아직 안 써 본 선택이 있으면 그것으로 넘어간다(DFS). 없으면 소진.
-                proven_size_t ns = g_sched_step, i = ns;
+                proven_size_t ns = g_sched_step, bi = ns;
                 bool advanced = false;
-                while (i > 0) {
-                    i--;
-                    if ((proven_size_t)g_sched_plan[i] + 1 < (proven_size_t)g_sched_sizes[i]) {
-                        g_sched_plan[i]++;
-                        g_sched_plan_len = i + 1;
-                        for (proven_size_t z = i + 1; z < SCHED_MAXSTEP; z++) g_sched_plan[z] = 0;
+                while (bi > 0) {
+                    bi--;
+                    if ((proven_size_t)g_sched_plan[bi] + 1 < (proven_size_t)g_sched_sizes[bi]) {
+                        g_sched_plan[bi]++;
+                        g_sched_plan_len = bi + 1;
+                        for (proven_size_t z = bi + 1; z < SCHED_MAXSTEP; z++) g_sched_plan[z] = 0;
                         advanced = true; break;
                     }
                 }
@@ -5992,7 +5993,7 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
             vargs[i] = vmv_int(args[i].v);
 #if defined(__SIZEOF_INT128__)
             // ★ RFC-0151 — 128 비트 입력: 명령줄은 64 비트 수까지 나른다. 부호 있는 입력은 부호를 늘리고, 없는 입력은 0 을 채운다.
-            if ((d->param_w128 >> i) & 1u)
+            if ((d->param_w128 >> i) & 1u) {
                 if (args[i].wide & 1) {   // ★ RFC-0151 §9.4.1 — 적은 수 그대로 128 비트. 범위 밖은 자르지 않고 거절한다
                     bool sg_ = ((d->param_w128s >> i) & 1u) != 0, ng_ = (args[i].wide & 2) != 0;
                     if ((args[i].wide & 4) || (!sg_ && ng_) || (sg_ && !ng_ && (args[i].vhi >> 63))) {
@@ -6003,6 +6004,7 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
                     vargs[i] = vmv_w(((vm_u128)args[i].vhi << 64) | args[i].vlo);
                 } else
                 vargs[i] = vmv_w(((d->param_w128s >> i) & 1u) ? (vm_u128)(vm_i128)args[i].v : (vm_u128)(proven_u64)args[i].v);
+            }
 #endif
         }
     }

@@ -2784,7 +2784,7 @@ static ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env,
             proven_u8str_view_t mv = nd->tok.lex;   // 참인지 묻는 것들(low_ir.c 의 표와 같다)
             if (veq(mv, "machine.ptr_caps") || veq(mv, "machine.big_endian") || veq(mv, "machine.little_endian") || veq(mv, "machine.has_fpu") ||
                 veq(mv, "machine.no_heap") || veq(mv, "machine.no_float") || (mv.size > 11 && memcmp(mv.ptr, "machine.is_", 11) == 0)) return tk(TK_BOOL);
-            ty_t t = tk_int(0, false); t.lit = true; t.val = 0; return t;
+            ty_t mt = tk_int(0, false); mt.lit = true; mt.val = 0; return mt;
         }
         return tk(TK_UNKNOWN);
     }
@@ -4141,8 +4141,8 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                     const low_cst_t *ef = f->kids[j];
                     if (ef->kind != LOW_CST_FORM || !ef->nkids || ef->kids[0]->kind != LOW_CST_ATOM || ef->kids[0]->tok.kw != LOW_KW_IF) continue;
                     low_cst_t *one[1] = { (low_cst_t *)ef };
-                    low_cst_t blk = *ef; blk.kind = LOW_CST_BLOCK; blk.kids = one; blk.nkids = 1;
-                    tc_check_body(c, &blk, env, nenv, ret);
+                    low_cst_t eblk = *ef; eblk.kind = LOW_CST_BLOCK; eblk.kids = one; eblk.nkids = 1;
+                    tc_check_body(c, &eblk, env, nenv, ret);
                 }
             // ★★★ 2026-09-25 — **guard 의 else 는 BLOCK 이 아니라 FORM 이다**(머리가 `else`, low_cst.c ①).
             //   위 줄은 BLOCK 자식만 내려가서 guard 의 else 가 **통째로 검사 밖**이었다:

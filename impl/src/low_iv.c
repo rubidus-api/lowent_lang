@@ -72,11 +72,11 @@
 
  const iv_t IV_TOP = { INT64_MIN, INT64_MAX, 0 };
 static const iv_t IV_LEN = { 0, INT64_MAX, 0 };   // 길이는 결코 음수가 아니다
-static iv_t iv_of(proven_i64 v) { return (iv_t){ v, v }; }
+static iv_t iv_of(proven_i64 v) { return (iv_t){ v, v, 0 }; }
  iv_t iv_ty(ityp_t t) {
     if (!t.known || t.flt || !t.bits) return IV_TOP;
     if (t.bits > 64) return (iv_t){ INT64_MIN, INT64_MAX, 1 };   // ★ RFC-0151 — 128 비트 값은 64 비트 구간에 안 든다(넓다고 표시 · 증명하지 않는다)
-    if (t.has_rng) return (iv_t){ t.rlo, t.rhi };   // ★ RFC-0055: 범위가 폭보다 정확하다
+    if (t.has_rng) return (iv_t){ t.rlo, t.rhi, 0 };   // ★ RFC-0055: 범위가 폭보다 정확하다
     // ★ 64비트 무부호의 hi 는 **자른 값**이다 — 그렇다고 표시한다(위 `wide` 주석).
     return (iv_t){ ity_lo(t.bits, t.sign),
                    t.bits >= 64 && !t.sign ? INT64_MAX : ity_hi(t.bits, t.sign),
@@ -113,7 +113,7 @@ static bool iv_mul(iv_t a, iv_t b, iv_t *r) {
         __builtin_mul_overflow(a.hi, b.lo, &p[2]) || __builtin_mul_overflow(a.hi, b.hi, &p[3])) return false;
     proven_i64 lo = p[0], hi = p[0];
     for (int i = 1; i < 4; i++) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
-    *r = (iv_t){ lo, hi }; return true;
+    *r = (iv_t){ lo, hi, 0 }; return true;
 }
 
 // `requires` 절이 구간을 좁힌다 — ★ 계약과 분석의 접점(RFC-0053 §6.2).
@@ -712,7 +712,7 @@ static void iv_narrow_iv(iv_t *v, proven_u8 e, iv_t rhs) {
         case IRW_LE: if (rhs.hi < v->hi) { v->hi = rhs.hi; v->wide = rhs.wide; } break;
         case IRW_GT: if (rhs.lo < INT64_MAX && rhs.lo + 1 > v->lo) v->lo = rhs.lo + 1; break;
         case IRW_GE: if (rhs.lo > v->lo) v->lo = rhs.lo; break;
-        case IRW_EQ: { iv_t m = { v->lo > rhs.lo ? v->lo : rhs.lo, v->hi < rhs.hi ? v->hi : rhs.hi };
+        case IRW_EQ: { iv_t m = { v->lo > rhs.lo ? v->lo : rhs.lo, v->hi < rhs.hi ? v->hi : rhs.hi, 0 };
                        if (m.lo <= m.hi) { *v = m; }
                        break; }
         case IRW_NE:   // ★ W-20261116-0607 — 끝값 하나를 빼는 것은 구간으로 말할 수 있다(`guard ne b. 0 .` ⇒ b ≥ 1)
@@ -720,7 +720,7 @@ static void iv_narrow_iv(iv_t *v, proven_u8 e, iv_t rhs) {
             break;
         default: break;
     }
-    if (v->lo > v->hi) *v = (iv_t){ v->lo, v->lo };
+    if (v->lo > v->hi) *v = (iv_t){ v->lo, v->lo, 0 };
 }
 static proven_u8 iv_negate(proven_u8 op) {
     return op == IRW_LT ? IRW_GE : op == IRW_GE ? IRW_LT
@@ -1577,7 +1577,7 @@ static void iv_narrow(ivstate_t *st, proven_u8 op, proven_i32 slot, iv_t rhs, pr
             break;
         default: break;
     }
-    if (v->lo > v->hi) *v = (iv_t){ v->lo, v->lo };
+    if (v->lo > v->hi) *v = (iv_t){ v->lo, v->lo, 0 };
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -2279,7 +2279,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 res.pneg  = !ops[0].pneg;
                 res.ifrom = ops[0].ifrom;       // 명령 범위는 **피연산자의 것** (not 은 뺀다)
                 res.ito   = ops[0].ito;
-                res.v = (iv_t){ 0, 1 };
+                res.v = (iv_t){ 0, 1, 0 };
                 break;
             case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE: case IRW_EQ: case IRW_NE:
                 // 좌변이 지역이면 술어로 기록한다. 우변은 **구간**으로 들고 간다 —
@@ -2351,7 +2351,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     res.pneg = neg;
                     // 명령 범위는 이미 위에서 잡혔다(ifrom = 피연산자들의 최소, ito = i).
                 }
-                res.v = (iv_t){ 0, 1 };
+                res.v = (iv_t){ 0, 1, 0 };
                 break;
             case IRW_DIV: case IRW_MOD: {
                 if (!(in->a & IR_TY_KNOWN) || (in->a & IR_TY_FLT) || (in->a & IR_POL_NZ)) break;
@@ -2603,7 +2603,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 // ★★ op 경계 전파의 **나머지 반쪽**: requires 는 계약을 callee 안으로 나르고,
                 //   ensures 는 그것을 **호출자에게 되돌려 준다.** callee 가 출구에서 강제하므로
                 //   호출자는 그것을 사실로 써도 된다(RFC-0053 §6.6 — 사실로 쓰려면 강제해야 한다).
-                if (cal->eret.has_rng) res.v = (iv_t){ cal->eret.rlo, cal->eret.rhi };
+                if (cal->eret.has_rng) res.v = (iv_t){ cal->eret.rlo, cal->eret.rhi, 0 };
 
                 // ★★★ **세 번째 쌍대 — `errors E when C .` 도 호출자에게 넘어간다.**
                 //   호출자가 **모든 when 조건이 거짓임을 증명하면** 그 호출은 **실패할 수 없다.**
@@ -3260,10 +3260,10 @@ void iv_state_blank(ivstate_t *st) {
     for (proven_size_t q = 0; q < d->nparams && q < IR_MAXLOCALS; q++) {
         if (!((d->param_slice >> q) & 1u) || d->param_selem[q]) continue;   // 구조체 슬라이스 제외
         proven_u8 eb = d->param_ebits[q];
-        if (eb == 8)  e0.elemv[q] = (iv_t){ 0, 255 };
-        else if (eb == 16) e0.elemv[q] = (iv_t){ 0, 65535 };
-        else if (eb == 32) e0.elemv[q] = (iv_t){ 0, 4294967295LL };
-        else if (eb == 108) e0.elemv[q] = (iv_t){ -128, 127 };   // i8
+        if (eb == 8)  e0.elemv[q] = (iv_t){ 0, 255, 0 };
+        else if (eb == 16) e0.elemv[q] = (iv_t){ 0, 65535, 0 };
+        else if (eb == 32) e0.elemv[q] = (iv_t){ 0, 4294967295LL, 0 };
+        else if (eb == 108) e0.elemv[q] = (iv_t){ -128, 127, 0 };   // i8
         // ★ i16/i32/i64(116/132/164)는 구간을 안 박는다 — `index (slice iN)` 이 아직 부호 확장을 안 하고
         //   무부호로 읽으므로(별개 미결), 부호 범위를 가정하면 분석이 불건전해진다. 보수적(IV_TOP) 유지.
     }

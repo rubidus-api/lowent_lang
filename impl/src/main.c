@@ -2851,7 +2851,7 @@ int main(int argc, char **argv) {
                         if (!dq->file && fi != 0) dq->file = paths[fi];
                     }
                     proven_array_t tail = lx.diags;
-                    tail.data = (char *)lx.diags.data + d0 * sizeof(low_diag_t);
+                    tail.data = (proven_byte_t *)lx.diags.data + d0 * sizeof(low_diag_t);
                     tail.len = lx.diags.len - d0;
                     dump_diags("surface diagnostics", &tail);
                     ok = false;
@@ -2965,7 +2965,7 @@ int main(int argc, char **argv) {
                low_bind_else_expand(&pr, nodes0, heap); }   // ★ RFC-0135 S1 — 바인딩 `else` 를 숨은 임시 · guard · 꺼내기로
         if (pr.diags.len > nd0) {
             proven_array_t tail = pr.diags;
-            tail.data = (char *)pr.diags.data + nd0 * sizeof(low_diag_t);
+            tail.data = (proven_byte_t *)pr.diags.data + nd0 * sizeof(low_diag_t);
             tail.len = pr.diags.len - nd0;
             dump_diags("parse diagnostics", &tail);
         }
@@ -2995,7 +2995,7 @@ int main(int argc, char **argv) {
             //   화면에는 안 나왔다(종료 코드만 1). 조용한 거절은 거절이 아니다.
             if (pr.diags.len > nd_before) {
                 proven_array_t tail = pr.diags;
-                tail.data = (char *)pr.diags.data + nd_before * sizeof(low_diag_t);
+                tail.data = (proven_byte_t *)pr.diags.data + nd_before * sizeof(low_diag_t);
                 tail.len = pr.diags.len - nd_before;
                 dump_diags("unit diagnostics", &tail);
             }
@@ -3021,7 +3021,7 @@ int main(int argc, char **argv) {
         low_bind_else(&pr, nodes0, heap);
         if (pr.diags.len > nd_be) {
             proven_array_t tail = pr.diags;
-            tail.data = (char *)pr.diags.data + nd_be * sizeof(low_diag_t);
+            tail.data = (proven_byte_t *)pr.diags.data + nd_be * sizeof(low_diag_t);
             tail.len = pr.diags.len - nd_be;
             dump_diags("unit diagnostics", &tail);
         }

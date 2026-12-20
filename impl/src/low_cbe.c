@@ -1383,7 +1383,8 @@ static bool cbe_w128_place(const low_ir_t *ir, const low_ir_def_t *d) {
             case IRW_VARRAY: if (!(in->a & IR_STRUCT_BIT) && (in->a & 0xff) == 16) return true; break;
             case IRW_SNEW: case IRW_SPUSH: case IRW_SPOP: return true;
             case IRW_MAKE: case IRW_FIELD: case IRW_FSTORE: case IRW_VIEW: case IRW_TRYVIEW: case IRW_ENCODE:
-                if (w16s) return true; break;
+                if (w16s) return true;
+                break;
             default: break;
         }
     }
@@ -3159,7 +3160,8 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 int rw = (in->a & 0x800000) ? (int)(in->a & 0x7f) : 64;   // ★ 선언 폭
                 low_fpf(out, "    {{ long long k_ = st[--sp]; sp--;"
                              " if (LW_UNLIKELY(k_ < 0 || k_ >= {})) lw_panic(\"bitset element out of range\");"
-                             " loc[{}] &= ~(1ll << k_); st[sp++] = 0; }}\n", PROVEN_ARG((int)(rw)), PROVEN_ARG((int)((int)ks.o[ks.n-2])));
+                             " loc[{}] = (long long)((unsigned long long)loc[{}] & ~(1ull << k_)); st[sp++] = 0; }}\n",
+                        PROVEN_ARG((int)(rw)), PROVEN_ARG((int)((int)ks.o[ks.n-2])), PROVEN_ARG((int)((int)ks.o[ks.n-2])));
                 break;
             }
             case IRW_BUNION:
@@ -3245,7 +3247,8 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     int aw = (in->a & 0x800000) ? (int)(in->a & 0x7f) : 64;   // ★ 선언 폭
                     low_fpf(out, "    {{ long long k_ = st[--sp]; sp--;"
                                  " if (LW_UNLIKELY(k_ < 0 || k_ >= {})) lw_panic(\"bitset element out of range\");"
-                                 " loc[{}] |= 1ll << k_; st[sp++] = 0; }}\n", PROVEN_ARG((int)(aw)), PROVEN_ARG((int)((int)ks.o[ks.n-2])));
+                                 " loc[{}] = (long long)((unsigned long long)loc[{}] | (1ull << k_)); st[sp++] = 0; }}\n",
+                            PROVEN_ARG((int)(aw)), PROVEN_ARG((int)((int)ks.o[ks.n-2])), PROVEN_ARG((int)((int)ks.o[ks.n-2])));
                     ks.n--; ks.k[ks.n-1] = K_INT; ks.o[ks.n-1] = -1;
                     break;
                 }
@@ -6149,7 +6152,8 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         low_fpf(out, " }} lw_rel{} = {{", PROVEN_ARG((size_t)(s)));
         cur = 0; bool first = true;
         #define LW_RB(from, to) do { low_puts(out, first ? " {" : ", {"); first = false; \
-            for (proven_size_t i_ = (from); i_ < (to); i_++) low_fpf(out, "{}{}", proven_arg_cstr(i_ > (from) ? "," : " "), PROVEN_ARG((unsigned)((unsigned)ir->strs[s].ptr[i_]))); low_puts(out, " }"); } while (0)
+            for (proven_size_t i_ = (from); i_ < (to); i_++) { low_fpf(out, "{}{}", proven_arg_cstr(i_ > (from) ? "," : " "), PROVEN_ARG((unsigned)((unsigned)ir->strs[s].ptr[i_]))); } \
+            low_puts(out, " }"); } while (0)
         for (proven_size_t r = 0; r < ir->nsrel; r++) {
             if (ir->srel[r].si != (proven_u32)s) continue;
             if (ir->srel[r].off > cur) LW_RB(cur, ir->srel[r].off);
@@ -6432,10 +6436,14 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             low_puts(out, "("); cbe_put_params(out, i < g_optab_n ? g_argmask[i] : LWA_ALL, cbe_depparam(i));
             low_puts(out, ") {\n");
             { unsigned am_ = i < g_optab_n ? g_argmask[i] : LWA_ALL;
-              if (am_ & LWA_AI) low_puts(out, "    (void)ai;");  if (am_ & LWA_AS) low_puts(out, " (void)as;");
-              if (am_ & LWA_AF) low_puts(out, " (void)af;");     if (am_ & LWA_AR) low_puts(out, " (void)ar;");
-              if (am_ & LWA_AB) low_puts(out, " (void)ab;");     if (am_ & LWA_AO) low_puts(out, " (void)ao;");
-              if (am_ & LWA_AV) low_puts(out, " (void)av;");     low_puts(out, "\n"); }
+              if (am_ & LWA_AI) low_puts(out, "    (void)ai;");
+              if (am_ & LWA_AS) low_puts(out, " (void)as;");
+              if (am_ & LWA_AF) low_puts(out, " (void)af;");
+              if (am_ & LWA_AR) low_puts(out, " (void)ar;");
+              if (am_ & LWA_AB) low_puts(out, " (void)ab;");
+              if (am_ & LWA_AO) low_puts(out, " (void)ao;");
+              if (am_ & LWA_AV) low_puts(out, " (void)av;");
+              low_puts(out, "\n"); }
             g_cur_di = i;                    // ★ 반환 모양은 이 def 의 것이다
             cbe_scalar_body(ir, d, out);
             low_puts(out, "}\n");
@@ -6790,15 +6798,14 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             const low_ir_ins_t *in = &d->code[j];
             cbe_line(out, ir, in, &lastln2_, &lastfid2_);
             if (target[j]) low_fpf(out, "L{}:\n", PROVEN_ARG((size_t)((size_t)j)));
-            if (cbe_is_w128(in) && in->w != IRW_BITCAST) {   // ★ RFC-0151 — 128 비트 정수(프렐류드 lw_w_*). `bit_cast` 는 아래 lw_bitcast 가 한다(RFC-0157 §8-18)
+            if (cbe_is_w128(in) && in->w != IRW_BITCAST && in->w != IRW_MK128) {   // ★ RFC-0151 — 128 비트 정수(프렐류드 lw_w_*). `bit_cast` · `IRW_MK128` 은 아래 switch 에서 처리한다(RFC-0157 §8-18)
                 static const struct { low_irw_t w; int op; } WB[] = {
                     { IRW_ADD, 0 }, { IRW_SUB, 1 }, { IRW_MUL, 2 }, { IRW_DIV, 3 }, { IRW_MOD, 4 }, { IRW_LT, 5 }, { IRW_LE, 6 }, { IRW_GT, 7 },
                     { IRW_GE, 8 }, { IRW_BAND, 9 }, { IRW_BOR, 10 }, { IRW_BXOR, 11 }, { IRW_SHL, 12 }, { IRW_SHR, 13 }, { IRW_WSHL, 14 },
                     { IRW_WSHR, 15 }, { IRW_ROTL, 16 }, { IRW_ROTR, 17 } };
                 static const struct { low_irw_t w; int op; } WU[] = {
                     { IRW_NEG, 0 }, { IRW_BNOT, 1 }, { IRW_POPCNT, 2 }, { IRW_CLZ, 3 }, { IRW_CTZ, 4 }, { IRW_BSWAP, 5 } };
-                if (in->w == IRW_MK128) low_fpf(out, "    st[sp-1] = lw_w_make(st[sp-1], {}ull);\n", PROVEN_ARG((unsigned long long)((unsigned long long)in->a)));
-                else if (in->w == IRW_CAST) low_fpf(out, "    st[sp-1] = lw_w_cast({}ll, st[sp-1]);\n", PROVEN_ARG((long long)((long long)in->a)));
+                if (in->w == IRW_CAST) low_fpf(out, "    st[sp-1] = lw_w_cast({}ll, st[sp-1]);\n", PROVEN_ARG((long long)((long long)in->a)));
                 else {
                     bool done = false;
                     for (size_t q = 0; q < sizeof WB / sizeof WB[0] && !done; q++)
@@ -6815,6 +6822,7 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_DROP:  low_puts(out, "    sp--;\n"); break;
                 case IRW_NEG:   low_fpf(out, "    st[sp-1] = lw_negs({}, st[sp-1]);\n", PROVEN_ARG((long long)((long long)in->a))); break;
                 case IRW_FCONST: low_fpf(out, "    st[sp++] = lw_fltbits({}ll);\n", PROVEN_ARG((long long)((long long)in->a))); break;
+                case IRW_MK128:  low_fpf(out, "    st[sp-1] = lw_w_make(st[sp-1], {}ull);\n", PROVEN_ARG((unsigned long long)((unsigned long long)in->a))); break;
                 case IRW_CAST:  low_fpf(out, "    st[sp-1] = lw_cast({}, st[sp-1]);\n", PROVEN_ARG((long long)((long long)in->a))); break;
                 case IRW_ASSERT:
                     // ★ 증명된 ensures 검사는 **실제로 제거한다**(그것이 계약이 사 주는 성능).
@@ -7472,7 +7480,14 @@ static int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_SPUSH:     low_puts(out, "    st[sp-2] = lw_spush(st[sp-2], st[sp-1]); sp--;\n"); break;
                 case IRW_SPOP_INTO: low_fpf(out, "    st[sp-1] = lw_spop(st[sp-1], &loc[{}]);\n", PROVEN_ARG((long long)((long long)in->a))); break;
                 case IRW_BNEW:      low_puts(out, "    st[sp-1] = lw_bnew(st[sp-1]);\n"); break;
-                case IRW_CONTAINS:  low_puts(out, "    st[sp-2] = lw_contains(st[sp-2], st[sp-1]); sp--;\n"); break;
+                case IRW_CONTAINS:  low_fpf(out, "    st[sp-2] = lw_contains({}ll, st[sp-2], st[sp-1]); sp--;\n", PROVEN_ARG((long long)((long long)in->a))); break;
+                case IRW_BREMOVE:   low_fpf(out, "    st[sp-2] = lw_bremove({}ll, st[sp-2], st[sp-1]); sp--;\n", PROVEN_ARG((long long)((long long)in->a))); break;
+                case IRW_BUNION:    low_puts(out, "    st[sp-2] = lw_bset2(0, st[sp-2], st[sp-1]); sp--;\n"); break;
+                case IRW_BINTER:    low_puts(out, "    st[sp-2] = lw_bset2(1, st[sp-2], st[sp-1]); sp--;\n"); break;
+                case IRW_BDIFF:     low_puts(out, "    st[sp-2] = lw_bset2(2, st[sp-2], st[sp-1]); sp--;\n"); break;
+                case IRW_BCOMPL:    low_fpf(out, "    st[sp-1] = lw_bcompl({}ll, st[sp-1]);\n", PROVEN_ARG((long long)((long long)in->a))); break;
+                case IRW_BEMPTY:    low_puts(out, "    st[sp-1] = lw_bempty(st[sp-1]);\n"); break;
+                case IRW_BSUBSET:   low_puts(out, "    st[sp-2] = lw_bsubset(st[sp-2], st[sp-1]); sp--;\n"); break;
                 case IRW_COUNT:     low_puts(out, "    st[sp-1] = lw_count(st[sp-1]);\n"); break;
                 case IRW_FIELD: low_fpf(out, "    st[sp-1] = lw_field(st[sp-1], {});\n", PROVEN_ARG((long long)((long long)in->a))); break;
                 case IRW_FSTORE: low_fpf(out, "    lw_fstore(st[sp-2], {}, lw_fw_keep({}, st[sp-2], st[sp-1])); sp -= 2;\n",

@@ -23,8 +23,12 @@ done
 
 # ② VM ≡ 네이티브 ≡ 기대값
 TAB=$(printf '\t')
-while IFS="$TAB" read -r file op args want; do
-  case "$file" in ''|'#'*) continue ;; esac
+while IFS= read -r _line; do
+  case "$_line" in ''|'#'*) continue ;; esac
+  file=${_line%%"$TAB"*}; _rest=${_line#*"$TAB"}
+  op=${_rest%%"$TAB"*};   _rest=${_rest#*"$TAB"}
+  args=${_rest%%"$TAB"*}; want=${_rest#*"$TAB"}
+  [ -n "$want" ] || { bad "run.tsv: 빈 기대값 '$_line'"; continue; }
   # 인자는 공백으로 가른다(목록에 따옴표가 필요한 인자는 없다)
   # shellcheck disable=SC2086
   # ★ 이 표는 **VM 과 네이티브가 같은 답을 내는가**를 잰다. 네이티브는 검사를 거치지 않으므로
@@ -43,6 +47,43 @@ while IFS="$TAB" read -r file op args want; do
   got=$("$exe" "$op" $args </dev/null 2>&1 | tail -n 1 | sed -n 's/.*= \(-\{0,1\}[0-9][0-9]*\)$/\1/p')
   [ "$got" = "$want" ] && ok || bad "native: $file $op $args → '$got' (기대 $want)"
 done < tests/smoke/run.tsv
+
+# ②b 태그 경로 집합 연산 회귀 (재현 A: --no-fast · 재현 B: 기본 C -O0 · 범위 밖 삭제 트랩 대칭)
+if "$BIN" --emit-c --no-fast --unchecked tests/vm_set.low > "$W/vm_set_tagged.c" 2>/dev/null \
+   && "$CC" -O2 -w -o "$W/vm_set_tagged" "$W/vm_set_tagged.c" -lm -lpthread 2>/dev/null; then
+  for pair in "ops:421" "subs:11" "rem1:1" "comp:5" "rem_check:11111" "rem_bounds:11111" "rem_chain:1111111" "bit63:11111"; do
+    op=${pair%%:*}; want=${pair#*:}
+    got=$("$W/vm_set_tagged" "$op" </dev/null 2>&1 | tail -n 1 | sed -n 's/.*= \(-\{0,1\}[0-9][0-9]*\)$/\1/p')
+    [ "$got" = "$want" ] && ok || bad "tagged: tests/vm_set.low $op → '$got' (기대 $want)"
+  done
+else
+  bad "tagged: tests/vm_set.low 을 --no-fast C 로 내거나 컴파일하지 못했다"
+fi
+
+if "$BIN" --emit-c --unchecked tests/smoke/bitset_restart.low > "$W/bset_restart.c" 2>/dev/null \
+   && "$CC" -O0 -w -o "$W/bset_restart_o0" "$W/bset_restart.c" -lm -lpthread 2>/dev/null; then
+  for pair in "recover:1" "recover_all:111111"; do
+    op=${pair%%:*}; want=${pair#*:}
+    got=$("$W/bset_restart_o0" "$op" </dev/null 2>&1 | tail -n 1 | sed -n 's/.*= \(-\{0,1\}[0-9][0-9]*\)$/\1/p')
+    [ "$got" = "$want" ] && ok || bad "default -O0: tests/smoke/bitset_restart.low $op → '$got' (기대 $want)"
+  done
+  if "$BIN" --run recover_oob --unchecked tests/smoke/bitset_restart.low </dev/null 2>&1 | grep -q 'E-VM-BOUNDS' \
+     && "$W/bset_restart_o0" recover_oob </dev/null 2>&1 | grep -q 'bitset element out of range'; then
+    ok
+  else
+    bad "oob: tests/smoke/bitset_restart.low recover_oob 가 VM E-VM-BOUNDS / 기본 C 범위 밖 패닉으로 멈추지 않는다"
+  fi
+else
+  bad "default -O0: tests/smoke/bitset_restart.low 을 C 로 내거나 컴파일하지 못했다"
+fi
+
+if "$BIN" --emit-c --no-fast --unchecked tests/vm_bwidth.low > "$W/bwidth_tagged.c" 2>/dev/null \
+   && "$CC" -O2 -w -o "$W/bwidth_tagged" "$W/bwidth_tagged.c" -lm -lpthread 2>/dev/null \
+   && "$W/bwidth_tagged" w8_remove_oob </dev/null 2>&1 | grep -q 'bitset element out of range'; then
+  ok
+else
+  bad "tagged oob: tests/vm_bwidth.low w8_remove_oob 가 --no-fast C 에서 범위 밖 패닉으로 멈추지 않는다"
+fi
 
 # ③ 거절되어야 하는 프로그램
 for f in tests/smoke/err_*.low; do

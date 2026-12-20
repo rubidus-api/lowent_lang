@@ -42,3 +42,13 @@ tests/vm_method.low	shapes_field		12
 tests/vm_trait.low	actor_trait		4
 tests/vm_alloc.low	oom		0
 tests/vm_rel2.low	sq_no	4 10	11
+tests/vm_set.low	ops		421
+tests/vm_set.low	subs		11
+tests/vm_set.low	rem1		1
+tests/vm_set.low	comp		5
+tests/vm_set.low	rem_check		11111
+tests/vm_set.low	rem_bounds		11111
+tests/vm_set.low	rem_chain		1111111
+tests/vm_set.low	bit63		11111
+tests/smoke/bitset_restart.low	recover		1
+tests/smoke/bitset_restart.low	recover_all		111111

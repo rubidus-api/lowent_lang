@@ -1,0 +1,80 @@
+rem 재시작 정책이 있고 `panic` 에 닿을 수 있는 액터 처리기는 기본 옵션에서도 태그 경로로 컴파일된다.
+rem 태그 경로의 집합 연산(bitset_remove 등)이 VM · 기본 C(-O0, -O2) 에서 같은 답을 내는지 확인한다.
+module bitset_restart .
+
+actor recov do
+  state do bad u64 . end .
+  failure restart max 3 .
+
+  proc tick output usize . effects state .
+  do
+    if ne bad. 0 . do panic "corrupted state" . end .
+    var a bitset 8 bitset_new 8 . .
+    bitset_insert a. 1 .
+    bitset_insert a. 2 .
+    bitset_remove a. 1 .
+    return bitset_count a. . .
+  end .
+
+  proc tick_all output usize . effects state .
+  do
+    if ne bad. 0 . do panic "corrupted state" . end .
+    var a bitset 8 bitset_new 8 . .
+    bitset_insert a. 1 .
+    bitset_insert a. 2 .
+    bitset_insert a. 3 .
+    bitset_remove a. 1 .
+    var r usize 0 .
+    if and not bitset_contains a. 1 . . bitset_contains a. 2 . . do set r. add r. 100000 . . end .
+    bitset_remove a. 1 .
+    if and not bitset_contains a. 1 . . bitset_contains a. 2 . . do set r. add r. 10000 . . end .
+    var b bitset 8 bitset_new 8 . .
+    bitset_insert b. 3 .
+    bitset_insert b. 4 .
+    let u bitset 8 bitset_union a. b. . .
+    let i bitset 8 bitset_intersect a. b. . .
+    let d bitset 8 bitset_difference a. b. . .
+    let e bitset 8 bitset_difference a. a. . .
+    let c bitset 8 bitset_complement a. . .
+    if and eq bitset_count u. . 3 . and eq bitset_count i. . 1 . and eq bitset_count d. . 1 . eq bitset_count c. . 6 . . . . do
+      set r. add r. 1000 . .
+    end .
+    if and bitset_contains c. 0 . and not bitset_contains c. 2 . . bitset_contains c. 7 . . . do
+      if and bitset_is_empty e. . not bitset_is_empty a. . . . do
+        if and bitset_is_subset i. a. . not bitset_is_subset a. b. . . . do
+          set r. add r. 100 . .
+        end .
+      end .
+    end .
+    var w bitset 8 bitset_new 8 . .
+    bitset_insert w. 0 .
+    bitset_insert w. 7 .
+    bitset_remove w. 0 .
+    if and not bitset_contains w. 0 . . bitset_contains w. 7 . . do set r. add r. 10 . . end .
+    if eq add mul bitset_count u. . 10 . bitset_count c. . . 36 . do set r. add r. 1 . . end .
+    return r. .
+  end .
+
+  proc tick_oob output usize . effects state .
+  do
+    if ne bad. 0 . do panic "corrupted state" . end .
+    var a bitset 8 bitset_new 8 . .
+    bitset_remove a. 8 .
+    return bitset_count a. . .
+  end .
+end .
+
+proc recover output usize . effects state . do
+  var c recov spawn actor recov . .
+  return send c. tick . .
+end .
+
+proc recover_all output usize . effects state . do
+  var c recov spawn actor recov . .
+  return send c. tick_all . .
+end .
+
+proc recover_oob output usize . effects state . do
+  var c recov spawn actor recov . .
+  return send c. tick_oob . .
+end .

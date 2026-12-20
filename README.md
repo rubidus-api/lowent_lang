@@ -20,7 +20,7 @@ fn mean input xs slice u8 . output usize .
 do
   var total usize 0 .
   for x xs. do
-    set total. add total. cast usize widen u64 x. . . . .
+    set total. add total. cast usize x. . . .
   end .
   return div total. len xs. . . .
 end .
@@ -37,7 +37,7 @@ Lowent keeps C's machine model: you still control layout, pointer width and what
 
 ---
 
-## The problem
+## Background
 
 Systems languages have been carrying the same baggage for decades.
 

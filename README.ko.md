@@ -2,7 +2,7 @@
 
 # Lowent (로우엔트)
 
-<img src="docs/assets/icon.svg" alt="Lowent 아이콘" width="128" height="128" align="right"> Lowent 는 **엔트로피가 낮은** 시스템 프로그래밍 언어입니다. 함수의 머리(서명)만 읽어도 그 함수가 무엇을 받고, 무엇을 돌려주고, 바깥 세상에 무엇을 할 수 있는지 알 수 있게 하는 것이 목표입니다. 짐작할 자리가 적은 코드는 사람도 AI 도 틀리지 않고 읽고 고칠 수 있습니다.
+<img src="docs/assets/icon.svg" alt="Lowent (로우엔트) icon" width="128" height="128" align="right"> Lowent 는 **엔트로피가 낮은** 시스템 프로그래밍 언어입니다. 함수의 머리(서명)만 읽어도 그 함수가 무엇을 받고, 무엇을 돌려주고, 바깥 세상에 무엇을 할 수 있는지 알 수 있게 하는 것이 목표입니다. 짐작할 자리가 적은 코드는 사람도 AI 도 틀리지 않고 읽고 고칠 수 있습니다.
 
 > [!WARNING]
 > **Lowent 는 아직 개발 중이며, 언어 설계도 계속 바뀌고 있습니다.**
@@ -20,7 +20,7 @@ fn mean input xs slice u8 . output usize .
 do
   var total usize 0 .
   for x xs. do
-    set total. add total. cast usize widen u64 x. . . . .
+    set total. add total. cast usize x. . . .
   end .
   return div total. len xs. . . .
 end .
@@ -37,7 +37,7 @@ C 의 기계 모델(값의 배치, 포인터 크기, 비용이 보이는 코드)
 
 ---
 
-## 무엇이 문제였나
+## 배경
 
 시스템 프로그래밍 언어는 오랫동안 같은 문제를 안고 왔습니다.
 

@@ -67,3 +67,100 @@ fn comp output usize . do
   rem 8 비트 중 셋을 뺀 나머지 = 5
   return bitset_count c. . .
 end .
+
+rem ★ 삭제 대상 확인(1 없음, 2 있음) + 이미 없는 1 을 다시 삭제해도 2 유지 + count=1 → 11111
+fn rem_check output usize . do
+  var a bitset 8 bitset_new 8 . .
+  bitset_insert a. 1 .
+  bitset_insert a. 2 .
+  bitset_remove a. 1 .
+  var r usize 0 .
+  if not bitset_contains a. 1 . . do set r. add r. 10000 . . end .
+  if bitset_contains a. 2 . do set r. add r. 1000 . . end .
+  bitset_remove a. 1 .
+  if not bitset_contains a. 1 . . do set r. add r. 100 . . end .
+  if bitset_contains a. 2 . do set r. add r. 10 . . end .
+  if eq bitset_count a. . 1 . do set r. add r. 1 . . end .
+  return r. .
+end .
+
+rem ★ 폭 경계(bitset 8 에서 0 과 7) 넣기 · 삭제 · 빈 집합 확인 → 11111
+fn rem_bounds output usize . do
+  var a bitset 8 bitset_new 8 . .
+  bitset_insert a. 0 .
+  bitset_insert a. 7 .
+  var r usize 0 .
+  if and bitset_contains a. 0 . bitset_contains a. 7 . . do set r. add r. 10000 . . end .
+  bitset_remove a. 0 .
+  if and not bitset_contains a. 0 . . bitset_contains a. 7 . . do set r. add r. 1000 . . end .
+  bitset_remove a. 7 .
+  if bitset_is_empty a. . do set r. add r. 100 . . end .
+  if eq bitset_count a. . 0 . do set r. add r. 10 . . end .
+  bitset_insert a. 0 .
+  bitset_insert a. 7 .
+  if eq bitset_count a. . 2 . do set r. add r. 1 . . end .
+  return r. .
+end .
+
+rem ★ 삭제 뒤 산술과 모든 집합 연산(union · intersect · difference · complement · is_empty · is_subset) 원소까지 확인 → 1111111
+fn rem_chain output usize . do
+  var a bitset 8 bitset_new 8 . .
+  bitset_insert a. 1 .
+  bitset_insert a. 2 .
+  bitset_insert a. 3 .
+  bitset_remove a. 1 .
+  var b bitset 8 bitset_new 8 . .
+  bitset_insert b. 3 .
+  bitset_insert b. 4 .
+  let u bitset 8 bitset_union a. b. . .
+  let i bitset 8 bitset_intersect a. b. . .
+  let d bitset 8 bitset_difference a. b. . .
+  let e bitset 8 bitset_difference a. a. . .
+  let c bitset 8 bitset_complement a. . .
+  var r usize 0 .
+  if and eq bitset_count u. . 3 . not bitset_contains u. 1 . . . do
+    if and bitset_contains u. 2 . and bitset_contains u. 3 . bitset_contains u. 4 . . . do
+      set r. add r. 1000000 . .
+    end .
+  end .
+  if and eq bitset_count i. . 1 . not bitset_contains i. 2 . . . do
+    if and bitset_contains i. 3 . not bitset_contains i. 4 . . . do
+      set r. add r. 100000 . .
+    end .
+  end .
+  if and eq bitset_count d. . 1 . and bitset_contains d. 2 . not bitset_contains d. 3 . . . . do
+    set r. add r. 10000 . .
+  end .
+  if and eq bitset_count c. . 6 . bitset_contains c. 0 . . do
+    if and not bitset_contains c. 2 . . and not bitset_contains c. 3 . . bitset_contains c. 7 . . . do
+      set r. add r. 1000 . .
+    end .
+  end .
+  if and not bitset_is_empty a. . . bitset_is_empty e. . . do
+    set r. add r. 100 . .
+  end .
+  if and bitset_is_subset i. a. . not bitset_is_subset a. i. . . . do
+    if and not bitset_is_subset a. b. . . not bitset_is_subset b. a. . . . do
+      set r. add r. 10 . .
+    end .
+  end .
+  if eq add mul bitset_count u. . 10 . bitset_count c. . . 36 . do
+    set r. add r. 1 . .
+  end .
+  return r. .
+end .
+
+rem ★ bitset 64 의 63번 비트 — C 의 부호 있는 `1ll << 63` UB 를 건드린다 → 11111
+fn bit63 output usize . do
+  var a bitset 64 bitset_new 64 . .
+  bitset_insert a. 0 .
+  bitset_insert a. 63 .
+  var r usize 0 .
+  if bitset_contains a. 63 . do set r. add r. 10000 . . end .
+  if eq bitset_count a. . 2 . do set r. add r. 1000 . . end .
+  bitset_remove a. 63 .
+  if not bitset_contains a. 63 . . do set r. add r. 100 . . end .
+  if bitset_contains a. 0 . do set r. add r. 10 . . end .
+  if eq bitset_count a. . 1 . do set r. add r. 1 . . end .
+  return r. .
+end .

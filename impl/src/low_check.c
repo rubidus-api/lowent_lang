@@ -1733,12 +1733,11 @@ static void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
             //   **여기서 멈춘다**». 그 op 은 `unsafe` 를 시그니처에 싣지 않고, 몸 안에서 <이름> 이 `cap machine` 이 된다.
             //   ☞ 번짐 자체는 옳다(정본 §7.2.1(4)). 문제는 **멈추는 자리가 없다**는 것이었고, 그래서 `lib/` 의 asm 사용이 0 이었다.
             //   ★ 값으로 치르는 대가가 이 검사들이다 — 하나라도 빠지면 흡수는 성립하지 않는다.
-            proven_size_t n = 0; proven_u8str_view_t kindw = { 0 }, bindn = { 0 }; bool bad = false;
+            proven_size_t n = 0; proven_u8str_view_t kindw = { 0 }; bool bad = false;
             for (proven_size_t j = i + 1; j < f->nkids; j++) {
                 if (f->kids[j]->kind != LOW_CST_ATOM || ck_clause_word(f->kids[j]->tok.lex)) break;
                 if (f->kids[j]->tok.kind != LOW_TOK_IDENT) { bad = true; break; }
                 if (n == 0) kindw = f->kids[j]->tok.lex;
-                else if (n == 1) bindn = f->kids[j]->tok.lex;
                 n++;
             }
             // ① 범위 — `machine` 하나뿐이다. 세상에 닿는 권한은 흡수하지 못한다(RFC-0120 §5.2-1).
@@ -2200,19 +2199,6 @@ static bool ck_is_type_name(const low_parse_result_t *pr, proven_u8str_view_t na
     }
     return false;
 }
-// ★ 이름이 **집합(struct/enum)** 인가 — 스칼라가 아니다. map/filter/store 원소 검사에 쓴다.
-static bool ck_is_aggregate(const low_parse_result_t *pr, proven_u8str_view_t name) {
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-        low_kw_t kw = f->kids[0]->tok.kw;
-        if ((kw == LOW_KW_STRUCT || kw == LOW_KW_ENUM) &&
-            f->kids[1]->kind == LOW_CST_ATOM && proven_u8str_view_eq(f->kids[1]->tok.lex, name))
-            return true;
-    }
-    return false;
-}
-
 // ★★★ trait 충족 검사 본체.
 static void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *pr) {
     proven_u8str_view_t smod = { 0 };                               // 지금 보는 타입이 사는 모듈
@@ -2337,11 +2323,11 @@ static void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *
                     proven_size_t got = 0;
                     for (proven_size_t z = ih.p[i].core; z < ih.p[i].te && z < impl->nkids; z++) {
                         if (!ck_atom(impl->kids[z])) break;
-                        proven_u8str_view_t want = (got < rp[i].nw) ? rp[i].w[got]
-                                                                    : proven_u8str_view_from_cstr("");
-                        if (veq(want, "self")) want = tyname;           // ★ `self` = 이 타입
+                        proven_u8str_view_t want_p = (got < rp[i].nw) ? rp[i].w[got]
+                                                                      : proven_u8str_view_from_cstr("");
+                        if (veq(want_p, "self")) want_p = tyname;           // ★ `self` = 이 타입
                         if (got >= rp[i].nw ||
-                            !proven_u8str_view_eq(impl->kids[z]->tok.lex, want)) { sigbad = true; break; }
+                            !proven_u8str_view_eq(impl->kids[z]->tok.lex, want_p)) { sigbad = true; break; }
                         got++;
                     }
                     if (sigbad || got != rp[i].nw) { sigbad = true; break; }
@@ -2362,9 +2348,9 @@ static void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *
                     if (ck_atom(impl->kids[i])) io_[nio++] = impl->kids[i]->tok.lex;
                 bool outbad = (nro != nio);
                 for (proven_size_t i = 0; !outbad && i < nro; i++) {
-                    proven_u8str_view_t want = ro[i];
-                    if (veq(want, "self")) want = tyname;
-                    if (!proven_u8str_view_eq(io_[i], want)) outbad = true;
+                    proven_u8str_view_t want_r = ro[i];
+                    if (veq(want_r, "self")) want_r = tyname;
+                    if (!proven_u8str_view_eq(io_[i], want_r)) outbad = true;
                 }
                 if (outbad) {
                     emit(out, "E-TRAIT-SIG",
@@ -8251,7 +8237,7 @@ static void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                     for (proven_size_t a = 0; a < niv; a++) {
                         if ((proven_u64)iv[a].lo > (proven_u64)expect) { gap = true; break; }      // 빈틈
                         if (iv[a].lo < expect) overlap = true;                                     // 겹침
-                        if ((proven_u64)iv[a].hi >= expect) expect = (proven_i64)((proven_u64)iv[a].hi + 1);
+                        if ((proven_u64)iv[a].hi >= (proven_u64)expect) expect = (proven_i64)((proven_u64)iv[a].hi + 1);
                     }
                     if (!gap && (proven_u64)(expect - 1) >= domainmax) tiled = true;
                     if (overlap)
@@ -9567,7 +9553,8 @@ static void ck_lit_frames(low_check_result_t *out, const low_cst_t *f) {
         for (proven_size_t j = h.out_s; j < h.out_e; j++) {
             if (!ck_atom(f->kids[j])) { flat = false; continue; }
             if (veq(f->kids[j]->tok.lex, "output") || veq(f->kids[j]->tok.lex, ".")) continue;
-            if (nw < 4) ow[nw] = f->kids[j]; nw++;
+            if (nw < 4) ow[nw] = f->kids[j];
+            nw++;
         }
         x.scalar_out = flat && nw <= 4 && ck_lc_value_words((const low_cst_t *const *)ow, nw);
     }

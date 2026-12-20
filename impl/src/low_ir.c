@@ -6674,8 +6674,8 @@ static bool ir_island_bad_app(ir_ctx_t *c, const low_cst_t *nd) {
             if (!veq(h, "fn") && !veq(h, "proc")) continue;
             if (proven_u8str_view_eq(ct->kids[ni]->tok.lex, nd->tok.lex)) {
                 known = zero = true;
-                for (proven_size_t q = ni + 1; q < ct->nkids; q++)
-                    if (is_atom(ct->kids[q]) && veq(ct->kids[q]->tok.lex, "input")) { zero = false; break; }
+                for (proven_size_t q2 = ni + 1; q2 < ct->nkids; q2++)
+                    if (is_atom(ct->kids[q2]) && veq(ct->kids[q2]->tok.lex, "input")) { zero = false; break; }
             }
         }
     if (!known) return false;

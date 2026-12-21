@@ -624,6 +624,10 @@ void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
                                  "an effect atom appears more than once in the `effects` clause — the row "
                                  "is a SET, not a list. A repeat says nothing the first one didn't, and "
                                  "the reader has to decide it's noise (RFC-0057 E3)", f->line);
+                            const low_token_t dt = f->kids[j]->tok;
+                            if (dt.line > 0 && dt.col > 0 && dt.lex.size > 0)
+                                ck_last_set_edit(out, LOW_EDIT_CERTAIN, dt.line, dt.col,
+                                                 dt.line, dt.col + (proven_u32)dt.lex.size, "");
                             dup_done = true;
                         }
                     if (neff < 16) eff[neff++] = a;

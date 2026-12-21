@@ -1,0 +1,17 @@
+rem expect: E-CLAUSE-ORDER
+rem fix: certain
+
+module fix_clause_order .
+
+proc bump input n u64 . output u64 .
+  ensures ge ret. n. . .
+  effects none .
+do
+  return n. .
+end .
+
+fn id output u64 .
+  input x u64 .
+do
+  return x. .
+end .

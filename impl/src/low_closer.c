@@ -67,7 +67,11 @@ static bool cl_in(const low_token_t *t, const char *const *set) {
     for (proven_size_t i = 0; set[i]; i++) if (cl_eq(t, set[i])) return true;
     return false;
 }
-[[noreturn]] static void cl_fail(cl_t *c, proven_size_t i, const char *code, const char *what) {
+[[noreturn]] static void cl_fail_edit(cl_t *c, proven_size_t i, const char *code, const char *what,
+                                        low_edit_cert_t cert,
+                                        proven_u32 fl, proven_u32 fc,
+                                        proven_u32 tl, proven_u32 tc,
+                                        const char *text) {
     const low_token_t *t = &c->T[i < c->n ? i : c->n - 1];
     c->err = (low_diag_t){ .sev = LOW_SEV_ERROR, .code = code, .line = t->line, .col = t->col };
     if (t->kind == LOW_TOK_EOF)
@@ -75,7 +79,18 @@ static bool cl_in(const low_token_t *t, const char *const *set) {
     else
         low_bfmt(c->err.detail, sizeof c->err.detail, "{} — found `{}` (RFC-0142: a name opens, a stop closes; a variable is written `a.`)",
                  proven_arg_cstr(what), low_sv((const char *)t->lex.ptr, (int)(t->lex.size > 40 ? 40 : t->lex.size)));
+    if (cert != LOW_EDIT_NONE && text)
+        low_diag_set_edit(&c->err, cert, fl, fc, tl, tc, text);
     longjmp(c->jb, 1);
+}
+[[noreturn]] static void cl_fail(cl_t *c, proven_size_t i, const char *code, const char *what) {
+    cl_fail_edit(c, i, code, what, LOW_EDIT_NONE, 0, 0, 0, 0, NULL);
+}
+static proven_size_t cl_need_dot_edit(cl_t *c, proven_size_t i, const char *what) {
+    const low_token_t *t = &c->T[i < c->n ? i : c->n - 1];
+    if (t->kind == LOW_TOK_EOF)
+        cl_fail_edit(c, i, "E-DOT-MISSING", what, LOW_EDIT_CERTAIN, t->line, t->col, t->line, t->col, "\n.\n");
+    cl_fail_edit(c, i, "E-DOT-MISSING", what, LOW_EDIT_CERTAIN, t->line, t->col, t->line, t->col, ". ");
 }
 static const low_token_t *cl_tk(cl_t *c, proven_size_t i) {
     if (i >= c->n || c->T[i].kind == LOW_TOK_EOF) cl_fail(c, c->n - 1, "E-DOT-MISSING", "the form is not closed");
@@ -90,7 +105,7 @@ static proven_size_t cl_need_dot(cl_t *c, proven_size_t i, const char *what) {
         const char *why = low_removed_word_why(c->T[i].lex);
         if (why) cl_fail(c, i, "E-VOCAB-REMOVED", why);
     }
-    if (!cl_dot(c, i)) cl_fail(c, i, "E-DOT-MISSING", what);
+    if (!cl_dot(c, i)) (void)cl_need_dot_edit(c, i, what);
     return i;
 }
 static proven_size_t cl_mate(cl_t *c, proven_size_t i) {
@@ -368,7 +383,8 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
         if (t->kw == LOW_KW_LOOP) cl_fail(c, i, "E-VOCAB-REMOVED", "`loop` is gone — write `while true do … end .`");
         if (cl_eq(t, "end") || cl_eq(t, "else") || cl_eq(t, "return") || cl_eq(t, "let") || cl_eq(t, "var") || cl_eq(t, "set") ||
             cl_eq(t, "guard") || cl_eq(t, "while") || cl_eq(t, "match") || cl_eq(t, "fn") || cl_eq(t, "proc") || cl_eq(t, "break") || cl_eq(t, "continue"))
-            cl_fail(c, i, "E-DOT-MISSING", "the form before this word is not closed — a stop `.` is missing");
+            cl_fail_edit(c, i, "E-DOT-MISSING", "the form before this word is not closed — a stop `.` is missing",
+                         LOW_EDIT_CERTAIN, t->line, t->col, t->line, t->col, ". ");
         cl_fail(c, i, "E-FORM-UNEXPECTED", "a value belongs here, not a reserved word");
     }
     if (cl_dot(c, i + 1)) {                              // 곧바로 닫힌 이름 — 값(또는 인자 없는 호출)
@@ -504,7 +520,11 @@ static proven_size_t cl_block(cl_t *c, proven_size_t i) {
     return r;
 }
 static proven_size_t cl_block_in(cl_t *c, proven_size_t i) {
-    if (cl_dot(c, i)) cl_fail(c, i, "E-CLOSER-EXTRA", "this stop closes nothing — the value before it is already closed, and the block `do … end` comes next");
+    if (cl_dot(c, i)) {
+        const low_token_t *dt = &c->T[i];
+        cl_fail_edit(c, i, "E-CLOSER-EXTRA", "this stop closes nothing — the value before it is already closed, and the block `do … end` comes next",
+                     LOW_EDIT_GUESS, dt->line, dt->col, dt->line, dt->col + 1, "");
+    }
     if (!cl_kw(c, i, "do")) cl_fail(c, i, "E-CTRL-NODO", "a block `do … end` belongs here");
     proven_size_t e = cl_mate(c, i), k = i + 1;
     if (cl_word(c, k, "asm") || c->T[k].kind == LOW_TOK_TEXTLIT) return e + 1;   // 기계어 몸 — 건드리지 않는다
@@ -532,7 +552,9 @@ static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
     const low_token_t *t = cl_tk(c, i);
     if (t->kind == LOW_TOK_OP && i + 1 < c->n && c->T[i + 1].kind == LOW_TOK_OP && t->lex.size == 1 && t->lex.ptr[0] == '/')
         cl_fail(c, i, "E-VOCAB-REMOVED", "`//` does not start a comment — a comment is `rem …` to the end of the line");
-    if (t->kind == LOW_TOK_DOT) cl_fail(c, i, "E-CLOSER-EXTRA", "this stop closes nothing — nothing is open here");
+    if (t->kind == LOW_TOK_DOT)
+        cl_fail_edit(c, i, "E-CLOSER-EXTRA", "this stop closes nothing — nothing is open here",
+                     LOW_EDIT_GUESS, t->line, t->col, t->line, t->col + 1, "");
     if (t->kind != LOW_TOK_IDENT) cl_fail(c, i, "E-FORM-UNEXPECTED", "a statement belongs here");
     bool kw = t->kw != LOW_KW_NONE;
     if (kw && cl_eq(t, "for") && cl_word(c, i + 2, "in"))
@@ -672,7 +694,9 @@ static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
 
 static proven_size_t cl_clause(cl_t *c, proven_size_t i) {
     const low_token_t *t = cl_tk(c, i);
-    if (t->kind == LOW_TOK_DOT) cl_fail(c, i, "E-CLOSER-EXTRA", "this stop closes nothing — the clause before it is already closed");
+    if (t->kind == LOW_TOK_DOT)
+        cl_fail_edit(c, i, "E-CLOSER-EXTRA", "this stop closes nothing — the clause before it is already closed",
+                     LOW_EDIT_GUESS, t->line, t->col, t->line, t->col + 1, "");
     if (t->kind != LOW_TOK_IDENT) cl_fail(c, i, "E-FORM-UNEXPECTED", "a clause belongs here");
     if (cl_eq(t, "requires") || cl_eq(t, "ensures")) {
         proven_size_t j = i + 1;
@@ -710,12 +734,16 @@ static proven_size_t cl_clause(cl_t *c, proven_size_t i) {
         if (k->kind == LOW_TOK_DOT && j == i + 2 && cl_eq(t, "input") && j + 1 < c->n && c->T[j + 1].kind == LOW_TOK_IDENT && c->T[j + 1].kw == LOW_KW_NONE &&
             !cl_eq(&c->T[j + 1], "input") && !cl_eq(&c->T[j + 1], "output") && !cl_eq(&c->T[j + 1], "requires") && !cl_eq(&c->T[j + 1], "ensures") &&
             !cl_eq(&c->T[j + 1], "effects") && !cl_eq(&c->T[j + 1], "errors"))
-            cl_fail(c, j, "E-CLOSER-EXTRA", "this stop sits in the middle of a clause — `input <name> <type> .` closes once, after the type");
+            cl_fail_edit(c, j, "E-CLOSER-EXTRA", "this stop sits in the middle of a clause — `input <name> <type> .` closes once, after the type",
+                         LOW_EDIT_GUESS, k->line, k->col, k->line, k->col + 1, "");
         if (k->kind == LOW_TOK_DOT) return j + 1;
-        if (cl_kw(c, j, "do") || cl_kw(c, j, "end")) cl_fail(c, i, "E-DOT-MISSING", "a stop `.` must close this clause");
+        if (cl_kw(c, j, "do") || cl_kw(c, j, "end"))
+            cl_fail_edit(c, i, "E-DOT-MISSING", "a stop `.` must close this clause",
+                         LOW_EDIT_CERTAIN, k->line, k->col, k->line, k->col, ". ");
         if (k->kind == LOW_TOK_IDENT && (cl_eq(k, "input") || cl_eq(k, "output") || cl_eq(k, "requires") || cl_eq(k, "ensures") ||
                                          cl_eq(k, "effects") || cl_eq(k, "errors")))
-            cl_fail(c, i, "E-DOT-MISSING", "this header clause is not closed — each clause ends with its own stop (`input a u64 . output u64 .`)");
+            cl_fail_edit(c, i, "E-DOT-MISSING", "this header clause is not closed — each clause ends with its own stop (`input a u64 . output u64 .`)",
+                         LOW_EDIT_CERTAIN, k->line, k->col, k->line, k->col, ". ");
         j++;
     }
 }
@@ -752,7 +780,9 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
         if (cl_word(c, j, "target")) j += 2;
     }
     const low_token_t *t = cl_tk(c, j);
-    if (t->kind == LOW_TOK_DOT) cl_fail(c, j, "E-CLOSER-EXTRA", "this stop closes nothing — the declaration before it is already closed");
+    if (t->kind == LOW_TOK_DOT)
+        cl_fail_edit(c, j, "E-CLOSER-EXTRA", "this stop closes nothing — the declaration before it is already closed",
+                     LOW_EDIT_GUESS, t->line, t->col, t->line, t->col + 1, "");
     if (t->kind != LOW_TOK_IDENT) cl_fail(c, j, "E-TOPLEVEL", "a declaration belongs here");
     bool kw = t->kw != LOW_KW_NONE;
     if (cl_eq(t, "module") || cl_eq(t, "use") || cl_eq(t, "package") || cl_eq(t, "build")) {

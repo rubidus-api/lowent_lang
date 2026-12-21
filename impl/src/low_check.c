@@ -1398,7 +1398,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   갈리고, 그러면 문법 카드도 두 가지를 가르쳐야 한다.
         //   ⇒ 지금은 **하나만 옳다**: `fn` 헤더에 `effects` 절은 없다. `effects` 는 `proc` 전용이다.
         //   ☞ 수리는 여전히 명확하다(절을 지운다) — 그래서 repair id `R-DROP-EFFECT` 를 그대로 나른다.
-        if (is_calc && found && de == EFF_NONE)
+        if (is_calc && found && de == EFF_NONE) {
             emit_r(&out, "E-EFFECT-REDUNDANT",
                  "a `fn` is pure by contract, so `effects none .` says nothing that the `fn` "
                  "did not already say — DROP the clause. One meaning must have one spelling "
@@ -1406,6 +1406,37 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                  "omitting it means unrestricted.)",
                  "R-DROP-EFFECT",
                  f->line);
+            // Attach a certain deletion edit only for an exact single-atom `effects none .` clause.
+            proven_size_t limit_k = f->nkids;
+            if (limit_k > 0 && f->kids[limit_k - 1]->kind == LOW_CST_BLOCK) limit_k--;
+            for (proven_size_t ei = 2; ei < limit_k; ei++) {
+                if (f->kids[ei]->kind != LOW_CST_ATOM || !veq(f->kids[ei]->tok.lex, "effects")) continue;
+                proven_size_t ee = ei + 1;
+                while (ee < limit_k && (f->kids[ee]->kind == LOW_CST_GROUP ||
+                       (f->kids[ee]->kind == LOW_CST_ATOM && !low_is_clause_word(f->kids[ee]->tok.lex)))) ee++;
+                if (ee == ei + 2 && f->kids[ei + 1]->kind == LOW_CST_ATOM && veq(f->kids[ei + 1]->tok.lex, "none")) {
+                    const low_token_t et = f->kids[ei]->tok;
+                    const low_token_t nt = f->kids[ei + 1]->tok;
+                    if (et.line > 0 && et.col > 0 && nt.line > 0 && nt.col > 0 && et.lex.ptr && nt.lex.ptr) {
+                        const char *p = (const char *)nt.lex.ptr + nt.lex.size;
+                        const char *bound = p + 64;
+                        if (ee < f->nkids && f->kids[ee]->tok.lex.ptr) {
+                            uintptr_t np_ = (uintptr_t)f->kids[ee]->tok.lex.ptr;
+                            if (np_ > (uintptr_t)p && np_ < (uintptr_t)bound) bound = (const char *)np_;
+                        }
+                        proven_u32 tl = nt.line, tc = nt.col + (proven_u32)nt.lex.size;
+                        while (p < bound && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+                            if (*p == '\n') { tl++; tc = 1; } else { tc++; }
+                            p++;
+                        }
+                        if (p < bound && *p == '.') {
+                            ck_last_set_edit(&out, LOW_EDIT_CERTAIN, et.line, et.col, tl, tc + 1, "");
+                        }
+                    }
+                }
+                break;
+            }
+        }
         // ★★★★★ RFC-0113 R1 (소유자 2026-10-02 «필수로») — `proc` 는 `effects` 절을 **꼭** 적는다. 절이 없을 때의 뜻이 세 곳에서
         //   달랐다: `--doc` 은 «다섯 효과 전부», 이 검사기는 아래 기본값(io·alloc·state — panic 은 빠진다), 정본 §7.1 (7) 은
         //   «좁히지 않은 것». 한 뜻에 세 해석이면 반드시 갈린다(교훈 7). 수리는 몸에서 추론한 집합을 넣는 것이다(`--doc` 의 inferred).

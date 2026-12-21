@@ -221,6 +221,10 @@ low_op_header_t low_op_header(const low_cst_t *opform);
 // ★★★★ WO-0217 — 머리 절의 차례. 입력이 아닌 절은 `low_clause_rank`, 입력은 `low_input_rank`(절의 [at, end)).
 int low_clause_rank(proven_u8str_view_t word);
 int low_input_rank(const low_cst_t *opform, proven_size_t at, proven_size_t end);
+proven_size_t low_hdr_clause_order(const low_cst_t *f, proven_size_t from, proven_size_t to,
+                                   proven_size_t *starts, proven_size_t *ends, int *ranks,
+                                   proven_size_t max_spans, proven_size_t *order_out,
+                                   bool *inputs_ordered_out);
 
 // ★★★★ RFC-0112 D8 — `using` 을 푼다: 부르는 자리에 얼로케이터 인자를 끼우고, 받는 쪽 절을 입력으로 바꾼다.
 //   나무(`low_nest`) **뒤**, 단형화(`low_mono`) **앞**에 한 번 돈다.

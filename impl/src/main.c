@@ -2,6 +2,7 @@
 #define _DEFAULT_SOURCE
 // lowentc — Lowent compiler CLI (see main_priv.h).
 #include "main_priv.h"
+#include "low_fix.h"
 
 static bool g_stack_report_on;   /* RFC-0150 §8-11 — `--stack-report` 의 풀 상한 머리줄 */
 static bool g_text_stdin;   // `--text-stdin` — 첫 파일의 글을 표준 입력에서 받는다(경로는 자리만 말한다)
@@ -106,7 +107,7 @@ static const char *sev_name(low_severity_t s) {
 static void expl_json(const char *rule, const char *sev, const char *phase,
                       const char *file, unsigned line, unsigned col, const char *promise,
                       const char *fact, const char *relation, const char *msg,
-                      const char *repair) {
+                      const char *repair, const low_edit_t *edit) {
     low_puts(low_stderr(), "{\"rule\":");        json_str(low_stderr(), rule ? rule : "");
     low_puts(low_stderr(), ",\"sev\":");         json_str(low_stderr(), sev);
     low_puts(low_stderr(), ",\"phase\":");       json_str(low_stderr(), phase);
@@ -117,6 +118,17 @@ static void expl_json(const char *rule, const char *sev, const char *phase,
     low_puts(low_stderr(), ",\"relation\":");    json_str(low_stderr(), relation);
     low_puts(low_stderr(), ",\"msg\":");         json_str(low_stderr(), msg ? msg : "");
     if (repair)  { low_puts(low_stderr(), ",\"repair\":");  json_str(low_stderr(), repair); }
+    if (edit && edit->cert != LOW_EDIT_NONE) {
+        const char *cert_s = (edit->cert == LOW_EDIT_CERTAIN) ? "certain" : "guess";
+        low_fpf(low_stderr(),
+                ",\"edit\":{{\"from\":{{\"line\":{},\"col\":{}}},\"to\":{{\"line\":{},\"col\":{}}},\"text\":",
+                PROVEN_ARG((unsigned)edit->from_line), PROVEN_ARG((unsigned)edit->from_col),
+                PROVEN_ARG((unsigned)edit->to_line),   PROVEN_ARG((unsigned)edit->to_col));
+        json_str(low_stderr(), edit->text);
+        low_puts(low_stderr(), ",\"certainty\":");
+        json_str(low_stderr(), cert_s);
+        low_puts(low_stderr(), "}");
+    }
     low_puts(low_stderr(), "}\n");
 }
 
@@ -139,7 +151,8 @@ static void dump_diags(const char *what, const proven_array_t *diags) {
             //   (`low_repair.c` — 코드가 수리를 결정하는 자리만 표에 있다.)
             expl_json(d->code, sev_name(d->sev), phase, d->file, d->line, d->col,
                       NULL, NULL, "violates", low_diag_text(d),
-                      d->repair ? d->repair : low_repair_for(d->code));
+                      d->repair ? d->repair : low_repair_for(d->code),
+                      d->edit.cert != LOW_EDIT_NONE ? &d->edit : NULL);
         }
         return;
     }
@@ -600,6 +613,7 @@ static void print_usage(const char *argv0) {
         "    --emit-c             C 를 찍는다 — **네이티브 빌드**(volatile·인라인 asm 이 여기서 진짜가 된다)\n"
         "    --test               `test` 블록을 돌린다\n"
         "    --fmt                정규형으로 찍는다 (괄호 = 렌더링 계층, RFC-0046 R5)\n"
+        "    --fix [--dry-run]    확실한(certain) 수리 편집만 파일에 적용하고 다시 검사한다 (RFC-0179 · --fmt 와 별개)\n"
         "    --migrate            (물러났다) 1.6 → 1.7 을 옮기던 스위치다. 1.7 → 1.8 은 저장소의 옮김 도구가 한다 (RFC-0142)\n"
         "    --doc [--doc-out D]  문서를 낸다\n"
         "    --ir | --cst | -t | --ops    IR · 나무 · 토큰 · op 모양을 덤프한다\n"
@@ -832,7 +846,7 @@ int main(int argc, char **argv) {
     }
     bool want_migrate = false;   // RFC-0141 — 옛 철자를 새 철자로 옮겨 찍는다
     bool want_tokens = false, want_cst = false, want_fmt = false, want_check = false, want_doc = false,
-         want_ir = false, want_emitc = false;
+         want_ir = false, want_emitc = false, want_fix = false, want_dry_run = false;
     // ★★ **모듈 링크** — S5 코어의 마지막 벽.
     //   지금까지 파일 **하나**만 받았다. 그래서 `use <mod>` 가 아무것과도 대조되지 않았고
     //   (W-NOT-YET 가 정직하게 그렇게 말했다), `tests` 절이 다른 파일의 op 을 걸 수도 없었다.
@@ -873,6 +887,8 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "-t") == 0) want_tokens = true;
         else if (strcmp(argv[i], "--cst") == 0) want_cst = true;
         else if (strcmp(argv[i], "--fmt") == 0) want_fmt = true;
+        else if (strcmp(argv[i], "--fix") == 0) { want_fix = true; want_check = true; }
+        else if (strcmp(argv[i], "--dry-run") == 0) want_dry_run = true;
         else if (strcmp(argv[i], "--migrate") == 0) {
             // ★ RFC-0142 (1.8) — `--migrate` 는 1.6 의 글을 1.7 로 옮기던 스위치다. 그 결과는 이제 한 판 전의 글이라 이 도구가 읽지 않는다.
             //   조용히 옛 글을 내는 것보다 물러났다고 말하는 편이 낫다(1.6 → 1.7 은 lowentc 1.7.0 이, 1.7 → 1.8 은 옮김 도구가 한다).
@@ -1128,6 +1144,18 @@ int main(int argc, char **argv) {
         }
     }
     const char *path = npaths ? paths[0] : NULL;
+    if (want_fix && want_fmt) {
+        low_fpf(low_stderr(), "lowentc: --fix and --fmt are separate modes (RFC-0179 §8-2) — run them one at a time\n");
+        return 2;
+    }
+    if (want_dry_run && !want_fix) {
+        low_fpf(low_stderr(), "lowentc: --dry-run is only valid with --fix\n");
+        return 2;
+    }
+    if (want_fix && npaths != 1) {
+        low_fpf(low_stderr(), "lowentc: --fix takes exactly one source file\n");
+        return 2;
+    }
     // ★★ RFC-0149 §6.14 — 번역까지만 재는 대상(`word16`)은 내지도 돌리지도 않는다. 잰 적 없는 폭의 C 나 답을 내는 것보다 거절이 낫다.
     if (low_ir_target()->check_only && (want_emitc || run_op || run_batch || want_test || want_ir || want_emitproof || want_emitledger || want_emitevents)) {
         low_fpf(low_stderr(), "E-CLI-TARGET: `{}` is a check-only target — `--check` translates and checks a text at that address width, "
@@ -1409,9 +1437,14 @@ int main(int argc, char **argv) {
         low_check_set_library_files(libs, nlib);
     }
 
+    int fix_pass = 0;
+fix_retry:;
     proven_byte_t *buf = bufs[0];
     proven_size_t len = lens[0];
     proven_u8str_view_t src = { .ptr = buf, .size = len };   // --doc / --fmt 는 첫 파일 기준
+    proven_array_t fix_diags = PROVEN_ARRAY_INIT(heap, low_diag_t, 8).value;
+    total = 0;
+    for (int fi = 0; fi < npaths; fi++) total += lens[fi];
 
     // node arena (CST) — must outlive evaluation
     // ★ 2026-09-27 — 바이트당 64 는 모자랐다: `set x expr x + 1 . .` 처럼 짧은 낱말이 빽빽하면 줄마다 노드가 열 개를
@@ -1450,7 +1483,12 @@ int main(int argc, char **argv) {
             // ★ 토큰 덤프도 **파일의 것**이다 — 의존까지 찍으면 그것은 단위의 덤프다.
             //   (`--fmt` 와 같은 규칙: 파일 도구는 파일을 찍는다.)
             if (want_tokens && fi == 0) dump_tokens(&lx);
-            dump_diags("lex diagnostics", &lx.diags);
+            if (want_fix) {
+                for (proven_size_t q = 0; q < lx.diags.len; q++)
+                    (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&lx.diags, low_diag_t, q));
+            } else {
+                dump_diags("lex diagnostics", &lx.diags);
+            }
             // ★★★ **렉스 오류도 오류다** (2026-08-01). 여기서 `lx.ok` 를 안 보아서, 렉서만
             //   잡는 진단(E-LIT-RANGE 가 첫 사례)이 붙은 파일이 진단을 **찍으면서**
             //   `check: ok` 를 인쇄했다 — 종료코드는 1 인데 화면은 초록이라 말했다.
@@ -1476,7 +1514,12 @@ int main(int argc, char **argv) {
                     proven_array_t tail = lx.diags;
                     tail.data = (proven_byte_t *)lx.diags.data + d0 * sizeof(low_diag_t);
                     tail.len = lx.diags.len - d0;
-                    dump_diags("surface diagnostics", &tail);
+                    if (want_fix) {
+                        for (proven_size_t q = 0; q < tail.len; q++)
+                            (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&tail, low_diag_t, q));
+                    } else {
+                        dump_diags("surface diagnostics", &tail);
+                    }
                     ok = false;
                     // 내리지 못한 토큰 열을 파서에 넘기면 뒤따르는 진단은 전부 헛것이다 — 끝 토큰만 남긴다.
                     if (lx.tokens.len > 1) {
@@ -1530,7 +1573,12 @@ int main(int argc, char **argv) {
                     low_diag_t *dq = &((low_diag_t *)p2.diags.data)[q];
                     if (!dq->file) dq->file = paths[fi];
                 }
-            dump_diags("parse diagnostics", &p2.diags);
+            if (want_fix) {
+                for (proven_size_t q = 0; q < p2.diags.len; q++)
+                    (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&p2.diags, low_diag_t, q));
+            } else {
+                dump_diags("parse diagnostics", &p2.diags);
+            }
             if (!p2.ok) ok = false;
             // ★★★ **이 파일에서 온 노드에 파일을 새긴다** (단계 V). 파일마다 줄이 1 부터 다시
             //   시작하므로, 줄만 실은 진단은 다중 파일 단위에서 **어느 파일인지 말하지 못한다.**
@@ -1590,7 +1638,12 @@ int main(int argc, char **argv) {
             proven_array_t tail = pr.diags;
             tail.data = (proven_byte_t *)pr.diags.data + nd0 * sizeof(low_diag_t);
             tail.len = pr.diags.len - nd0;
-            dump_diags("parse diagnostics", &tail);
+            if (want_fix) {
+                for (proven_size_t q = 0; q < tail.len; q++)
+                    (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&tail, low_diag_t, q));
+            } else {
+                dump_diags("parse diagnostics", &tail);
+            }
         }
     }
     low_check_set_flat(want_flat);
@@ -1969,7 +2022,7 @@ int main(int argc, char **argv) {
                         char nm[128]; (void)low_bcopy(nm, sizeof nm, ir.defs[q].name.ptr, ir.defs[q].name.size);
                         expl_json("W-EXPORT-NOSYM", "warning", "emit-h", NULL, 0, 0,
                                   "`export` means C can call this op: the object defines that symbol",
-                                  pl->why, "absent", nm, NULL);
+                                  pl->why, "absent", nm, NULL, NULL);
                     }
                 }
                 rc = (n >= 0 && ir.ok) ? 0 : 1;
@@ -2001,7 +2054,7 @@ int main(int argc, char **argv) {
                         char nm[128]; (void)low_bcopy(nm, sizeof nm, ir.defs[q].name.ptr, ir.defs[q].name.size);
                         expl_json("W-CBE-SLOW", "note", "lower", NULL, 0, 0,
                                   "this op lowers to the fast path (natural C: no tag, no box, no 12KB frame)",
-                                  w, "unmet", nm, NULL);
+                                  w, "unmet", nm, NULL, NULL);
                     } else
                     low_pf("  {:<24}  {}\n", low_sv((const char *)ir.defs[q].name.ptr, (int)ir.defs[q].name.size), proven_arg_cstr(w));
                 }
@@ -2311,10 +2364,87 @@ int main(int argc, char **argv) {
         low_typecheck_result_t tr = low_typecheck(heap, &pr);
         low_contract_result_t kr = low_contract(heap, &pr);
         low_region_result_t rr = low_region(heap, &pr);
-        dump_diags("effect diagnostics", &cr.diags);
-        dump_diags("type diagnostics", &tr.diags);
-        dump_diags("contract diagnostics", &kr.diags);
-        dump_diags("region diagnostics", &rr.diags);
+        if (want_fix) {
+            for (proven_size_t q = 0; q < cr.diags.len; q++)
+                (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&cr.diags, low_diag_t, q));
+            for (proven_size_t q = 0; q < tr.diags.len; q++)
+                (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&tr.diags, low_diag_t, q));
+            for (proven_size_t q = 0; q < kr.diags.len; q++)
+                (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&kr.diags, low_diag_t, q));
+            for (proven_size_t q = 0; q < rr.diags.len; q++)
+                (void)proven_array_push(&fix_diags, PROVEN_ARRAY_GET(&rr.diags, low_diag_t, q));
+            low_fix_result_t fr = low_fix_apply((const char *)buf, len,
+                                                (const low_diag_t *)fix_diags.data,
+                                                fix_diags.len, path, want_dry_run, low_stderr());
+            if (fr.oom) {
+                low_fpf(low_stderr(), "lowentc: out of memory applying --fix\n");
+                proven_array_destroy(&cr.diags);
+                proven_array_destroy(&tr.diags);
+                proven_array_destroy(&kr.diags);
+                proven_array_destroy(&rr.diags);
+                proven_array_destroy(&fix_diags);
+                if (pr.forms) heap.free_fn(heap.ctx, pr.forms);
+                proven_array_destroy(&pr.diags);
+                low_free(node_mem);
+                proven_array_destroy(&lex.tokens);
+                proven_array_destroy(&lex.diags);
+                low_free(buf);
+                return 1;
+            }
+            if (!want_dry_run && fr.applied > 0 && fr.out && fix_pass < 8) {
+                low_out_t *wf = low_out_open(path, "wb");
+                if (!wf || low_write(wf, fr.out, fr.out_len) != fr.out_len || low_out_close(wf) != 0) {
+                    low_fpf(low_stderr(), "lowentc: --fix failed writing '{}'\n", proven_arg_cstr(path));
+                    low_free(fr.out);
+                    proven_array_destroy(&cr.diags);
+                    proven_array_destroy(&tr.diags);
+                    proven_array_destroy(&kr.diags);
+                    proven_array_destroy(&rr.diags);
+                    proven_array_destroy(&fix_diags);
+                    if (pr.forms) heap.free_fn(heap.ctx, pr.forms);
+                    proven_array_destroy(&pr.diags);
+                    low_free(node_mem);
+                    proven_array_destroy(&lex.tokens);
+                    proven_array_destroy(&lex.diags);
+                    low_free(buf);
+                    return 1;
+                }
+                low_fpf(low_stderr(), "fix: applied {} edit(s) to {} (skipped overlap {}, guess {})\n",
+                        PROVEN_ARG((size_t)fr.applied), proven_arg_cstr(path),
+                        PROVEN_ARG((size_t)fr.skipped_overlap), PROVEN_ARG((size_t)fr.skipped_guess));
+                low_free(buf);
+                bufs[0] = (proven_byte_t *)fr.out;
+                lens[0] = fr.out_len;
+                proven_array_destroy(&cr.diags);
+                proven_array_destroy(&tr.diags);
+                proven_array_destroy(&kr.diags);
+                proven_array_destroy(&rr.diags);
+                proven_array_destroy(&fix_diags);
+                if (pr.forms) heap.free_fn(heap.ctx, pr.forms);
+                proven_array_destroy(&pr.diags);
+                low_free(node_mem);
+                proven_array_destroy(&lex.tokens);
+                proven_array_destroy(&lex.diags);
+                fix_pass++;
+                goto fix_retry;
+            }
+            if (want_dry_run) {
+                low_fpf(low_stderr(), "fix (dry-run): {} certain edit(s) for {} (skipped overlap {}, guess {})\n",
+                        PROVEN_ARG((size_t)fr.applied), proven_arg_cstr(path),
+                        PROVEN_ARG((size_t)fr.skipped_overlap), PROVEN_ARG((size_t)fr.skipped_guess));
+            } else if (fr.skipped_overlap > 0 || fr.skipped_guess > 0) {
+                low_fpf(low_stderr(), "fix: 0 edit(s) applied to {} (skipped overlap {}, guess {})\n",
+                        proven_arg_cstr(path),
+                        PROVEN_ARG((size_t)fr.skipped_overlap), PROVEN_ARG((size_t)fr.skipped_guess));
+            }
+            if (fr.out) low_free(fr.out);
+            dump_diags("diagnostics", &fix_diags);
+        } else {
+            dump_diags("effect diagnostics", &cr.diags);
+            dump_diags("type diagnostics", &tr.diags);
+            dump_diags("contract diagnostics", &kr.diags);
+            dump_diags("region diagnostics", &rr.diags);
+        }
         // ★★★ **파싱조차 못 한 프로그램에 초록불을 주고 있었다.**
         //   `if c . return 1 .` 은 E-STMT-NODO(파스 **오류**)를 인쇄한 다음
         //   `== check: ok ==` 와 **종료코드 0** 을 냈다. 도구가 자기가 못 읽은 것을
@@ -2417,6 +2547,7 @@ int main(int argc, char **argv) {
 
     if (pr.forms) heap.free_fn(heap.ctx, pr.forms);
     proven_array_destroy(&pr.diags);
+    proven_array_destroy(&fix_diags);
     low_free(node_mem);
     proven_array_destroy(&lex.tokens);
     proven_array_destroy(&lex.diags);

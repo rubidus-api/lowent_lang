@@ -1075,6 +1075,98 @@ static void ck_clause_order_one(low_check_result_t *out, const low_cst_t *f, pro
                      "clauses for you; inputs are call positions, so reorder those and their call sites yourself)",
                      proven_arg_cstr(ck_rank_name(r)), proven_arg_cstr(ck_rank_name(maxr)));
             emit_at(out, "E-CLAUSE-ORDER", buf, f->kids[i]);
+            // RFC-0179: attach a `certain` reorder edit using the shared `low_hdr_clause_order` helper
+            // when the op has a `do` body, is not monomorphized, inputs are already ordered, and
+            // source pointers are strictly ascending verbatim slices.
+            if (f->nkids >= 3 && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) {
+                const low_cst_t *body = f->kids[f->nkids - 1];
+                bool is_mono = false;
+                for (proven_size_t qi = 0; qi < f->kids[1]->tok.lex.size; qi++)
+                    if (f->kids[1]->tok.lex.ptr[qi] == '#') { is_mono = true; break; }
+                if (!is_mono && body->tok.lex.ptr && body->tok.lex.size == 2 &&
+                    memcmp(body->tok.lex.ptr, "do", 2) == 0) {
+                    proven_size_t st[64], en[64], ord[64];
+                    int rk[64];
+                    bool inputs_ok = false;
+                    proven_size_t ns = low_hdr_clause_order(f, from, f->nkids - 1, st, en, rk, 64, ord, &inputs_ok);
+                    if (ns >= 2 && inputs_ok) {
+                        const char *ptrs[65];
+                        bool pos_ok = true;
+                        for (proven_size_t s = 0; s < ns; s++) {
+                            const low_token_t t0 = f->kids[st[s]]->tok;
+                            if (t0.line == 0 || t0.col == 0 || !t0.lex.ptr) { pos_ok = false; break; }
+                            ptrs[s] = (const char *)t0.lex.ptr;
+                            if (s > 0) {
+                                const low_token_t tp = f->kids[st[s - 1]]->tok;
+                                if ((uintptr_t)ptrs[s] <= (uintptr_t)ptrs[s - 1]) { pos_ok = false; break; }
+                                if (t0.line < tp.line || (t0.line == tp.line && t0.col <= tp.col)) { pos_ok = false; break; }
+                            }
+                        }
+                        if (pos_ok) {
+                            ptrs[ns] = (const char *)body->tok.lex.ptr;
+                            const low_token_t tlast = f->kids[st[ns - 1]]->tok;
+                            if ((uintptr_t)ptrs[ns] <= (uintptr_t)ptrs[ns - 1] ||
+                                body->line < tlast.line || (body->line == tlast.line && body->col <= tlast.col) ||
+                                (size_t)((uintptr_t)ptrs[ns] - (uintptr_t)ptrs[0]) >= 1000) {
+                                pos_ok = false;
+                            }
+                        }
+                        if (pos_ok) {
+                            const char *sl_end[64];
+                            bool multiline = (body->line > f->kids[st[0]]->tok.line);
+                            for (proven_size_t s = 0; s < ns; s++) {
+                                const char *se = ptrs[s + 1];
+                                while (se > ptrs[s] && (se[-1] == ' ' || se[-1] == '\t' || se[-1] == '\r' || se[-1] == '\n'))
+                                    se--;
+                                sl_end[s] = se;
+                                size_t sln = (size_t)(se - ptrs[s]);
+                                if (memchr(ptrs[s], '\n', sln) != NULL) multiline = true;
+                                for (size_t qi = 0; qi + 3 <= sln; qi++) {
+                                    if (memcmp(ptrs[s] + qi, "rem", 3) == 0 &&
+                                        (qi == 0 || ptrs[s][qi - 1] == ' ' || ptrs[s][qi - 1] == '\t' || ptrs[s][qi - 1] == '\n') &&
+                                        (qi + 3 == sln || ptrs[s][qi + 3] == ' ' || ptrs[s][qi + 3] == '\t' || ptrs[s][qi + 3] == '\n')) {
+                                        multiline = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            // Compute exclusive (end_line, end_col) of trimmed last clause.
+                            proven_u32 el = f->kids[st[ns - 1]]->tok.line;
+                            proven_u32 ec = f->kids[st[ns - 1]]->tok.col;
+                            for (const char *p = ptrs[ns - 1]; p < sl_end[ns - 1]; p++) {
+                                if (*p == '\n') { el++; ec = 1; } else { ec++; }
+                            }
+                            char rbuf[1024];
+                            size_t rlen = 0;
+                            bool fits = true;
+                            proven_u32 ind = f->kids[st[0]]->tok.col > 0 ? f->kids[st[0]]->tok.col - 1 : 0;
+                            for (proven_size_t k = 0; k < ns; k++) {
+                                if (k > 0) {
+                                    if (multiline) {
+                                        if (rlen + 1 + ind >= sizeof rbuf) { fits = false; break; }
+                                        rbuf[rlen++] = '\n';
+                                        for (proven_u32 qi = 0; qi < ind; qi++) rbuf[rlen++] = ' ';
+                                    } else {
+                                        if (rlen + 1 >= sizeof rbuf) { fits = false; break; }
+                                        rbuf[rlen++] = ' ';
+                                    }
+                                }
+                                proven_size_t s = ord[k];
+                                size_t sln = (size_t)(sl_end[s] - ptrs[s]);
+                                if (rlen + sln >= sizeof rbuf) { fits = false; break; }
+                                memcpy(rbuf + rlen, ptrs[s], sln);
+                                rlen += sln;
+                            }
+                            if (fits) {
+                                rbuf[rlen] = '\0';
+                                ck_last_set_edit(out, LOW_EDIT_CERTAIN,
+                                                 f->kids[st[0]]->tok.line, f->kids[st[0]]->tok.col,
+                                                 el, ec, rbuf);
+                            }
+                        }
+                    }
+                }
+            }
             return;
         }
         if (r > maxr) maxr = r;

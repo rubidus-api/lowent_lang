@@ -87,6 +87,14 @@ extern proven_size_t ck_r1_nt;                 /* low_check_own.c */
 void ck_emit(low_check_result_t *out, const char *code, const char *msg, proven_u32 line);
 void ck_emit_at(low_check_result_t *out, const char *code, const char *msg, const low_cst_t *nd);
 void ck_emit_r(low_check_result_t *out, const char *code, const char *msg, const char *repair, proven_u32 line);
+static inline void ck_last_set_edit(low_check_result_t *out, low_edit_cert_t cert,
+                                    proven_u32 fl, proven_u32 fc,
+                                    proven_u32 tl, proven_u32 tc,
+                                    const char *text) {
+    if (!out || out->diags.len == 0) return;
+    low_diag_t *d = &((low_diag_t *)out->diags.data)[out->diags.len - 1];
+    low_diag_set_edit(d, cert, fl, fc, tl, tc, text);
+}
 void ck_warn(low_check_result_t *out, const char *code, const char *msg, proven_u32 line);
 void ck_warn_at(low_check_result_t *out, const char *code, const char *msg, const low_cst_t *nd);
 unsigned ck_decl_effect(const low_cst_t *op, bool *found);

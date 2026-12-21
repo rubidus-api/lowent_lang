@@ -1,0 +1,11 @@
+rem expect: E-DOT-MISSING
+rem fix: certain
+
+module fix_dot_missing .
+
+fn clamp input cur u16 . output u16 .
+  requires le cur. 100 . .
+  ensures ge ret. cur. .
+do
+  return cur. .
+end .

@@ -644,11 +644,15 @@ static low_cst_t *low_parse_block_stmt(low_parser_t *p) {
                 }
                 // ★★★ RFC-0113 R6 (소유자 2026-10-02 «1–3 모두») — **절은 점 하나로 닫힌다.** 열린 절이 없는데 온 점
                 //   (op 이름 바로 뒤 `fn f .`, 겹친 점 `slice u8 . .`)은 아무것도 안 닫는다. 장식이었고, 파서가 건너뛰어 왔다.
-                if (decl && named && !open && !in_blk && !in_asm)
+                if (decl && named && !open && !in_blk && !in_asm) {
                     low_pdiag(p, "E-CLOSER-EXTRA",
                               "this stop closes nothing — a header clause ends with ONE `.`, and the op name takes none "
                               "(`fn f input a u64 . output u64 . do`, `input b slice u8 .`). Delete it (RFC-0113 R6)",
                               dt.line, dt.col);
+                    if (p->out && p->out->diags.len > 0)
+                        low_diag_set_edit(&((low_diag_t *)p->out->diags.data)[p->out->diags.len - 1],
+                                          LOW_EDIT_GUESS, dt.line, dt.col, dt.line, dt.col + 1, "");
+                }
                 open = false;
                 after_dot = decl && named;
                 continue;                 //   선언 머리에서 `.` 은 **절을 나눈다**
@@ -671,11 +675,17 @@ static low_cst_t *low_parse_block_stmt(low_parser_t *p) {
                 }
                 // ★ RFC-0113 R6 — 점이 절을 닫았으면 다음은 절 낱말이다. 아니면 그 점이 절 가운데 있었다(`input a . u64`).
                 if (cw) in_asm = low_view_eq_cstr(op->tok.lex, "asm");
-                if (after_dot && !cw && !in_blk && !in_asm)
+                if (after_dot && !cw && !in_blk && !in_asm) {
                     low_pdiag(p, "E-CLOSER-EXTRA",
                               "a stop in the middle of a clause — after a clause's `.` the next word opens a clause "
                               "(`input`, `output`, `effects` …) or the body (`do`). Delete the stop before this word (RFC-0113 R6)",
                               op->tok.line, op->tok.col);
+                    if (at > 0 && p->toks[at - 1].kind == LOW_TOK_DOT && p->out && p->out->diags.len > 0) {
+                        const low_token_t pdt = p->toks[at - 1];
+                        low_diag_set_edit(&((low_diag_t *)p->out->diags.data)[p->out->diags.len - 1],
+                                          LOW_EDIT_GUESS, pdt.line, pdt.col, pdt.line, pdt.col + 1, "");
+                    }
+                }
                 if (after_dot && !cw && !in_blk) open = true;   // 그 절은 이어진다 — 제 닫개는 뒤에 온다(asm 항목도 그렇다)
                 after_dot = false;
                 if (cw && open && at) low_head_dot_missing(p, &p->toks[at - 1]);
@@ -1705,24 +1715,66 @@ static bool low_fmt_is_decl(const low_cst_t *f) {
 //   호출의 인자 자리라서, 옮기면 뜻이 바뀐다. 그래서 입력의 열쇠는 «지금까지 본 입력 차례의 최대» 로 둔다(단조).
 //   `using` 과 입력 아닌 절만 움직인다. 입력끼리 차례를 어긴 것은 검사기(E-CLAUSE-ORDER)가 말하고 사람이 고친다.
 enum { LOW_FMT_MAXSPAN = 256 };
-static proven_size_t low_fmt_hdr_order(const low_cst_t *f, proven_size_t from, proven_size_t to, proven_size_t *idx) {
-    proven_size_t st[LOW_FMT_MAXSPAN], en[LOW_FMT_MAXSPAN]; int key[LOW_FMT_MAXSPAN];
-    proven_size_t ns = 0, i = from, n = 0;
-    while (i < to && !(f->kids[i]->kind == LOW_CST_ATOM && low_is_clause_word(f->kids[i]->tok.lex))) idx[n++] = i++;
+
+// Shared header-clause ordering logic (RFC-0179 §8-2): used by BOTH `--fmt` and `E-CLAUSE-ORDER`.
+// Returns the number of clause spans written to starts/ends/ranks/order_out (0 if overflow/none).
+// `*inputs_ordered_out` is true iff all `input` clauses are already in non-decreasing rank order.
+proven_size_t low_hdr_clause_order(const low_cst_t *f, proven_size_t from, proven_size_t to,
+                                   proven_size_t *starts, proven_size_t *ends, int *ranks,
+                                   proven_size_t max_spans, proven_size_t *order_out,
+                                   bool *inputs_ordered_out) {
+    proven_size_t ns = 0, i = from;
+    bool in_ok = true;
+    int prev_in = -1;
     int inmax = 2;
+    while (i < to && !(f->kids[i]->kind == LOW_CST_ATOM && low_is_clause_word(f->kids[i]->tok.lex))) i++;
     while (i < to) {
         proven_size_t e = i + 1;
         while (e < to && !(f->kids[e]->kind == LOW_CST_ATOM && low_is_clause_word(f->kids[e]->tok.lex))) e++;
-        if (ns == LOW_FMT_MAXSPAN) { for (proven_size_t q = from; q < to; q++) idx[q - from] = q; return to - from; }
+        if (ns >= max_spans) {
+            if (inputs_ordered_out) *inputs_ordered_out = false;
+            return 0;
+        }
         int r;
-        if (low_view_eq_cstr(f->kids[i]->tok.lex, "input")) { r = low_input_rank(f, i, e); if (r < inmax) r = inmax; inmax = r; }
-        else { r = low_clause_rank(f->kids[i]->tok.lex); if (r < 0) r = inmax; }
-        st[ns] = i; en[ns] = e; key[ns] = r; ns++;
+        if (low_view_eq_cstr(f->kids[i]->tok.lex, "input")) {
+            int raw_r = low_input_rank(f, i, e);
+            if (prev_in >= 0 && raw_r < prev_in) in_ok = false;
+            prev_in = raw_r;
+            r = raw_r < inmax ? inmax : raw_r;
+            inmax = r;
+        } else {
+            r = low_clause_rank(f->kids[i]->tok.lex);
+            if (r < 0) r = inmax;
+        }
+        starts[ns] = i;
+        ends[ns] = e;
+        ranks[ns] = r;
+        ns++;
         i = e;
     }
+    proven_size_t o = 0;
     for (int k = 0; k <= 16; k++)
         for (proven_size_t s = 0; s < ns; s++)
-            if (key[s] == k) for (proven_size_t q = st[s]; q < en[s]; q++) idx[n++] = q;
+            if (ranks[s] == k) order_out[o++] = s;
+    if (inputs_ordered_out) *inputs_ordered_out = in_ok;
+    return ns;
+}
+
+static proven_size_t low_fmt_hdr_order(const low_cst_t *f, proven_size_t from, proven_size_t to, proven_size_t *idx) {
+    proven_size_t st[LOW_FMT_MAXSPAN], en[LOW_FMT_MAXSPAN], ord[LOW_FMT_MAXSPAN];
+    int key[LOW_FMT_MAXSPAN];
+    proven_size_t n = 0, i = from;
+    while (i < to && !(f->kids[i]->kind == LOW_CST_ATOM && low_is_clause_word(f->kids[i]->tok.lex))) idx[n++] = i++;
+    if (i >= to) return n;
+    proven_size_t ns = low_hdr_clause_order(f, i, to, st, en, key, LOW_FMT_MAXSPAN, ord, NULL);
+    if (ns == 0) {
+        for (proven_size_t q = from; q < to; q++) idx[q - from] = q;
+        return to - from;
+    }
+    for (proven_size_t k = 0; k < ns; k++) {
+        proven_size_t s = ord[k];
+        for (proven_size_t q = st[s]; q < en[s]; q++) idx[n++] = q;
+    }
     return n;
 }
 

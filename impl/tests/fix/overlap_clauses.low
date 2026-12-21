@@ -1,0 +1,11 @@
+rem expect: E-CLAUSE-ORDER
+rem fix: overlap
+
+module fix_overlap_clauses .
+
+fn same input x u64 . output u64 .
+  ensures eq ret. x. . .
+  effects none .
+do
+  return x. .
+end .

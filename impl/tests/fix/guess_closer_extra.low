@@ -1,0 +1,9 @@
+rem expect: E-CLOSER-EXTRA
+rem fix: guess
+
+module fix_guess_closer_extra .
+
+fn diff input cur u16 . meas u16 . output u16 .
+do
+  return cur. .
+end .

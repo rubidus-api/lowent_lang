@@ -600,8 +600,17 @@ static const low_repair_row_t NOREPAIR[] = {
     { "E-BULK-MAY-TRAP",       "길이 둘이다 — `any`/`all` 의 스테이지·판정 op 에서 트랩 가능 연산을 없애거나 순차 `pipe` 를 쓴다. 어느 쪽인지는 저자의 뜻이다" },
 };
 
+/* RFC-0179: codes that may emit a `certain` edit (verified by scripts/check-repair.py). */
+static const char *const CERTAIN_EDIT_CODES[] = {
+    "E-CLAUSE-ORDER",
+    "E-DOT-MISSING",
+    "E-EFFECT-DUP",
+    "E-EFFECT-REDUNDANT",
+};
+
 const char *low_repair_for(const char *code) {
     (void)NOREPAIR;
+    (void)CERTAIN_EDIT_CODES;
     if (!code) return 0;
     for (unsigned i = 0; i < sizeof REPAIR / sizeof REPAIR[0]; i++)
         if (strcmp(REPAIR[i].code, code) == 0) return REPAIR[i].repair;

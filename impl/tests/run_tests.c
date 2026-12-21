@@ -15,6 +15,7 @@
 #include "low_region.h"
 #include "low_ir.h"
 #include "low_arity.h"
+#include "low_fix.h"
 #include "low_blake3.h"
 #include "low_smt.h"
 #include "low_rvsdg.h"
@@ -4221,6 +4222,73 @@ int main(void) {
         LOW_BUILTINS(X)
         #undef X
         check(bok && nbuiltins > 0, "LOW_IR_OPINFO matches every LOW_BUILTINS(X) entry in low_arity.h");
+    }
+    printf("repair edits & --fix (A6 · RFC-0179):\n");
+    {
+        const char *s = "abc\ndefg\n";
+        size_t slen = strlen(s), off = 0;
+        bool lc_ok = low_fix_linecol_to_off(s, slen, 1, 1, &off) && off == 0;
+        lc_ok = lc_ok && low_fix_linecol_to_off(s, slen, 1, 3, &off) && off == 2;
+        lc_ok = lc_ok && low_fix_linecol_to_off(s, slen, 1, 4, &off) && off == 3;
+        lc_ok = lc_ok && low_fix_linecol_to_off(s, slen, 2, 1, &off) && off == 4;
+        lc_ok = lc_ok && low_fix_linecol_to_off(s, slen, 2, 5, &off) && off == 8;
+        lc_ok = lc_ok && low_fix_linecol_to_off(s, slen, 3, 1, &off) && off == 9; // exact EOF after '\n'
+        lc_ok = lc_ok && !low_fix_linecol_to_off(s, slen, 0, 1, &off);
+        lc_ok = lc_ok && !low_fix_linecol_to_off(s, slen, 1, 0, &off);
+        lc_ok = lc_ok && !low_fix_linecol_to_off(s, slen, 1, 5, &off);
+        lc_ok = lc_ok && !low_fix_linecol_to_off(s, slen, 4, 1, &off);
+        const char *s2 = "hi";
+        lc_ok = lc_ok && low_fix_linecol_to_off(s2, 2, 1, 3, &off) && off == 2; // exact EOF without '\n'
+        lc_ok = lc_ok && !low_fix_linecol_to_off(s2, 2, 1, 4, &off);
+        check(lc_ok, "low_fix_linecol_to_off: 1-based coords, multiline, exact EOF, OOB rejected");
+
+        // Multi-edit on same line preserves offsets
+        const char *line = "fn x input a u8 output u8 do return a end\n";
+        low_diag_t dmulti[2] = { 0 };
+        dmulti[0].code = "E-DOT-MISSING";
+        dmulti[0].file = "a.low";
+        low_diag_set_edit(&dmulti[0], LOW_EDIT_CERTAIN, 1, 17, 1, 17, ". ");
+        dmulti[1].code = "E-DOT-MISSING";
+        dmulti[1].file = "a.low";
+        low_diag_set_edit(&dmulti[1], LOW_EDIT_CERTAIN, 1, 27, 1, 27, ". ");
+        low_fix_result_t r1 = low_fix_apply(line, strlen(line), dmulti, 2, "a.low", false, NULL);
+        check(!r1.oom && r1.applied == 2 && r1.skipped_overlap == 0 && r1.out &&
+              strcmp(r1.out, "fn x input a u8 . output u8 . do return a end\n") == 0,
+              "low_fix_apply: multiple non-overlapping edits on same line");
+        low_free(r1.out);
+
+        // Overlapping ranges: BOTH refused
+        low_diag_t dov[2] = { 0 };
+        dov[0].code = "E-A"; low_diag_set_edit(&dov[0], LOW_EDIT_CERTAIN, 1, 1, 1, 6, "X");
+        dov[1].code = "E-B"; low_diag_set_edit(&dov[1], LOW_EDIT_CERTAIN, 1, 4, 1, 8, "Y");
+        low_fix_result_t r2 = low_fix_apply("0123456789\n", 11, dov, 2, "a.low", false, NULL);
+        check(!r2.oom && r2.applied == 0 && r2.skipped_overlap == 2 && !r2.out,
+              "low_fix_apply: overlapping ranges refuse BOTH edits");
+
+        // Insertion inside a replacement range: BOTH refused
+        low_diag_t dins[2] = { 0 };
+        dins[0].code = "E-A"; low_diag_set_edit(&dins[0], LOW_EDIT_CERTAIN, 1, 2, 1, 7, "");
+        dins[1].code = "E-B"; low_diag_set_edit(&dins[1], LOW_EDIT_CERTAIN, 1, 4, 1, 4, ". ");
+        low_fix_result_t r3 = low_fix_apply("0123456789\n", 11, dins, 2, "a.low", false, NULL);
+        check(!r3.oom && r3.applied == 0 && r3.skipped_overlap == 2 && !r3.out,
+              "low_fix_apply: insertion inside replacement range refuses BOTH edits");
+
+        // Guess edit never applied
+        low_diag_t dg[1] = { 0 };
+        dg[0].code = "E-CLOSER-EXTRA";
+        low_diag_set_edit(&dg[0], LOW_EDIT_GUESS, 1, 1, 1, 2, "");
+        low_fix_result_t r4 = low_fix_apply(".abc\n", 5, dg, 1, "a.low", false, NULL);
+        check(!r4.oom && r4.applied == 0 && r4.skipped_guess == 1 && !r4.out,
+              "low_fix_apply: LOW_EDIT_GUESS is never applied");
+
+        // Cross-file filter skips diagnostics belonging to another file
+        low_diag_t df[1] = { 0 };
+        df[0].code = "E-DOT-MISSING";
+        df[0].file = "other.low";
+        low_diag_set_edit(&df[0], LOW_EDIT_CERTAIN, 1, 1, 1, 1, ". ");
+        low_fix_result_t r5 = low_fix_apply("abc\n", 4, df, 1, "target.low", false, NULL);
+        check(!r5.oom && r5.applied == 0 && !r5.out,
+              "low_fix_apply: cross-file edit is filtered out");
     }
 
     printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASS", g_fail);

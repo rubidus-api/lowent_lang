@@ -620,4 +620,62 @@ void ir_run_ex(ir_ctx_t *c, low_cst_t *const *k, proven_size_t start, proven_siz
 ityp_t ity_alias_lookup(const void *cv, proven_u8str_view_t w);
 
 bool low_ir_author_warnings(void);   /* low_ir.c — `--check` 가 켠 저자 경고 */
+
+/* ── Shared internals for low_ir.c / low_ir_ctfe.c / low_ir_expr.c /
+ *    low_ir_hash.c / low_ir_contract.c / low_ir_stmt.c / low_ir_build.c ── */
+typedef struct { ityp_t t[64]; proven_u8str_view_t n[64]; low_irw_t src[64]; proven_size_t sp; bool bad; } ir_tsave_t;
+typedef struct { const char *name; low_irw_t w; proven_size_t arity; } ir_builtin_t;
+
+/* low_ir.c */
+#define IR_MAXDEFS IR_MAXOPS
+proven_u64 low_oracle_budget(void);
+int ir_int_lit128(proven_u8str_view_t v, proven_u64 *lo, proven_u64 *hi);
+ityp_t ity_of_word(proven_u8str_view_t v);
+void ir_tsave(const ir_ctx_t *c, ir_tsave_t *sv);
+void ir_trestore(ir_ctx_t *c, const ir_tsave_t *sv, ityp_t top, proven_u8str_view_t topn);
+void ir_fail_r(ir_ctx_t *c, const char *code, const char *msg, const char *repair, proven_u32 line);
+bool ir_capacity_mark(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end, proven_u32 line);
+void ir_fail_buf(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line);
+bool ir_cast_is_identity(ir_ctx_t *c, proven_i64 meta);
+bool ir_is_region_name(ir_ctx_t *c, proven_u8str_view_t n);
+proven_u8 ir_region_root(proven_u8str_view_t n);
+const ir_builtin_t *ir_builtin(proven_u8str_view_t name);
+const ir_builtin_t *ir_call_builtin(proven_u8str_view_t name);
+proven_u8str_view_t ir_capname_of(const low_cst_t *def_form, const char *kind);
+bool ir_names_cap(const low_cst_t *def_form, proven_u8str_view_t name, const char *kind);
+bool ir_local_cap_kind(const low_cst_t *nd, proven_u8str_view_t name, proven_u8str_view_t *kind);
+bool ir_param_cap_kind(const low_cst_t *def_form, proven_u8str_view_t name, proven_u8str_view_t *kind);
+bool ir_cap_cause(ir_ctx_t *c, const char *kind, low_cst_t *const *k, const proven_size_t *pos, proven_size_t end, proven_u32 line);
+proven_u8str_view_t ir_argscap_of(const low_cst_t *f);
+bool ir_unescape(ir_ctx_t *c, proven_u8str_view_t raw, proven_u32 line, proven_u8str_view_t *out);
+proven_i32 ir_str_prefix_width(proven_u8str_view_t p);
+bool ir_widen_units(ir_ctx_t *c, proven_u8str_view_t utf8, proven_i32 w, proven_u32 line, proven_u8str_view_t *out);
+proven_size_t ir_def_find_q(ir_ctx_t *c, const low_cst_t *nd, bool *found);
+proven_size_t ir_modqual_find(ir_ctx_t *c, proven_u8str_view_t v, bool *found);
+void ir_fail_undef(ir_ctx_t *c, const low_cst_t *nd);
+bool ir_is_enum_variant(const ir_ctx_t *c, proven_u8str_view_t name);
+proven_size_t ir_err_intern(ir_ctx_t *c, proven_u8str_view_t name);
+bool ir_is_postmvp_word(proven_u8str_view_t w);
+bool ir_glued_local(ir_ctx_t *c, proven_u8str_view_t v, proven_u32 line);
+proven_u8 ir_operand_bset_w(ir_ctx_t *c, const low_cst_t *node);
+proven_u8str_view_t ir_operand_kindword(ir_ctx_t *c, const low_cst_t *node);
+void ir_make(ir_ctx_t *c, const low_cst_t *arg, proven_u32 line);
+
+/* low_ir_ctfe.c */
+bool ir_lit_const_bits(const low_cst_t *e, bool flt, proven_u8 esz, proven_u64 *bits);
+bool ir_intern_bytes(ir_ctx_t *c, const proven_u8 *src, proven_size_t len, proven_size_t *si_out, proven_u32 line);
+bool ir_ctfe_answer_emit(ir_ctx_t *c, const low_cst_t *ce, proven_u32 line);
+
+/* low_ir_expr.c */
+void ir_lit_struct_into(ir_ctx_t *c, const low_cst_t *arg, proven_u32 line);
+
+/* low_ir_stmt.c (used by low_ir_build.c) */
+bool ir_asm_lower(ir_ctx_t *c, const low_cst_t *f, const low_cst_t *body, low_ir_t *ir);
+bool ir_unit_mentions(const low_parse_result_t *pr, const char *w);
+bool ir_sret_ok(const low_ir_t *ir, proven_size_t si, int depth);
+bool ir_sret_make(low_ir_t *ir, proven_size_t si, int depth);
+bool ir_param_written(const low_cst_t *nd, proven_u8str_view_t nm, const low_ir_struct_t *sd);
+ityp_t ir_scan_scalar_alias(const low_parse_result_t *pr, proven_u8str_view_t w);
+void ir_excl_entry(ir_ctx_t *c, const low_cst_t *f);
+
 #endif /* LOW_IR_PRIV_H */

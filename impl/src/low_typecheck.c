@@ -1,234 +1,22 @@
-// low_typecheck.c — MVP static type checking (S4): kind-level + integer width/sign.
-#include "low_mem.h"   /* ★ W-20261112-0207 — proven 할당기(low_heap · low_scratch) */
-#include "low_fmt.h"   /* ★ W-20261112-0207 S2 — proven 포매터(low_bfmt) */
-#include "low_hwm.h"
-#include "low_typecheck.h"
-#include "low_nidx.h"   // ★ W-20261209-1712
+// low_typecheck.c — type model, compatibility, notes, decl/body checks, and low_typecheck() driver (see low_typecheck_priv.h).
+#include "low_typecheck_priv.h"
 
-#include "low_token.h"
-#include "low_diag.h"
-#include "low_ir.h"   // RFC-0149 L5 — `usize` 의 폭은 대상의 주소 폭(`low_ir_target()`)
-#include "low_arity.h"   // RFC-0148 S5 — 빌트인 op 의 인자 수(표 하나)
-
-#include <math.h>
-bool low_ir_is_builtin_op(proven_u8str_view_t name);     /* low_ir.c — `call_builtin` 뒤의 이름공간에 있는 철자인가 */
-#include <stdlib.h>
-#include <string.h>
-
-// TK_WRAPPED = result / option — **풀 수 있는(try 할 수 있는)** 것.
-// `try` 는 "실패할 수 있다" 는 선언이다. 풀 것이 없는 값에 붙으면 그 선언은 거짓말이다.
-// TK_VEC = `vec <elem> <lanes>` — SIMD 벡터. 레인 수와 원소 종류가 **타입의 일부**다.
-//   지금까지 vec 은 TK_NAMED 로 떨어져서, 레인 수가 달라도·원소 종류가 달라도 통과했다.
-//   VM 이 런타임에 잡긴 했지만(E-VM-TYPE), **타입 오류를 런타임까지 미루는 것**은
-//   이 언어의 철학에 어긋난다. 정적으로 올린다.
-// TK_MASK = `mask <lanes>` — 벡터 비교의 결과. bool 이 아니다(레인마다 하나씩이다).
-//   지금까지 마스크는 아무 타입도 아니어서, `select` 에 벡터를 넘겨도·`any` 에 정수를
-//   넘겨도 통과했다.
-typedef enum { TK_UNKNOWN, TK_BOOL, TK_INT, TK_FLOAT, TK_SLICE, TK_NAMED, TK_UNIT,
-               TK_WRAPPED, TK_VEC, TK_MASK } tk_t;
-
-// bits==0 → width unknown (mixed expr / untyped). Integer literals carry their
-// value (lit/val/neg) so declared-width fit is checked exactly; a literal's own
-// width stays free (5 fits u8 and u64 alike).
-typedef struct {
-    tk_t        k;      // core kind (through the ref, when rk != 0)
-    proven_u8   bits;
-    bool        sign;
-    bool        lit;
-    proven_u64  val;
-    bool        neg;
-    proven_u64  valhi;  // ★ RFC-0151 Q3 ⓧ — 정수 리터럴의 위 64 비트(값이 `u64` 를 넘을 때만 0 이 아니다 · 128 비트 자리만 받는다)
-    proven_u8   rk;     // reference kind: 0 = value, 1 = ref (shared), 2 = mut_ref
-    proven_u32  nominal;// 0 = plain uN/iN · 1 = usize/idiff (RFC-0052 D11 — 구분 타입) · ≥2 = newtype. ★ 2026-12-09 u8 → u32: 255 번째 newtype 이 0(평범한 정수)으로 돌았다
-    double      fval;   // float literal 의 값 (lit && k == TK_FLOAT 일 때)
-    bool        has_rng;// RFC-0055 D7: 선언된 **범위**를 가진 정수 (range [τ] lo hi)
-    proven_i64  rlo, rhi;
-    bool        is_mut; // ★ `mut` 로 선언됐는가 — 슬라이스 원소 쓰기의 전제
-    proven_u8   lanes;  // TK_VEC / TK_MASK: 레인 수
-    proven_u8   vflt;   // TK_VEC: 원소가 부동인가
-    proven_u8   ebits;  // TK_SLICE: 원소 폭(비트). 0 = 미상
-    proven_u8   enom;   // TK_SLICE: 원소의 명목(1 = `usize` · `idiff`) — `slice usize` 와 `slice u64` 는 다른 타입이다(32 비트 대상에서는 원소의 크기도 다르다). RFC-0149 L4
-    bool        esign;  // TK_SLICE: 원소 부호
-    bool        eflt;   // TK_SLICE: 원소가 부동인가
-    proven_u8   erow;   // TK_SLICE: 원소가 **줄**(`slice (array T M)`, RFC-0132 §13.10) — ebits 등은 줄 안 원소의 것. ★ RFC-0155 §8-6 — 수는 겹의 깊이:
-                        //   1 = 줄 안이 원소 · 2 = 줄이 다시 줄의 배열 … `idx` · `for` 는 하나씩 줄인다(0 이 되면 원소의 슬라이스)
-    proven_u32  erowh;  // TK_SLICE: 줄의 모양(겹마다의 길이) — 0 = 모름. 한 겹 벗기면 모름이 된다(2026-12-01)
-    // ★★★ **틀 인자는 타입의 일부다** (X-0009 · 2026-08-15). `gv u32 …` 와 `gv u8 …` 은
-    //   지금까지 **둘 다 그냥 TK_NAMED** 였다 — 머리 이름도, 인자도 안 실려서 바인딩에서
-    //   서로 통과했고, 같은 저장소를 다른 원소폭으로 읽으며 **조용히 틀린 값**을 냈다.
-    //   ☞ 좁게 싣는다: 머리 이름(`nname`)과 **나머지 낱말의 해시**(`targ`). 비교는
-    //     *머리가 같은데 인자가 다를 때*만 문다 — 투명 별칭(머리가 아예 다른 이름)은
-    //     여전히 안 건드린다(SPEC-004 §89 가 *같은 타입*이라 했다).
-    // ★★★★ **`option` 과 `result` 는 다른 것이다** (2026-08-15, RFC-0075 Stage 4 Task 2).
-    //   둘 다 그냥 `TK_WRAPPED` 라, 검사기는 `option handle` 자리에 `result handle` 을 넣어도
-    //   아무 말도 안 했다. 그 상태에서 라이브러리를 두 자리 → 세 자리로 옮기면 **컴파일러가
-    //   길을 안내하지 못한다** — 손으로 옮기고 손으로 맞기를 바라는 셈이다.
-    //   ⇒ 감싸개의 **종류**를 싣는다. 0 = 미상 · 1 = option · 2 = result.
-    //   ★ 0(미상)은 늘 호환이다: 추론이 payload 를 아직 안 나르는 자리가 많고,
-    //     모르면 안 무는 쪽이 옳다(거짓음성 < 거짓양성).
-    proven_u8   wrap;
-    // ★ X-0085 — 감싸개의 **알맹이 종류**(tk_t: 정수·부동·bool·슬라이스만, 0 = 미상). `option u64` 자리에 `option slice u8`
-    //   이 들어가도 말이 없었다. 좁게 싣는다: 선언에 한 낱말로 적힌 알맹이만. 둘 다 알 때만 문다.
-    proven_u8   pk;
-    // ★★★ RFC-0149 L4 (2026-10-13 소유자 «깨져도 되니까 다 제대로») — 알맹이가 **정수 · 부동**이면 그 폭 · 부호 · 명목도 싣는다.
-    //   `output option u64` 인 op 이 `usize` 를 `some` 으로 내도 서고, `some_value` 는 «모름» 을 내서 받는 쪽도 검사받지 않았다 —
-    //   `usize` 와 `u64` 가 감싸개 속에서는 섞였다. pbits 0 = 미상(리터럴을 감쌌거나 선언이 한 낱말이 아니다) — 모르면 물지 않는다.
-    proven_u8   pbits; bool psign; proven_u32 pnom;
-    proven_u8str_view_t ename;  // ★ RFC-0148 S5 — `result T E` 의 오류 타입 이름(`error_value` 가 꺼낸다)
-    proven_u8str_view_t pname;  // ★ RFC-0148 S5 — 알맹이의 이름(구조체 · 열거형). **꺼낼 때만** 쓴다 — 대조에는 쓰지 않는다(X-0085 의 «넓게 실었더니 빨개졌다»)
-    proven_u8   pwrap, ipk;     // ★ RFC-0148 S5 — 알맹이가 또 감싼 것(pk == TK_WRAPPED)이면 그 감싸개의 종류와 **안쪽** 알맹이의 종류(폭은 pbits · psign · pnom 에)
-    bool        bydecl;         // ★ RFC-0148 S5 — 모름이어도 S5 가 거절하지 않는다: 값의 타입이 **구성상** 받는 자리의 선언이다(`using` 패스가 선언대로 짓는 값)
-                                //   이거나, 이 식이 이미 다른 진단으로 거절됐다(같은 자리를 두 번 말하지 않는다)
-    proven_u8str_view_t nname;  // TK_NAMED: 머리 타입 이름
-    proven_u32  targ;           // TK_NAMED: 틀 인자 낱말들의 해시(0 = 인자 없음/미상)
-    bool        slit;           // ★ 직접 적은 문자열 · 텍스트 리터럴(TK_NAMED 로 나온다) — 수 · bool 자리에는 들지 않는다(2026-10-24)
-    // ★ RFC-0154 §8-19 (가) — 환경의 **접힌 지역 `let`** 이 지닌 번역 시점 값(cfold 일 때만). 환경 칸에만 산다: env_find 가 지워서 돌려주므로
-    //   식의 타입으로 번지지 않는다(번지면 `let m u64 add n. 1 .` 의 m 이 n 의 값을 지닌 것처럼 보인다).
-    bool        cfold, cfu;
-    proven_i64  cfv;
-    // ★★ 2026-11-11 (W-20261111-0940 O2 · RFC-0052 D6 · 정본 §6.3.6 (2)(2a)) — **0 이 아님이 보장된 값.** `pnz` = 감싼 것의 알맹이가
-    //   `nonzero`(`nonzero_of` 가 낸 option · `option nonzero T` 로 적은 것) · `nz` = 그것을 `some_value` 로 꺼낸 값 · 그 값으로 묶은 `let`.
-    //   `div_nz` 의 제수만 이것을 읽는다 — 그 자리에서 **낱말의 꼴로** 다시 본다(셈의 결과로 번지는 것은 읽지 않는다).
-    bool        nz, pnz;
-    bool        undecl;         // ★ 2026-11-12 (E3) — 선언되지 않은 이름에서 온 모름(하강층이 E-IR-UNDEF 로 짚는다)
-} ty_t;
-
-// ★★★★ **용량이 조용히 검사를 멈추게 했다** (2026-09-09 · REQ-0010 · REQ-0011).
-//   두 수가 «표가 차면 그만» 이었고, 그 뒤의 프로그램은 **검사를 아예 안 받았다**:
-//     · `TC_MAXP` 가 8 이라 **아홉 번째 파라미터부터** 타입이 안 실렸다 ⇒ 그 이름을 쓰는
-//       본문이 검사되지 않았다(`bool` 을 낸다고 적고 아홉 번째 u64 를 돌려줘도 초록).
-//     · `TC_MAXSIG` 가 128 이라 op 이 129 개인 단위에서 **129 번째부터 몸통이 안 걸렸다**
-//       (틀린 반환이 그대로 통과했다).
-//   ⇒ 두 가지를 함께 고친다: **한계를 IR 과 맞추고**(파라미터 16 = `LOW_MAX_PARAMS`),
-//     그래도 넘치면 **시끄럽게 거절한다**(`E-TYPE-LIMIT`).
-//   ☞ *한계는 있어도 된다. 그러나 한계에 닿았을 때 «검사했다» 고 말하면 그것은 거짓말이다.*
-//     (바로 아래 순환 탐지기가 같은 규율을 이미 적어 두었다: 거절이 정직한 답이다.)
-#define TC_MAXP LOW_HDR_MAXP   /* ★ 수를 베끼지 않는다 — 원본은 low_cst.h 하나다(WO-0204). 그 위는 IR 이 arity 로 거절한다 */
-/* ★ 256 → 512 (2026-09-18, X-0032). `lowget` 이 TLS·암호·인증서·신뢰 저장소를 한 단위로
- *   묶으면서 op 이 256 을 넘었다 — 진단이 그 자리에서 **거절**했고(초록이 아니라), 그것이
- *   이 수가 있는 까닭이다. 올리는 근거: 이 표는 `tc_sig_t`·`tc_struct_t`·`tnames` 셋을
- *   같은 수로 잡으므로 512 면 세 배열이 커지지만 전부 컴파일러 안의 자리이고, 프로그램이
- *   쓰는 메모리와는 무관하다. ☞ 한계는 있어도 된다. 닿았을 때 「검사했다」고 말하지만 않으면. */
-// ★ 2026-12-09 (W-20261209-1712) — op 한도는 **하나의 수**다: IR_MAXOPS(65536, low_ir.h). 서명 표는 op 수만큼 잡는다.
-#ifndef TC_MAXSIG
-#define TC_MAXSIG IR_MAXOPS
-#endif
-// ★ W-20261209-1712 — **타입 쪽 표의 한도는 op 한도와 따로다**(소유자 결정: op 한도만 올리고 구조체 쪽은 이번에 안 건드린다).
-//   struct · 타입 이름 · 별칭 · newtype · 브랜드 · 순환 탐지 스택이 이 수를 본다. 전엔 TC_MAXSIG 하나가 둘 다였다.
-//   op 쪽(서명 표 `sigs` · 액터 proc 서명 `g_asig`)은 실제 개수만큼 잡는다 — 한도는 TC_MAXSIG 가 거절로 지킨다.
-// ★ W-20261209-2214 (소유자 «구조체 한도도 가변이 되어야») — 그 타입 쪽 한도(TC_MAXTYPES 512)도 없앴다: 구조체 · 타입 이름 · 별칭 ·
-//   newtype · 브랜드 · 열거 갈래 · 모듈 상수 표는 단위 크기만큼 자라고(LOW_FIT), 이름 찾기는 색인(low_nidx)으로 한다.
-#define TC_MAXENV 128
-
-typedef struct {
-    proven_u8str_view_t name;
-    ty_t                params[TC_MAXP];
-    proven_size_t       nparams;
-    ty_t                ret;
-    const low_cst_t    *body;
-    // ★★★★★ **그리고 본문은 제 폼에서 파라미터 이름을 받아야 한다** (X-0008 · 2026-08-15).
-    //   pass 2 가 폼을 **이름으로 다시 찾고 있었다** — 단위 안 **첫 일치**를. 그래서
-    //   `hashmap.put` 의 파라미터 이름·개수가 `strmap.put` 의 타입에 붙어, 본문의
-    //   `sm_write slots keys …` 가 **남의 시그니처로** 검사되며 E-TYPE-ARG 를 냈다.
-    //   ⇒ **찾지 않는다.** pass 1 이 이미 그 폼을 손에 들고 있으니 그대로 들고 온다
-    //   (조회를 고치는 것보다 조회를 **없애는** 것이 낫다 — 틀릴 자리가 사라진다).
-    const low_cst_t    *form;
-    // ★★★★ **같은 이름의 시그니처가 둘일 수 있다** (2026-08-15). `hashmap` 과 `strmap` 은
-    //   `lookup`·`put`·`del`… 일곱을 겹치고 시그니처가 다르다. 이름만 보면 **남의 시그니처**로
-    //   인자를 검사해 `E-TYPE-ARG` 가 났다 — 두 모듈이 한 단위에 공존할 수 없었다.
-    //   ⇒ 같은 규율을 여기도: **한정이면 그 모듈, 아니면 제 모듈, 그래도 없으면 첫 일치.**
-    proven_u8str_view_t mod;
-} tc_sig_t;
-
-typedef struct { proven_u8str_view_t name; ty_t ty; } tc_var_t;
-
-// ★ 구조체 선언 — 타입체커가 이것을 **아예 몰랐다.** 그래서 `make` 리터럴이
-//   필드 타입도, 누락도, 없는 필드도 검사받지 않았다:
-//     struct p  x u8 . y u8 . end
-//     make p do x 1 . end          → {x 1}          y 가 **아예 없다**
-//     make p do x 1 . ghost 2 . end→ {x 1, ghost 2} 선언에 없는 필드가 들어간다
-//     make p do x <i32> . … end    → {x -1}         u8 인데 -1
-//   구조체 선언이 아무것도 강제하지 않았다. 선언은 검사되지 않으면 거짓말이 된다.
-// ★ W-20261210-0931 — 16 → 255(IR 의 IR_MAXFIELDS 와 같다). 세 목록은 선언마다 칸 수만큼 잡는다(low_typecheck 끝에서 푼다).
-#define TC_MAXF 255
-typedef struct {
-    proven_u8str_view_t name;
-    proven_u8str_view_t *fname;
-    ty_t               *fty;
-    // ★ 필드 선언 원문 — 타입 **낱말들**을 다시 읽으려고 든다(재귀 검사, 아래 pass 0b).
-    //   `fty` 는 이미 해석된 타입이라 *"어느 struct 를 가리키는가"* 를 되물을 수 없다.
-    const low_cst_t   **fform;
-    proven_size_t       nf;
-    proven_u8str_view_t mod;   // ★ RFC-0148 S4 — 선언한 모듈. 같은 이름의 구조체가 여러 모듈에 선다(`file.handle` · `pool.handle`)
-} tc_struct_t;
-
-typedef struct {
-    tc_sig_t       *sigs;             // ★ W-20261209-1712 — fn/proc 폼의 수만큼(low_typecheck 첫머리에서 센다)
-    proven_size_t   nsigs, sigcap;
-    low_nidx_t      sigix;            // ★ W-20261209-1712 — 이름 → 서명 번호들(sig_find 가 N² 로 훑지 않게)
-    low_nidx_t      formix;           // ★ W-20261209-1712 — 폼의 주소 → 서명 번호(tc_brand_walk 가 폼마다 서명 표를 훑지 않게)
-    bool            cycle_overflow;   // ★ 순환 탐지 스택이 넘쳤다 — 그러면 판정을 안 낸다
-    tc_struct_t    *strs;             // ★ W-20261209-2214 — 구조체 폼의 수만큼(pass 0 앞에서 센다)
-    proven_size_t   nstrs, strs_cap;
-    low_nidx_t      strix;            //   이름 → 구조체 번호들
-    // ★ 선언된 타입 이름들 — `type N is …` · `struct N` · `enum N`.
-    //   이것이 없어서 **존재하지 않는 타입을 써도 통과했다.**
-    //   (SPEC-MVP §8 예제 B 가 실제로 graph·node_id·bytes 를 선언 없이 썼다.)
-    proven_u8str_view_t *tnames;      // ★ W-20261209-2214 — 자란다 · 이름 색인
-    proven_size_t   ntnames, tnames_cap;
-    low_nidx_t      tnix;
-    proven_array_t *diags;   // → out.diags (so pushes reach the returned array)
-    bool           *ok;
-    // ★★★★ **묻기만 하고 고발하지는 않는 추론** (RFC-0092, 2026-08-10).
-    //   조건 자리(`if`/`guard`/`while`)의 타입을 알려고 `tc_infer_run` 을 불렀더니,
-    //   그것이 **부수로 다른 진단까지 냈다** — 조건식은 그전까지 **한 번도 타입검사를
-    //   받은 적이 없어서**, 갑자기 검사되자 잠자던 불평이 셋 튀어나왔다
-    //   (`mvp.low` 의 `lt i (len xs)` 가 usize 대 u64 로 E-TYPE-NOMINAL).
-    //   내 관심은 **"조건이 수인가"** 하나인데 검사 범위를 조용히 넓힌 것이다.
-    //   ⇒ 추론하는 동안은 **입을 막고**, 내가 낼 진단만 낸다. 조건식 전반의 타입검사는
-    //     그 자체로 별개 결정이고, 하려면 저장소 영향을 재고 따로 해야 한다.
-    int             quiet;
-    proven_u8str_view_t curmod;   // ★ 지금 검사 중인 op 이 속한 모듈(RFC-0075 S2)
-    const low_cst_t    *curform;  // ★ 2026-09-14 — 지금 검사 중인 폼(진단에 그 파일을 싣는다)
-} tc_ctx_t;
-
-static bool veq(proven_u8str_view_t v, const char *s) { return proven_u8str_view_eq(v, proven_u8str_view_from_cstr(s)); }
-
-static ty_t tk(tk_t k) { return (ty_t){ .k = k }; }
-// ★ RFC-0150 §8-28 — `subslice X …` · `view_array T X` 는 X 와 **같은 저장소**다(베끼지 않는다, 정본 §8.7.2 (4)).
-//   쓰는 자리(`copy` · `store` 의 받는 쪽)는 그 뿌리 이름의 `mut` 을 본다 — 고칠 수 있음은 한 방향으로만 좁아진다(§8.8 (2)).
-static const low_cst_t *tc_view_root(const low_cst_t *r) {
-    for (int hops = 0; r && hops < 64; hops++) {
-        while (r && r->kind == LOW_CST_GROUP && r->nkids == 1) r = r->kids[0];
-        if (!r || r->kind != LOW_CST_FORM || r->nkids < 3 || r->kids[0]->kind != LOW_CST_ATOM) break;
-        if (veq(r->kids[0]->tok.lex, "subslice")) r = r->kids[1];
-        else if (veq(r->kids[0]->tok.lex, "view_array")) r = r->kids[2];
-        else break;
-    }
-    return r;
-}
-static ty_t tk_int(proven_u8 bits, bool sign) { return (ty_t){ .k = TK_INT, .bits = bits, .sign = sign }; }
 
 // ★★ 2026-12-09 (W-20261209-2214 · 소유자 «구조체 한도도 가변이 되어야») — **타입 쪽 표는 단위 크기만큼 자란다**(LOW_FIT), 이름으로
 //   찾는 자리는 색인(low_nidx)으로 찾는다. 전엔 표마다 고정 칸(512 · 1024 · 64 …)이었고 찾기는 처음부터 훑었다 — 구조체가 N 개면 N².
 //   색인은 넣은 차례대로 돌려주므로 «처음 맞는 것» 의 뜻은 훑기와 같다. 색인을 못 쓰면(메모리) 옛 훑기로 간다.
-static int64_t tcx_first(const low_nidx_t *ix, const void *base, size_t stride, size_t off, proven_size_t n, proven_u8str_view_t v) {
+int64_t tc_x_first(const low_nidx_t *ix, const void *base, size_t stride, size_t off, proven_size_t n, proven_u8str_view_t v) {
     if (low_nidx_usable(ix)) return low_nidx_first(ix, v);
     for (proven_size_t i = 0; i < n; i++)
         if (proven_u8str_view_eq(*(const proven_u8str_view_t *)(const void *)((const char *)base + i * stride + off), v)) return (int64_t)i;
     return -1;
 }
-static int64_t tcx_next(const low_nidx_t *ix, const void *base, size_t stride, size_t off, proven_size_t n, int64_t i, proven_u8str_view_t v) {
+int64_t tc_x_next(const low_nidx_t *ix, const void *base, size_t stride, size_t off, proven_size_t n, int64_t i, proven_u8str_view_t v) {
     if (low_nidx_usable(ix)) return low_nidx_next(ix, i);
     for (proven_size_t j = (proven_size_t)i + 1; j < n; j++)
         if (proven_u8str_view_eq(*(const proven_u8str_view_t *)(const void *)((const char *)base + j * stride + off), v)) return (int64_t)j;
     return -1;
 }
-#define TCX_FIRST(ix, arr, n, fld, v)     tcx_first(&(ix), (arr), sizeof *(arr), offsetof(typeof(*(arr)), fld), (n), (v))
-#define TCX_NEXT(ix, arr, n, fld, i, v)   tcx_next(&(ix), (arr), sizeof *(arr), offsetof(typeof(*(arr)), fld), (n), (i), (v))
-#define TCX_EACH(j, ix, arr, n, fld, v)   for (int64_t j = TCX_FIRST(ix, arr, n, fld, v); j >= 0; j = TCX_NEXT(ix, arr, n, fld, j, v))
-#define TCX_FIRSTV(ix, arr, n, v)         tcx_first(&(ix), (arr), sizeof *(arr), 0, (n), (v))   // 이름만 든 표(proven_u8str_view_t *)
-#define TCX_PUT(ix, i, v)                 ((void)low_nidx_add(&(ix), (v), (uint32_t)(i)))   // 모자라면 색인이 «못 씀» 이 되고 훑기로 간다
 // ★★★ **newtype 레지스트리** (RFC-0002 §6.3.1 — 명목 newtype). `newtype N core .` 는 투명 별칭과 달리
 //   **자기 정체성**을 갖는다: core 의 int 로 해소하되 **새 nominal id**(≥2)를 찍어, u64/다른 newtype 과
 //   섞이면 E-TYPE-NOMINAL 이 뜬다. 투명 `type` 별칭은 TK_NAMED 그대로(불투명·허용) — 안 건드린다.
@@ -240,8 +28,7 @@ static bool *g_ntval; static proven_size_t g_ntval_cap;
 //   int/float 코어는 위 표가 명목 id 를 주지만, 이름 코어는 TK_NAMED 로 떨어져 **아무 구별도 없었다**:
 //   `newtype spot pt .` 라 적어도 `pt` 를 `spot` 자리에 그냥 넣을 수 있었다 — 낱말이 **약속만 하고
 //   아무것도 안 바꾸는 장식**(PRINCIPLES.md §0). 여기에도 명목 id 를 준다.
-typedef struct { proven_u8str_view_t name, target; proven_u32 nominal; } tc_nts_t;
-static tc_nts_t *g_nts; static proven_size_t g_nts_cap; static low_nidx_t g_ntsix;
+tc_nts_t *g_nts; proven_size_t g_nts_cap; low_nidx_t g_ntsix;
 // ★★★ **투명 별칭 레지스트리** (X-0010 · 2026-08-15). `type X Y … .` 은 명세가 *같은 타입*이라
 //   했다(SPEC-004 §89). 그래서 이름으로 타입을 가르려면 **먼저 펴야** 한다 — 안 펴고 이름만
 //   맞대면 `gvec` 과 `vecgen.vec` 이 다른 타입이 되어, 명세가 같다고 한 둘을 도구가 갈라 놓는다.
@@ -252,13 +39,13 @@ static proven_size_t g_nalias;
 //   그런 이름까지 맞대면 틀 안에서 거짓양성이 쏟아진다. ⇒ **양쪽이 다 선언된 이름일 때만** 본다.
 static proven_u8str_view_t *g_tdecl; static proven_size_t g_tdecl_cap; static low_nidx_t g_tdeclix;
 static proven_size_t g_ntdecl;
-static proven_size_t g_nnts;
+proven_size_t g_nnts;
 static proven_size_t g_nnt;
 // ★ 2026-12-09 (W-20261209-2214) — newtype 명목 번호는 **한 줄로** 센다(int · float · 이름 코어 모두). 전엔 이름 코어가
 //   `(u8)(2 + 512 + n)` 대역을 썼는데 u8 이라 그 대역이 int 쪽 번호와 겹쳤고, 255 번째 int newtype 은 0(평범한 정수)이 됐다.
 static proven_u32 g_nomnext;
 
-static ty_t ty_of_word(proven_u8str_view_t v) {
+ty_t ty_of_word(proven_u8str_view_t v) {
     if (veq(v, "bool")) return tk(TK_BOOL);
     if (veq(v, "u8"))  return tk_int(8, false);
     if (veq(v, "i8"))  return tk_int(8, true);
@@ -301,7 +88,7 @@ static ty_t ty_of_word(proven_u8str_view_t v) {
 }
 // ★ 2026-10-31 (W-20261031-0048) — `slice bool` 의 원소는 `bool` 이다. 원소 폭 칸(ebits)에 1 을 적어 둔다(1 비트 정수는 없다 — 수 원소와 섞이지 않는다).
 //   전에는 0(모름)이라 `idx b. i.` 의 타입이 «모름» 이어서 `let x bool idx b. 1 . .` 이 E-TYPE-UNKNOWN 이었고, 배열 결과도 `bool` 을 받지 못했다(P4b).
-static ty_t tc_elem_int(proven_u8 bits, bool sign) { return bits == 1 ? tk(TK_BOOL) : tk_int(bits, sign); }
+ty_t tc_elem_int(proven_u8 bits, bool sign) { return bits == 1 ? tk(TK_BOOL) : tk_int(bits, sign); }
 
 // ── RFC-0055 D7: `range [τ] lo hi` — 범위는 **기계 타입의 정련**이다 ───────────
 // τ 를 적으면 표현이 못 박히고 [lo,hi] ⊆ τ 가 **컴파일타임에 강제**된다(E-TYPE-RANGE).
@@ -333,7 +120,7 @@ static ty_t ty_derive_range(proven_i64 lo, proven_i64 hi) {
     t.has_rng = true; t.rlo = lo; t.rhi = hi;
     return t;
 }
-static bool tc_int_lit(proven_u8str_view_t v, proven_i64 *out) {
+bool tc_int_lit(proven_u8str_view_t v, proven_i64 *out) {
     if (low_num_is_float(v)) return false;
     proven_u64 val; bool neg;
     if (!num_value(v, &val, &neg)) return false;
@@ -419,7 +206,7 @@ static bool num_value_w(proven_u8str_view_t v, proven_u64 *out, bool *neg, prove
     return true;
 }
 // ★ RFC-0155 §8-6 (2026-10-30) — 줄 타입 마디(`array <원소> <m>` — 괄호는 벗긴다)의 겹 깊이와 맨 안의 원소 낱말. 줄이 아니면 0.
-static proven_u8 tc_row_depth(const low_cst_t *rt, proven_u8str_view_t *leaf) {
+proven_u8 tc_row_depth(const low_cst_t *rt, proven_u8str_view_t *leaf) {
     while (rt && rt->kind == LOW_CST_GROUP && rt->nkids == 1) rt = rt->kids[0];
     if (!rt || rt->kind != LOW_CST_FORM || rt->nkids != 3 || rt->kids[0]->kind != LOW_CST_ATOM || !veq(rt->kids[0]->tok.lex, "array")) return 0;
     if (rt->kids[1]->kind == LOW_CST_ATOM) { *leaf = rt->kids[1]->tok.lex; return 1; }
@@ -427,7 +214,7 @@ static proven_u8 tc_row_depth(const low_cst_t *rt, proven_u8str_view_t *leaf) {
     return d && d < 200 ? (proven_u8)(d + 1) : 0;
 }
 // 줄의 모양 — 겹마다의 길이를 섞은 수. 길이가 수가 아니면(틀의 이름) 0 = 모름.
-static proven_u32 tc_row_shape(const low_cst_t *rt) {
+proven_u32 tc_row_shape(const low_cst_t *rt) {
     while (rt && rt->kind == LOW_CST_GROUP && rt->nkids == 1) rt = rt->kids[0];
     if (!rt || rt->kind != LOW_CST_FORM || rt->nkids != 3 || rt->kids[2]->kind != LOW_CST_ATOM || rt->kids[2]->tok.kind != LOW_TOK_NUMBER) return 0;
     proven_u64 v = 0, vh = 0; bool neg = false;
@@ -437,7 +224,7 @@ static proven_u32 tc_row_shape(const low_cst_t *rt) {
     proven_u32 h = (proven_u32)((v * 2654435761ull) ^ (v >> 32)) + in * 16777619u + 1u;
     return h ? h : 1;
 }
-static ty_t ty_of_number(proven_u8str_view_t v) {
+ty_t ty_of_number(proven_u8str_view_t v) {
     if (low_num_is_float(v)) {   // D3: 부동 리터럴도 comptime 무타입 — 값은 적합 검사용으로 들고 간다
         return (ty_t){ .k = TK_FLOAT, .lit = true, .fval = low_num_to_double(v) };
     }
@@ -456,7 +243,7 @@ static bool flit_fits(ty_t lit, ty_t decl) {
     return isfinite((double)(float)v);
 }
 // does a literal value fit a declared integer width/signedness?
-static bool lit_fits(ty_t lit, ty_t decl) {
+bool tc_lit_fits(ty_t lit, ty_t decl) {
     if (decl.k == TK_FLOAT) return flit_fits(lit, decl);
     if (!decl.bits) return true;
     // ★ RFC-0151 Q3 ⓧ — `u64` 를 넘는 리터럴은 128 비트 자리에만 든다. 128 비트 자리: 부호 없음은 2^128 − 1 까지,
@@ -496,8 +283,6 @@ static ty_t ty_join(ty_t t, ty_t u) { return ty_sub(t, u) ? u : t; }
 
 // conservative: never flag when either side is unknown/named; then kind, then
 // (integers/floats) literal fit / ⊑ 확대 판정 (D2: 암묵 변환은 ⊑ 를 따를 때만).
-typedef enum { TC_OK, TC_KIND, TC_WIDTH, TC_SIGN, TC_NOMINAL, TC_RANGE, TC_LANES,
-               TC_INSTANCE, TC_STRUCT, TC_WRAP, TC_PAYLOAD, TC_UNKNOWN, TC_W128, TC_LITRANGE, TC_ELEM } tc_reason_t;   // TC_WRAP: option ↔ result   // TC_STRUCT: 서로 다른 명명 타입(X-0010)   // ★ TC_INSTANCE: 같은 틀의 **다른 인스턴스**(X-0009)
 // RFC-0055 D7: 리터럴은 선언된 **범위**에 들어야 한다 — 폭이 아니라 범위가 계약이다.
 static bool lit_in_rng(ty_t lit, ty_t decl) {
     if (!decl.has_rng || !lit.lit) return true;
@@ -507,7 +292,7 @@ static bool lit_in_rng(ty_t lit, ty_t decl) {
            (proven_i64)lit.val >= decl.rlo && (proven_i64)lit.val <= decl.rhi;
 }
 // 별칭을 **고정점까지** 편다. 순환 별칭은 상한이 끊는다(순환 자체는 별개의 진단감이다).
-static proven_u8str_view_t tc_canon_name(proven_u8str_view_t v) {
+proven_u8str_view_t tc_canon_name(proven_u8str_view_t v) {
     for (int hop = 0; hop < 8; hop++) {
         bool moved = false;
         const int64_t i = TCX_FIRST(g_aliasix, g_alias, g_nalias, name, v);
@@ -531,14 +316,14 @@ static proven_u8str_view_t g_unk_head;   // ★ RFC-0148 S5 — 마지막으로 
 // ★★★ RFC-0148 S5 — **타입이 적힌 자리에 타입을 모르는 값이 오면 거절한다**(D2). 측정 단계: `LOWENT_S5=1` 일 때만 문다.
 static bool tc_s5_on(void) { return true; }   // 2026-10-14 — 켰다(D2 «수가 0 이 된 뒤»): 코퍼스에서 정상 글의 «모름» 이 0 이 됐다
 static bool tc_is_declared_tname(proven_u8str_view_t v);
-static proven_u8str_view_t tc_canon_name(proven_u8str_view_t v);
+proven_u8str_view_t tc_canon_name(proven_u8str_view_t v);
 static bool tc_decl_concrete(ty_t d) {
     // 선언된 이름 타입(구조체 · 열거 · 액터 · newtype)도 구체다 — 틀의 타입 인자(`t`)는 선언된 적이 없어 빠진다
     if (d.k == TK_NAMED) return d.nname.size && tc_is_declared_tname(tc_canon_name(d.nname));   // 별칭은 풀어서 — `type ten_bits bits 10 .` 은 이름 타입이 아니다
     return (d.k == TK_INT && (d.bits || d.nominal)) || d.k == TK_FLOAT || d.k == TK_BOOL || d.k == TK_SLICE || d.k == TK_WRAPPED ||
            d.k == TK_VEC || d.k == TK_MASK;
 }
-static tc_reason_t compat(ty_t decl, ty_t actual) {
+tc_reason_t tc_compat(ty_t decl, ty_t actual) {
     if (actual.k == TK_UNKNOWN && !actual.bydecl && tc_decl_concrete(decl) && tc_s5_on()) return TC_UNKNOWN;
     return compat_known(decl, actual);
 }
@@ -562,14 +347,14 @@ static bool tc_is_actor_name(proven_u8str_view_t v) {
     for (proven_size_t i = 0; i < v.size; i++) if (v.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ v.ptr + i + 1, v.size - i - 1 };
     return TCX_FIRSTV(g_anameix, g_aname_t, g_naname_t, v) >= 0 || TCX_FIRSTV(g_anameix, g_aname_t, g_naname_t, b) >= 0;
 }
-static bool tc_is_enum_name(proven_u8str_view_t v) {
+bool tc_is_enum_name(proven_u8str_view_t v) {
     proven_u8str_view_t b = v;
     for (proven_size_t i = 0; i < v.size; i++) if (v.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ v.ptr + i + 1, v.size - i - 1 };
     return TCX_FIRSTV(g_enameix, g_ename_t, g_nename_t, v) >= 0 || TCX_FIRSTV(g_enameix, g_ename_t, g_nename_t, b) >= 0;
 }
-static bool tc_enum_has_payload(proven_u8str_view_t en);
-static void tc_cast_enum_note(const void *nd, proven_u8str_view_t en);
-static bool tc_is_tc(ty_t t) { return t.k == TK_NAMED && (veq(t.nname, "task") || veq(t.nname, "chan")); }
+bool tc_enum_has_payload(proven_u8str_view_t en);
+void tc_cast_enum_note(const void *nd, proven_u8str_view_t en);
+bool tc_is_tc(ty_t t) { return t.k == TK_NAMED && (veq(t.nname, "task") || veq(t.nname, "chan")); }
 static tc_reason_t compat_known(ty_t decl, ty_t actual) {
     // ★ RFC-0148 S5 (소유자 2026-10-14 «핸들·채널에 타입을») — `task T` · `chan T` 는 정수가 아니고, 원소 타입이 타입의 일부다
     if (tc_is_tc(decl) || tc_is_tc(actual)) {
@@ -721,7 +506,7 @@ static tc_reason_t compat_known(ty_t decl, ty_t actual) {
 }
 #include <stdarg.h>
 #include <stdio.h>
-static void tc_emit(tc_ctx_t *c, const char *code, const char *msg, proven_u32 line) {
+void tc_emit(tc_ctx_t *c, const char *code, const char *msg, proven_u32 line) {
     if (c->quiet) return;   // ★ 묻기만 하는 추론 중 — 위 tc_ctx_t.quiet 주석 참조
     low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = msg, .line = line, .col = 0,
                      .file = low_cst_file_for_line(c->curform, line) };
@@ -730,8 +515,7 @@ static void tc_emit(tc_ctx_t *c, const char *code, const char *msg, proven_u32 l
 }
 // ★★★ 2026-09-14 — **이름·타입을 대는 오류.** 문장은 그 진단의 `detail` 에 짓고 `msg` 는 NULL(렌더러는 low_diag_text).
 // ★ W-20261112-0207 S2 — 서식은 proven 의 `{}` 이고 인자는 PROVEN_ARG 꼴로 받는다(전엔 printf 서식 + vsnprintf). 매크로가 인자 배열을 짓는다.
-#define tc_emitf(c, code, line, fmt, ...) tc_emitf_(c, code, line, fmt, LOW_FMT_ARGS(__VA_ARGS__))
-static void tc_emitf_(tc_ctx_t *c, const char *code, proven_u32 line, const char *fmt, const proven_arg_t *args, proven_size_t nargs) {
+void tc_emitf_(tc_ctx_t *c, const char *code, proven_u32 line, const char *fmt, const proven_arg_t *args, proven_size_t nargs) {
     if (c->quiet) return;
     low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = NULL, .line = line, .col = 0,
                      .file = low_cst_file_for_line(c->curform, line) };
@@ -793,7 +577,7 @@ static void tc_warn(tc_ctx_t *c, const char *code, const char *msg, proven_u32 l
     (void)proven_array_push(c->diags, &d);
 }
 // 이 op 의 입력 가운데 그 이름이 `cap <종류>` 로 선언됐으면 종류를 낸다 (RFC-0147 — 부름 자리의 `E-CAP-KIND`).
-static bool tc_param_cap_kind(const low_cst_t *def, proven_u8str_view_t name, proven_u8str_view_t *kind) {
+bool tc_param_cap_kind(const low_cst_t *def, proven_u8str_view_t name, proven_u8str_view_t *kind) {
     if (!def || def->kind != LOW_CST_FORM) return false;
     low_op_header_t h = low_op_header(def);
     for (proven_size_t q = 0; q < h.np; q++) {
@@ -808,7 +592,7 @@ static bool tc_param_cap_kind(const low_cst_t *def, proven_u8str_view_t name, pr
     return false;
 }
 // kind mismatches keep their site-specific code; width/sign get dedicated codes
-static void tc_flag(tc_ctx_t *c, tc_reason_t r, const char *code, const char *msg, proven_u32 line) {
+void tc_flag(tc_ctx_t *c, tc_reason_t r, const char *code, const char *msg, proven_u32 line) {
     if (r == TC_OK) return;
     if (r == TC_WIDTH)        tc_emit(c, "E-TYPE-WIDTH", "value does not fit the declared type (a literal out of range, or a narrowing — use narrow / narrow_wrap / narrow_sat / round_to)", line);
     else if (r == TC_ELEM) tc_emit(c, "E-TYPE-ELEM", "a slice of one element type stands where a slice of ANOTHER element type is declared — the same bytes would be read "
@@ -845,7 +629,7 @@ static void tc_flag_types(tc_ctx_t *c, tc_reason_t r, const char *code, const ch
     }
     tc_flag(c, r, code, msg, line);
 }
-static const tc_sig_t *sig_find(tc_ctx_t *c, proven_u8str_view_t name) {
+const tc_sig_t *tc_sig_find(tc_ctx_t *c, proven_u8str_view_t name) {
     // ★ 제 모듈의 시그니처를 **먼저** 본다(위 tc_sig_t.mod 주석) — 없을 때만 첫 일치.
     // ★ W-20261209-1712 — 색인이 있으면 같은 이름의 서명만 차례로 본다(답은 아래 훑기와 같다).
     if (name.size && low_nidx_usable(&c->sigix)) {   // 빈 이름은 색인에 없다 — 옛 훑기로
@@ -882,31 +666,26 @@ static const tc_sig_t *sig_find_alias(tc_ctx_t *c, proven_u8str_view_t v) {
 }
 // ★ RFC-0148 S5 (2026-10-14) — 열거형 변형의 알맹이 타입(`case rect w h` 의 `w` · `h`). 검사층에 이 표가 없어 갈래가 꺼낸 이름이 전부 «모름» 이었다.
 // ★ W-20261210-0931 — 알맹이 타입은 갈래마다 제 수만큼(전엔 pt[8] — 아홉째부터 E-TYPE-LIMIT 로 단위를 거절했다). 255 까지(IR 의 IR_MAXENUMPF · np 가 u8).
-typedef struct { proven_u8str_view_t en, vn; ty_t *pt; proven_u8 np; } tc_variant_t;
 #define TC_MAXVPF 255
 static bool g_tc_full;   // ★ RFC-0148 S5 — 아래 표가 찼다: 잘라 버리지 않고 `E-TYPE-LIMIT` 로 말한다(check-limits · RFC-0077 P1-5)
-static tc_variant_t *g_var; static proven_size_t g_var_cap;   // ★ W-20261209-2214 — 자란다 · 갈래 이름 · 열거 이름 색인
-static proven_size_t g_nvar;
+tc_variant_t *g_var; proven_size_t g_var_cap;   // ★ W-20261209-2214 — 자란다 · 갈래 이름 · 열거 이름 색인
+proven_size_t g_nvar;
 static low_nidx_t g_varvix, g_varenix;
-typedef struct { proven_size_t vi; proven_u8str_view_t fname; proven_u8 idx; } tc_varf_t;   // vi = g_var 의 번호(표가 옮겨 가도 맞다)
-static tc_varf_t *g_varf; static proven_size_t g_varf_cap; static low_nidx_t g_varfix;
-static bool tc_enum_has_payload(proven_u8str_view_t en) {
+tc_varf_t *g_varf; proven_size_t g_varf_cap; low_nidx_t g_varfix;
+bool tc_enum_has_payload(proven_u8str_view_t en) {
     proven_u8str_view_t b = en;
     for (proven_size_t i = 0; i < en.size; i++) if (en.ptr[i] == (proven_u8)'.') b = (proven_u8str_view_t){ en.ptr + i + 1, en.size - i - 1 };
     TCX_EACH(i, g_varenix, g_var, g_nvar, en, en) if (g_var[i].np) return true;
     TCX_EACH(i, g_varenix, g_var, g_nvar, en, b) if (g_var[i].np) return true;
     return false;
 }
-static proven_size_t g_nvarf;
-typedef struct { proven_u8str_view_t name, mod; ty_t ty;   // 모듈 맨 위의 `let` · `var` — 몸에서 이름으로 읽힌다
-                 bool known, uns; proven_i64 v; low_cst_t *const *vk; proven_size_t vn; } tc_mconst_t;   // known: 번역 시점 값(RFC-0154 §8-19 (나))
-static tc_mconst_t *g_mc; static proven_size_t g_mc_cap; static low_nidx_t g_mcix;   // ★ W-20261209-2214 — 자란다 · 이름 색인
-static proven_size_t g_nmc;
+proven_size_t g_nvarf;
+tc_mconst_t *g_mc; proven_size_t g_mc_cap; low_nidx_t g_mcix;   // ★ W-20261209-2214 — 자란다 · 이름 색인
+proven_size_t g_nmc;
 // ★★★ RFC-0154 §8-19 (가) · §8-21 (2026-10-30 · W-20261030-1440) — **검사층의 이름 표.** 번역층과 같은 접기(low_ctfe_value)를 부르되 이름은
 //   이 층의 표에서 찾는다: 환경의 접힌 지역 `let` 을 먼저(가린 이름이 접히지 않은 것이면 접지 않는다), 그다음 모듈 상수(제 모듈 것을 먼저).
 //   그래야 `comptime mul K. 100 .` 의 답을 받는 자리의 폭으로 잴 수 있다 — 하강층만 접으면 `u8` 자리에 600 이 들어간다(§8-20 의 결함이 이름으로 되살아난다).
-typedef struct { const tc_var_t *env; proven_size_t nenv; proven_u8str_view_t curmod; } tc_ctfe_ud_t;
-static bool tc_ctfe_find(const low_ctfe_names_t *nm, proven_u8str_view_t name, proven_i64 *out, bool *uns) {
+bool tc_ctfe_find(const low_ctfe_names_t *nm, proven_u8str_view_t name, proven_i64 *out, bool *uns) {
     const tc_ctfe_ud_t *u = (const tc_ctfe_ud_t *)nm->ud;
     for (proven_size_t i = u->nenv; i-- > 0; )
         if (proven_u8str_view_eq(u->env[i].name, name)) {
@@ -918,10 +697,9 @@ static bool tc_ctfe_find(const low_ctfe_names_t *nm, proven_u8str_view_t name, p
     if (!hit || !hit->known) return false;
     *out = hit->v; *uns = hit->uns; return true;
 }
-typedef struct { proven_u8str_view_t name; bool isbool; } tc_opt_t;
-static tc_opt_t *g_opt; static proven_size_t g_opt_cap;   // ★ W-20261209-2214 — 자란다(빌드 선택지는 몇 안 된다 — 훑는다)
-static proven_size_t g_nopt;
-static const tc_variant_t *variant_find(proven_u8str_view_t en, proven_u8str_view_t vn) {
+tc_opt_t *g_tc_opt; proven_size_t g_tc_opt_cap;   // ★ W-20261209-2214 — 자란다(빌드 선택지는 몇 안 된다 — 훑는다)
+proven_size_t g_tc_nopt;
+const tc_variant_t *tc_variant_find(proven_u8str_view_t en, proven_u8str_view_t vn) {
     const tc_variant_t *only = NULL; proven_size_t hits = 0;
     TCX_EACH(i, g_varvix, g_var, g_nvar, vn, vn) {
         if (en.size && proven_u8str_view_eq(g_var[i].en, en)) return &g_var[i];
@@ -955,8 +733,8 @@ static void tc_field_words(const tc_alw_t *a, const low_cst_t *fd, proven_u8str_
     for (proven_size_t w = 1; w < fd->nkids; w++) tc_type_words(fd->kids[w], tw, ntw, 64, over);
     proven_size_t nt = 0;
     for (proven_size_t w = 0; w < *ntw && !*over; w++)
-        for (int64_t a2 = tcx_first(a->ix, a->alname, sizeof *a->alname, 0, a->nal, tw[w]); a2 >= 0;
-             a2 = tcx_next(a->ix, a->alname, sizeof *a->alname, 0, a->nal, a2, tw[w])) {
+        for (int64_t a2 = tc_x_first(a->ix, a->alname, sizeof *a->alname, 0, a->nal, tw[w]); a2 >= 0;
+             a2 = tc_x_next(a->ix, a->alname, sizeof *a->alname, 0, a->nal, a2, tw[w])) {
             if (a->used[a2]) continue;
             a->used[a2] = true; a->touch[nt++] = (proven_size_t)a2;
             for (proven_size_t q = 2; q < a->alf[a2]->nkids; q++) tc_type_words(a->alf[a2]->kids[q], tw, ntw, 64, over);
@@ -964,7 +742,7 @@ static void tc_field_words(const tc_alw_t *a, const low_cst_t *fd, proven_u8str_
         }
     for (proven_size_t t = 0; t < nt; t++) a->used[a->touch[t]] = false;
 }
-static const tc_sig_t *sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
+const tc_sig_t *tc_sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
     if (at && !at->qual_mod.size && g_nal) { const tc_sig_t *s = sig_find_alias(c, at->tok.lex); if (s) return s; }
     if (at && at->qual_mod.size)
         for (proven_size_t i = 0; i < c->nsigs; i++)
@@ -972,7 +750,7 @@ static const tc_sig_t *sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
                 proven_u8str_view_eq(c->sigs[i].mod, at->qual_mod)) return &c->sigs[i];
     return at ? sig_find(c, at->tok.lex) : NULL;
 }
-static ty_t env_find(const tc_var_t *env, proven_size_t n, proven_u8str_view_t name, bool *found) {
+ty_t tc_env_find(const tc_var_t *env, proven_size_t n, proven_u8str_view_t name, bool *found) {
     for (proven_size_t i = n; i-- > 0; ) if (proven_u8str_view_eq(env[i].name, name)) { *found = true; ty_t t = env[i].ty; t.cfold = false; return t; }
     *found = false; return tk(TK_UNKNOWN);
 }
@@ -990,7 +768,7 @@ static bool tc_slice_ro(tc_ctx_t *c, const low_cst_t *place, const tc_var_t *env
 // forward
 // ★ 2026-11-11 (W-20261111-2031 D1) — 0 이 아님이 **보장된** 값인가(정본 §6.3.6 (2)): 0 아닌 정수 리터럴 · `some_value` 로 꺼낸 `nonzero_of` 의 값 ·
 //   그것으로 묶은 `let` · `nonzero_or` 의 결과. `t` 는 그 식의 타입(`nz` 는 위 두 갈래가 단다). `div_nz` 의 제수와 `nonzero_or` 의 대신이 쓴다.
-static bool tc_nz_given(const low_cst_t *dv, ty_t t) {
+bool tc_nz_given(const low_cst_t *dv, ty_t t) {
     while (dv && dv->kind == LOW_CST_GROUP && dv->nkids == 1) dv = dv->kids[0];
     if (t.k == TK_INT && t.lit && (t.val || t.valhi)) return true;
     return t.nz && dv && (dv->kind == LOW_CST_ATOM ||
@@ -998,15 +776,15 @@ static bool tc_nz_given(const low_cst_t *dv, ty_t t) {
             (veq(dv->kids[0]->tok.lex, "some_value") || veq(dv->kids[0]->tok.lex, "nonzero_or"))));
 }
 
-static ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size_t nenv);
-static void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual);   // RFC-0148 §8-11
+ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size_t nenv);
+void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual);   // RFC-0148 §8-11
 
 // ── RFC-0052 D1: 이항 수치 연산의 피연산자 규칙 ──────────────────────────────
 // 두 피연산자는 ⊑ 로 **비교 가능**해야 한다. 결과 = join(넓은 쪽).
 // ★ join_sound (Qed): 비교 가능하면 join 이 둘 다를 손실 없이 담는다.
 // 리터럴은 comptime 무타입이므로 상대 타입을 취한다(D3).
 // RFC-0149 L4 — 감싼 값의 타입을 감싸개에 싣는다(리터럴 · 폭 미상은 «모름» 으로 남긴다).
-static void tc_wrap_payload(ty_t *w, ty_t pv) {
+void tc_wrap_payload(ty_t *w, ty_t pv) {
     if (pv.k == TK_INT || pv.k == TK_FLOAT || pv.k == TK_BOOL || pv.k == TK_SLICE || pv.k == TK_WRAPPED) w->pk = (proven_u8)pv.k;
     if ((pv.k == TK_INT || pv.k == TK_FLOAT) && !pv.lit && pv.bits && !pv.rk) { w->pbits = pv.bits; w->psign = pv.sign; w->pnom = pv.nominal; }
     if (pv.k == TK_SLICE && pv.ebits && !pv.erow) { w->ebits = pv.ebits; w->esign = pv.esign; w->eflt = pv.eflt; w->enom = pv.enom; }
@@ -1017,15 +795,15 @@ static void tc_wrap_payload(ty_t *w, ty_t pv) {
     }
 }
 // ★ 열거 값이 수를 받는 자리(비트 연산 · 시프트 · 첨자 · 좁히기 · 넓히기)에 왔는가 — 왔으면 말하고 참(소유자 2026-10-15; 정본 §6.2.16 (5))
-static bool tc_enum_as_num(tc_ctx_t *c, ty_t t, const char *code, proven_u32 line) {
+bool tc_enum_as_num(tc_ctx_t *c, ty_t t, const char *code, proven_u32 line) {
     if (!(t.k == TK_NAMED && t.nname.size && tc_is_enum_name(tc_canon_name(t.nname)))) return false;
     tc_emit(c, code, "an enum value is used where a number goes — an enum is not a number. "
             "Write `cast <integer> <value>` to take the variant's number (canon 6.2.16 (5))", line);
     return true;
 }
-static bool g_cmp_eq;    // tc_binop 을 부르는 쪽이 세운다 — 견줌이 `eq` · `ne` 인가(열거는 같음만 묻는다)
-static bool g_cmp_ctx;   // 중위 `expr` 의 견줌 — 그 길은 견줌도 셈처럼 이어 재므로(is_cmp=false) 열거 판정에만 따로 알린다
-static ty_t tc_binop(tc_ctx_t *c, ty_t a, ty_t b, bool is_cmp, proven_u32 line) {
+bool g_cmp_eq;    // tc_binop 을 부르는 쪽이 세운다 — 견줌이 `eq` · `ne` 인가(열거는 같음만 묻는다)
+bool g_cmp_ctx;   // 중위 `expr` 의 견줌 — 그 길은 견줌도 셈처럼 이어 재므로(is_cmp=false) 열거 판정에만 따로 알린다
+ty_t tc_binop(tc_ctx_t *c, ty_t a, ty_t b, bool is_cmp, proven_u32 line) {
     bool eqop = g_cmp_eq, cctx = g_cmp_ctx; g_cmp_eq = false; g_cmp_ctx = false;
     // ★ 2026-11-12 (W-20261111-2349 E3 · 보관 RFC 훑기 F3) — 피연산자 하나가 «다른 층이 거절할 모름»(선언되지 않은 이름 · 이미 말한 것)이면 셈의 답도
     //   그렇다. 전엔 `add x. y.` 의 `y` 가 선언되지 않았을 때 S5 가 «`add` 에서 온 값의 타입을 모른다»(E-TYPE-UNKNOWN)만 말하고 번역이 거기서 멈춰,
@@ -1122,14 +900,14 @@ static ty_t tc_binop(tc_ctx_t *c, ty_t a, ty_t b, bool is_cmp, proven_u32 line) 
 // T-ARITH/T-CMP 를 재귀 적용한다. (이전 구현은 결과를 tk_int(0,false) 로 뭉개서
 //  식 안으로 한 걸음만 들어가면 폭·부호가 소멸했다 — 뮤테이션 지표 54% silent 의 원인.)
 // 원소 타입 → **타입 있는 슬라이스** ty_t (ebits/eflt/esign 를 실어). view_array·subslice 결과용.
-static ty_t tc_slice_of_elem(ty_t e) {
+ty_t tc_slice_of_elem(ty_t e) {
     ty_t sl = tk(TK_SLICE);
     sl.ebits = e.k == TK_BOOL ? 1 : e.bits; sl.esign = e.sign; sl.eflt = (e.k == TK_FLOAT); sl.enom = e.nominal == 1 ? 1 : 0;
     return sl;
 }
 
 // `view_array <T> <슬라이스>` — 받는 것은 **바이트 슬라이스**다(정본 §6.2 뷰 (1)). 이미 원소가 T 인 슬라이스는 그대로 둔다.
-static void tc_view_operand(tc_ctx_t *c, ty_t sx, ty_t e, proven_u8str_view_t ename, proven_u32 line) {
+void tc_view_operand(tc_ctx_t *c, ty_t sx, ty_t e, proven_u8str_view_t ename, proven_u32 line) {
     if (sx.k != TK_SLICE) return;
     bool named = sx.nname.size && tc_is_declared_tname(tc_canon_name(sx.nname));
     if (!sx.ebits && !named && !sx.erow) return;
@@ -1157,7 +935,7 @@ static int tc_prec(const low_cst_t *nd) {
     if (veq(v, "or"))  return 1;
     return -1;
 }
-static ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_var_t *env, proven_size_t nenv);
+ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_var_t *env, proven_size_t nenv);
 // ★★★★ **`expr a lt b and b lt 10` 이 거절되고 있었다** (결함 노트 #2, 2026-09-16).
 //
 //   정본 §6.3.2 는 비교가 `and` 보다 **강하다**고 적고, 하강(`ir_prec`)도 그렇게 접는다 —
@@ -1187,7 +965,7 @@ static bool tc_expr_logic_split(tc_ctx_t *c, low_cst_t *const *k, proven_size_t 
     *out = tk(TK_BOOL);
     return true;
 }
-static ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_var_t *env, proven_size_t nenv) {
+ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_var_t *env, proven_size_t nenv) {
     { ty_t split_out; if (tc_expr_logic_split(c, k, n, env, nenv, &split_out)) return split_out; }
     ty_t acc = tk(TK_UNKNOWN);
     bool have = false, cmp_seen = false, pend_cmp = false, pend_eq = false;
@@ -1238,1638 +1016,7 @@ static ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, con
     return have ? acc : tk(TK_UNKNOWN);
 }
 // operand run: 1 → itself; expr → island; cast → target scalar; else → call
-// ★★★ RFC-0148 S4 (2026-10-14) — **액터의 proc 에도 서명이 있다.** `send <액터> <proc> <인자…>` 는 검사층에 아예 없었다: 인자는 보지 않았고
-//   결과는 «모름» 이어서 어느 선언에나 들어갔다(`let a u8 send t. total . .`). 액터의 처리기 이름은 op 표(`sigs`)에 넣지 않는다 —
-//   넣으면 같은 이름의 모듈 op 을 가린다. 그래서 (액터, proc) 으로 찾는 표를 따로 둔다.
-typedef struct {
-    proven_u8str_view_t actor, mod, proc;
-    ty_t                params[TC_MAXP];
-    proven_size_t       nparams;
-    ty_t                ret;
-} tc_asig_t;
-static tc_asig_t *g_asig;          // ★ W-20261209-1712 — 자라는 표(한도는 그대로 TC_MAXSIG — 넘으면 그 뒤 `send` 는 «모름»)
-static proven_size_t g_nasig, g_asigcap;
-static proven_u8str_view_t tc_base_name(proven_u8str_view_t v, proven_u8str_view_t *pre) {
-    proven_size_t dot = v.size;
-    for (proven_size_t i = 0; i < v.size; i++) { if (v.ptr[i] == '#') break; if (v.ptr[i] == '.') dot = i; }
-    if (pre) *pre = dot < v.size ? (proven_u8str_view_t){ v.ptr, dot } : (proven_u8str_view_t){ 0 };
-    return dot < v.size ? (proven_u8str_view_t){ v.ptr + dot + 1, v.size - dot - 1 } : v;
-}
-// 액터 타입 이름(`allocs.bump_bytes` · `bump_bytes`)과 proc 이름으로 찾는다. 같은 이름의 액터가 여러 모듈에 있으면 한정자나 제 모듈이
-// 가리는 것만 답한다 — 가릴 수 없으면 모른다고 답한다(틀린 서명으로 재느니 재지 않는다).
-static const tc_asig_t *asig_find(tc_ctx_t *c, proven_u8str_view_t tname, proven_u8str_view_t proc) {
-    proven_u8str_view_t pre, base = tc_base_name(tname, &pre);
-    const tc_asig_t *one = NULL, *best = NULL; proven_size_t nact = 0;
-    proven_u8str_view_t seen_mod = { 0 }; bool have_seen = false;
-    for (proven_size_t i = 0; i < g_nasig; i++) {
-        const tc_asig_t *a = &g_asig[i];
-        if (!proven_u8str_view_eq(a->actor, base) && !proven_u8str_view_eq(a->actor, tname)) continue;
-        if (!have_seen || !proven_u8str_view_eq(seen_mod, a->mod)) { nact++; seen_mod = a->mod; have_seen = true; }
-        if (!proven_u8str_view_eq(a->proc, proc)) continue;
-        one = a;
-        if ((pre.size && proven_u8str_view_eq(a->mod, pre)) || (!pre.size && c->curmod.size && proven_u8str_view_eq(a->mod, c->curmod))) best = a;
-    }
-    return best ? best : (nact == 1 ? one : NULL);
-}
-static const tc_struct_t *struct_find(tc_ctx_t *c, proven_u8str_view_t name);   // 아래에 정의
-static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t start, proven_size_t n,
-                         const tc_var_t *env, proven_size_t nenv);
-static bool tc_bin2(proven_u8str_view_t v) {
-    return veq(v, "add") || veq(v, "sub") || veq(v, "mul") || veq(v, "div") || veq(v, "mod") ||
-           veq(v, "eq") || veq(v, "ne") || veq(v, "lt") || veq(v, "le") || veq(v, "gt") || veq(v, "ge");
-}
-static ty_t tc_binop(tc_ctx_t *c, ty_t a, ty_t b, bool is_cmp, proven_u32 line);
-// 납작한 줄 하나를 인자 수 2 의 산술 · 비교로 읽는다 — 그 밖의 낱말은 한 마디로 잰다
-static ty_t tc_prefix2(tc_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end, const tc_var_t *env, proven_size_t nenv) {
-    if (*pos >= end) return tk(TK_UNKNOWN);
-    const low_cst_t *h = k[(*pos)++];
-    if (h->kind == LOW_CST_ATOM && tc_bin2(h->tok.lex)) {
-        ty_t a = tc_prefix2(c, k, pos, end, env, nenv), b = tc_prefix2(c, k, pos, end, env, nenv);
-        if (veq(h->tok.lex, "mod") && a.k != TK_INT && b.k != TK_INT &&
-            (a.k == TK_FLOAT || b.k == TK_FLOAT || (a.k == TK_VEC && a.vflt) || (b.k == TK_VEC && b.vflt))) {
-            // 아래 전위 셈의 `mod` 규칙과 같다(2026-11-02 · W-20261102-1931) — 납작한 줄로 들어와도 같은 답을 낸다
-            tc_emit(c, "E-TYPE-KIND",
-                    "`mod` is an INTEGER operation and it was given a FLOATING-POINT value — the floating-point remainder is "
-                    "`math.fmod` (`use math .`); floating-point lanes have no remainder (canon §6.2.11 (3a)). This used to "
-                    "pass `--check` and stop at run time on every back end", h->line);
-            ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-        }
-        bool cmp = veq(h->tok.lex, "eq") || veq(h->tok.lex, "ne") || veq(h->tok.lex, "lt") || veq(h->tok.lex, "le") ||
-                   veq(h->tok.lex, "gt") || veq(h->tok.lex, "ge");
-        g_cmp_eq = veq(h->tok.lex, "eq") || veq(h->tok.lex, "ne");
-        return tc_binop(c, a, b, cmp, h->line);
-    }
-    return tc_infer(c, h, env, nenv);
-}
-// 감싼 것의 알맹이 — `some_value` · `ok_value` · `try` 가 꺼내는 것(RFC-0148 S5). 모르면 «모름».
-static ty_t tc_payload_of(ty_t w) {
-    if (w.k != TK_WRAPPED) return tk(TK_UNKNOWN);
-    if (w.pbits && (w.pk == TK_INT || w.pk == TK_FLOAT)) { ty_t pv = w.pk == TK_INT ? tk_int(w.pbits, w.psign) : (ty_t){ .k = TK_FLOAT, .bits = w.pbits }; pv.nominal = w.pnom; return pv; }
-    if (w.pk == TK_BOOL) return tk(TK_BOOL);
-    if (w.pk == TK_SLICE) { ty_t sl = tk(TK_SLICE); sl.ebits = w.ebits; sl.esign = w.esign; sl.eflt = w.eflt; sl.enom = w.enom; return sl; }
-    if (w.pk == TK_WRAPPED) {
-        ty_t in = tk(TK_WRAPPED); in.wrap = w.pwrap; in.pk = w.ipk;
-        if (w.ipk == TK_INT || w.ipk == TK_FLOAT) { in.pbits = w.pbits; in.psign = w.psign; in.pnom = w.pnom; }
-        return in;
-    }
-    if (w.nname.size) { ty_t pv = tk(TK_NAMED); pv.nname = w.nname; pv.targ = w.targ; return pv; }
-    if (w.pname.size) { ty_t pv = tk(TK_NAMED); pv.nname = w.pname; return pv; }
-    return tk(TK_UNKNOWN);
-}
-static void tc_unk_mark(const low_cst_t *nd);
-// 빌트인 op 의 인자 수(표 하나 — low_arity.h). 모르면 -1
-static int tc_builtin_arity(proven_u8str_view_t v) {
-#define X(nm, w, a) if (veq(v, #nm)) return (a);
-    LOW_BUILTINS_CORE(X)
-#undef X
-    return -1;
-}
-static ty_t tc_infer_run(tc_ctx_t *c, low_cst_t *const *k, proven_size_t start, proven_size_t n,
-                         const tc_var_t *env, proven_size_t nenv) {
-    ty_t t = tc_infer_run_impl(c, k, start, n, env, nenv);
-    if (t.k == TK_UNKNOWN && n) {
-        tc_unk_mark(k[start]);
-        // 머리 낱말이 op 도, 지역 이름도, 빌트인 연산도 아니면 그 이름을 이름 검사(또는 하강층)가 거절한다
-        //   (`E-NAME-…` · `E-BUILTIN-BARE`) — S5 가 같은 자리에 «모름» 을 덧붙이지 않는다
-        if (k[start]->kind == LOW_CST_ATOM && k[start]->tok.kind == LOW_TOK_IDENT && k[start]->tok.kw == LOW_KW_NONE && n >= 2 &&
-            !sig_find_at(c, k[start]) && !low_ir_is_builtin_op(k[start]->tok.lex)) {
-            bool fnd = false; (void)env_find(env, nenv, k[start]->tok.lex, &fnd);
-            if (!fnd && tc_builtin_arity(k[start]->tok.lex) < 0) t.bydecl = true;
-        }
-        // 인자 수가 틀린 빌트인 op 은 하강층이 `E-IR-ARITY` 로 말한다 — S5 가 앞서 «모름» 이라 하지 않는다
-        if (k[start]->kind == LOW_CST_ATOM && !sig_find(c, k[start]->tok.lex)) {
-            int ar = tc_builtin_arity(k[start]->tok.lex);
-            if (ar >= 0 && (proven_size_t)ar != n - 1) t.bydecl = true;
-        }
-    }
-    return t;
-}
-static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t start, proven_size_t n,
-                         const tc_var_t *env, proven_size_t nenv) {
-    if (n == 0) return tk(TK_UNIT);
-    if (n == 1) return tc_infer(c, k[start], env, nenv);
-    // ★ RFC-0148 S4 (2026-10-14) — 원자 연산의 선택 절 `order <이름>`(RFC-0018 §6.1)은 정규화 뒤 폼 **바깥**에 남는다:
-    //   `atomic_load c. 0 order relaxed .` = [폼, order, relaxed]. 그 꼴을 몰라 앞의 폼을 아예 재지 않았다(`let x u8 …` 가 섰다).
-    if (n == 3 && k[start]->kind != LOW_CST_ATOM && k[start + 1]->kind == LOW_CST_ATOM && veq(k[start + 1]->tok.lex, "order") &&
-        k[start + 2]->kind == LOW_CST_ATOM)
-        return tc_infer(c, k[start], env, nenv);
-    // ★ RFC-0148 S5 — 납작한 줄의 산술 · 비교(`add 14 add 30 45`): 인자 수 2 로 차례로 읽는다(하강층이 인자 수 표로 하는 것과 같다).
-    //   정규화된 나무에서는 폼으로 묶여 오지만, 옛 표면을 읽는 단위 시험의 생성기는 납작한 줄을 낸다.
-    if (n > 3 && k[start]->kind == LOW_CST_ATOM && tc_bin2(k[start]->tok.lex) && !sig_find(c, k[start]->tok.lex)) {
-        proven_size_t pos = start;
-        ty_t t = tc_prefix2(c, k, &pos, start + n, env, nenv);
-        if (pos == start + n) return t;
-    }
-    // [lit, (<구조체> 몸)] 꼴의 줄(파이프 `with` 의 값 따위)
-    if (n == 2 && k[start]->kind == LOW_CST_ATOM && k[start]->tok.kw == LOW_KW_LIT) {
-        const low_cst_t *r = k[start + 1];
-        while (r->kind == LOW_CST_GROUP && r->nkids == 1) r = r->kids[0];
-        if (r->kind == LOW_CST_FORM && r->nkids >= 2 && r->kids[0]->kind == LOW_CST_ATOM && r->kids[r->nkids - 1]->kind == LOW_CST_BLOCK) {
-            ty_t t = ty_of_word(r->kids[0]->tok.lex);
-            if (t.k == TK_NAMED) { t.nname = r->kids[0]->tok.lex; t.lit = true; return t; }
-        }
-    }
-    // 낱말 줄로 온 구조체 리터럴 [lit, <구조체>, 몸] — 폼으로 온 것과 같다(RFC-0148 S5)
-    if (n >= 3 && k[start]->kind == LOW_CST_ATOM && k[start]->tok.kw == LOW_KW_LIT && k[start + 1]->kind == LOW_CST_ATOM &&
-        k[start + n - 1]->kind == LOW_CST_BLOCK && !veq(k[start + 1]->tok.lex, "array") && !veq(k[start + 1]->tok.lex, "slice") &&
-        !veq(k[start + 1]->tok.lex, "vec")) {
-        ty_t t = ty_of_word(k[start + 1]->tok.lex);
-        if (t.k == TK_NAMED) { t.nname = k[start + 1]->tok.lex; return t; }
-    }
-    if (k[start]->kind == LOW_CST_ATOM && k[start]->tok.kw == LOW_KW_EXPR)
-        return tc_infer_expr(c, k + start + 1, n - 1, env, nenv);
-    if (k[start]->kind == LOW_CST_ATOM) {
-        if (k[start]->tok.kw == LOW_KW_SEND && n >= 3 && k[start + 2]->kind == LOW_CST_ATOM) {
-            ty_t tt = tc_infer(c, k[start + 1], env, nenv);
-            const tc_asig_t *as = (tt.k == TK_NAMED && tt.nname.size) ? asig_find(c, tc_canon_name(tt.nname), k[start + 2]->tok.lex) : NULL;
-            for (proven_size_t i = 3; i < n; i++) {
-                ty_t at = tc_infer(c, k[start + i], env, nenv);
-                if (as && i - 3 < as->nparams)
-                    tc_flag(c, compat(as->params[i - 3], at), "E-TYPE-ARG", "the argument sent to the actor's proc does not match its parameter",
-                            k[start + i]->line ? k[start + i]->line : k[start]->tok.line);
-            }
-            if (as) return as->ret;
-            // 액터는 아는데 그 처리기가 없으면 하강층이 `E-IR-UNDEF` 로 말한다 — S5 가 «모름» 을 덧붙이지 않는다
-            { ty_t u = tk(TK_UNKNOWN); if (tt.k == TK_NAMED && tt.nname.size) u.bydecl = true; return u; }
-        }
-        // a fresh borrow: `ref X` / `mut_ref X` (core type conservative, rk known)
-        if (veq(k[start]->tok.lex, "ref") || veq(k[start]->tok.lex, "mut_ref")) {
-            // ★ RFC-0148 S5 — 빌린 것의 타입은 빌린 값의 타입이다(참조 표시만 붙는다). 전에는 핵이 «모름» 이라 `mut_ref u64` 자리에 무엇이든 섰다.
-            ty_t t = n >= 2 ? tc_infer_run(c, k, start + 1, n - 1, env, nenv) : tk(TK_UNKNOWN);
-            if (t.k == TK_INT || t.k == TK_FLOAT) { t.lit = false; t.has_rng = false; }
-            t.rk = veq(k[start]->tok.lex, "mut_ref") ? 2 : 1;
-            return t;
-        }
-        // ★ 순수 내장 op 의 **반환 타입**. 이것이 없어서 `index d 0` 이 TK_UNKNOWN 이 되고,
-        //   그 위의 `try` 가 보수적으로 통과했다(변이 지표가 그것을 잡아냈다).
-        //   보수적으로: 확실히 아는 것만 적는다.
-        {
-            proven_u8str_view_t h2 = k[start]->tok.lex;
-            if (veq(h2, "len") || veq(h2, "bitset_count") || veq(h2, "stack_count") || veq(h2, "capacity")) {
-                for (proven_size_t q = 1; q < n; q++) {
-                    ty_t at = tc_infer(c, k[start + q], env, nenv);
-                    // RFC-0149 L4 — `alloc_bytes … capacity <n>` 의 `n` 은 바이트 수다: `usize`.
-                    if (veq(h2, "capacity") && at.k == TK_INT && !at.lit && at.bits && at.nominal != 1) {
-                        tc_emit(c, "E-TYPE-NOMINAL", "a capacity is a `usize` — this one has a fixed-width integer type. Declare it `usize`, or write "
-                                "`cast usize <value> .`", k[start]->tok.line);
-                    }
-                }
-                { ty_t ut = tk_int(low_ir_target()->addr_bits, false); ut.nominal = 1; return ut; }   // RFC-0149 — `usize`
-            }
-            // RFC-0149 L4 — 크기 · 정렬 · 조각 수 · 레인 수도 `usize` 다(전에는 타입이 «모름» 이어서 어느 선언에나 들어갔다).
-            if (!sig_find(c, h2) && (veq(h2, "size_of") || veq(h2, "align_of") || veq(h2, "offset_of") || veq(h2, "native_lanes"))) {
-                ty_t ut = tk_int(low_ir_target()->addr_bits, false); ut.nominal = 1; return ut;
-            }
-            // ★ RFC-0132 T2b-3b — `field <레코드> <칸>` 이 **타입 있는 슬라이스 칸**(배열 칸 · `slice u32` 칸)이면 그 타입을 준다.
-            //   없으면 그 위의 `index` 가 원소를 u8 로 보았다(`array f64 2` 칸의 원소가 u8 로 읽혔다). 좁게: 타입 있는 슬라이스만.
-            // ★★★ RFC-0148 S4 — **칸에서 읽은 값의 타입은 그 칸의 선언이다** — 어느 칸이든, 어느 식의 칸이든(`field field a. b . c .`).
-            //   전에는 타입 있는 슬라이스 칸만 답했다: `let n u8 field q. total . .`(`total u64`)이 섰다. 하강층은 S2 부터 알고 있었다.
-            // ★ RFC-0148 S4 (2026-10-14) — `method <받는 값> <이름> <인자…>` 는 받는 값의 타입에 딸린 op `<타입>.<이름>` 을 부른다(하강층이
-            //   그렇게 푼다). 검사층은 이 낱말을 몰라 결과가 «모름» 이었다. 받는 값이 이름 하나이고 그 타입의 op 이 있을 때만 답한다.
-            if (veq(h2, "method") && n >= 3 && !sig_find(c, h2) && k[start + 2]->kind == LOW_CST_ATOM) {
-                // 받는 값 뒤로 낱말 원자가 이어지는 동안이 칸 경로 + 이름이고 마지막이 이름이다(하강층과 같은 규칙) · 받는 값이 폼이면 사슬이다
-                ty_t rt = tc_infer(c, k[start + 1], env, nenv);
-                proven_size_t ne = start + 2;
-                while (ne + 1 < start + n && k[ne + 1]->kind == LOW_CST_ATOM && k[ne + 1]->tok.kind == LOW_TOK_IDENT && k[ne + 1]->tok.kw == LOW_KW_NONE) {
-                    bool fnd = false; (void)env_find(env, nenv, k[ne + 1]->tok.lex, &fnd);
-                    if (fnd) break;                                   // 지역 이름이면 인자다
-                    const tc_struct_t *st = rt.k == TK_NAMED && rt.nname.size ? struct_find(c, rt.nname) : NULL;
-                    if (!st) break;
-                    bool got = false;
-                    for (proven_size_t z = 0; z < st->nf; z++)
-                        if (proven_u8str_view_eq(st->fname[z], k[ne]->tok.lex)) { rt = st->fty[z]; got = true; break; }
-                    if (!got) break;
-                    ne++;
-                }
-                for (proven_size_t q = ne + 1; q < start + n; q++) (void)tc_infer(c, k[q], env, nenv);
-                if (ne != start + 2) {   // 칸 경로를 지났다 — 이름은 ne 의 것
-                    if (rt.k == TK_NAMED && rt.nname.size) {
-                        proven_u8str_view_t tb = tc_base_name(rt.nname, NULL), mn = k[ne]->tok.lex; char nb[256];
-                        proven_u8str_view_t qv;
-                        if (low_qname(nb, sizeof nb, tb, mn, &qv)) {
-                            const tc_sig_t *ms = sig_find(c, qv);
-                            if (ms) return ms->ret;
-                        }
-                    }
-                    return tk(TK_UNKNOWN);
-                }
-                if (rt.k == TK_NAMED && rt.nname.size) {
-                    proven_u8str_view_t tb = tc_base_name(rt.nname, NULL), mn = k[start + 2]->tok.lex;
-                    char nb[256];
-                    proven_u8str_view_t qv;
-                    if (low_qname(nb, sizeof nb, tb, mn, &qv)) {
-                        const tc_sig_t *ms = sig_find(c, qv);
-                        if (ms) return ms->ret;
-                    }
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;   // 그 타입에 그 메서드가 없다 — `E-METHOD-UNDEF` 가 말한다
-                }
-                return tk(TK_UNKNOWN);
-            }
-            //   `read_volatile <묶음> <레지스터>` 도 같은 칸을 읽는다(§7.6 — 다른 것은 합치거나 없애지 않는다는 것뿐이다).
-            // 여러 단 `field r. a b .` — 칸을 차례로 따라간다(RFC-0148 S5)
-            if (veq(h2, "field") && n >= 4 && !sig_find(c, h2)) {
-                ty_t rt = tc_infer(c, k[start + 1], env, nenv);
-                proven_size_t q0 = 2;
-                // 값이 폼으로 묶이지 않고 낱말 줄로 왔으면(`field some_value some lit pt2 do … end . . px .`) 마지막 낱말이 칸이다
-                if (k[start + 1]->kind == LOW_CST_ATOM && k[start + 1]->tok.kind == LOW_TOK_IDENT && rt.k == TK_UNKNOWN) {
-                    bool fnd = false; (void)env_find(env, nenv, k[start + 1]->tok.lex, &fnd);
-                    if (!fnd) { rt = tc_infer_run(c, k, start + 1, n - 2, env, nenv); q0 = n - 1; }
-                }
-                for (proven_size_t q = q0; q < n; q++) {
-                    if (k[start + q]->kind != LOW_CST_ATOM) return tk(TK_UNKNOWN);
-                    if (rt.k == TK_SLICE && k[start + q]->tok.kind == LOW_TOK_NUMBER) {   // 숫자 칸 = 첨자
-                        if (rt.erow) { rt.erow--; rt.erowh = 0; continue; }
-                        if (rt.ebits) { ty_t ev = rt.eflt ? (ty_t){ .k = TK_FLOAT, .bits = rt.ebits } : tc_elem_int(rt.ebits, rt.esign); ev.nominal = rt.enom; rt = ev; continue; }
-                        if (rt.nname.size) { ty_t ev = tk(TK_NAMED); ev.nname = rt.nname; rt = ev; continue; }
-                        return tk(TK_UNKNOWN);
-                    }
-                    const tc_struct_t *st = rt.k == TK_NAMED && rt.nname.size ? struct_find(c, rt.nname) : NULL;
-                    if (!st && rt.k == TK_NAMED && rt.nname.size) st = struct_find(c, tc_canon_name(rt.nname));
-                    if (!st) return tk(TK_UNKNOWN);
-                    bool got = false;
-                    for (proven_size_t z = 0; z < st->nf; z++)
-                        if (proven_u8str_view_eq(st->fname[z], k[start + q]->tok.lex)) { rt = st->fty[z]; rt.is_mut = false; got = true; break; }
-                    if (!got) return tk(TK_UNKNOWN);
-                }
-                return rt;
-            }
-            if ((veq(h2, "field") || veq(h2, "read_volatile")) && n == 3 && k[start + 2]->kind == LOW_CST_ATOM && !sig_find(c, h2)) {
-                ty_t rt = tc_infer(c, k[start + 1], env, nenv);
-                // 숫자 칸은 슬라이스의 첨자다(`field s. 0 .` ≡ `idx s. 0 .`)
-                if (rt.k == TK_SLICE && k[start + 2]->tok.kind == LOW_TOK_NUMBER) {
-                    if (rt.erow) { rt.erow--; rt.erowh = 0; return rt; }
-                    if (rt.ebits) { if (rt.eflt) return (ty_t){ .k = TK_FLOAT, .bits = rt.ebits }; ty_t ev = tc_elem_int(rt.ebits, rt.esign); ev.nominal = rt.enom; return ev; }
-                    if (rt.nname.size) { ty_t ev = tk(TK_NAMED); ev.nname = rt.nname; return ev; }
-                    return tk(TK_UNKNOWN);
-                }
-                const tc_struct_t *st = rt.k == TK_NAMED && rt.nname.size ? struct_find(c, rt.nname) : NULL;
-                if (!st && rt.k == TK_NAMED && rt.nname.size) st = struct_find(c, tc_canon_name(rt.nname));   // 투명 별칭(`type p2 pt .`)
-                if (!st && rt.k == TK_NAMED && rt.nname.size)   // `newtype spot pt .` — 이름은 다르고 칸은 핵의 것이다
-                    TCX_EACH(q, g_ntsix, g_nts, g_nnts, name, rt.nname) { st = struct_find(c, g_nts[q].target); if (st) break; }
-                if (st) for (proven_size_t q = 0; q < st->nf; q++)
-                    if (proven_u8str_view_eq(st->fname[q], k[start + 2]->tok.lex)) { ty_t ft = st->fty[q]; ft.is_mut = false; return ft; }
-            }
-            // ★★★ RFC-0149 L4 (2026-10-13) — **비트 연산의 결과에도 타입이 있다.** 전에는 «폭 모르는 정수» 여서 `usize` 와 `u64` 가
-            //   `bit_and` · `shr` 를 한 번 거치면 섞였고, 그 결과는 어느 선언에나 들어갔다. 두 피연산자의 타입이 같으면 그 타입,
-            //   한쪽이 리터럴이면 다른 쪽의 타입, `usize` · `idiff` 와 고정 폭이 만나면 셈과 같이 거절한다. 폭만 다른 고정 폭끼리도
-            //   이제 셈과 같다(아래 · RFC-0148 S4). 시프트의 결과는 왼쪽 피연산자의 타입이다.
-            if (!sig_find(c, h2) && n == 3 && (veq(h2, "bit_and") || veq(h2, "bit_or") || veq(h2, "bit_xor"))) {
-                ty_t a = tc_infer(c, k[start + 1], env, nenv), b = tc_infer(c, k[start + 2], env, nenv);
-                if (tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line) | tc_enum_as_num(c, b, "E-TYPE-KIND", k[start]->line)) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
-                // ★ 2026-11-25 (RFC-0157 §8-17 · 소유자 «2번 추천대로») — `vec` 에서는 레인마다(정본 §6.2.11 (3a)). 부동 레인에는 비트가 없다.
-                if (a.k == TK_VEC || b.k == TK_VEC) {
-                    if (a.k != TK_VEC || b.k != TK_VEC || a.vflt || b.vflt) {
-                        tc_emit(c, "E-TYPE-KIND", "a lane bit operation takes two integer vectors of the same shape (canon §6.2.11 (3a))", k[start]->line);
-                        ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                    }
-                    return tc_binop(c, a, b, false, k[start]->line);
-                }
-                if (a.k == TK_BOOL || b.k == TK_BOOL) {   // ★ 2026-11-11 (W-20261111-0940 O2 · 정본 §6.3.10) — 참거짓의 «그리고» 는 `and` 다
-                    tc_emit(c, "E-TYPE-KIND", "bit operations take integers, and a bool is not a number (canon §6.3.10) — for truth values "
-                            "write `and` / `or` / `ne`", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                if (a.k == TK_INT && b.k == TK_INT) {
-                    tc_push_ctx(k, start + 1, 1, b, a);   // RFC-0148 §8-11
-                    tc_push_ctx(k, start + 2, 1, a, b);
-                    if (a.lit && !b.lit) { return b; }
-                    if (b.lit && !a.lit) { return a; }
-                    // RFC-0148 S4 — 한쪽의 폭을 모르면(무타입 리터럴을 민 `shl 1 n.` 따위) 아는 쪽의 타입이다 — 하강층의 join 과 같다
-                    if (!a.bits && b.bits && !b.lit) { b.has_rng = false; return b; }
-                    if (!b.bits && a.bits && !a.lit) { a.has_rng = false; return a; }
-                    if (!a.lit && !b.lit && a.bits && b.bits) {
-                        if (a.nominal != b.nominal && (a.nominal == 1 || b.nominal == 1)) {
-                            return tc_binop(c, a, b, false, k[start]->line);
-                        }
-                        if (a.bits == b.bits && a.sign == b.sign && a.nominal == b.nominal) { a.has_rng = false; return a; }
-                        // 폭이나 부호만 다르면 **셈과 같은 규칙**이다(정본 §6.3.5 (1″) · 2026-10-14 소유자 «덧셈과 같은 규칙»): 넓히기로 비교할 수
-                        //   있으면 넓은 쪽, 없으면 거절. 전에는 «폭 모름» 이라 `u64` 와 `i8` 을 섞어도, 그 결과를 `u8` 에 담아도 섰다.
-                        a.has_rng = false; b.has_rng = false;
-                        return tc_binop(c, a, b, false, k[start]->line);
-                    }
-                }
-                return tk_int(0, false);
-            }
-            if (!sig_find(c, h2) && n == 3 && (veq(h2, "shl") || veq(h2, "shr") || veq(h2, "wrap_shl") || veq(h2, "wrap_shr") ||
-                                               veq(h2, "rotl") || veq(h2, "rotr"))) {
-                ty_t a = tc_infer(c, k[start + 1], env, nenv), sb = tc_infer(c, k[start + 2], env, nenv);
-                if (tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line) | tc_enum_as_num(c, sb, "E-TYPE-KIND", k[start]->line)) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
-                // ★★ 미는 칸 수는 **부호 없는 정수 타입**이다 (2026-11-08 · 정본 §6.3.5 (4) · BTS 02 §2.5 · RFC-0153 §8-9).
-                //   부호 있는 칸 수는 음수일 수 있고, 그 뜻(반대로 밀기? 감기? 멈춤?)을 언어마다 달리 골랐다. 실행 때 멈추던 것을
-                //   검사에서 거른다 — 부호 있는 값을 칸 수로 쓰려면 명시적으로 바꾼다. 리터럴은 자리의 타입을 받으므로 그대로 선다
-                //   (음수 리터럴은 따로 E-SHIFT-RANGE). 돌리기(`rotl` · `rotr`)는 칸 수를 폭으로 나눈 나머지로 쓰므로 이 규칙에 들지 않는다.
-                // ★ 2026-11-25 (RFC-0157 §8-17) — 레인 시프트는 `wrap_shl` · `wrap_shr` 만: 칸 수는 같은 모양의 `vec` 이고 레인마다 그 폭으로 가린다
-                //   (스칼라 `wrap_*` 그대로 — 부호 있는 칸 수 레인도 아랫 비트만 쓰므로 E-SHIFT-SIGNED 에 들지 않는다). 멈추는 `shl` · `shr` 과
-                //   돌리기는 레인에 열지 않았다.
-                if (a.k == TK_VEC || sb.k == TK_VEC) {
-                    if (!(veq(h2, "wrap_shl") || veq(h2, "wrap_shr")) || a.k != TK_VEC || sb.k != TK_VEC || a.vflt || sb.vflt) {
-                        tc_emit(c, "E-TYPE-KIND", "a lane shift is `wrap_shl` / `wrap_shr` over two integer vectors of the same shape — the count "
-                                "lanes are masked to the lane width (canon §6.2.11 (3a)); `shl` / `shr` / `rotl` / `rotr` do not take vectors", k[start]->line);
-                        ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                    }
-                    return tc_binop(c, a, sb, false, k[start]->line);
-                }
-                if (!veq(h2, "rotl") && !veq(h2, "rotr") && sb.k == TK_INT && !sb.lit && sb.bits && sb.sign) {
-                    tc_emitf(c, "E-SHIFT-SIGNED", k[start]->line,
-                             "the shift amount of `{}` is a signed integer — a shift count is an UNSIGNED integer type "
-                             "(canon 6.3.5 (4)); a negative count has no single meaning. Narrow it on purpose "
-                             "(`narrow_try` / `cast` to an unsigned type) or declare it unsigned",
-                             low_sv((const char *)h2.ptr, (int)h2.size));
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                if (a.k == TK_INT && !a.lit && a.bits) { a.has_rng = false; return a; }
-                return tk_int(0, false);
-            }
-            // ★★★ RFC-0148 S4 — 시그니처 표가 이미 답한 낱말들: `leading_zeros` · `trailing_zeros` · `byte_swap` 의 결과는 **`a` 의 타입**이고
-            //   `bit_cast T a` 의 결과는 `T` 다(§6.3.8). 검사층은 앞의 셋을 «폭 모르는 정수» 로, `bit_cast` 는 «모름» 으로 답하고 있었다.
-            //   `count_ones` 도 같다(2026-10-14 소유자 «둘 다 피연산자 타입» — 셋 다 «몇 개» 를 세지만 결과는 `a` 의 폭이다).
-            if (!sig_find(c, h2) && n == 2 && (veq(h2, "leading_zeros") || veq(h2, "trailing_zeros") || veq(h2, "byte_swap") || veq(h2, "count_ones"))) {
-                ty_t a = tc_infer(c, k[start + 1], env, nenv);
-                if (tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line)) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
-                if (a.k == TK_INT && !a.lit && a.bits) { a.has_rng = false; return a; }
-                return tk_int(0, false);
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "bit_cast") && k[start + 1]->kind == LOW_CST_ATOM) {
-                ty_t tgt = ty_of_word(k[start + 1]->tok.lex);
-                ty_t bsrc = tc_infer(c, k[start + 2], env, nenv);
-                // ★★ 2026-11-11 (W-20261111-0940 O2 · 정본 §8.7 의 표) — `bit_cast` 는 **폭이 같은** 두 스칼라 사이다. 전엔 폭이 달라도 지나
-                //   `bit_cast f64 <u32 1>` 이 4.94e-324 를 냈다(위 절반이 어디서 왔는지 말할 수 없는 값).
-                if ((tgt.k == TK_INT || tgt.k == TK_FLOAT) && tgt.bits && (bsrc.k == TK_INT || bsrc.k == TK_FLOAT) && bsrc.bits &&
-                    !bsrc.lit && bsrc.bits != tgt.bits && !bsrc.nominal && !tgt.nominal)
-                    tc_emit(c, "E-TYPE-BITCAST", "`bit_cast` keeps the bits and changes only how they are read, so both sides must have the "
-                            "SAME width (canon §8.7) — change the width first with `widen` / `narrow`, then `bit_cast`", k[start]->line);
-                // ★ 2026-11-14 (BTS simd_ops `to_int`) — 원천도 스칼라여야 한다(정본 §8.7 의 표 «폭이 같은 두 스칼라 사이»). 전엔 `bit_cast u16 <vec 2 u8>` 이
-                //   검사를 지났고 VM 은 실행 중에 멈추고(E-VM-TYPE) 네이티브는 0 을 냈다.
-                // ★ 2026-11-25 (RFC-0157 §8-18 · 소유자 «18~20번 모두 추천대로») — 한 예외: 정수 레인의 `vec` 은 **크기가 같은 부호 없는 정수**로
-                //   읽을 수 있다(레인 0 이 가장 아랫 비트 — 기계의 바이트 차례와 무관한 수의 뜻, 정본 §8.7.1 (3b)). 반대 방향 · 부호 있는 목표 ·
-                //   부동 레인 · 가림막은 열지 않았다(소유자가 고른 것은 «벡터 → 같은 크기의 부호 없는 정수» 뿐).
-                if (bsrc.k == TK_VEC && !bsrc.vflt && tgt.k == TK_INT && tgt.bits && !tgt.sign && !tgt.nominal) {
-                    if (bsrc.lanes && bsrc.bits && (unsigned)bsrc.lanes * bsrc.bits != tgt.bits)
-                        tc_emitf(c, "E-TYPE-BITCAST", k[start]->line,
-                                 "`bit_cast` of a vector needs an unsigned integer of the SAME size — this vector has {} lanes of {} bits = {} bits, "
-                                 "the target has {} (canon §8.7.1 (3b))", PROVEN_ARG((unsigned)bsrc.lanes), PROVEN_ARG((unsigned)bsrc.bits),
-                                 PROVEN_ARG((unsigned)bsrc.lanes * bsrc.bits), PROVEN_ARG((unsigned)tgt.bits));
-                    return tgt;
-                }
-                if (bsrc.k == TK_VEC || bsrc.k == TK_MASK)
-                    tc_emit(c, "E-TYPE-BITCAST", "`bit_cast` reads the bits of ONE scalar as another scalar of the same width (canon §8.7) — the one "
-                            "exception is an integer-lane vector read as the UNSIGNED integer of the same size (§8.7.1 (3b)); a float-lane vector, a "
-                            "mask, a signed target or a scalar → vector is not taken: take the lanes one at a time, or `store` them into bytes", k[start]->line);
-                if ((tgt.k == TK_INT || tgt.k == TK_FLOAT) && tgt.bits) return tgt;
-                if (tgt.k == TK_BOOL) return tgt;   // 덫 표현이 있는 대상은 배치 검사가 따로 거절한다(E-TYPE-BITCAST)
-                return tk(TK_UNKNOWN);
-            }
-            // ★★★ RFC-0148 S5 (2026-10-14) — 결과 타입이 피연산자에서 나오는 낱말들(검사층이 «모름» 으로 답하던 것).
-            //   `value_or w d` — `w` 의 알맹이(모르면 `d` 의 타입) · `deref p` — 가리키는 값 · `ref x` / `mut_ref x` — `x` 를 빌린 것 ·
-            //   `view_array T b` — 원소가 `T` 인 슬라이스 · `load s i` / `load_masked` · `splat v` — 원소가 정해진 벡터(레인 수는 받는 자리가 정한다).
-            // `pipe` / `bulk` / `parallel bulk` 의 결과 타입 (정본 §6.12 · §6.13):
-            //   `count` · `collect` · `compact` → `u64`, `any` · `all` → `bool`, `fold`/`reduce` → 연산/초기값/원소 타입.
-            const low_cst_t *pbl = NULL, *psrc = NULL;
-            if (!sig_find(c, h2) && (veq(h2, "pipe") || veq(h2, "bulk")) && n >= 2) {
-                if (k[start + n - 1]->kind == LOW_CST_BLOCK) { pbl = k[start + n - 1]; psrc = k[start + 1]; }
-                else if (n == 2 && k[start + 1]->kind == LOW_CST_FORM && k[start + 1]->nkids &&
-                         k[start + 1]->kids[k[start + 1]->nkids - 1]->kind == LOW_CST_BLOCK) {
-                    pbl = k[start + 1]->kids[k[start + 1]->nkids - 1];
-                    psrc = (k[start + 1]->nkids >= 2) ? k[start + 1]->kids[0] : NULL;
-                }
-            } else if (!sig_find(c, h2) && veq(h2, "parallel") && n >= 4 &&
-                       k[start + 1]->kind == LOW_CST_ATOM && veq(k[start + 1]->tok.lex, "bulk") &&
-                       k[start + n - 1]->kind == LOW_CST_BLOCK) {
-                pbl = k[start + n - 1];
-                psrc = k[start + 2];
-                if (n >= 6 && k[start + 3]->kind == LOW_CST_ATOM && veq(k[start + 3]->tok.lex, "min"))
-                    (void)tc_infer(c, k[start + 4], env, nenv);
-            }
-            if (pbl) {
-                ty_t src_t = psrc ? tc_infer(c, psrc, env, nenv) : tk(TK_UNKNOWN);
-                const low_cst_t *bl = pbl;
-                const low_cst_t *tf = bl->nkids ? bl->kids[bl->nkids - 1] : NULL;
-                if (tf && tf->kind == LOW_CST_FORM && tf->nkids && tf->kids[0]->kind == LOW_CST_ATOM) {
-                    proven_u8str_view_t tw = tf->kids[0]->tok.lex;
-                    if (veq(tw, "count") || veq(tw, "collect") || veq(tw, "compact")) return tk_int(64, false);
-                    if (veq(tw, "any") || veq(tw, "all")) return tk(TK_BOOL);
-                    if ((veq(tw, "fold") || veq(tw, "reduce")) && tf->nkids >= 3 && tf->kids[2]->kind == LOW_CST_ATOM) {
-                        const tc_sig_t *fs = sig_find_at(c, tf->kids[2]);
-                        if (fs) return fs->ret;
-                        ty_t it = tc_infer(c, tf->kids[1], env, nenv);
-                        if (it.k != TK_UNKNOWN && !it.lit) return it;
-                        for (proven_size_t sj = bl->nkids - 1; sj-- > 0; ) {
-                            const low_cst_t *st = bl->kids[sj];
-                            if (!st || st->kind != LOW_CST_FORM || st->nkids < 2 || st->kids[0]->kind != LOW_CST_ATOM) continue;
-                            proven_u8str_view_t sw = st->kids[0]->tok.lex;
-                            if (veq(sw, "map") || veq(sw, "enumerate")) {
-                                const tc_sig_t *ms = sig_find_at(c, st->kids[1]);
-                                if (ms) return ms->ret;
-                                break;
-                            }
-                            if (veq(sw, "zip") && st->nkids >= 3) {
-                                const tc_sig_t *zs = sig_find_at(c, st->kids[2]);
-                                if (zs) return zs->ret;
-                                break;
-                            }
-                        }
-                        if (src_t.k == TK_NAMED && src_t.ebits) {
-                            ty_t ev = src_t.eflt ? (ty_t){ .k = TK_FLOAT, .bits = src_t.ebits } : tc_elem_int(src_t.ebits, src_t.esign);
-                            ev.nominal = src_t.enom;
-                            return ev;
-                        }
-                        return it;
-                    }
-                }
-                if (tf && tf->kind == LOW_CST_ATOM && veq(tf->tok.lex, "count")) return tk_int(64, false);
-                return tk(TK_UNKNOWN);
-            }
-            // `include_text "<경로>"` — 번역 때 읽는 파일의 바이트: 문자열 리터럴과 같은 읽기 전용 `slice u8`(RFC-0015 §6.4 · 2026-10-31)
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "include_text")) { ty_t st = tk(TK_NAMED); st.slit = true; return st; }
-            // `config <이름>` — 번역 시점의 상수(빌드 선택지): `bool` 선택지는 bool, `int` · `choice` 는 무타입 정수 상수다(D3)
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "config") && k[start + 1]->kind == LOW_CST_ATOM) {
-                proven_u8str_view_t on = k[start + 1]->tok.lex;
-                for (proven_size_t q = 0; q < g_nopt; q++)
-                    if (proven_u8str_view_eq(g_opt[q].name, on)) {
-                        if (g_opt[q].isbool) return tk(TK_BOOL);
-                        ty_t t = tk_int(0, false); t.lit = true; t.val = 0;
-                        // ★ RFC-0154 §8-21 (2026-10-30) — 고른 **값**을 싣는다: 받는 자리가 리터럴처럼 잰다. 전에는 0 을 실어 `hz` 가 1000 이어도
-                        //   `u8` 자리를 지나갔다.
-                        proven_i64 ov;
-                        if (low_ir_option_int(on, &ov)) { if (ov < 0) { t.neg = true; t.val = (proven_u64)0 - (proven_u64)ov; } else t.val = (proven_u64)ov; }
-                        return t;
-                    }
-                return tk(TK_UNKNOWN);
-            }
-            // `isa <값> <갈래>` — 참거짓 · `encode <짜임> <값>` — 바이트(`slice u8`) · `try_view T b` — `option` · `seg ss i` — 조각(원소는 조각 뷰의 것)
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "isa")) { (void)tc_infer(c, k[start + 1], env, nenv); return tk(TK_BOOL); }
-            if (!sig_find(c, h2) && n == 3 && (veq(h2, "encode") || veq(h2, "encode_canonical"))) { (void)tc_infer(c, k[start + 2], env, nenv); return tc_slice_of_elem(tk_int(8, false)); }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "try_view")) {
-                (void)tc_infer(c, k[start + 2], env, nenv);
-                ty_t w = tk(TK_WRAPPED); w.wrap = 1;
-                if (k[start + 1]->kind == LOW_CST_ATOM) { w.nname = k[start + 1]->tok.lex; }
-                return w;
-            }
-            // `nonzero_of a` — `option nonzero T`(표): 알맹이는 `a` 의 타입이다
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "nonzero_of")) {
-                ty_t a0 = tc_infer(c, k[start + 1], env, nenv);
-                if (a0.k == TK_FLOAT || a0.k == TK_BOOL) {   // ★ 2026-11-11 (O2) — 0 이 아님의 보장은 정수 나눗셈의 것이다(정본 §6.3.6 (2a)) · 전엔 실행 중에 멈췄다
-                    tc_emit(c, "E-TYPE-KIND", "`nonzero_of` takes an INTEGER — it backs `div_nz`, an integer division (canon §6.3.6 (2a))", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                ty_t w = tk(TK_WRAPPED); w.wrap = 1; tc_wrap_payload(&w, a0); w.pnz = true; return w;
-            }
-            // ★ W-20261115-0229 D7 — 값을 지닌 갈래를 짓는 `<열거>.<갈래> <값>…`: 값마다 그 칸의 타입과 견준다(정본 §6.2.19 (2)). 전엔 재지 않아
-            //   `u8` 칸에 300 이 그대로 들어갔다(제네릭이 아닌 열거형에서도 — VM 이 `{$t 0, v 300}` 을 찍었다). 값의 타입은 그 열거다.
-            if (!sig_find(c, h2) && n >= 2 && k[start]->tok.kind == LOW_TOK_IDENT) {
-                proven_u8str_view_t vn = h2, en = { 0 };
-                for (proven_size_t q = vn.size; q > 0; q--)
-                    if (vn.ptr[q - 1] == (proven_byte_t)'.') { en = (proven_u8str_view_t){ vn.ptr, q - 1 }; vn = (proven_u8str_view_t){ vn.ptr + q, vn.size - q }; break; }
-                if (en.size) {
-                    proven_u8str_view_t eb = tc_base_name(en, NULL);
-                    const tc_variant_t *vv = variant_find(eb, vn);
-                    if (vv && vv->np && proven_u8str_view_eq(vv->en, eb) && n - 1 == vv->np) {
-                        for (proven_size_t q = 0; q < vv->np; q++) {
-                            ty_t at = tc_infer(c, k[start + 1 + q], env, nenv);
-                            if (vv->pt[q].k != TK_UNKNOWN && at.k != TK_UNKNOWN)
-                                tc_flag(c, compat(vv->pt[q], at), "E-TYPE-ARG",
-                                        "a value given to an enum variant does not match the type that variant declares for it (canon §6.2.19 (2)) — "
-                                        "the payload is checked like an op's argument", k[start]->line);
-                        }
-                        ty_t et = tk(TK_NAMED); et.nname = vv->en; return et;
-                    }
-                }
-            }
-            // `payload <값> <갈래> <칸>` — 그 갈래의 그 칸의 타입
-            if (!sig_find(c, h2) && n == 4 && veq(h2, "payload") && k[start + 2]->kind == LOW_CST_ATOM && k[start + 3]->kind == LOW_CST_ATOM) {
-                ty_t sv = tc_infer(c, k[start + 1], env, nenv);
-                proven_u8str_view_t en = sv.k == TK_NAMED ? tc_base_name(sv.nname, NULL) : (proven_u8str_view_t){ 0 };
-                const tc_variant_t *vv = variant_find(en, tc_base_name(k[start + 2]->tok.lex, NULL));
-                if (vv) {
-                    // 칸 이름의 자리를 찾는다 — 선언의 짝(칸 타입)을 다시 읽는다
-                    TCX_EACH(q, g_varfix, g_varf, g_nvarf, fname, k[start + 3]->tok.lex)
-                        if (&g_var[g_varf[q].vi] == vv && g_varf[q].idx < vv->np) return vv->pt[g_varf[q].idx];
-                }
-                return tk(TK_UNKNOWN);
-            }
-            // ★★ 2026-11-11 (W-20261111-2031 D1 · RFC-0052 D6 `nonzero_or : τ -> nonzero τ -> nonzero τ` · 정본 §6.3.6 (2c)) —
-            //   `nonzero_or <값> <대신>` 은 값이 0 이 아니면 그 값을, 0 이면 대신을 낸다. 대신이 0 이 아님이 보장돼 있어야 하므로(아래 tc_nz_given)
-            //   결과도 0 이 아님이 보장된다 — `div_nz` 의 제수가 될 수 있다. 낮추기는 `value_or (nonzero_of 값) 대신` 이다(low_ir.c).
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "nonzero_or")) {
-                ty_t a0 = tc_infer(c, k[start + 1], env, nenv); ty_t d0 = tc_infer(c, k[start + 2], env, nenv);
-                if (a0.k == TK_FLOAT || a0.k == TK_BOOL) {
-                    tc_emit(c, "E-TYPE-KIND", "`nonzero_or` takes an INTEGER — it backs `div_nz`, an integer division (canon §6.3.6 (2c))", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                if (!tc_nz_given(k[start + 2], d0) && d0.k != TK_UNKNOWN)
-                    tc_emit(c, "E-TYPE-NONZERO", "the fallback of `nonzero_or` must be KNOWN not to be zero (canon §6.3.6 (2c)) — a nonzero literal "
-                            "(`nonzero_or b. 1 .`), a value taken out of `nonzero_of` with `some_value`, or a `let` bound to one", k[start]->line);
-                if (a0.k == TK_INT && (d0.k == TK_INT || d0.k == TK_FLOAT))
-                    tc_flag(c, compat(a0, d0), "E-TYPE-ARG", "the fallback of `nonzero_or` does not have the value's type", k[start]->line);
-                if (a0.k == TK_INT && a0.bits && !a0.lit) { a0.has_rng = false; a0.is_mut = false; a0.nz = true; return a0; }
-                if (a0.k == TK_INT && a0.lit) { a0.nz = true; return a0; }
-                return tk(TK_UNKNOWN);
-            }
-            // `div_nz a b` — `a` 의 타입(표) · `pop s` — 쌓개 원소의 option · `str_from_cstr` — 바이트 슬라이스
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "div_nz")) {
-                ty_t a0 = tc_infer(c, k[start + 1], env, nenv); ty_t b0 = tc_infer(c, k[start + 2], env, nenv);
-                // ★★ 2026-11-11 (W-20261111-0940 O2 · RFC-0052 D6 · 정본 §6.3.6 (2)) — 제수는 0 이 아님이 **타입으로 보장된** 값이어야 한다:
-                //   `some_value` 로 꺼낸 `nonzero_of` 의 값 · 그것으로 묶은 `let` · 0 아닌 리터럴. 전엔 보통 정수도 받아 0 에서 E-VM-DIV0 로
-                //   멈췄다 — «검사가 남지 아니한다» 는 자리에 검사가 남아 있었다.
-                {
-                    bool ok_ = tc_nz_given(k[start + 2], b0);
-                    if (!ok_ && b0.k != TK_UNKNOWN)
-                        tc_emit(c, "E-TYPE-NONZERO", "`div_nz` takes a divisor that is KNOWN not to be zero (canon §6.3.6 (2)) — get one with "
-                                "`nonzero_of` and take it out with `some_value` (`let d u32 some_value nb. .`), or divide with `div`, "
-                                "which stops at zero", k[start]->line);
-                }
-                if ((a0.k == TK_INT) && a0.bits && !a0.lit) { a0.has_rng = false; a0.is_mut = false; return a0; }
-                return a0.lit ? a0 : tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "pop")) {
-                ty_t sv = tc_infer(c, k[start + 1], env, nenv);
-                ty_t w = tk(TK_WRAPPED); w.wrap = 1;
-                if (sv.k == TK_NAMED && sv.ebits) { ty_t ev = sv.eflt ? (ty_t){ .k = TK_FLOAT, .bits = sv.ebits } : tc_elem_int(sv.ebits, sv.esign); ev.nominal = sv.enom; tc_wrap_payload(&w, ev); }
-                return w;
-            }
-            if (!sig_find(c, h2) && n >= 2 && veq(h2, "str_from_cstr")) {
-                for (proven_size_t q = 1; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
-                return tc_slice_of_elem(tk_int(8, false));
-            }
-            // ★★★ RFC-0148 S5 (소유자 2026-10-14 «핸들·채널에 타입을») — 흐름과 채널의 타입:
-            //   `spawn <op> …` → `task <그 op 의 출력>` · `await h` → 그 출력 · `channel T` → `chan T` · `chrecv ch` → `T` ·
-            //   `chsend ch v` → `v` 는 `T` 여야 하고 결과는 `u64`(0) · `try spawn send …` → `result u64 mailbox_full`.
-            if (!sig_find(c, h2) && n >= 2 && veq(h2, "spawn") && k[start + 1]->kind == LOW_CST_ATOM &&
-                !veq(k[start + 1]->tok.lex, "actor") && k[start + 1]->tok.kw != LOW_KW_SEND && !veq(k[start + 1]->tok.lex, "send")) {
-                const tc_sig_t *ss = sig_find_at(c, k[start + 1]);
-                if (ss) for (proven_size_t q = 2; q < n && q - 2 < ss->nparams; q++) {
-                    ty_t at = tc_infer(c, k[start + q], env, nenv);
-                    tc_flag(c, compat(ss->params[q - 2], at), "E-TYPE-ARG", "the argument given to the spawned op does not match its parameter", k[start]->line);
-                }
-                ty_t t = tk(TK_NAMED); t.nname = (proven_u8str_view_t){ (const proven_byte_t *)"task", 4 };
-                if (ss) {
-                    ty_t r = ss->ret;
-                    if ((r.k == TK_INT || r.k == TK_FLOAT) && r.bits) { t.pk = (proven_u8)r.k; t.pbits = r.bits; t.psign = r.sign; t.pnom = r.nominal; }
-                    else if (r.k == TK_BOOL) t.pk = TK_BOOL;
-                    else if (r.k == TK_NAMED && r.nname.size) t.pname = r.nname;
-                }
-                return t;
-            }
-            if (!sig_find(c, h2) && n == 2 && (veq(h2, "await") || veq(h2, "chrecv"))) {
-                ty_t h = tc_infer(c, k[start + 1], env, nenv);
-                bool want_task = veq(h2, "await");
-                if (h.k != TK_UNKNOWN && !(tc_is_tc(h) && veq(h.nname, want_task ? "task" : "chan")))
-                    tc_emit(c, "E-TYPE-KIND", want_task ? "`await` takes a `task T` — the handle `spawn` gives (RFC-0148 S5)"
-                                                        : "`chrecv` takes a `chan T` — the channel `channel T` makes (RFC-0148 S5)", k[start]->line);
-                if (tc_is_tc(h)) {
-                    if (h.pbits) { ty_t e = h.pk == TK_FLOAT ? (ty_t){ .k = TK_FLOAT, .bits = h.pbits } : tk_int(h.pbits, h.psign); e.nominal = h.pnom; return e; }
-                    if (h.pk == TK_BOOL) return tk(TK_BOOL);
-                    if (h.pname.size) { ty_t e = tk(TK_NAMED); e.nname = h.pname; return e; }
-                }
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n >= 1 && veq(h2, "channel")) {
-                ty_t t = tk(TK_NAMED); t.nname = (proven_u8str_view_t){ (const proven_byte_t *)"chan", 4 };
-                if (n >= 2 && k[start + 1]->kind == LOW_CST_ATOM) {
-                    ty_t e = ty_of_word(tc_canon_name(k[start + 1]->tok.lex));
-                    if ((e.k == TK_INT || e.k == TK_FLOAT) && e.bits) { t.pk = (proven_u8)e.k; t.pbits = e.bits; t.psign = e.sign; t.pnom = e.nominal; }
-                    else if (e.k == TK_BOOL) t.pk = TK_BOOL;
-                    else if (e.k == TK_NAMED) t.pname = k[start + 1]->tok.lex;
-                }
-                return t;
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "chsend")) {
-                ty_t h = tc_infer(c, k[start + 1], env, nenv), v = tc_infer(c, k[start + 2], env, nenv);
-                if (h.k != TK_UNKNOWN && !(tc_is_tc(h) && veq(h.nname, "chan")))
-                    tc_emit(c, "E-TYPE-KIND", "`chsend` takes a `chan T` — the channel `channel T` makes (RFC-0148 S5)", k[start]->line);
-                if (tc_is_tc(h) && h.pbits) {
-                    ty_t e = h.pk == TK_FLOAT ? (ty_t){ .k = TK_FLOAT, .bits = h.pbits } : tk_int(h.pbits, h.psign); e.nominal = h.pnom;
-                    tc_flag(c, compat(e, v), "E-TYPE-ARG", "the value sent does not have the channel's element type", k[start]->line);
-                }
-                return tk_int(64, false);
-            }
-            // `error_value r` — 오류 열거형 · `spawn actor X` — 그 액터 · `view T b` — 그 짜임 · `view_segments b d` — `segments u8` · `cstr_of s` — `cstr`
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "error_value")) {
-                ty_t r = tc_infer(c, k[start + 1], env, nenv);
-                if (r.k == TK_WRAPPED && r.ename.size) { ty_t e = tk(TK_NAMED); e.nname = r.ename; return e; }
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "spawn") && k[start + 1]->kind == LOW_CST_ATOM && veq(k[start + 1]->tok.lex, "actor") &&
-                k[start + 2]->kind == LOW_CST_ATOM) { ty_t a = tk(TK_NAMED); a.nname = k[start + 2]->tok.lex; return a; }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "view") && k[start + 1]->kind == LOW_CST_ATOM) {
-                (void)tc_infer(c, k[start + 2], env, nenv);
-                ty_t t = tk(TK_NAMED); t.nname = k[start + 1]->tok.lex; return t;
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "view_segments")) {
-                ty_t b0 = tc_infer(c, k[start + 1], env, nenv); (void)tc_infer(c, k[start + 2], env, nenv);
-                ty_t t = tk(TK_NAMED); t.nname = (proven_u8str_view_t){ (const proven_byte_t *)"segments", 8 };
-                if (b0.k == TK_SLICE && b0.ebits) { t.ebits = b0.ebits; t.esign = b0.esign; t.eflt = b0.eflt; t.enom = b0.enom; }
-                return t;
-            }
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "cstr_of")) {
-                (void)tc_infer(c, k[start + 1], env, nenv);
-                proven_u8str_view_t cw = { (const proven_byte_t *)"cstr", 4 };
-                ty_t t = ty_of_word(cw); if (t.k == TK_NAMED) t.nname = cw; return t;   // 선언과 같은 길로(명목 정체성까지)
-            }
-            // `comptime <식>` — 그 식의 타입이다(번역 시점에 값이 나오는지는 하강층이 본다 — E-COMPTIME-NONCONST)
-            if (!sig_find(c, h2) && n >= 2 && veq(h2, "comptime")) {
-                ty_t t = tc_infer_run(c, k, start + 1, n - 1, env, nenv);
-                // ★★★ RFC-0154 §8-20 (2026-10-30) — 접은 **값**을 리터럴처럼 들고 간다: 받는 자리가 `return 300 .` 과 같이 폭을 잰다(E-TYPE-WIDTH).
-                //   전에는 첫 리터럴의 값만 들고 가서 `u8` 자리에 `comptime add 200 100 .` 의 300 이 들었다.
-                // ★★★ RFC-0154 §8-21 (2026-10-30 · W-20261030-1440) — 이름을 접게 되자(§8-19 (가)) 답의 타입이 이름의 선언 타입(`u64` …)이 됐다.
-                //   그대로 두면 `t.lit` 이 아니라 폭을 재지 않는다. 접은 답은 **상수**다 — 무타입 리터럴로 바꿔 받는 자리가 잰다(§8-20 과 같은 규칙).
-                proven_i64 cv; bool cu;
-                tc_ctfe_ud_t ud = { env, nenv, c->curmod };
-                const low_ctfe_names_t nm = { tc_ctfe_find, &ud };
-                if (t.k == TK_INT && n == 2 && low_ctfe_value(k[start + 1], &nm, &cv, &cu)) {
-                    t = tk_int(0, false); t.lit = true;
-                    t.valhi = 0;
-                    if (cu || cv >= 0) { t.val = (proven_u64)cv; t.neg = false; }
-                    else { t.val = (proven_u64)0 - (proven_u64)cv; t.neg = true; }
-                }
-                return t;
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "value_or")) {
-                ty_t w = tc_infer(c, k[start + 1], env, nenv), d = tc_infer(c, k[start + 2], env, nenv);
-                if (w.k == TK_WRAPPED && w.pbits && (w.pk == TK_INT || w.pk == TK_FLOAT)) {
-                    ty_t pv = w.pk == TK_INT ? tk_int(w.pbits, w.psign) : (ty_t){ .k = TK_FLOAT, .bits = w.pbits };
-                    pv.nominal = w.pnom;
-                    if (d.k == TK_INT || d.k == TK_FLOAT) tc_flag(c, compat(pv, d), "E-TYPE-ARG", "the fallback of `value_or` does not have the option's content type", k[start]->line);
-                    return pv;
-                }
-                if (w.k == TK_WRAPPED && w.pk == TK_BOOL) return tk(TK_BOOL);
-                if (w.k == TK_WRAPPED && w.pk == TK_SLICE) { ty_t sl = tk(TK_SLICE); sl.ebits = w.ebits; sl.esign = w.esign; sl.eflt = w.eflt; sl.enom = w.enom; return sl; }
-                if (w.k == TK_WRAPPED && w.nname.size) { ty_t pv = tk(TK_NAMED); pv.nname = w.nname; pv.targ = w.targ; return pv; }
-                if (!d.lit && d.k != TK_UNKNOWN) { d.is_mut = false; return d; }
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "deref")) {
-                ty_t p = tc_infer(c, k[start + 1], env, nenv);
-                if (p.rk) { p.rk = 0; return p; }
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "view_array") && k[start + 1]->kind != LOW_CST_ATOM) {   // ★ RFC-0155 §5.3 — 줄 보기
-                ty_t sx = tc_infer(c, k[start + 2], env, nenv);
-                proven_u8str_view_t lf = { 0 }; proven_u8 dp = tc_row_depth(k[start + 1], &lf);
-                if (dp && !(sx.erow == dp && sx.erowh && sx.erowh == tc_row_shape(k[start + 1]))) tc_view_operand(c, sx, tk(TK_UNKNOWN), (proven_u8str_view_t){ 0 }, k[start]->tok.line);
-                if (dp) {
-                    ty_t e = ty_of_word(lf);
-                    if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.erowh = tc_row_shape(k[start + 1]); sl.is_mut = sx.is_mut; return sl; }
-                }
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "view_array") && k[start + 1]->kind == LOW_CST_ATOM) {
-                ty_t vx = tc_infer(c, k[start + 2], env, nenv);
-                ty_t e = ty_of_word(k[start + 1]->tok.lex);
-                tc_view_operand(c, vx, e, k[start + 1]->tok.lex, k[start]->tok.line);
-                if (e.k == TK_INT || e.k == TK_FLOAT) return tc_slice_of_elem(e);
-                { ty_t sl = tk(TK_SLICE); sl.nname = k[start + 1]->tok.lex; return sl; }
-            }
-            if (!sig_find(c, h2) && n >= 3 && (veq(h2, "load") || veq(h2, "load_masked"))) {
-                ty_t sq = tc_infer(c, k[start + 1], env, nenv);
-                for (proven_size_t q = 2; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
-                // 레인 수와 원소는 받는 자리(`vec T N`)가 정한다 — 바이트 슬라이스에서 `vec u32 4` 를 읽는 것이 보통이다(SIMD 픽스처)
-                if (sq.k == TK_SLICE || sq.k == TK_NAMED) return (ty_t){ .k = TK_VEC, .bits = 0, .lanes = 0 };   // 글 리터럴도 바이트다
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "splat")) {
-                ty_t v = tc_infer(c, k[start + 1], env, nenv);
-                if ((v.k == TK_INT || v.k == TK_FLOAT) && v.bits && !v.lit) return (ty_t){ .k = TK_VEC, .bits = v.bits, .sign = v.sign, .lanes = 0, .vflt = v.k == TK_FLOAT };
-                // ★★ 2026-11-11 (W-20261111-0940 O5) — 리터럴의 값도 싣는다: 받는 자리가 **스칼라와 같은 리터럴 규칙**으로 잰다(아래 TK_VEC 갈래).
-                //   전엔 원소를 받는 자리에 맡기고 아무것도 안 쟀다 — `vec 2 f64 splat 18446744073709551615` 가 지나 레인마다 −1.0 이었고
-                //   (스칼라 `let x f64 18446744073709551615` 는 E-TYPE-LET) · `vec 4 f32 splat 1e300` 이 지나 inf 였다(스칼라는 E-TYPE-WIDTH · RFC-0052 D3f-3).
-                if (v.lit) { ty_t r_ = v; r_.k = TK_VEC; r_.lanes = 0; r_.bits = 0; r_.vflt = v.k == TK_FLOAT; r_.pk = (proven_u8)v.k; return r_; }   // 원소 폭은 받는 자리가 정한다
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 3 && (veq(h2, "lane_avg") || veq(h2, "lane_rotate"))) {
-                ty_t v = tc_infer(c, k[start + 1], env, nenv); (void)tc_infer(c, k[start + 2], env, nenv);
-                // ★★★ 2026-11-02 (W-20261102-1931) — `lane_avg` 의 값은 (a+b+1)>>1 이다(정본 §6.3.7 · RFC-0040 D5): 정수 레인의 것이다.
-                //   부동 레인은 `--check` 를 지나 실행 중에 멈췄다(VM «avg is an INTEGER intrinsic»).
-                if (veq(h2, "lane_avg") && v.k == TK_VEC && v.vflt) {
-                    tc_emit(c, "E-TYPE-KIND",
-                            "`lane_avg` is defined as (a+b+1)>>1 on INTEGER lanes (canon §6.3.7) and these are floating-point "
-                            "lanes. For floats write the average you mean: bind the halves once (`let two vec 4 f32 splat 2.0 . .`) and "
-                            "write `div add a. b. . two. .`. "
-                            "This used to pass `--check` and stop at run time on every back end", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                if (v.k == TK_VEC) return v;
-                // ★ 2026-11-11 (W-20261111-0940 O2) — 레인 낱말은 벡터의 것이다. 수 하나를 주면 전엔 `--check` 를 지나 실행 중에 멈췄다
-                //   (VM «avg needs two vectors»). 번역 때 말한다.
-                if (v.k == TK_INT || v.k == TK_FLOAT || v.k == TK_BOOL) {
-                    tc_emit(c, "E-TYPE-KIND", "a lane operation takes VECTORS (`vec <n> <type>`) — this is a single number. "
-                            "For two numbers write the arithmetic itself", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                return tk(TK_UNKNOWN);
-            }
-            // ★ 2026-11-25 (RFC-0157 §8-19 · 정본 §6.3.7 (1e)) — `lane_lookup <표> <첨자>`: 둘 다 `vec 16 u8`, 결과도 그렇다.
-            if (!sig_find(c, h2) && n == 3 && veq(h2, "lane_lookup")) {
-                ty_t t = tc_infer(c, k[start + 1], env, nenv), x = tc_infer(c, k[start + 2], env, nenv);
-                const bool tok = t.k == TK_VEC && !t.vflt && !t.sign && t.bits == 8 && t.lanes == 16;
-                const bool xok = x.k == TK_VEC && !x.vflt && !x.sign && x.bits == 8 && x.lanes == 16;
-                if ((t.k != TK_UNKNOWN && !tok) || (x.k != TK_UNKNOWN && !xok)) {
-                    tc_emit(c, "E-TYPE-KIND", "`lane_lookup` takes a table and an index that are both `vec 16 u8` — each lane of the index picks a "
-                            "lane of the table, and an index of 16 or more gives 0 (canon §6.3.7 (1e))", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                if (tok) return t;
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 2 && (veq(h2, "lane_reverse") || veq(h2, "lane_rotate"))) {
-                ty_t v = tc_infer(c, k[start + 1], env, nenv);
-                if (v.k == TK_VEC) return v;
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "bit_not")) {
-                ty_t a = tc_infer(c, k[start + 1], env, nenv);
-                if (a.k == TK_VEC) {   // ★ 2026-11-25 (RFC-0157 §8-17) — 레인마다
-                    if (a.vflt) { tc_emit(c, "E-TYPE-KIND", "`bit_not` takes an integer vector — float lanes have no bits to flip", k[start]->line); ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
-                    return a;
-                }
-                if (a.k == TK_INT && !a.lit && a.bits) { a.has_rng = false; return a; }
-                return tk_int(0, false);
-            }
-            // ★ RFC-0054 §8-8 (2026-10-25 소유자 «다 추천대로») — 그 기계가 잠금 없이 못 하는 폭의 원자 연산은 번역 때 거절한다.
-            //   전엔 Cortex-M 에서 링크가 이름 없는 `__atomic_*` 기호로 멈췄다(베어메탈에는 원자 라이브러리가 없다). 같은 사실을 까닭과 함께 먼저 말한다.
-            if (!sig_find(c, h2) && n >= 3 && (veq(h2, "atomic_load") || veq(h2, "atomic_store") || veq(h2, "atomic_cas") || veq(h2, "atomic_swap") ||
-                                               veq(h2, "atomic_add") || veq(h2, "atomic_sub") || veq(h2, "atomic_and") || veq(h2, "atomic_or") || veq(h2, "atomic_xor"))) {
-                ty_t sq0 = tc_infer(c, k[start + 1], env, nenv);
-                const bool rmw = !(veq(h2, "atomic_load") || veq(h2, "atomic_store"));
-                const unsigned lim = rmw ? low_ir_target()->atom_rmw : low_ir_target()->atom_ldst;
-                if (sq0.k == TK_SLICE && sq0.ebits && sq0.ebits / 8u > lim) {
-                    tc_emitf(c, "E-ATOMIC-TARGET", k[start]->tok.line,   // ★ detail 에 베낀다(msg 가 지역 칸을 가리키면 뒤에 깨진다)
-                             "this machine (`{}`) does a {} atomic only up to {} bytes without a lock, and this element is {} bytes — "
-                             "there is no atomic library to call on it, so the build would stop at the link. Use a narrower element, or a lock",
-                             proven_arg_cstr(low_ir_target()->name), proven_arg_cstr(rmw ? "read-modify-write" : "load or store"), PROVEN_ARG((unsigned)(lim)), PROVEN_ARG((unsigned)((unsigned)(sq0.ebits / 8u))));
-                }
-                if (veq(h2, "atomic_store")) { for (proven_size_t q = 2; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv); return tk(TK_UNKNOWN); }
-            }
-            // ★ `atomic_load s i …` — 읽은 값의 타입은 그 슬라이스의 원소다(전에는 «모름»).
-            // ★ RFC-0148 S4 (2026-10-14 소유자 «둘 다 피연산자 타입») — 값을 내는 원자 연산(`atomic_cas` · `atomic_swap` · `atomic_add` …)의 결과도
-            //   그 칸의 원소 타입이다(정본 §7.5 (1a)). `atomic_cas` 는 바꿨으면 1, 아니면 0 을 그 타입으로 낸다.
-            if (!sig_find(c, h2) && n >= 3 && (veq(h2, "atomic_cas") || veq(h2, "atomic_swap") || veq(h2, "atomic_add") || veq(h2, "atomic_sub") ||
-                                               veq(h2, "atomic_and") || veq(h2, "atomic_or") || veq(h2, "atomic_xor"))) {
-                ty_t sq = tc_infer(c, k[start + 1], env, nenv);
-                ty_t it = tc_infer(c, k[start + 2], env, nenv);
-                for (proven_size_t q = 3; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
-                if (it.k == TK_INT && !it.lit && it.bits && it.nominal != 1)
-                    tc_emit(c, "E-TYPE-NOMINAL", "the index of an atomic operation is a `usize` — declare it `usize`, or write `cast usize <value> .`", k[start]->tok.line);
-                if (sq.k == TK_SLICE && sq.ebits && !sq.eflt && !sq.erow) { ty_t ev = tc_elem_int(sq.ebits, sq.esign); ev.nominal = sq.enom; return ev; }
-                return tk(TK_UNKNOWN);
-            }
-            if (!sig_find(c, h2) && veq(h2, "atomic_load") && n >= 3) {
-                ty_t sq = tc_infer(c, k[start + 1], env, nenv);
-                ty_t it = tc_infer(c, k[start + 2], env, nenv);
-                if (it.k == TK_INT && !it.lit && it.bits && it.nominal != 1) {
-                    tc_emit(c, "E-TYPE-NOMINAL", "the index of an atomic operation is a `usize` — declare it `usize`, or write `cast usize <value> .`", k[start]->tok.line);
-                }
-                if (sq.k == TK_SLICE && sq.ebits && !sq.eflt && !sq.erow) { ty_t ev = tc_elem_int(sq.ebits, sq.esign); ev.nominal = sq.enom; return ev; }
-                return tk(TK_UNKNOWN);
-            }
-            if (veq(h2, "idx") && n >= 2) {             // ★ 원소 타입은 슬라이스가 정한다
-                ty_t sq = tc_infer(c, k[start + 1], env, nenv);
-                for (proven_size_t q = 2; q < n; q++) {
-                    ty_t it = tc_infer(c, k[start + q], env, nenv);
-                    (void)tc_enum_as_num(c, it, "E-TYPE-KIND", k[start + q]->line ? k[start + q]->line : k[start]->tok.line);
-                    // ★ RFC-0149 — 첨자는 `usize` 다. 옮기는 동안은 다른 정수도 받고 센다.
-                    if (it.k == TK_INT && !it.lit && it.bits && it.nominal != 1) {
-                        tc_emit(c, "E-TYPE-NOMINAL", "an index or a bound is a `usize` — this one has a fixed-width integer type. Declare it `usize`, "
-                                "or convert where it is used: `cast usize <value> .` (the conversion stops when the value does not fit the "
-                                "target's `usize`; canon 6.2.6 (3a))", k[start + q]->line ? k[start + q]->line : k[start]->tok.line);
-                    }
-                }
-                if (sq.k == TK_SLICE && sq.erow) {           // §13.10 — 줄의 배열의 원소는 그 줄을 보는 슬라이스
-                    ty_t rv = sq; rv.erow--; rv.erowh = 0;
-                    return rv;
-                }
-                if (sq.k == TK_SLICE && sq.ebits) {
-                    if (sq.eflt) return (ty_t){ .k = TK_FLOAT, .bits = sq.ebits };
-                    ty_t ev = tc_elem_int(sq.ebits, sq.esign); ev.nominal = sq.enom;
-                    return ev;
-                }
-                // ★ RFC-0148 S4 (2026-10-14) — 원소를 모르는 슬라이스(`slice bool` · `slice <묶음>` · 틀의 `slice t`)의 원소를 `u8` 이라
-                //   답하고 있었다. 조건 자리를 검사하자 `eq idx t. i. . true .`(`slice bool`)가 «정수와 bool» 로 거절됐다 — 지어낸 답이다.
-                //   모르면 모른다고 답한다. 글 리터럴(`idx "abc" 0 .`)만 바이트다.
-                if (sq.k == TK_SLICE && sq.nname.size && n == 3) { ty_t ev = tk(TK_NAMED); ev.nname = sq.nname; return ev; }   // 구조체 원소
-                if (sq.k == TK_SLICE || sq.k == TK_UNKNOWN || sq.k == TK_WRAPPED) return tk(TK_UNKNOWN);
-                return tk_int(8, false);
-            }
-            // ★ `view_array <스칼라> <byteslice>` — 바이트 슬라이스를 **타입 배열**로 재해석한다.
-            //   원소 타입을 슬라이스 ty_t 에 실어(ebits/eflt/esign) index·subslice·for-in·map 등
-            //   **모든 소비 자리**가 float/부호를 되살린다. 구조체·미상 원소는 종전대로 무타입으로
-            //   흘려보낸다 — SIMD 의 `var xs be slice <T> view_array …` load 핸들은 이 타입을 받는다.
-            if (veq(h2, "view_array") && n >= 3 && k[start + 1]->kind != LOW_CST_ATOM) {   // ★ RFC-0155 §5.3 — 줄 보기: 원소가 줄이다
-                ty_t sx = tc_infer(c, k[start + 2], env, nenv);
-                proven_u8str_view_t lf = { 0 }; proven_u8 dp = tc_row_depth(k[start + 1], &lf);
-                if (dp && !(sx.erow == dp && sx.erowh && sx.erowh == tc_row_shape(k[start + 1]))) tc_view_operand(c, sx, tk(TK_UNKNOWN), (proven_u8str_view_t){ 0 }, k[start]->tok.line);
-                if (dp) {
-                    ty_t e = ty_of_word(lf);
-                    if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.erowh = tc_row_shape(k[start + 1]); sl.is_mut = sx.is_mut; return sl; }
-                }
-            }
-            if (veq(h2, "view_array") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM) {
-                ty_t e = ty_of_word(k[start + 1]->tok.lex);
-                for (proven_size_t q = 2; q < n; q++) { ty_t vx = tc_infer(c, k[start + q], env, nenv); if (q == 2) tc_view_operand(c, vx, e, k[start + 1]->tok.lex, k[start]->tok.line); }
-                if (e.k == TK_INT || e.k == TK_FLOAT) return tc_slice_of_elem(e);
-            }
-            if (veq(h2, "subslice")) {
-                // ★ subslice 는 원소 타입을 **물려준다** — 슬라이스 X 의 원소가 곧 결과의 원소다.
-                ty_t sx = (n >= 2) ? tc_infer(c, k[start + 1], env, nenv) : tk(TK_UNKNOWN);
-                for (proven_size_t q = 2; q < n; q++) {
-                    ty_t it = tc_infer(c, k[start + q], env, nenv);
-                    if (it.k == TK_INT && !it.lit && it.bits && it.nominal != 1) {   // RFC-0149 — 경계도 `usize`
-                        tc_emit(c, "E-TYPE-NOMINAL", "an index or a bound is a `usize` — this one has a fixed-width integer type. Declare it `usize`, "
-                                "or convert where it is used: `cast usize <value> .` (the conversion stops when the value does not fit the "
-                                "target's `usize`; canon 6.2.6 (3a))", k[start + q]->line ? k[start + q]->line : k[start]->tok.line);
-                    }
-                }
-                if (sx.k == TK_SLICE && (sx.ebits || sx.nname.size)) return sx;         // 타입 있는 슬라이스는 그대로(원소가 구조체여도)
-                return tk(TK_SLICE);
-            }
-            // ★★★★★ **잎 낱말의 결과 타입** (2026-09-10, REQ-0014 · WO-0195).
-            //   이 언어로 프로그램을 처음 짜 보던 사람이 이렇게 적었다:
-            //       let e be option u64 write_out k 1 ln .     rem write_out 은 option 을 안 낸다
-            //   `--check` 는 **초록**이었고 프로그램은 **돌다가 죽었다**. 까닭은 여기다: 검사기가
-            //   잎 낱말의 결과 타입을 모르면 `TK_UNKNOWN` 이 되고, 모르는 것은 **무엇과도 호환**이다.
-            //   코퍼스를 돌연변이로 재니 선언 **829 자리 중 246 이 검사되지 않았다**
-            //   (`scripts/check-decl-types.py`).
-            //   ☞ *검사되지 않는 선언은 주석이다. 주석은 틀려도 아무도 안 깨운다.*
-            //
-            //   ★ 표에는 **실행으로 확인한 것만** 싣는다. 각 낱말을 실제로 돌려 갈랐다:
-            //     option 이면 `is_some` 이 돌고, 아니면 그 자리에서 «is_some needs an option» 으로
-            //     죽는다. 안 갈린 것은 **안 싣는다** — 여기 잘못 적으면 **멀쩡한 프로그램을
-            //     거절**하고, 그것은 안 잡는 것보다 나쁘다.
-            //   ★ 문맥이 결과를 정하는 낱말(`index`·`subslice`·`view_array`)은 위에서 따로 본다.
-            // ★★ RFC-0149 L4 뒤(2026-10-14) — **`alloc_bytes <뿌리> capacity <n>` 의 `n` 은 `usize` 다.** 위의 `capacity` 갈래는 그 낱말이 폼의 머리일
-            //   때만 서는데, 이 꼴에서는 `capacity` 가 `alloc_bytes` 의 인자 사이에 선 표지다 — 그래서 흔한 철자에서 규칙이 한 번도 서지 않았다
-            //   (릴리스 노트의 표를 처리기에 넣어 보다 찾았다). 표지 바로 뒤의 인자를 본다.
-            if (veq(h2, "alloc_bytes"))
-                for (proven_size_t q = 1; q + 1 < n; q++)
-                    if (k[start + q]->kind == LOW_CST_ATOM && veq(k[start + q]->tok.lex, "capacity")) {
-                        ty_t at = tc_infer(c, k[start + q + 1], env, nenv);
-                        if (at.k == TK_INT && !at.lit && at.bits && at.nominal != 1)
-                            tc_emit(c, "E-TYPE-NOMINAL", "a capacity is a `usize` — this one has a fixed-width integer type. Declare it `usize`, or write "
-                                    "`cast usize <value> .`", k[start]->tok.line);
-                        break;
-                    }
-            {
-                static const struct { const char *w; unsigned char kind; } LEAF[] = {
-                    // ── option 을 낸다 (실패할 수 있다는 사실을 타입이 든다)
-                    { "alloc_bytes", 1 }, { "@read_in", 4 }, { "@env_get", 1 },
-                    { "@file_open", 1 }, { "@file_read", 4 }, { "@file_write", 4 },
-                    { "@file_seek", 1 }, { "@file_type", 1 }, { "@link_type", 1 },
-                    { "@dir_open", 1 }, { "@dir_read", 4 },
-                    { "@net_pair", 1 }, { "@net_send", 4 }, { "@net_recv", 4 },
-                    { "@net_listen", 1 }, { "@net_port", 1 }, { "@net_connect", 1 },
-                    { "@net_accept", 1 },
-                    { "@proc_spawn", 1 }, { "@proc_read", 4 }, { "@proc_poll", 1 }, { "@proc_wait", 1 },   // ★ RFC-0136
-                    // ★ RFC-0148 S4 (2026-10-14) — 라이브러리 감싸개(`args.get` · `reactor.*` · `tty.*`)가 이미 적은 타입 그대로다.
-                    //   8 = `option slice u8` · 9 = `option u64`. 읽고 쓴 바이트 수는 4(`option usize`)다(정본 6.2.6 (3‴)).
-                    { "@arg", 8 }, { "@reactor_new", 9 }, { "@r_read", 4 }, { "@r_write", 4 },
-                    { "@tty_read", 4 }, { "@tty_size", 9 }, { "@tty_raw", 2 },
-                    { "@time_sleep", 6 }, { "@net_resolve", 9 }, { "@sum_seq", 10 }, { "@sum_neumaier", 10 },
-                    // ── 참거짓을 낸다 (닫기·파일시스템 변경은 됐나 안 됐나뿐이다)
-                    { "@file_close", 2 }, { "@dir_close", 2 }, { "@net_close", 2 }, { "same_slice", 2 },
-                    { "@proc_kill", 2 },
-                    { "@dir_make", 2 }, { "@path_remove", 2 }, { "@path_rename", 2 },
-                    // ── 정수를 낸다 (쓴 길이 · 해시 · 시계 · 난수 · 비트)
-                    { "@write_out", 5 }, { "crc32", 7 }, { "hash_bytes", 6 },
-                    { "sha256", 5 }, { "sha512", 5 },
-                    { "@time_now", 3 }, { "@time_local", 3 }, { "rng_next", 6 },
-                    { "@random_bytes", 3 }, { "argc", 3 },
-                    { "bit_and", 3 }, { "bit_or", 3 }, { "bit_xor", 3 }, { "bit_not", 3 },
-                    { "shl", 3 }, { "shr", 3 }, { "wshl", 3 }, { "wshr", 3 },
-                    { "rotl", 3 }, { "rotr", 3 },
-                    { "clmul_lo", 6 }, { "clmul_hi", 6 }, { "mul_hi", 6 },   // ★ 캐리 없는 곱셈 (RFC-0119) — 폭은 피연산자가 말한다
-                    // ★★ 암호 잎 — **낸 값은 처리한 바이트 수**다(option 도 참거짓도 아니다).
-                    //   근거는 구현 자신이다: VM 의 이 자리들이 전부 `vmv_int` 를 쌓고, C 뒤끝은
-                    //   `lw_int(...)` 로 싣는다. 표에 없어서 `let n be u64 aes_ctr …` 같은 선언이
-                    //   **비틀어도 초록**이었다(돌연변이 측정 `check-decl-types`). RFC-0122 로 낱말이
-                    //   둘 늘면서 그 자리가 하나 더 늘길래, 늘리는 대신 **줄였다**.
-                    { "aes_ctr", 5 }, { "ghash", 5 },
-                    { "aes_round", 5 }, { "aes_round_last", 5 },
-                    { "chacha20", 5 }, { "poly1305", 5 }, { "aes_gcm", 5 }, { "chacha_poly", 5 },
-                    { "sha384", 5 },
-                    { "popcount", 3 }, { "leading_zeros", 3 }, { "trailing_zeros", 3 },
-                    { "byte_swap", 3 },
-                };
-                // ★ RFC-0125 — 계산 잎은 `call_builtin <이름> …` 으로 온다. 머리만 보면
-                //   이름을 못 보고, 그러면 선언 타입이 **다시 안 검사된다**(실측 175 → 181).
-                //   ⇒ 머리가 `call_builtin` 이면 **다음 원자**를 이름으로 읽고 자리를 하나 민다.
-                proven_u8str_view_t hleaf = h2;
-                proven_size_t lskip = 1;
-                if (veq(h2, "call_builtin") && n >= 2 && k[start + 1]->kind == LOW_CST_ATOM) {
-                    hleaf = k[start + 1]->tok.lex; lskip = 2;
-                }
-                // ★ 맨 머리가 빌트인 연산과 같은 철자이면 그것은 **저자의 op** 이다(이름공간이 따로다) — 이 표가 답하지 않는다.
-                bool own = lskip == 1 && low_ir_is_builtin_op(h2);
-                // `call_builtin` 없이 맨 이름으로 부른 잎(`sha256 s. o.`)은 하강층이 `E-BUILTIN-BARE` 로 거절한다 — S5 는 물러선다
-                if (own && !sig_find(c, h2)) {
-                    for (proven_size_t q = 1; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                for (proven_size_t li = 0; li < sizeof LEAF / sizeof LEAF[0] && !own; li++) {
-                    if (!veq(hleaf, LEAF[li].w)) continue;
-                    // ★ RFC-0151 (2026-10-22) — 곱의 말(`mul_hi` · `clmul_lo` · `clmul_hi`)은 `u64` 둘을 받는다. 전에는 받는 타입을 안 봐서
-                    //   `i64` 를 주면 검사가 `u64` 를, 하강이 `i64` 를 답해 «compiler defect»(E-IR-TYPE-SPLIT)가 났다.
-                    const bool wordmul = veq(hleaf, "mul_hi") || veq(hleaf, "clmul_lo") || veq(hleaf, "clmul_hi");
-                    for (proven_size_t q = lskip; q < n; q++) {
-                        ty_t at = tc_infer(c, k[start + q], env, nenv);
-                        if (wordmul && at.k == TK_INT && !at.lit && at.bits && (at.bits != 64 || at.sign || at.nominal))
-                            tc_emit(c, "E-TYPE-ARG", "this word multiplies two `u64` — the product's halves are defined on unsigned 64-bit words. "
-                                    "Give it `u64` (`widen u64 …` for a narrower unsigned value, `cast u64 …` otherwise)", k[start]->tok.line);
-                    }
-                    if (LEAF[li].kind == 1) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; return w; }
-                    // ★ RFC-0149 L4 — 읽고 쓴 **바이트 수**는 `usize` 다(4 = `option usize` · 5 = `usize`). 길이를 세는 수가 `u64` 로 나오면
-                    //   받는 쪽이 매번 `cast` 를 적어야 하고, 좁은 대상에서는 버퍼의 길이와 다른 폭이 된다.
-                    if (LEAF[li].kind == 4) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; w.pk = (proven_u8)TK_INT; w.pbits = low_ir_target()->addr_bits; w.psign = false; w.pnom = 1; return w; }
-                    if (LEAF[li].kind == 10) return (ty_t){ .k = TK_FLOAT, .bits = 64 };   // `math.sum_seq` · `sum_neumaier` 의 감싸개가 `f64` 를 낸다
-                    if (LEAF[li].kind == 8) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; w.pk = (proven_u8)TK_SLICE; w.ebits = 8; return w; }
-                    if (LEAF[li].kind == 9) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; w.pk = (proven_u8)TK_INT; w.pbits = 64; return w; }
-                    if (LEAF[li].kind == 5) { ty_t ut = tk_int(low_ir_target()->addr_bits, false); ut.nominal = 1; return ut; }
-                    if (LEAF[li].kind == 6) return tk_int(64, false);   // RFC-0148 D5 — 해시 값 · 난수 · 캐리 없는 곱의 말: `u64`
-                    if (LEAF[li].kind == 7) return tk_int(32, false);   // RFC-0148 D5 — `crc32` 의 값은 32 비트다
-                    if (LEAF[li].kind == 2) return tk(TK_BOOL);
-                    // ★ **폭은 안 말한다**(bits = 0 = 미상). 비트 낱말은 피연산자의 폭을
-                    //   물려받으므로 여기서 64 라고 박으면 `u32` 자리를 **틀리게 거절**한다
-                    //   (실측: `bit_not a` · `shl 1 5` 를 u32/u8 로 받는 자리 18 곳이 그렇게 걸렸다).
-                    //   ⇒ 이 표가 잡으려는 것은 **종류**다: option 인가 · 참거짓인가 · 슬라이스인가.
-                    //   폭은 이미 다른 규칙이 본다. 모르는 것을 아는 척하지 않는다.
-                    return tk_int(0, false);
-                }
-            }
-            if (veq(h2, "is_ok") || veq(h2, "is_error") || veq(h2, "is_some") ||
-                veq(h2, "is_none") || veq(h2, "bitset_contains")) {
-                for (proven_size_t q = 1; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
-                return tk(TK_BOOL);
-            }
-            // ★ `any <mask>` / `all <mask>` — 마스크를 요구한다(정수도 벡터도 아니다).
-            if ((veq(h2, "lane_any") || veq(h2, "lane_all")) && n >= 2) {
-                ty_t m = tc_infer_run(c, k, start + 1, n - 1, env, nenv);
-                if (m.k != TK_UNKNOWN && m.k != TK_NAMED && m.k != TK_MASK)
-                    tc_emit(c, "E-TYPE-MASK",
-                            "`lane_any`/`lane_all` need a mask (the result of a lanewise comparison) — "
-                            "this value is not a mask", k[start]->line);
-                return tk(TK_BOOL);
-            }
-            // ★ X-0081 — `reduce_add|mul|min|max <벡터>` 는 원소 하나를 낸다. 인자를 **추론해야** 그 안의 벡터 식
-            //   (`reduce_add (add v w)`)의 레인 대조가 돈다 — 모르는 머리로 넘기면 안쪽을 아무도 보지 않았다.
-            if ((veq(h2, "reduce_add") || veq(h2, "reduce_mul") || veq(h2, "reduce_min") || veq(h2, "reduce_max")) && n >= 2) {
-                ty_t v = tc_infer_run(c, k, start + 1, n - 1, env, nenv);
-                if (v.k == TK_VEC) {
-                    ty_t e = tk(v.vflt ? TK_FLOAT : TK_INT);
-                    e.bits = v.bits; e.sign = v.sign;
-                    return e;
-                }
-                return tk(TK_UNKNOWN);
-            }
-            // ★ `select <mask> <a> <b>` — 첫 인자는 마스크여야 하고, 레인 수가 맞아야 한다.
-            if (veq(h2, "lane_select") && n >= 4) {
-                ty_t m = tc_infer(c, k[start + 1], env, nenv);
-                ty_t va = tc_infer(c, k[start + 2], env, nenv);
-                ty_t vb = tc_infer(c, k[start + 3], env, nenv);
-                if (m.k != TK_UNKNOWN && m.k != TK_NAMED && m.k != TK_MASK)
-                    tc_emit(c, "E-TYPE-MASK",
-                            "`lane_select` needs a mask as its first argument (the result of a lanewise "
-                            "comparison)", k[start]->line);
-                else if (m.k == TK_MASK && va.k == TK_VEC && m.lanes != va.lanes)
-                    tc_emit(c, "E-TYPE-LANES",
-                            "the mask and the vectors have different lane counts", k[start]->line);
-                if (va.k == TK_VEC && vb.k == TK_VEC && va.lanes != vb.lanes)
-                    tc_emit(c, "E-TYPE-LANES",
-                            "`lane_select` needs the two vectors to have the same lane count",
-                            k[start]->line);
-                return va;
-            }
-        }
-        // ★ `ok <expr>` / `error <name>` — result 생성자. 안쪽을 **봐야** 한다.
-        //   이것을 안 해서 `return ok try index d 0 .` 의 try 가 검사되지 않았다
-        //   (try 분기는 try 가 **머리**일 때만 걸린다). 변이 지표가 그것을 잡아냈다.
-        if (veq(k[start]->tok.lex, "ok") && n >= 2) {
-            ty_t pv = tc_infer_run(c, k, start + 1, n - 1, env, nenv);   // payload 를 검사한다
-            ty_t w = tk(TK_WRAPPED); w.wrap = 2;                         // ★ `ok` 는 result 다
-            tc_wrap_payload(&w, pv);
-            if (pv.k == TK_NAMED && pv.nname.size) w.pname = pv.nname;
-            return w;
-        }
-        if (veq(k[start]->tok.lex, "some") && n >= 2 && !sig_find(c, k[start]->tok.lex)) {   // RFC-0149 L4 — `some` 은 알맹이를 지닌 option 이다
-            ty_t pv = tc_infer_run(c, k, start + 1, n - 1, env, nenv);
-            ty_t w = tk(TK_WRAPPED); w.wrap = 1;
-            tc_wrap_payload(&w, pv);
-            if (pv.k == TK_NAMED) { w.nname = pv.nname; w.targ = pv.targ; w.pname = pv.nname; }
-            return w;
-        }
-        if (veq(k[start]->tok.lex, "error") && n >= 2) { ty_t w = tk(TK_WRAPPED); w.wrap = 2; return w; }
-        // ★ `try <expr>` — 풀 수 있는 것에만 붙는다.
-        //   `try` 는 "이것은 실패할 수 있고, 실패하면 전파한다" 는 **선언**이다.
-        //   result/option 이 아닌 값에 붙으면 아무 일도 하지 않는다 — 선언이 거짓말이 된다.
-        //   (SPEC-MVP §8 의 대표 예제가 실제로 그랬다: read_u16_be 는 u16 을 돌려주는데
-        //    본문이 `try read_u16_be …` 라고 적어 놨다. 아무도 확인하지 않았다.)
-        if (veq(k[start]->tok.lex, "try") && n >= 2) {
-            // ★ RFC-0148 S4 (2026-10-14) — 잴 것은 `else_none` · `else_error` **앞까지**다. 전에는 그 낱말까지 한 줄로 재서
-            //   [폼, else_none] 이 «모르는 꼴» 이 되고 앞의 폼(`mean s.`)은 아예 재지 않았다.
-            proven_size_t te = start + n;
-            for (proven_size_t q = start + 1; q < start + n; q++)
-                if (k[q]->kind == LOW_CST_ATOM && (veq(k[q]->tok.lex, "else_none") || veq(k[q]->tok.lex, "else_error") || veq(k[q]->tok.lex, "map_error"))) { te = q; break; }
-            const low_cst_t *sf = te - start - 1 == 1 ? k[start + 1] : NULL;   // [try, (spawn send …)] 꼴
-            while (sf && sf->kind == LOW_CST_GROUP && sf->nkids == 1) sf = sf->kids[0];
-            if (sf && sf->kind == LOW_CST_FORM && sf->nkids >= 3 && sf->kids[0]->kind == LOW_CST_ATOM && veq(sf->kids[0]->tok.lex, "spawn") &&
-                sf->kids[1]->kind == LOW_CST_ATOM && (sf->kids[1]->tok.kw == LOW_KW_SEND || veq(sf->kids[1]->tok.lex, "send"))) {
-                for (proven_size_t q = 2; q < sf->nkids; q++) if (sf->kids[q]->kind != LOW_CST_ATOM) (void)tc_infer(c, sf->kids[q], env, nenv);
-                ty_t w = tk(TK_WRAPPED); w.wrap = 2; w.pk = TK_INT; w.pbits = 64; return w;
-            }
-            if (te - start - 1 >= 3 && k[start + 1]->kind == LOW_CST_ATOM && veq(k[start + 1]->tok.lex, "spawn") &&
-                k[start + 2]->kind == LOW_CST_ATOM && (k[start + 2]->tok.kw == LOW_KW_SEND || veq(k[start + 2]->tok.lex, "send"))) {
-                for (proven_size_t q = start + 3; q < te; q++) (void)tc_infer(c, k[q], env, nenv);
-                ty_t w = tk(TK_WRAPPED); w.wrap = 2; w.pk = TK_INT; w.pbits = 64; return w;   // 넣지 못하면 `mailbox_full` 을 값으로
-            }
-            // ★★★ 2026-11-11 (W-20261111-0940 O7) — `try send <액터> <메시지> …` 는 풀기가 아니라 **기다리지 않는 send** 다(정본 §10.5 (1c)):
-            //   값은 `result <처리 코드의 답> actor_busy`. 평평한 꼴과 묶음 꼴 둘 다(위 `try spawn send` 와 같다).
-            if ((te - start - 1 >= 3 && k[start + 1]->kind == LOW_CST_ATOM && k[start + 1]->tok.kw == LOW_KW_SEND) ||
-                (sf && sf->kind == LOW_CST_FORM && sf->nkids >= 3 && sf->kids[0]->kind == LOW_CST_ATOM && sf->kids[0]->tok.kw == LOW_KW_SEND)) {
-                ty_t sv = (sf && sf->kind == LOW_CST_FORM) ? tc_infer(c, sf, env, nenv) : tc_infer_run(c, k, start + 1, te - start - 1, env, nenv);
-                ty_t w = tk(TK_WRAPPED); w.wrap = 2;
-                if ((sv.k == TK_INT || sv.k == TK_FLOAT) && sv.bits && !sv.lit) tc_wrap_payload(&w, sv);
-                else if (sv.k == TK_BOOL) w.pk = TK_BOOL;
-                return w;
-            }
-            ty_t inner = tc_infer_run(c, k, start + 1, te - start - 1, env, nenv);
-            for (proven_size_t q = te + 1; q < start + n; q++) (void)tc_infer(c, k[q], env, nenv);   // else_error 의 값
-            if (inner.k == TK_INT || inner.k == TK_FLOAT || inner.k == TK_BOOL || inner.k == TK_SLICE)
-                tc_emit(c, "E-TYPE-TRY",
-                        "`try` needs a result/option — this value has nothing to unwrap, so the "
-                        "`try` does nothing and the claim that it can fail is false", k[start]->line);
-            // ★★★ **`try X else_none` / `else_error E` 는 채널 전환이다** — 미지가 아니다.
-            //
-            //   `try X` 만 있으면 그것은 **payload** 를 낸다(그 타입은 아직 안 쫓는다 — 보수적).
-            //   그런데 `else_none` 이 붙으면 결과는 **option** 이고, `else_error` 면 **result** 다.
-            //   ★ 그것을 몰라서 이런 코드가 **통과했다**:
-            //
-            //       fn f output u64 . …  do  return try (g 7) else_none .  end
-            //       →  f() = **some 7**      (u64 라고 선언해 놓고 **option 을 냈다**)
-            //
-            //   **컴파일되고 실행되고 틀린 타입을 냈다** — 그리고 `--check` 는 초록불이었다.
-            //   (제네릭을 시험하다 나왔는데, 제네릭과는 **아무 상관도 없는** 옛 구멍이었다.)
-            if (te < start + n && veq(k[te]->tok.lex, "map_error")) return tc_payload_of(inner);   // 오류만 바꿔 전파한다 — 값은 알맹이다
-            if (te < start + n) {   // 채널이 **바뀐다** — option / result 다. 알맹이는 안의 것 그대로다
-                ty_t w = tk(TK_WRAPPED); w.wrap = veq(k[te]->tok.lex, "else_none") ? 1 : 2;
-                if (inner.k == TK_WRAPPED) {
-                    w.pk = inner.pk; w.pbits = inner.pbits; w.psign = inner.psign; w.pnom = inner.pnom;
-                    w.ebits = inner.ebits; w.esign = inner.esign; w.eflt = inner.eflt; w.enom = inner.enom;
-                    w.nname = inner.nname; w.targ = inner.targ;
-                }
-                return w;
-            }
-            return tc_payload_of(inner);     // RFC-0148 S5 — 알맹이를 꺼낸다(모르면 «모름»)
-        }
-        // explicit conversion: `cast <scalar> <expr>` (G2) yields the target type.
-        // D12: bool 은 수치가 아니다 — cast 대상이 될 수 없다.
-        if (veq(k[start]->tok.lex, "cast") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM) {
-            /* ★★★★★ **한쪽만 막힌 규칙은 막혔다고 믿게 만든다** (2026-09-03, 소유자 결정 A).
-             *
-             *   그전에는 **대상 타입만** 봤다. 그래서 `cast bool <수>` 는 거절되고
-             *   `cast u8 <bool>` 은 통과해 `true` 가 조용히 `1` 이 됐다 — 정본 §6.2.16 (4)
-             *   가 막으려던 「어느 쪽이 1 인가」의 결정이 **반대 방향으로 새어 나갔다.**
-             *   그 조항의 근거는 *"프로그램이 정할 일이지 언어가 정할 일이 아니다"* 이고,
-             *   방향이 있는 규칙은 **양쪽을 다 재야** 그 방향이 참이다(§8.8 과 같은 규율).
-             *   ⇒ 원천이 참거짓이어도 거절한다. 수를 오가려면 `if` 로 적는다.
-             *   실측(2026-09-02): impl/tests 와 lib 어디에도 bool 을 캐스트하는 자리가
-             *     없다 — 곧 이 조임의 비용은 0 이다. */
-            ty_t src0 = { 0 };
-            bool have_src = false;
-            for (proven_size_t i = 2; i < n; i++) {
-                ty_t ti = tc_infer(c, k[start + i], env, nenv);
-                if (!have_src) { src0 = ti; have_src = true; }
-            }
-            ty_t tgt = ty_of_word(k[start + 1]->tok.lex);
-            /* ★★★ 2026-10-10 (소유자 «bool을 숫자 u8 0과 1로 바꿀 수 있어야 합니다 … 수를 bool로 바꾸는 것은 eq n 0 또는
-             *   ne n 0 으로») — 위 «결정 A»(2026-09-03)의 한쪽을 되돌린다: **참거짓에서 정수로**는 `cast` 로 간다.
-             *   `true` 는 1, `false` 는 0 이고 어느 정수 타입에도 들어가므로 트랩하지 않는다. 반대쪽(정수 → 참거짓)은 여전히
-             *   없다 — 무엇을 묻는지(`ne n. 0 .`)를 적는다. 부동소수점 타입은 대상이 아니다(0/1 을 실수로 받을 까닭이 없다). */
-            if (tgt.k == TK_BOOL)
-                tc_emit(c, "E-TYPE-KIND", "bool is not numeric: it cannot be a cast target — write the question: `ne n. 0 .` (or `eq n. 0 .`)",
-                        k[start + 1]->line);
-            else if (have_src && src0.k == TK_BOOL && tgt.k != TK_INT)
-                tc_emit(c, "E-TYPE-KIND",
-                        "a bool casts to an INTEGER type only (`cast u8 b. .` gives 1 for true and 0 for false) — "
-                        "not to a floating-point type",
-                        k[start + 1]->line);
-            // ★ 열거 → 정수(소유자 2026-10-15 «열거 값을 수 자리에 쓰려면 cast»; 정본 §6.2.16 (5)) — 갈래의 번호(정본 §6.2.7 (2c))를 낸다.
-            //   값을 지닌 갈래가 있는 열거는 번호 하나로 값이 다 말해지지 않으므로 받지 않는다.
-            else if (have_src && src0.k == TK_NAMED && src0.nname.size && tc_is_enum_name(tc_canon_name(src0.nname))) {
-                if (tgt.k != TK_INT)
-                    tc_emit(c, "E-TYPE-KIND", "an enum value casts to an INTEGER type only — the variant's number (canon 6.2.7 (2c))",
-                            k[start + 1]->line);
-                else if (tc_enum_has_payload(tc_canon_name(src0.nname)))
-                    tc_emit(c, "E-TYPE-KIND",
-                            "this enum has a variant that carries values, so a number alone does not say what the value is — "
-                            "`cast` takes the number only of an enum whose variants carry nothing. Ask with `isa` / `match` (canon 6.2.16 (5b))",
-                            k[start + 1]->line);
-                else tc_cast_enum_note(k[start], tc_canon_name(src0.nname));
-            }
-            // ★ 정수 → 열거(소유자 2026-10-15 «수->열거도 필요 … 파일에 enum 을 적거나 다시 읽어올 때») — 그 번호를 가진 갈래를 낸다.
-            //   어느 갈래의 번호도 아니면 멈춘다(§6.2.16 (5a)). 원천은 정수여야 하고, 값을 지닌 갈래가 있는 열거는 대상이 될 수 없다.
-            if (k[start + 1]->kind == LOW_CST_ATOM && tc_is_enum_name(tc_canon_name(k[start + 1]->tok.lex))) {
-                proven_u8str_view_t en = tc_canon_name(k[start + 1]->tok.lex);
-                if (tc_enum_has_payload(en)) {
-                    tc_emit(c, "E-TYPE-KIND", "a number does not cast to an enum whose variants carry values — the number does not say "
-                            "what the value holds. Build the variant with `<enum>.<variant> …` (canon 6.2.16 (5b))", k[start + 1]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                if (have_src && src0.k != TK_INT && src0.k != TK_UNKNOWN) {
-                    tc_emit(c, "E-TYPE-KIND", "only an integer casts to an enum — it gives the variant with that number (canon 6.2.16 (5a))",
-                            k[start + 1]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                ty_t et = tk(TK_NAMED); et.nname = k[start + 1]->tok.lex;
-                return et;
-            }
-            return tgt;
-        }
-        // ★★★★★ **`widen` 은 표에 있는 관계로만 간다** (2026-09-01, 소유자 결정).
-        //
-        //   정본 §6.2.5 (4) 는 넓히기가 허용되는 관계를 표로 적고 *"여기 없는 조합은
-        //   넓히기가 아니며, 적으면 **번역이 거부된다**"* 고 못박는다. 그런데 이 검사기는
-        //   `widen` 을 **아예 안 보고** 있었다 — `cast` 는 바로 위에서 보면서.
-        //   그래서 `i8 → u32` 도 `u32 → u8`(좁힘)도 `f64 → u32`(갈래 넘기)도 다 통과했다.
-        //
-        //   ★ 그중 하나는 트랩도 안 했다: `f64 7.9` → `u32` 가 **조용히 7** 을 냈다
-        //     (VM·네이티브 둘 다). §6.2.5 (1) 이 *"값을 잃는 암묵적 변환이 없다"* 고 적은
-        //     것과 정면으로 부딪히는 자리다 — 소수부가 사라지는데 아무도 말하지 않았다.
-        //
-        //   ⇒ 표의 네 규칙을 그대로 강제한다. 어기면 **번역이 거부된다**:
-        //       uN → uM (N ≤ M) · iN → iM (N ≤ M) · uN → iM (N < M) · f32 → f64
-        //     좁히려면 `narrow`(안 맞으면 트랩), 갈래를 넘거나 부호를 바꾸려면 `cast` 다 —
-        //     둘 다 **소스에 적히므로** 읽는 사람이 값이 변할 수 있는 자리를 본다(P5).
-        //   ☞ *«번역할 때 거부한다» 고 적어 놓고 실행할 때 트랩하면, 그 규범은 반만 참이다.*
-        // ★★★ RFC-0149 §6.7 — `narrow` 도 방향을 말한다: `usize` · `idiff` 가 끼면 `cast` 다. 멈추지 않는 셋(`narrow_try` ·
-        //   `narrow_sat` · `narrow_wrap`)은 «안 들어갈 때 무엇을 할지» 를 이름이 고르므로 그대로 선다(소유자 «다 추천대로»).
-        //   원천은 여기서 **소리 내어** 잰다(RFC-0148 S4 · 2026-10-14) — 전에는 묻기만 했고(quiet) 아래의 길도 원천을 재지 않아,
-        //   `narrow u8 add r. i. . .` 의 `u64 + usize` 가 섰다.
-        if (veq(k[start]->tok.lex, "narrow") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM && !sig_find_at(c, k[start])) {
-            ty_t ntgt = ty_of_word(k[start + 1]->tok.lex);
-            ty_t nsrc = tc_infer(c, k[start + 2], env, nenv);
-            (void)tc_enum_as_num(c, nsrc, "E-TYPE-KIND", k[start]->line);
-            if ((nsrc.k == TK_INT && nsrc.nominal == 1) || (ntgt.k == TK_INT && ntgt.nominal == 1))
-                tc_emit(c, "E-TYPE-NOMINAL",
-                        "`usize` / `idiff` convert with `cast` only — their width is the implementation's (16 bits up to the widest "
-                        "integer), so whether this NARROWS at all depends on the target. Write `cast <type> <value>` (it stops when "
-                        "the value does not fit), or pick what happens instead: `narrow_try` / `narrow_sat` / `narrow_wrap`",
-                        k[start]->line);
-            // ★★★ RFC-0148 S4 — **좁힌 값의 타입은 적힌 대상 타입이다.** 전에는 여기서 답 없이 흘러 «모름» 이 됐다: `narrow u8 x.` 를
-            //   어느 선언에나 넣을 수 있었다(하강층은 `u8` 로 알고 있었다 — 두 층을 맞대자 321 자리에서 보였다).
-            // ★★ 2026-11-11 (W-20261111-0940 O2 · 정본 §6.2.16 (1a) 의 표) — `narrow` 는 **같은 갈래 안에서 폭을 줄인다.** 갈래를 넘는
-            //   것(정수 ↔ 부동)은 `cast` 이고, 넓어지는 쪽은 `widen` 이다. 전엔 `narrow u8 <f64 1.5>` 가 지나 소수부를 버렸고
-            //   `narrow u16 <u8>` 이 지났다(값은 그대로였지만 낱말이 말하는 것과 다르다).
-            if ((ntgt.k == TK_INT || ntgt.k == TK_FLOAT) && ntgt.bits && (nsrc.k == TK_INT || nsrc.k == TK_FLOAT) && !nsrc.lit) {
-                if (ntgt.k != nsrc.k)
-                    tc_emit(c, "E-TYPE-KIND", "`narrow` stays within one kind (integer → narrower integer, float → narrower float) — "
-                            "between integers and floats the word is `cast` (canon §6.2.16 (1a))", k[start]->line);
-                else if (nsrc.bits && nsrc.bits < ntgt.bits)
-                    tc_emit(c, "E-TYPE-WIDTH", "`narrow` makes a value NARROWER, and this target is wider than the value — the word "
-                            "for that is `widen` (canon §6.2.16 (1a))", k[start]->line);
-            }
-            if ((ntgt.k == TK_INT || ntgt.k == TK_FLOAT) && ntgt.bits) return ntgt;   // `narrow f32` 도 대상 타입이다
-        }
-        // RFC-0148 S4 — 멈추지 않는 좁히기 셋도 같다: `narrow_sat` · `narrow_wrap` 은 `T`, `narrow_try` 는 `option T` (시그니처 표 · §6.3.6).
-        if (n >= 3 && k[start + 1]->kind == LOW_CST_ATOM && !sig_find_at(c, k[start]) &&
-            (veq(k[start]->tok.lex, "narrow_sat") || veq(k[start]->tok.lex, "narrow_wrap") || veq(k[start]->tok.lex, "narrow_try"))) {
-            ty_t ntgt = ty_of_word(k[start + 1]->tok.lex);
-            for (proven_size_t i = 2; i < n; i++) (void)tc_enum_as_num(c, tc_infer(c, k[start + i], env, nenv), "E-TYPE-KIND", k[start]->line);
-            // ★ W-20261115-0229 D1 (정본 §6.2.16 (1a-3)) — 셋의 대상은 정수 타입이다. 부동 대상은 «감기» · «끝값» · «실패» 가 뜻이 없다:
-            //   전엔 `narrow_sat f32 <f64>` · `narrow_wrap f32 <u64>` 가 지나 `cast f32` 처럼 반올림했다(넘치면 무한대 — `sat` 이라는 이름과 반대).
-            if (ntgt.k == TK_FLOAT)
-                tc_emit(c, "E-TYPE-KIND", "`narrow_wrap` / `narrow_sat` / `narrow_try` narrow to an INTEGER type — wrapping, saturating and failing are "
-                        "integer outcomes. To a float type the word is `narrow f32` (stops when a finite value overflows) or `cast f32` "
-                        "(overflow becomes infinity) — canon §6.2.16 (1a-3)", k[start]->line);
-            if (ntgt.k == TK_INT && ntgt.bits) {
-                if (!veq(k[start]->tok.lex, "narrow_try")) return ntgt;
-                ty_t w = tk(TK_WRAPPED); w.wrap = 1; tc_wrap_payload(&w, ntgt);
-                return w;
-            }
-        }
-        if (veq(k[start]->tok.lex, "widen") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM
-            && !sig_find_at(c, k[start])) {
-            ty_t tgt = ty_of_word(k[start + 1]->tok.lex);
-            ty_t src = tc_infer(c, k[start + 2], env, nenv);
-            for (proven_size_t i = 3; i < n; i++) (void)tc_infer(c, k[start + i], env, nenv);
-            if (tc_enum_as_num(c, src, "E-WIDEN-KIND", k[start]->line)) return tgt;
-            // ★★★ RFC-0149 §6.7 (2026-10-13 소유자 «usize 와 관련된 형변환은 꼭 cast를 쓰게 합시다») — `usize` · `idiff` 는 넓히기의
-            //   표 밖이다. 그 폭은 구현이 정하므로(16 비트부터 가장 넓은 정수까지) «넓히는가 좁히는가» 가 대상마다 다르다 —
-            //   방향을 말하는 낱말로는 적을 수 없다. `cast` 는 방향을 묻지 않고 안 들어가면 멈춘다.
-            if ((src.k == TK_INT && src.nominal == 1) || (tgt.k == TK_INT && tgt.nominal == 1)) {
-                tc_emit(c, "E-TYPE-NOMINAL",
-                        "`usize` / `idiff` convert with `cast` only — their width is the implementation's (16 bits up to the widest "
-                        "integer), so whether this WIDENS or NARROWS depends on the target, and `widen` promises a direction. "
-                        "Write `cast <type> <value>`: it asks no direction and stops when the value does not fit", k[start]->line);
-                return tgt;
-            }
-            // ★ 모르면 안 문다 — 폭이 안 실린 값(리터럴·혼합식)은 이 검사의 물음 밖이다.
-            //   (거짓양성 하나가 거짓음성 여럿보다 비싸다: 사람이 게이트를 끄게 만든다.)
-            bool known = (src.k == TK_INT || src.k == TK_FLOAT) && src.bits
-                      && (tgt.k == TK_INT || tgt.k == TK_FLOAT) && tgt.bits;
-            // ★ 2026-10-10 — 참거짓은 넓히기의 표에 없다(§6.2.5 (4)). 그런데 «모르면 안 문다» 에 걸려 `widen u8 <bool>` 이
-            //   말없이 통과해 1 을 냈다. 참거짓 → 정수의 철자는 `cast` 하나다(§6.2.16 (4)).
-            if (src.k == TK_BOOL)
-                tc_emit(c, "E-WIDEN-KIND",
-                        "a bool is not in the widening table — turning true/false into 1/0 crosses a KIND, "
-                        "and that is spelt `cast`: `cast u8 b. .`", k[start]->line);
-            if (known) {
-                if (src.k != tgt.k) {
-                    tc_emit(c, "E-WIDEN-KIND",
-                            "widening cannot cross the numeric KIND — integer and floating point "
-                            "are different families, and going between them can LOSE the value "
-                            "silently (7.9 would become 7). Say it with `cast`, so the place where "
-                            "the value may change is written down (the standard, table in the "
-                            "types clause)", k[start]->line);
-                } else if (tgt.bits < src.bits) {
-                    tc_emit(c, "E-WIDEN-NARROW",
-                            "this is NARROWING, not widening — the target is smaller than the "
-                            "source. `narrow` says so and traps when the value does not fit; "
-                            "`widen` promises the value is unchanged", k[start]->line);
-                } else if (src.k == TK_INT && src.sign && !tgt.sign) {
-                    tc_emit(c, "E-WIDEN-SIGN",
-                            "a signed integer cannot widen into an unsigned one — a negative value "
-                            "has no place there. Use `cast` if that is what you mean",
-                            k[start]->line);
-                } else if (src.k == TK_INT && !src.sign && tgt.sign && tgt.bits <= src.bits) {
-                    tc_emit(c, "E-WIDEN-SIGN",
-                            "an unsigned integer widens into a signed one only when the target is "
-                            "STRICTLY wider (uN into iM needs N < M) — at equal width the top of "
-                            "the range does not fit", k[start]->line);
-                }
-            }
-            // ★ 2026-11-26 (known-defects/widen-negative-literal-unsigned · 정본 §6.2.16 (4a)) — 리터럴은 폭이 없어 위의 물음 밖이었다.
-            //   그래서 `widen u64 -1` · `widen u8 300` 이 검사를 지나 실행 중에 멈췄다(전엔 u64 만 조용히 2^64 − 1). 리터럴의 **값**은
-            //   번역 때 알므로, 대상에 들어가지 않으면 여기서 거절한다 — 넓히기는 값을 바꾸지 않는다는 약속이다.
-            if (src.k == TK_INT && src.lit && tgt.k == TK_INT && tgt.bits && !lit_fits(src, tgt)) {
-                if (src.neg && !tgt.sign)
-                    tc_emit(c, "E-WIDEN-SIGN",
-                            "a negative literal cannot widen into an unsigned type — the value has no place there. "
-                            "Write the value the target can hold, or use `cast` / `narrow_wrap` if you mean its bits",
-                            k[start]->line);
-                else
-                    tc_emit(c, "E-WIDEN-NARROW",
-                            "this literal does not fit the target — widening promises the value is unchanged, so a "
-                            "literal outside the target's range is not a widening. Write a value that fits, or use "
-                            "`narrow` / `narrow_wrap` / `narrow_sat`", k[start]->line);
-            }
-            return tgt;
-        }
-        // ── RFC-0052 D1: 전위 이항 수치 op — 피연산자 규칙이 여기에도 적용된다 ──
-        {
-            proven_u8str_view_t h = k[start]->tok.lex;
-            bool arith = veq(h, "add") || veq(h, "sub") || veq(h, "mul") ||
-                         veq(h, "div") || veq(h, "mod") || veq(h, "rem");
-            bool cmp   = veq(h, "eq") || veq(h, "ne") || veq(h, "lt") ||
-                         veq(h, "le") || veq(h, "gt") || veq(h, "ge");
-            // ★★★★★ **초월 함수는 부동소수 전용이다** (정본 §6.3.9(1) · 결함 노트 #37, 2026-09-16).
-            //   `pow a 2`(a 가 u64)가 `--check` 를 지나 **틀린 값**을 냈다 — `pow 5 2` 가 5 였고
-            //   VM·네이티브가 같이 그랬다. 형제들(`sqrt`·`sin`·`exp`·`log`)은 실행 중에 "float-only"
-            //   라고 멈추는데 `pow` 만 조용히 답을 냈다. 조용히 틀린 답이 가장 나쁜 갈래다.
-            //   ⇒ 정수 피연산자를 **번역에서** 거절한다. 실행까지 갈 이유가 없다.
-            {
-                bool transc = veq(h, "@pow") || veq(h, "@sqrt") || veq(h, "@sin") || veq(h, "@cos") ||
-                              veq(h, "@exp") || veq(h, "@log") || veq(h, "@fmod");
-                if (transc && n >= 2 && !sig_find(c, h)) {
-                    for (proven_size_t q = 1; q < n; q++) {
-                        c->quiet++;
-                        ty_t o = tc_infer(c, k[start + q], env, nenv);
-                        c->quiet--;
-                        if (o.k == TK_INT) {
-                            tc_emit(c, "E-TYPE-KIND",
-                                    "this is a floating-point-only operation (canon §6.3.9) and it was "
-                                    "given an INTEGER. `pow` used to answer anyway — and the answer was "
-                                    "wrong (`pow 5 2` gave 5 on both backends), which is the worst kind "
-                                    "of wrong: quiet. Convert first (`cast f64 n`), or use repeated "
-                                    "multiplication for an integer power", k[start]->line);
-                            break;
-                        }
-                    }
-                }
-            }
-            // ★★★ RFC-0148 S4 (2026-10-14) — 시그니처 표가 이미 답한 낱말들: 부동소수점 함수(`sqrt` … `fmod`)와 `abs` 의 결과는 **`a` 의 타입**,
-            //   `min` · `max` 는 «같은 부호의 두 정수, 또는 두 부동» 중 하나다 — 셈과 같은 피연산자 규칙(넓은 쪽). 검사층은 셋 다 «모름» 으로 답해
-            //   `return min x. y. .` 를 `u8` 로 내도, `f64` 의 제곱근을 `f32` 로 내도 섰다. 피연산자는 여기서 한 번 잰다.
-            {
-                bool ffn = veq(h, "@pow") || veq(h, "@sqrt") || veq(h, "@sin") || veq(h, "@cos") || veq(h, "@exp") || veq(h, "@log") ||
-                           veq(h, "@fmod") || veq(h, "@floor") || veq(h, "@ceil") || veq(h, "@round");
-                if ((ffn || veq(h, "abs")) && n >= 2 && !sig_find(c, h)) {
-                    ty_t a0 = tc_infer(c, k[start + 1], env, nenv);
-                    for (proven_size_t q = 2; q < n; q++) (void)tc_infer(c, k[start + q], env, nenv);
-                    // ★★ 2026-11-11 (W-20261111-0940 O2 · RFC-0052 D14 · 정본 §6.3.9 (1a)) — `abs` 는 부동과 **부호 있는** 정수의 것이다.
-                    //   전엔 부호 없는 정수도 받아 그대로 냈다(`neg` 는 2026-10-08 부터 같은 자리에서 E-TYPE-SIGN).
-                    if (!ffn && a0.k == TK_INT && !a0.lit && a0.bits && !a0.sign) {
-                        tc_emit(c, "E-TYPE-SIGN", "`abs` takes a float or a SIGNED integer (canon §6.3.9 (1a)) — an unsigned value is "
-                                "already its own absolute value. Drop the `abs`", k[start]->line);
-                        a0.has_rng = false; a0.is_mut = false; return a0;
-                    }
-                    if (!ffn && a0.k == TK_BOOL) {
-                        tc_emit(c, "E-TYPE-KIND", "`abs` takes a number, and a bool is not one (canon §6.3.10)", k[start]->line);
-                        ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                    }
-                    if ((a0.k == TK_FLOAT || (!ffn && a0.k == TK_INT)) && a0.bits && !a0.lit) { a0.has_rng = false; a0.is_mut = false; return a0; }
-                    if (a0.k == TK_FLOAT && a0.lit) return (ty_t){ .k = TK_FLOAT, .lit = true, .fval = 0 };   // 리터럴의 함수는 무타입 부동 상수 — 받는 자리가 폭을 정한다
-                    return tk(TK_UNKNOWN);
-                }
-                if ((veq(h, "min") || veq(h, "max")) && n == 3 && !sig_find(c, h)) {
-                    ty_t a0 = tc_infer(c, k[start + 1], env, nenv), b0 = tc_infer(c, k[start + 2], env, nenv);
-                    a0.has_rng = false; b0.has_rng = false; a0.is_mut = false; b0.is_mut = false;
-                    // 같은 부호의 두 정수만(시그니처 표 · 소유자 2026-10-14 «같은 부호만») — 셈과 달리 값을 지키는 넓히기로 건너지 않는다
-                    if (a0.k == TK_INT && b0.k == TK_INT && !a0.lit && !b0.lit && a0.bits && b0.bits && a0.sign != b0.sign) {
-                        tc_emit(c, "E-TYPE-SIGN", "`min` / `max` take two integers of the SAME sign — one signed and one unsigned operand has no "
-                                "single answer type here. Convert one side first (`cast`)", k[start]->line);
-                        ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                    }
-                    return tc_binop(c, a0, b0, false, k[start]->line);
-                }
-            }
-            // ★★★ **`neg` 는 부호 있는 타입과 부동소수의 것이다** (RFC-0052 D4 — «무부호 neg → 정적 E-TYPE-SIGN». 2026-10-08 에 지음).
-            //   결정은 2026-08 에 났는데 지어지지 않았고, 정본으로 옮겨지며 문장도 빠졌다. 그 사이 `neg` 를 `u8` 7 에 대면
-            //   18446744073709551609 — **그 타입에 없는 값** — 이 나왔다. 결과의 타입도 «모름» 이어서 아무 자리에나 들어갔다.
-            if (veq(h, "neg") && n == 2 && !sig_find(c, h)) {
-                ty_t o = tc_infer(c, k[start + 1], env, nenv);
-                if (o.k == TK_INT && !o.lit && !o.sign)
-                    tc_emit(c, "E-TYPE-SIGN", "`neg` needs a SIGNED integer or a float — an unsigned type has no negative "
-                            "values, so the result could not be a value of that type. Widen to a signed type first "
-                            "(`neg (widen i16 x)`), or write the subtraction you mean (`wrap_sub 0 x`)", k[start]->line);
-                return o;
-            }
-            // ★★★ RFC-0148 S4 — **넘침 처분을 적은 셈도 셈이다**: `wrap_*` · `sat_*` 의 결과는 `add` 와 같은 타입이고 `chk_*` 는 그
-            //   `option` 이다(시그니처 표 · §6.3.6 «맞는 두 정수 → 둘 중 넓은 쪽»). 전에는 «모름» 이어서 `wrap_sub` 의 결과가 어느
-            //   선언에나 들어갔고, 피연산자가 맞는지도 보지 않았다.
-            {
-                bool wr = veq(h, "wrap_add") || veq(h, "wrap_sub") || veq(h, "wrap_mul") ||
-                          veq(h, "sat_add") || veq(h, "sat_sub") || veq(h, "sat_mul");
-                bool ch = veq(h, "chk_add") || veq(h, "chk_sub") || veq(h, "chk_mul");
-                if ((wr || ch) && n == 3 && !sig_find(c, h)) {
-                    ty_t a = tc_infer(c, k[start + 1], env, nenv);
-                    ty_t b = tc_infer(c, k[start + 2], env, nenv);
-                    // ★★ 2026-11-11 (W-20261111-0940 O2) — 넘침 처분은 **정수**의 것이다(정본 §6.3.6 (1) 의 표 — 부동에는 넘친 값이 갈 무한대가
-                    //   있다). 전엔 `chk_add` 에 `f64` 를 대면 지나 `option f64` 자리에 2.0 을 냈다(넘침을 볼 일이 없는 셈).
-                    if (a.k == TK_FLOAT || b.k == TK_FLOAT) {
-                        tc_emit(c, "E-TYPE-KIND", "`wrap_*` · `sat_*` · `chk_*` choose what an INTEGER overflow does (canon §6.3.6 (1)) — "
-                                "floating-point arithmetic does not overflow that way (it goes to infinity). Use `add` / `sub` / `mul`", k[start]->line);
-                        ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                    }
-                    tc_push_ctx(k, start + 1, 1, b, a);   // RFC-0148 §8-11
-                    tc_push_ctx(k, start + 2, 1, a, b);
-                    ty_t r = tc_binop(c, a, b, false, k[start]->line);
-                    if (!ch) return r;
-                    ty_t w = tk(TK_WRAPPED); w.wrap = 1;
-                    if (r.k == TK_INT && !r.lit && r.bits) tc_wrap_payload(&w, r);
-                    return w;
-                }
-            }
-            if ((arith || cmp) && n == 3 && !sig_find(c, h)) {   // 사용자 op 가 가리지 않을 때만
-                ty_t a = tc_infer(c, k[start + 1], env, nenv);
-                ty_t b = tc_infer(c, k[start + 2], env, nenv);
-                // ★★★ 2026-11-02 (W-20261102-1931) — **`mod` 는 정수의 것이다**(RFC-0052 D7 은 `mod` 를 `div_floor` 와 짝지어 정수에서 정했고,
-                //   D14 는 부동의 나머지를 `fmod` 로 갈랐다). 부동 피연산자의 `mod` 는 — 스칼라든 부동 레인이든 — `--check` 를 지나
-                //   세 처리기 모두에서 실행 중에 멈췄다(VM «unsupported float operation» · «unsupported float vector operation»).
-                if (veq(h, "mod") && a.k != TK_INT && b.k != TK_INT &&   // 정수와 섞이면 `E-TYPE-MIX` 가 먼저 말한다(아래 tc_binop)
-                    (a.k == TK_FLOAT || b.k == TK_FLOAT || (a.k == TK_VEC && a.vflt) || (b.k == TK_VEC && b.vflt))) {
-                    tc_emit(c, "E-TYPE-KIND",
-                            (a.k == TK_VEC || b.k == TK_VEC)
-                                ? "`mod` is an INTEGER operation and these are floating-point LANES — there is no lane-wise "
-                                  "floating-point remainder (canon §6.2.11 (3a)). Take the lanes out and use `math.fmod` on each. "
-                                  "This used to pass `--check` and stop at run time on every back end"
-                                : "`mod` is an INTEGER operation (canon §6.3.3 (2a)) and it was given a FLOATING-POINT value — the "
-                                  "floating-point remainder is `math.fmod` (`use math .`). This used to pass `--check` and stop "
-                                  "at run time on every back end", k[start]->line);
-                    ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
-                }
-                // RFC-0149 L2 — 굳은 `usize` 와 고정 폭 정수가 셈 · 견줌에서 만났다: 고정 폭 쪽의 식을 댄다(도구가 `cast usize` 로 감싼다)
-                g_cmp_eq = veq(h, "eq") || veq(h, "ne");
-                // RFC-0148 §8-11 — 한쪽이 무타입이면 다른 쪽의 타입을 그 식까지 내려 보낸다(`bit_and h. sub shl 1 n. . 1 . .`)
-                tc_push_ctx(k, start + 1, 1, b, a);
-                tc_push_ctx(k, start + 2, 1, a, b);
-                return tc_binop(c, a, b, cmp, k[start]->line);
-            }
-            // ★★★ **논리 op 은 두 경로로 들어온다** — `expr` 섬(중위)과 **여기**(전위 호출).
-            //   섬 쪽만 고쳤더니 `and 1 1` 이 그대로 통과했다: 같은 규칙을 두 자리에
-            //   걸어야 하는데 한 자리만 걸었다. **한 자리를 고치면 짝이 되는 자리를 늘 물어라**
-            //   — 이 저장소가 이미 두 번 배운 것이다(mod 부호 · 슬라이스 원소 폭).
-            bool logic = veq(h, "and") || veq(h, "or") || veq(h, "not");
-            if (logic && n >= 2 && !sig_find(c, h)) {
-                for (proven_size_t q = 1; q < n; q++) {
-                    ty_t o = tc_infer(c, k[start + q], env, nenv);   // ★ 소리 내어 잰다 — 섬 쪽(위)과 같은 까닭(RFC-0148 S4)
-                    if (o.k == TK_INT || o.k == TK_FLOAT)
-                        tc_emit(c, "E-TYPE-LOGICAL",
-                                "`and`/`or`/`not` take bool, not a number — this language has no "
-                                "truthiness (D12: no implicit int↔bool). Say what the test is: "
-                                "`ne x 0` instead of `x`", k[start + q]->line);
-                }
-                return tk(TK_BOOL);
-            }
-        }
-        // ★★★ **감싸개를 벗기면 알맹이가 나온다** (RFC-0104 §8-2). 위에서 감싸개가 알맹이의
-        //   이름을 실었으니 여기서 그것을 돌려준다. 안 그러면 `some_value h` 는 TK_UNKNOWN 이고,
-        //   모르는 것은 물지 않으므로 **인자 검사가 조용히 빈다**.
-        {
-            proven_u8str_view_t uh = k[start]->tok.lex;
-            if ((veq(uh, "some_value") || veq(uh, "ok_value")) && n >= 2 && !sig_find(c, uh)) {
-                ty_t w = n == 2 ? tc_infer(c, k[start + 1], env, nenv) : tc_infer_run(c, k, start + 1, n - 1, env, nenv);   // 안쪽이 낱말 줄로 올 수 있다
-                if (w.k == TK_WRAPPED && w.nname.size) {
-                    ty_t pv = tk(TK_NAMED); pv.nname = w.nname; pv.targ = w.targ;
-                    return pv;
-                }
-                if (w.k == TK_WRAPPED && w.pbits && (w.pk == TK_INT || w.pk == TK_FLOAT)) {   // RFC-0149 L4 — 정수 · 부동 알맹이는 제 타입으로 나온다
-                    ty_t pv = w.pk == TK_INT ? tk_int(w.pbits, w.psign) : (ty_t){ .k = TK_FLOAT, .bits = w.pbits };
-                    pv.nominal = w.pnom; pv.nz = veq(uh, "some_value") && w.pnz;
-                    return pv;
-                }
-                if (w.k == TK_WRAPPED && w.pk == TK_BOOL) return tk(TK_BOOL);
-                if (w.k == TK_WRAPPED && w.pk == TK_WRAPPED) return tc_payload_of(w);   // 감싼 것 안의 감싼 것
-                if (w.k == TK_WRAPPED && w.pname.size) { ty_t pv = tk(TK_NAMED); pv.nname = w.pname; return pv; }
-                if (k[start]->synth) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }   // `using` 패스가 지은 꺼냄 — 값은 선언대로 지어진다
-                if (w.k == TK_WRAPPED && w.pk == TK_SLICE && w.ebits) {   // 알맹이 슬라이스는 제 원소와 함께 나온다
-                    ty_t sl = tk(TK_SLICE); sl.ebits = w.ebits; sl.esign = w.esign; sl.eflt = w.eflt; sl.enom = w.enom;
-                    return sl;
-                }
-                return tk(TK_UNKNOWN);
-            }
-        }
-        // call: head + args
-        const tc_sig_t *s = sig_find_at(c, k[start]);
-        if (s) {
-            // ★ 인자가 파라미터보다 **모자라면** 짝이 어긋나 있다 — 짝지어 대 보면 엉뚱한 자리를 탓한다(권한을 빠뜨린 부름의 `"x"` 가
-            //   `u64` 자리에 대어졌다). 그 부름은 인자 수를 보는 검사(`E-CAP-MISSING` · 수 검사)가 거절한다(2026-10-24).
-            //   남는 쪽은 C 의 가변 인자(`printf`)라 앞의 고정 파라미터는 그대로 대 본다.
-            const bool aligned = n - 1 >= s->nparams;
-            for (proven_size_t i = 0; aligned && i + 1 < n && i < s->nparams; i++) {
-                ty_t at = tc_infer(c, k[start + 1 + i], env, nenv);
-                tc_reason_t ar = compat(s->params[i], at);
-                tc_push_ctx(k, start + 1 + i, 1, s->params[i], at);   // RFC-0148 §8-11
-                // ★ RFC-0147 (2026-10-12) — 권한 자리에 **다른 종류의 권한**을 댔으면 그 말로 한다(`E-CAP-KIND`). 권한을 받는
-                //   빌트인 연산이 라이브러리 뒤로 가면서, 프로그램이 이 실수를 하는 자리가 잎이 아니라 감싸개의 부름이 됐다.
-                //   전엔 «이름만 다른 같은 표현의 타입» (`E-TYPE-NOMINAL`)이라고 했다 — 맞는 거절에 틀린 설명이었다.
-                proven_u8str_view_t ck = { 0 };
-                if (ar == TC_NOMINAL && k[start + 1 + i]->kind == LOW_CST_ATOM &&
-                    tc_param_cap_kind(c->curform, k[start + 1 + i]->tok.lex, &ck)) {
-                    tc_emit(c, "E-CAP-KIND", "a capability of ANOTHER KIND is handed to this op: the parameter here is declared "
-                            "`cap <kind>` with a different kind. One capability never stands in for another — each names a "
-                            "different right, and holding one says nothing about the other (RFC-0011)", k[start + 1 + i]->line);
-                } else
-                tc_flag(c, ar, "E-TYPE-ARG", "call argument type does not match parameter", k[start + 1 + i]->line);
-            }
-            return s->ret;
-        }
-        // ★★★ RFC-0148 S4 — **모르는 머리의 피연산자도 본다.** 검사층이 답을 모르는 낱말(잎 낱말 · `cstr_of` …)이면 그 안쪽 식은 아무도
-        //   보지 않았다: `call_builtin hash_bytes subslice d. i. j. . .` 의 `subslice` 가 `u64` 첨자를 받아도 말이 없었다. 결과는 여전히
-        //   «모름» 이지만 안쪽의 규칙은 선다. 블록(`do … end`)은 문장이라 여기서 보지 않는다.
-        //   ★ 머리가 **문장의 낱말**(`if` · `guard` · `while` …)이면 건드리지 않는다 — 조건 자리의 타입 검사는 따로 정할 일이다
-        //     (RFC-0092 의 입 막은 추론 · 위 `tc_ctx_t.quiet`). 처음엔 가르지 않아 조건 속의 섞임이 한꺼번에 울었다(시험 글 6).
-        if (k[start]->tok.kw == LOW_KW_NONE || veq(k[start]->tok.lex, "call_builtin"))
-            for (proven_size_t i = 1; i < n; i++)
-                if (k[start + i]->kind == LOW_CST_GROUP || k[start + i]->kind == LOW_CST_FORM || k[start + i]->kind == LOW_CST_ATOM)
-                    (void)tc_infer(c, k[start + i], env, nenv);
-    }
-    return tk(TK_UNKNOWN);
-}
-static ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size_t nenv) {
-    if (!nd) return tk(TK_UNKNOWN);
-    if (nd->kind == LOW_CST_ATOM) {
-        switch (nd->tok.kind) {
-            case LOW_TOK_NUMBER: return ty_of_number(nd->tok.lex);
-            case LOW_TOK_STRING: case LOW_TOK_TEXTLIT: { ty_t st = tk(TK_NAMED); st.slit = true; return st; }
-            default: break;
-        }
-        if (nd->tok.kw == LOW_KW_TRUE || nd->tok.kw == LOW_KW_FALSE) return tk(TK_BOOL);
-        // ★ RFC-0148 S5 (2026-10-14) — `none` 은 알맹이를 모르는 **option** 이다(받는 자리의 `option T` 와 맞는다 — 알맹이 0 은 늘 호환).
-        //   전에는 «모름» 이라 `result` 를 내는 op 이 `return none .` 해도 섰다.
-        if (nd->tok.kw == LOW_KW_NONEVAL) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; return w; }
-        if (nd->tok.kw == LOW_KW_UNIT) return tk(TK_UNIT);
-        // 문자 리터럴은 정수 상수다(정본 §6.1.4 (23)) — 숫자 리터럴처럼 받는 자리의 타입을 취한다
-        if (nd->tok.kind == LOW_TOK_CHAR) {
-            ty_t t = tk_int(0, false); t.lit = true;
-            t.val = nd->tok.lex.size == 1 ? (proven_u64)nd->tok.lex.ptr[0] : 0;
-            return t;
-        }
-        // 맨 `ok` — 알맹이 없는 result(`output result void e` 의 성공)
-        if (nd->tok.kw == LOW_KW_NONE && veq(nd->tok.lex, "ok") && !sig_find_at(c, nd)) {
-            bool f0; (void)env_find(env, nenv, nd->tok.lex, &f0);
-            if (!f0) { ty_t w = tk(TK_WRAPPED); w.wrap = 2; return w; }
-        }
-        bool f; ty_t t = env_find(env, nenv, nd->tok.lex, &f);
-        if (f) return t;
-        // ★★★ **인자 없는 호출도 타입이 있다** (X-0010 · 2026-08-15). `be dist .` 처럼 인자가
-        //   하나도 없는 op 호출은 그냥 ATOM 이라, 환경에 없으면 **TK_UNKNOWN** 으로 떨어졌다 —
-        //   즉 0인자 op 의 **반환 타입이 통째로 사라졌다**. 그래서 `var t be seconds dist .`
-        //   (dist 는 meters 를 돌려준다)가 검사기의 눈에 *"모르는 것"* 이었다.
-        //   ★ 환경이 **먼저**다: 같은 이름의 지역이 있으면 그것이 이 자리의 뜻이다.
-        {
-            const tc_sig_t *s0 = sig_find_at(c, nd);
-            if (s0 && s0->nparams == 0) return s0->ret;
-        }
-        // ★ RFC-0148 S5 — 모듈 맨 위의 상수(`let LIMIT u8 10 .`)는 제 선언의 타입이다(제 모듈 것을 먼저 본다)
-        {
-            const tc_mconst_t *hit = NULL;
-            TCX_EACH(q, g_mcix, g_mc, g_nmc, name, nd->tok.lex) { if (!hit || proven_u8str_view_eq(g_mc[q].mod, c->curmod)) hit = &g_mc[q]; }
-            if (hit) return hit->ty;
-        }
-        // ★ 값을 지니지 않은 갈래의 이름(`red.` · `color.red`)은 제 열거의 값이다(2026-10-15 — 열거끼리 견줌 · `cast`). 같은 이름의 갈래가
-        //   여러 열거에 있으면 한정하지 않은 이름은 정하지 않는다.
-        if (nd->tok.kind == LOW_TOK_IDENT && nd->tok.kw == LOW_KW_NONE) {
-            proven_u8str_view_t vn = nd->tok.lex, en = { 0 };
-            for (proven_size_t q = vn.size; q > 0; q--)
-                if (vn.ptr[q - 1] == (proven_byte_t)'.') { en = (proven_u8str_view_t){ vn.ptr, q - 1 }; vn = (proven_u8str_view_t){ vn.ptr + q, vn.size - q }; break; }
-            if (en.size) { proven_u8str_view_t eb = en; for (proven_size_t q = en.size; q > 0; q--) if (en.ptr[q - 1] == (proven_byte_t)'.') { eb = (proven_u8str_view_t){ en.ptr + q, en.size - q }; break; } en = eb; }
-            const tc_variant_t *vv = variant_find(en, vn);
-            if (vv && !vv->np && (!en.size || proven_u8str_view_eq(vv->en, en))) { ty_t et = tk(TK_NAMED); et.nname = vv->en; return et; }
-        }
-        // ★ RFC-0148 S5 — 지역도 op 도 상수도 아닌 이름은 하강층이 `E-IR-UNDEF` 로 거절한다 — S5 가 «모름» 을 덧붙이지 않는다
-        if (nd->tok.kind == LOW_TOK_IDENT && nd->tok.kw == LOW_KW_NONE && !low_ir_is_builtin_op(nd->tok.lex) &&
-            !(nd->tok.lex.size > 8 && memcmp(nd->tok.lex.ptr, "machine.", 8) == 0) && !sig_find_at(c, nd)) {
-            ty_t u = tk(TK_UNKNOWN); u.bydecl = true; u.undecl = true; return u;
-        }
-        // `machine.<이름>` 은 번역 시점에 정해지는 상수다(정본 §5 (4a)) — 무타입 정수 상수(D3), `machine.ptr_caps` 만 참거짓
-        if (nd->tok.lex.size > 8 && memcmp(nd->tok.lex.ptr, "machine.", 8) == 0) {
-            proven_u8str_view_t mv = nd->tok.lex;   // 참인지 묻는 것들(low_ir.c 의 표와 같다)
-            if (veq(mv, "machine.ptr_caps") || veq(mv, "machine.big_endian") || veq(mv, "machine.little_endian") || veq(mv, "machine.has_fpu") ||
-                veq(mv, "machine.no_heap") || veq(mv, "machine.no_float") || (mv.size > 11 && memcmp(mv.ptr, "machine.is_", 11) == 0)) return tk(TK_BOOL);
-            ty_t mt = tk_int(0, false); mt.lit = true; mt.val = 0; return mt;
-        }
-        return tk(TK_UNKNOWN);
-    }
-    // ★ RFC-0148 S5 (2026-10-14) — 묶음 안이 낱말 줄이면(`(some_value some lit pt2 do … end .)`) 줄 전체가 값이다. 전에는 첫 낱말만 쟀다.
-    if (nd->kind == LOW_CST_GROUP) return nd->nkids == 1 ? tc_infer(c, nd->kids[0], env, nenv)
-                                        : nd->nkids ? tc_infer_run(c, (low_cst_t *const *)nd->kids, 0, nd->nkids, env, nenv) : tk(TK_UNKNOWN);
-    if (nd->kind == LOW_CST_ACCESS) return tk(TK_UNKNOWN);  // struct/slice element typing: future
-    // ★★ RFC-0132 §13.7 — using 패스가 만든 [using, (send …), <나열>]: send 와 나열 원소를 재고, 값의 타입은 선언이 말한다.
-    if (nd->kind == LOW_CST_FORM && (nd->nkids == 3 || nd->nkids == 4) && nd->kids[0]->kind == LOW_CST_ATOM && nd->kids[0]->synth &&
-        veq(nd->kids[0]->tok.lex, "using")) {
-        (void)tc_infer(c, nd->kids[1], env, nenv);
-        (void)tc_infer(c, nd->kids[2], env, nenv);
-        ty_t t = tk(TK_UNKNOWN); t.bydecl = true; return t;
-    }
-    // ★★ RFC-0132 T2b-2 — 나열 리터럴의 **실행 중 원소**도 원소 타입에 들어가야 한다. 상수 원소는 검사층
-    //   (`ck_lit_walk`)이 이미 폭을 잰다. 틀 안 자리에 쓰는 원소가 말없이 잘리면(`u8` 칸에 1000) X-0074 의 병이다.
-    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && nd->kids[0]->kind == LOW_CST_ATOM && nd->kids[0]->tok.kw == LOW_KW_LIT &&
-        nd->kids[1]->kind == LOW_CST_ATOM && nd->kids[2]->kind == LOW_CST_ATOM &&
-        (veq(nd->kids[1]->tok.lex, "array") || veq(nd->kids[1]->tok.lex, "slice") ||
-         (veq(nd->kids[1]->tok.lex, "vec") && nd->kids[nd->nkids - 1]->kind != LOW_CST_BLOCK))) {
-        ty_t et = ty_of_word(nd->kids[2]->tok.lex);
-        if (et.k == TK_NAMED) et.nname = nd->kids[2]->tok.lex;   // T2b-3d — 구조체 원소는 이름으로 맞댄다(E-TYPE-STRUCT)
-        proven_size_t e0 = veq(nd->kids[1]->tok.lex, "slice") ? 3 : 4;
-        for (proven_size_t q = e0; q < nd->nkids && et.k != TK_UNKNOWN; q++) {
-            const low_cst_t *e = nd->kids[q];
-            if (e->kind == LOW_CST_BLOCK) {                  // 칸 골라 채우기(T2b-3) — 줄마다 `<번호> <값> .`, 값만 잰다
-                for (proven_size_t r = 0; r < e->nkids; r++) {
-                    const low_cst_t *cf = e->kids[r];
-                    if (cf->kind != LOW_CST_FORM || cf->nkids < 2) continue;
-                    if (cf->nkids == 2 && cf->kids[1]->kind == LOW_CST_ATOM && (cf->kids[1]->tok.kind == LOW_TOK_NUMBER ||
-                        cf->kids[1]->tok.kw == LOW_KW_TRUE || cf->kids[1]->tok.kw == LOW_KW_FALSE)) continue;
-                    ty_t at = cf->nkids == 2 ? tc_infer(c, cf->kids[1], env, nenv) : tc_infer_run(c, cf->kids, 1, cf->nkids - 1, env, nenv);
-                    tc_flag(c, compat(et, at), "E-TYPE-SET", "a filled cell's value does not match the list's element type — "
-                            "every value is checked against the type written after `lit array`", cf->kids[0]->tok.line);
-                }
-                continue;
-            }
-            if (e->kind == LOW_CST_ATOM && (e->tok.kind == LOW_TOK_NUMBER || e->tok.kw == LOW_KW_TRUE ||
-                                             e->tok.kw == LOW_KW_FALSE || veq(e->tok.lex, "_"))) continue;
-            ty_t at = tc_infer(c, e, env, nenv);
-            tc_flag(c, compat(et, at), "E-TYPE-SET", "a list element does not match the list's element type — "
-                    "every element is checked against the type written after `lit array`/`lit slice`", e->tok.line ? e->tok.line : nd->line);
-        }
-        // ★ T2b-3 — `lit vec T N …` 의 타입은 `vec T N` 이다(레인 수·원소 종류가 타입의 일부 — 묶는 자리와 정확히 맞아야 한다)
-        if (veq(nd->kids[1]->tok.lex, "vec") && nd->nkids >= 4 && nd->kids[3]->kind == LOW_CST_ATOM && (et.k == TK_INT || et.k == TK_FLOAT)) {
-            proven_i64 ln;
-            if (tc_int_lit(nd->kids[3]->tok.lex, &ln) && ln > 0 && ln <= 64)
-                return (ty_t){ .k = TK_VEC, .bits = et.bits, .sign = et.sign, .lanes = (proven_u8)ln, .vflt = (et.k == TK_FLOAT) };
-        }
-        // ★ RFC-0148 S5 — `lit array T N …` · `lit slice T …` 의 타입은 원소가 `T` 인 슬라이스다(구조체 원소면 종류만 안다)
-        if (veq(nd->kids[1]->tok.lex, "array") || veq(nd->kids[1]->tok.lex, "slice")) {
-            if (et.k == TK_INT || et.k == TK_FLOAT || et.k == TK_BOOL) { ty_t sl = tc_slice_of_elem(et); sl.is_mut = true; return sl; }
-            ty_t sl = tk(TK_SLICE); sl.is_mut = true; if (et.k == TK_NAMED) sl.nname = et.nname; return sl;
-        }
-        return tk(TK_UNKNOWN);
-    }
-    // ★ RFC-0148 S5 — `lit <구조체> do … end` 의 타입은 그 구조체다(칸의 값은 `tc_walk_makes` 가 잰다). 나무에서는 [lit, (<구조체> 몸)] 꼴이다.
-    if (nd->kind == LOW_CST_FORM && nd->nkids == 2 && nd->kids[0]->kind == LOW_CST_ATOM && nd->kids[0]->tok.kw == LOW_KW_LIT) {
-        const low_cst_t *r = nd->kids[1];
-        while (r->kind == LOW_CST_GROUP && r->nkids == 1) r = r->kids[0];
-        if (r->kind == LOW_CST_FORM && r->nkids >= 2 && r->kids[0]->kind == LOW_CST_ATOM && r->kids[r->nkids - 1]->kind == LOW_CST_BLOCK) {
-            ty_t t = ty_of_word(r->kids[0]->tok.lex);
-            if (t.k == TK_NAMED) { t.nname = r->kids[0]->tok.lex; t.lit = true; return t; }
-        }
-    }
-    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && nd->kids[0]->kind == LOW_CST_ATOM && nd->kids[0]->tok.kw == LOW_KW_LIT &&
-        nd->kids[1]->kind == LOW_CST_ATOM && nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK &&
-        !veq(nd->kids[1]->tok.lex, "array") && !veq(nd->kids[1]->tok.lex, "slice") && !veq(nd->kids[1]->tok.lex, "vec")) {
-        ty_t t = ty_of_word(nd->kids[1]->tok.lex);
-        if (t.k == TK_NAMED) { t.nname = nd->kids[1]->tok.lex; return t; }
-    }
-    // `lit array (array T M) N …` — 줄의 배열(§13.10): 원소가 줄인 슬라이스. 사람이 적는 철자는 `lit slice (array T M) <줄>… .` 이고 `low_rows_lower` 가 이 꼴로 옮긴다
-    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && nd->kids[0]->kind == LOW_CST_ATOM && nd->kids[0]->tok.kw == LOW_KW_LIT &&
-        nd->kids[1]->kind == LOW_CST_ATOM && veq(nd->kids[1]->tok.lex, "array") && nd->kids[2]->kind != LOW_CST_ATOM) {
-        for (proven_size_t q = 3; q < nd->nkids; q++) if (nd->kids[q]->kind != LOW_CST_ATOM) (void)tc_infer(c, nd->kids[q], env, nenv);
-        proven_u8str_view_t lf = { 0 }; proven_u8 dp = tc_row_depth(nd->kids[2], &lf);
-        if (dp) {
-            ty_t e = ty_of_word(lf);
-            if (e.k == TK_INT || e.k == TK_FLOAT) { ty_t sl = tc_slice_of_elem(e); sl.erow = dp; sl.erowh = tc_row_shape(nd->kids[2]); sl.is_mut = true; return sl; }
-        }
-        ty_t sl = tk(TK_SLICE); sl.is_mut = true; return sl;
-    }
-    if (nd->kind == LOW_CST_FORM) return tc_infer_run(c, nd->kids, 0, nd->nkids, env, nenv);
-    return tk(TK_UNKNOWN);
-}
+
 
 // ★★★ RFC-0148 S4-0 — 마디마다 낸 답을 적는다(재는 도구 · `LOWENT_LIST_TYPES=1`). 같은 마디를 두 번 물으면 **아는 답이 남는다**
 //   (조건 자리의 입 막은 추론과 본 검사가 같은 마디를 본다).
@@ -2903,7 +1050,7 @@ static void tc_ce_put(proven_size_t i) {
     while (g_cehash[h]) { if (g_castenum[g_cehash[h] - 1].nd == g_castenum[i].nd) return; h = (h + 1) & (g_cehash_cap - 1); }
     g_cehash[h] = (uint32_t)(i + 1);
 }
-static void tc_cast_enum_note(const void *nd, proven_u8str_view_t en) {
+void tc_cast_enum_note(const void *nd, proven_u8str_view_t en) {
     LOW_FIT(g_castenum, g_castenum_cap, g_ncastenum + 1);
     g_castenum[g_ncastenum++] = (tc_castenum_t){ nd, en };
     if (2 * g_ncastenum > g_cehash_cap) {   // 반이 차면 두 배로 다시 짓는다
@@ -2984,7 +1131,7 @@ bool low_tc_note_of(const void *node, low_tcnote_t *out) {
     *out = g_note[i].t;
     return true;
 }
-static void tc_unk_mark(const low_cst_t *nd) {
+void tc_unk_mark(const low_cst_t *nd) {
     while (nd && nd->kind == LOW_CST_GROUP && nd->nkids) nd = nd->kids[0];
     if (!nd) return;
     if (nd->kind == LOW_CST_ATOM) g_unk_head = nd->tok.lex;
@@ -3048,13 +1195,13 @@ static void tc_push_node(const low_cst_t *nd, ty_t T, int depth) {
     tc_push_note(in, T);
     if (nd != in) tc_push_note(nd, T);
 }
-static void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual) {
+void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual) {
     if (!low_tc_notes_on() || decl.k != TK_INT || !decl.bits || decl.rk) return;
     if (actual.k != TK_INT || !tc_litexpr_run(k, start, n, 0)) return;
     ty_t T = decl; T.lit = false; T.has_rng = false; T.is_mut = false;
     tc_push_run(k, start, n, T, 0);
 }
-static ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size_t nenv) {
+ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size_t nenv) {
     ty_t t = tc_infer_impl(c, nd, env, nenv);
     if (nd && low_tc_notes_on()) tc_note(nd, t);
     if (t.k == TK_UNKNOWN) tc_unk_mark(nd);
@@ -3483,7 +1630,7 @@ static bool tname_known(tc_ctx_t *c, proven_u8str_view_t v) {
     }
     return false;
 }
-static const tc_struct_t *struct_find(tc_ctx_t *c, proven_u8str_view_t name) {
+const tc_struct_t *tc_struct_find(tc_ctx_t *c, proven_u8str_view_t name) {
     // ★★★ RFC-0148 S4 (2026-10-14) — **이름이 같은 구조체가 여러 모듈에 있다.** 전에는 첫 일치를 집어, `file.close` 의 `field h. fd .` 가
     //   `pool.handle`(칸 `fd` 가 없다)에서 찾아져 «모름» 이 됐다. 한정자가 가리키는 모듈 → 지금 모듈 → 하나뿐인 것 → (예전처럼) 첫 일치.
     const int64_t i0 = TCX_FIRST(c->strix, c->strs, c->nstrs, name, name);
@@ -4332,7 +2479,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
     low_ir_options_preload(pr);   // ★ RFC-0154 §8-21
     low_ctfe_calls_prepare(work, pr);   // ★ RFC-0015 §4.1 B — `comptime` 자리의 `fn` 을 먼저 돌려 답을 잰다(노트를 비운 뒤라 미리 짓기가 옛 노트를 읽지 않는다) — `config <이름>` 의 값을 잰다(아래 · `comptime` 접기)
     for (proven_size_t i_ = 0; i_ < g_nvar; i_++) { low_free(g_var[i_].pt); g_var[i_].pt = NULL; }   // ★ W-20261210-0931 — 갈래마다 잡은 알맹이 표
-    g_nvar = 0; g_nvarf = 0; g_nopt = 0; g_nmc = 0; g_nsname = 0; g_nename_t = 0; g_naname_t = 0; g_tc_full = false;
+    g_nvar = 0; g_nvarf = 0; g_tc_nopt = 0; g_nmc = 0; g_nsname = 0; g_nename_t = 0; g_naname_t = 0; g_tc_full = false;
     low_nidx_free(&g_snameix); low_nidx_free(&g_enameix); low_nidx_free(&g_anameix);
     low_nidx_free(&g_varvix); low_nidx_free(&g_varenix); low_nidx_free(&g_varfix); low_nidx_free(&g_mcix);
     for (proven_size_t i = 0; i < pr->nforms; i++) {
@@ -4381,8 +2528,8 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 4 || f->kids[0]->kind != LOW_CST_ATOM || !veq(f->kids[0]->tok.lex, "build") ||
             f->kids[1]->kind != LOW_CST_ATOM || !veq(f->kids[1]->tok.lex, "option") || f->kids[2]->kind != LOW_CST_ATOM || f->kids[3]->kind != LOW_CST_ATOM) continue;
-        LOW_FIT(g_opt, g_opt_cap, g_nopt + 1);
-        g_opt[g_nopt++] = (tc_opt_t){ f->kids[2]->tok.lex, veq(f->kids[3]->tok.lex, "bool") };
+        LOW_FIT(g_tc_opt, g_tc_opt_cap, g_tc_nopt + 1);
+        g_tc_opt[g_tc_nopt++] = (tc_opt_t){ f->kids[2]->tok.lex, veq(f->kids[3]->tok.lex, "bool") };
     }
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];

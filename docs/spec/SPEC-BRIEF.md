@@ -105,7 +105,7 @@ runtime은 opt in이다.    test와 metadata는 바이너리에서 분리한다.
 ```text
   E-VM(56)  E-TYPE(42)  E-NAME(13)  E-DYN(12)  E-ENUM(12)
   E-ASM(11)  E-ALLOC(10)  E-EFFECT(9)  E-PAR(9)  E-MMIO(9)
-  E-PKG(8)  E-IR(8)  E-FFI(7)  E-OWN(7)
+  E-IR(8)  E-PKG(8)  E-BULK(7)  E-LIT(7)
   … 그 밖 114 계열
 ```
 

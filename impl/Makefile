@@ -85,8 +85,10 @@ PROVEN_SRC := \
 #   바이트의 통로(src/low_out.h `low_out_t`)가 proven 의 쓰기 도구다: 표준 출력 · 표준 오류 · 쓰려고 연 파일 · 메모리.
 #   `scan.c`·`algorithm.c`·`random.c`·platform `env` 는 sysio.c · fs.c 가 부른다(링크가 찾는 심볼).
 
-LOW_SRC := $(filter-out src/main.c,$(wildcard src/*.c))
+MAIN_SRC := src/main.c src/main_pkg.c
+LOW_SRC := $(filter-out $(MAIN_SRC),$(wildcard src/*.c))
 LOW_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(LOW_SRC))
+MAIN_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(MAIN_SRC))
 PROVEN_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PROVEN_SRC))
 
 BIN  := $(BUILD)/lowentc
@@ -95,7 +97,7 @@ TESTBIN := $(BUILD)/lowtest
 .PHONY: check all clean distclean asan alloccheck run test
 all: $(BIN)
 
-$(BIN): $(PROVEN_OBJ) $(LOW_OBJ) $(BUILD)/src/main.o
+$(BIN): $(PROVEN_OBJ) $(LOW_OBJ) $(MAIN_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 # ★ 링크 뒤에 **소스 지문**을 남긴다(WO-0161). 이것이 없으면 *"이 바이너리가 어느 소스에서
 #   나왔나"* 를 물을 방법이 없고, 그러면 잰 수가 누구 것인지 모른다. 실패해도 빌드는 죽이지

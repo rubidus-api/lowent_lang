@@ -14,6 +14,7 @@
 #include "low_nidx.h"
 #include "low_region.h"
 #include "low_ir.h"
+#include "low_arity.h"
 #include "low_blake3.h"
 #include "low_smt.h"
 #include "low_rvsdg.h"
@@ -4194,6 +4195,32 @@ int main(void) {
         int cnt = 0; for (int64_t i = low_nidx_first(&ix, (proven_u8str_view_t){ (const proven_byte_t *)"n7", 2 }); i >= 0; i = low_nidx_next(&ix, i)) { ok = ok && (i % 1000) == 7; cnt++; }
         check(ok && cnt == 5, "low_nidx gives every index of a name in insertion order (and grows past its first table)");
         low_nidx_free(&ix);
+    }
+    printf("single-source IR opcode table (4B · W-20261221-1526):\n");
+    {
+        bool ok = true;
+        for (unsigned i = 0; i < (unsigned)IRW_OP_COUNT; i++) {
+            const low_ir_opinfo_t *info = low_ir_opinfo((low_irw_t)i);
+            if (!info || !info->name || !info->name[0]) { ok = false; break; }
+            if (info->pops < IR_POP_EXTERN || info->pops > 6) { ok = false; break; }
+            if (info->pushes != 0 && info->pushes != 1) { ok = false; break; }
+            bool vm_e = (info->backends & IR_BE_VM) != 0;
+            bool vm_r = (info->backends & IR_BE_VM_REFUSE) != 0;
+            if (vm_e == vm_r) { ok = false; break; }
+            if (!(info->backends & IR_BE_CTAG)) { ok = false; break; }
+            if ((info->backends & IR_BE_CFAST) && (info->backends & IR_BE_CFAST_COND)) { ok = false; break; }
+        }
+        check(ok, "LOW_IR_OPINFO: every opcode has valid name/pops/pushes/backends");
+        bool bok = true;
+        int nbuiltins = 0;
+        #define X(nm_, w_, ar_) do { \
+            const low_ir_opinfo_t *bi_ = low_ir_opinfo(w_); \
+            if (!bi_ || bi_->pops != (ar_) || (bi_->flags & IR_OF_NO_ARITY)) bok = false; \
+            nbuiltins++; \
+        } while (0);
+        LOW_BUILTINS(X)
+        #undef X
+        check(bok && nbuiltins > 0, "LOW_IR_OPINFO matches every LOW_BUILTINS(X) entry in low_arity.h");
     }
 
     printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASS", g_fail);

@@ -272,7 +272,9 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             //   이제 셈과 같다(아래 · RFC-0148 S4). 시프트의 결과는 왼쪽 피연산자의 타입이다.
             if (!sig_find(c, h2) && n == 3 && (veq(h2, "bit_and") || veq(h2, "bit_or") || veq(h2, "bit_xor"))) {
                 ty_t a = tc_infer(c, k[start + 1], env, nenv), b = tc_infer(c, k[start + 2], env, nenv);
-                if (tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line) | tc_enum_as_num(c, b, "E-TYPE-KIND", k[start]->line)) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
+                bool ba_ = tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line);
+                bool bb_ = tc_enum_as_num(c, b, "E-TYPE-KIND", k[start]->line);
+                if (ba_ || bb_) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
                 // ★ 2026-11-25 (RFC-0157 §8-17 · 소유자 «2번 추천대로») — `vec` 에서는 레인마다(정본 §6.2.11 (3a)). 부동 레인에는 비트가 없다.
                 if (a.k == TK_VEC || b.k == TK_VEC) {
                     if (a.k != TK_VEC || b.k != TK_VEC || a.vflt || b.vflt) {
@@ -310,7 +312,9 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             if (!sig_find(c, h2) && n == 3 && (veq(h2, "shl") || veq(h2, "shr") || veq(h2, "wrap_shl") || veq(h2, "wrap_shr") ||
                                                veq(h2, "rotl") || veq(h2, "rotr"))) {
                 ty_t a = tc_infer(c, k[start + 1], env, nenv), sb = tc_infer(c, k[start + 2], env, nenv);
-                if (tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line) | tc_enum_as_num(c, sb, "E-TYPE-KIND", k[start]->line)) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
+                bool ba_ = tc_enum_as_num(c, a, "E-TYPE-KIND", k[start]->line);
+                bool bsb_ = tc_enum_as_num(c, sb, "E-TYPE-KIND", k[start]->line);
+                if (ba_ || bsb_) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
                 // ★★ 미는 칸 수는 **부호 없는 정수 타입**이다 (2026-11-08 · 정본 §6.3.5 (4) · BTS 02 §2.5 · RFC-0153 §8-9).
                 //   부호 있는 칸 수는 음수일 수 있고, 그 뜻(반대로 밀기? 감기? 멈춤?)을 언어마다 달리 골랐다. 실행 때 멈추던 것을
                 //   검사에서 거른다 — 부호 있는 값을 칸 수로 쓰려면 명시적으로 바꾼다. 리터럴은 자리의 타입을 받으므로 그대로 선다

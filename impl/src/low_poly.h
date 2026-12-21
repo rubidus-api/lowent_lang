@@ -141,10 +141,12 @@ static long long lw_poly1305(void *stp, unsigned long long stn,                 
 #define LOW_POLY_C_SOURCE    LOW_POLY_STR(LOW_POLY_BODY_44) "\n"
 #define LOW_POLY_C_SOURCE_26 LOW_POLY_STR(LOW_POLY_BODY_26) "\n"
 
+#ifndef LOW_CRYPTO_STRINGS_ONLY
 #if defined(__SIZEOF_INT128__)
 LOW_POLY_BODY_44
 #else
 LOW_POLY_BODY_26
+#endif
 #endif
 
 

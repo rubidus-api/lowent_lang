@@ -88,365 +88,56 @@ proven_size_t low_ir_fixed_bytes(void);
 //   ⇒ 숫자를 **여기 하나만** 둔다. 베끼지 않고 흘려보낸다.
 #define LOW_BOXPOOL 4096u
 
+/* Single-source-of-truth opcode list: impl/src/low_ir_ops.def (207 rows, NEVER reorder).
+ * IRW_OP_COUNT lives in a SEPARATE enum so `-Werror=switch` stays exact on `low_irw_t`. */
 typedef enum {
-    IRW_CONST,   // a = immediate i64
-    IRW_LOAD,    // a = slot
-    IRW_STORE,   // a = slot
-    IRW_DROP,
-    IRW_ADD, IRW_SUB, IRW_MUL, IRW_DIV, IRW_MOD, IRW_NEG,
-    IRW_AND, IRW_OR, IRW_NOT,
-    IRW_EQ, IRW_NE, IRW_LT, IRW_LE, IRW_GT, IRW_GE,
-    IRW_BR,      // a = absolute target
-    IRW_BRZ,     // a = absolute target (branch if popped value == 0)
-    IRW_SWITCH,  // ★ RFC-0081 MM9-B2 — a = N (case 수). 값 v 를 pop → 뒤따르는 N+1 개 BR 중
-                 //   v(0..N-1)번째로, 범위 밖이면 N번째(default)로 **계산 점프**한다(pc += clamp(v,0,N)).
-                 //   즉 점프 테이블 = SWITCH 뒤의 BR 런. 조밀 정수/enum-tag match 를 O(1) 디스패치로.
-    IRW_CALL,    // a = def index (encoding substitutes the callee def-hash)
-    IRW_RET,
-    // S5b — values
-    IRW_LEN,      // slice → length
-    IRW_INDEX,    // slice, i → byte
-    IRW_ISTORE,   // slice, i, v → ()   ★ 슬라이스 원소 쓰기 (커널·병렬의 전제)
-                  //   a = IR_POL_PROVEN 이면 경계 검사가 제거됐다(관계 사실 i < len(s))
-    IRW_SUBSLICE, // slice, lo, hi → slice [lo,hi)
-    IRW_SWAP,     // slice, i, j → ()  ★ 두 원소를 맞바꾼다 (원소 타입 무관)
-    IRW_WRAP_OK,  // v → ok(v)
-    // ★★★ **option 을 직접 만들 수 없었다.** `some x` · `none` 생성자가 **IR 에 없었다** —
-    //   option 은 오직 `try … else_none` 으로만 생겼다. 그러면 RFC-0043 D5(*"OOM 은 값이다"*)를
-    //   **표현할 수가 없다**: 할당 실패를 `none` 으로 돌려주는 것이 그 모델의 전부인데.
-    //   ★ 소비자(`is_some`·`some_value`)는 **있었다.** **만들 수만 없었다.**
-    IRW_WRAP_SOME,  // v → some(v)
-    IRW_WRAP_NONE,  //   → none
-    IRW_WRAP_ERR, // a = error-name index (low_ir_t.errs) → err
-    IRW_TRY,      // ok(v) → v; err → early-return it; plain value → itself
-    IRW_MAKE,     // a = make-site index (low_ir_t.makes); pops nfields values
-    // S5c — containers (§8 example B)
-    IRW_SNEW,     // capacity → new stack handle (region is erased at lowering)
-    IRW_SPUSH,    // stack, v → unit (mutates the pool entry)
-    IRW_SPOP_INTO,// a = slot; stack → bool (pop into slot; false when empty)
-    IRW_BNEW,     // nbits → new bitset handle
-    IRW_CONTAINS, // bitset, i → bool
-    // ★★★ **집합 연산** (RFC-0010 §6.7.1) — 표현은 dense bit-vector(한 워드). 전부 **분기 없는 bitwise**.
-    IRW_BREMOVE,  // bitset, i → ()      비트 clear
-    IRW_BUNION,   // a, b → bitset       워드별 OR
-    IRW_BINTER,   // a, b → bitset       워드별 AND
-    IRW_BDIFF,    // a, b → bitset       워드별 AND-NOT
-    IRW_BCOMPL,   // s → bitset          워드별 NOT (**폭으로 마스킹** — 그래서 폭을 저장한다)
-    IRW_BEMPTY,   // s → bool
-    IRW_BSUBSET,  // a, b → bool         a ⊆ b
-
-    IRW_COUNT,    // bitset → popcount / stack → element count
-    IRW_ARGC,     // ★ cap args — 프로그램 인자 개수 (RFC-0030 D2′; 타입 유도 하강)
-    IRW_ARGV,     // ★ cap args — i 번째 인자 → option str (범위 밖 = none)
-    IRW_ENVGET,   // ★ cap env  — 이름으로 조회 → option str (없으면 none)
-    IRW_WRITE,    // ★ cap io   — 바이트열을 fd 로 (1=stdout, 2=stderr) → 쓴 바이트 수
-    IRW_ALLOCB,   // ★ cap allocator — n 바이트를 얻는다 → option slice u8 (모자라면 none)
-    IRW_RDIN,     // ★ cap io   — 표준입력에서 호출자 버퍼로 → option u64 (채운 만큼 · 못 읽고 오류면 none — §8-11, 2026-12-16)
-    // ★★★ **reactor** (RFC-0071 A1) — IO 를 **중단 가능**하게 만들 자리.
-    //   A1 은 **블로킹 폴백만** 짓는다: 답이 `read_in` 과 **한 바이트도 다르지 않아야** 하고,
-    //   그것이 A1 의 게이트다. 뒤 단계(epoll·io_uring)가 그 게이트를 깨면 즉시 보인다.
-    IRW_RNEW,     // ★ cap io   — (mem, depth) → option u64(핸들). 뒷받침은 **호출자가 준다**
-    IRW_RREAD,    // ★ cap io   — (rh, fd, dst) → option u64. `read_in` 과 **같은 의미**
-    // ★★★★ **쓰기 쪽** (2026-08-22, N4 단계1). reactor 는 **읽기만** 중단 가능했다 —
-    //   그래서 `task_group`·`await` 의 약속이 **쓰기에서는 거짓말**이었다.
-    //   ☞ **부분 쓰기를 숨기지 않는다**: 이번에 몇 바이트 갔는지만 정직하게 답하고,
-    //     전부 보내는 것은 호출자의 일이다(`r_read` 와 같은 규율 — `send_all` 의 루프는
-    //     라이브러리에 남는다). 숨기면 호출자가 *"얼마나 갔는지"* 를 못 본다.
-    IRW_RWRITE,   // ★ cap io   — (rh, fd, src) → option u64 (보낸 바이트)
-    // ★★★ **스트림 리프 넷** (RFC-0069 §6) — 파일을 **조각으로** 읽고 쓴다.
-    //   `read_file` 은 파일 전체를 버퍼에 담아 버퍼보다 크면 `none` 이었다. 이 넷이 그 벽을 없앤다.
-    //   핸들은 **정수 fd** 이고, 그것을 `owned` 로 감싸 close 망각을 컴파일 오류로 만드는 것은
-    //   **라이브러리의 몫**이다(lib/file.low — A6 의 `pending` 과 같은 패턴). 리프는 얇게 둔다.
-    IRW_FOPEN,    // ★ cap file_system — (path, mode) → option u64 (fd) · 못 열면 none
-    IRW_FREAD,    // ★ cap file_system — (fd, dst)    → option u64 (읽은 바이트 · 0 = EOF)
-    IRW_FWRITE,   // ★ cap file_system — (fd, bytes)  → option u64 (쓴 바이트)
-    IRW_FCLOSE,   // ★ cap file_system — (fd)         → bool (닫기도 실패할 수 있다 — NFS)
-    // ★★★ **랜덤 접근** (RFC-0069 §4 read_at) — 스트림 커서를 옮긴다(fseek/ftell).
-    IRW_FSEEK,    // ★ cap file_system — (fd, off, whence) → option u64 (새 위치) · whence 0/1/2 · 실패 none
-    // ★★★ **디렉터리 순회** (RFC-0069 §6 — opendir/readdir/closedir) — 파일시스템을 **열거**한다.
-    IRW_DOPEN,    // ★ cap file_system — (path)      → option u64 (dir 핸들) · 못 열면 none
-    IRW_DREAD,    // ★ cap file_system — (dh, dst)   → option u64 (이름 길이 · **0 = 끝**) · dst 안 맞으면 none
-    IRW_DCLOSE,   // ★ cap file_system — (dh)        → bool
-    // ★★★ **파일 타입 질의** (RFC-0069 §6 — stat) — 경로가 **무엇인지** 묻는다(파일? 디렉터리?).
-    //   디렉터리 순회가 드러낸 구멍: 나열은 되는데 각 엔트리가 뭔지 몰라 재귀(find·du·tree)를 못 했다.
-    IRW_FTYPE,    // ★ cap file_system — (path)      → option u64 (0=파일·1=디렉터리·2=기타) · 없으면 none
-    // ★★★ **따라가지 않는 짝** (X-0030 ⓐ · WO-0210). `file_type` 은 `stat` 이라 심링크를 **가리키는
-    //   대상**으로 본다 — 그래서 «한쪽은 링크, 한쪽은 진짜 파일» 을 구분하지 못했다(lowdiff 가 그것을
-    //   «같다» 고 답했다, 실측). 이것은 `lstat` 이다: 링크 자신을 본다(3 = 심링크).
-    //   ☞ 기존 낱말의 뜻은 **한 자리도 안 바꾼다** — 새 낱말을 더한다. 그것이 소유자가 고른 길이다.
-    IRW_LTYPE,    // ★ cap file_system — (path)      → option u64 (0=파일·1=디렉터리·2=기타·3=심링크)
-    // ★★★ **파일시스템 변경** (RFC-0069 §6) — 읽기 능력의 짝. 상태를 **바꾼다**(설치·빌드·원자적 교체).
-    IRW_DMAKE,    // ★ cap file_system — (path)      → bool (mkdir · 이미 있거나 못 만들면 false)
-    IRW_PREMOVE,  // ★ cap file_system — (path)      → bool (remove — 파일이든 빈 디렉터리든)
-    IRW_PRENAME,  // ★ cap file_system — (old, new)  → bool (rename — 원자적 이동/이름변경)
-    // ★★★ cap tty (2026-07-26) — 터미널의 **권한 있는 절반**. 순수 절반(ANSI 조립·화면 diff·
-    //   폭 계산)은 lib/term.low 가 이미 한다. 여기 셋만 커널이 필요하다.
-    IRW_TTYRAW,   // ★ cap tty — (on)      → bool  (raw 모드 진입/복귀 — 에코·행버퍼 끄기)
-    IRW_TTYREAD,  // ★ cap tty — (dst)     → option u64 (읽은 바이트 수 · 0 = 지금은 없음)
-    IRW_TTYSIZE,  // ★ cap tty — ()        → option u64 (행<<32 | 열 — 한 값에 둘)
-    // ★★★★★ **시계** (RFC-0090 N1) — `cap clock`.
-    //   proven_c_lib 이 이미 준다(`proven_time_now`·`proven_time_sleep`) ⇒ 일은 **노출**이다.
-    //   ☞ 왜 권한이 필요한가: 시계는 부수효과가 없어 보이지만 **결정성을 깬다** — 같은 입력에
-    //     다른 답이다. 그 사실이 시그니처에 보여야 순수 계산과 갈린다(`cap atomic` 과 다른 점).
-    IRW_TIMENOW,  // ★ cap clock — ()      → u64   단조 나노초(절대 시각이 아니다)
-    IRW_TIMESLEEP,// ★ cap clock — (ms)    → u64   실제로 잔 밀리초(요청과 다를 수 있다)
-    IRW_TIMELOCAL,// ★ cap clock — ()      → u64   지역 날짜시각 팩(아래 lib/clock.low 이 푼다)
-    // ★★★ 해시 둘 (RFC-0090 N3) — **권한 없음**. 알고리즘이 고정이라 알려진 답이 오라클이다.
-    IRW_HASH64,   // (slice) → u64   FNV-1a 64
-    IRW_CRC32,    // (slice) → u64   반사 CRC-32 (0xEDB88320)
-    IRW_SAMESL,   // (slice, slice) → bool  같은 시작 · 같은 길이 (RFC-0112 D10)
-    // ★★★ 난수 (RFC-0090 N3b) — 하나만 권한이 필요하다.
-    IRW_RANDBYTES,// cap random — (mut slice) → u64  채운 바이트 수 (OS 엔트로피)
-    IRW_RNGNEXT,  // (u64 상태) → u64  xoshiro-류 다음 값 — **권한 없음**(시드는 호출자 것)
-    IRW_SHA256,
-    IRW_SHA512,   // (slice, mut slice 32) → u64  써 넣은 바이트 수 — **권한 없음**(순수)
-    IRW_SHA384,   // ★ (slice, mut slice 48) → u64 — SHA-512 의 다른 시작값 (X-0032)
-    // ★★★★ **AES 와 GHASH 는 잎이다** (X-0043 ⓑ, 소유자 지시 2026-09-20). 이 언어로 쓴 구현이
-    //   각각 0.6 MB/s · 4.1 MB/s 였고(실측), 그래서 AES-128-GCM 전체가 0.5 MB/s 였다.
-    //   ☞ 내린 것은 **계산**뿐이다: GCM 의 짜임(J0 · 태그를 먼저 검증하고 복호 · 길이를 비트로)은
-    //     `lib/gcm.low` 에 남는다. 숨은 규율은 검사할 수 없다.
-    IRW_AESCTR,   // (key16, mut ctr16, src, mut dst) → u64  처리한 바이트 수 · 권한 없음
-    IRW_GHASH,    // (h16, mut z16, data)             → u64  먹인 바이트 수   · 권한 없음
-    // ★★★ **소켓 리프** (2026-07-23) — 전부 `cap net` 을 **대야** 한다(파일과 같은 규율).
-    //   AF_UNIX socketpair 로 시작: 주소·listen/accept 없이 **두 연결된 fd** — 결정적 loopback 이라
-    //   VM·native 가 같은 바이트를 본다(오라클 안). 핸들은 **풀 인덱스**(raw fd 위조 방지, 파일과 같다).
-    //   확장(connect/bind/listen/accept · cap net 도메인)은 후속 — 리프는 얇게 둔다.
-    IRW_NPAIR,    // ★ cap net — ()          → option u64 (두 소켓 핸들 팩: slot0 | slot1<<32) · 실패 none
-    IRW_NSEND,    // ★ cap net — (fd, bytes)  → option u64 (보낸 바이트) · 실패 none
-    IRW_NRECV,    // ★ cap net — (fd, dst)    → option u64 (받은 바이트 · 0 = 상대가 닫음) · 실패 none
-    IRW_NCLOSE,   // ★ cap net — (fd)         → bool
-    // ★★★ **네트워크 면** (2026-07-23) — socketpair 위에 진짜 TCP loopback 을 얹는다.
-    //   포트는 **0 을 주면 임시포트**를 받고 net_port 로 되묻는다 ⇒ 고정 포트 충돌이 없어
-    //   테스트가 결정적이다. listen→connect→accept 가 한 프로세스에서 블로킹 없이 끝난다
-    //   (loopback 은 백로그가 있으면 connect 가 즉시 완료되고 accept 가 대기 없이 받는다).
-    IRW_NLISTEN,  // ★ cap net — (port)      → option u64 (듣는 소켓 핸들) · 0 = 임시포트
-    IRW_NPORT,    // ★ cap net — (fd)        → option u64 (실제로 묶인 포트)
-    IRW_NCONNECT, // ★ cap net — (addr u32, port) → option u64 (연결된 소켓 핸들)
-    //   ★★★ 2026-09-18 (X-0032): 주소를 **받는다**. 그전에는 127.0.0.1 이 박혀 있어
-    //     이 언어는 자기 기계 밖으로 나갈 수 없었다. 주소는 호스트 바이트 차례의 u32 다.
-    IRW_NRESOLVE, // ★ cap net — (이름 slice) → option u32 (IPv4 주소) · DNS
-    // ★★★ RFC-0136 — 프로세스 잎 (cap process). 핸들은 런타임 표의 칸 번호. 상태 수: 낮은 32 비트 = 종료 코드 ·
-    //   비트 32 = 신호로 끝났다 · UINT64_MAX = 아직 돈다(poll). 두 판이 같은 뜻을 낸다(VM 은 POSIX 만).
-    IRW_PSPAWN,   // ★ cap process — (argv: NUL 로 이은 바이트) → option u64 (핸들)
-    IRW_PREAD,    // ★ cap process — (h, dst) → option u64 (막지 않음: n · 0 = 지금은 없다 · none = 끝)
-    IRW_PPOLL,    // ★ cap process — (h) → option u64 (UINT64_MAX = 돈다 · 상태)
-    IRW_PWAIT,    // ★ cap process — (h) → option u64 (막는다 · 상태 · 핸들을 닫는다)
-    IRW_PKILL,    // ★ cap process — (h) → bool
-    //   ★ 이름을 주소로 바꾸는 일도 **바깥에 닿는 일**이라 `cap net` 이고 `effects io` 다.
-    //     connect 와 **가른 까닭**: 주소만 가진 프로그램이 DNS 에 닿지 않게 하고, 골든이
-    //     주소를 손으로 주어 **망 없이** 연결을 잴 수 있게 하기 위해서다.
-    IRW_NACCEPT,  // ★ cap net — (fd)        → option u64 (받아들인 연결 핸들)
-    // ★★★ **어휘 region 블록** (SPEC-004 §4.5 도입형태 ① · RFC-0004 §157).
-    //   `region <이름> <종류> do … end` — 수명이 **스코프**다. MVP region 은 명세 그대로
-    //   **범위 기반 일괄 free**(객체별 free 없음)이고 arena 는 bump 다.
-    //   ⇒ 진입에서 범프 커서의 **표식**을 잡고, 끝에서 거기로 **되돌린다**. 두 워드면 된다.
-    //   ★ 안전은 정적으로 지킨다: 그 블록에서 할당한 슬라이스가 밖으로 새면 **거절**한다
-    //     (E-REGION-ESCAPE) — 안 그러면 되돌리기가 곧 use-after-free 다.
-    IRW_RMARK,    //   → u64   현재 범프 커서(표식)
-    IRW_RRESET,   // u64 → ()  그 표식으로 되돌린다(그 뒤 할당은 전부 무효가 된다)
-    // S-impl-4 — dynamic verifier V1 (RFC-0017): runtime references
-    IRW_REF,      // a = slot → shared reference to this frame's local
-    IRW_MREF,     // a = slot → mutable reference to this frame's local
-    IRW_DEREF,    // ref → referent value (V-DANGLING checked via frame generations)
-    // structs first-class: canonical prefix `field` (G1); `s to f`/`f in s`
-    // (RFC-0047) and glued `s.f` (rev.e §2.8) normalize to it at lowering
-    IRW_FIELD,    // a = field-name index (low_ir_t.fields); record/view → field value
-    IRW_FSTORE,   // a = field-name index; record, v → ()   ★ 구조체 **필드 쓰기**
-    // RFC-0025 §6.6 T2: zero-copy byte→type views (layout from struct decls)
-    IRW_VIEW,     // a = struct index; slice → view (length-checked; panic when short)
-    IRW_TRYVIEW,  // a = struct index; slice → some(view) | none
-    IRW_ISSOME,   // option → bool
-    IRW_SOMEVAL,  // some(v) → v (panic on none)
-    IRW_ISOK,     // result → bool          ★ result 소비 — option 쪽만 있고 여기가 비어 있었다
-    IRW_ISERR,    // result → bool
-    IRW_OKVAL,    // ok(v) → v   (panic on err)
-    IRW_ERRVAL,   // err(e) → e  (panic on ok; 오류 이름 인덱스를 정수로 준다)
-    IRW_ENCODE,   // a = struct index; record/view → bytes (RFC-0025 §6.7 encode 방향)
-    // ★ SPEC-004 §188/§190 — 표현 재해석 사다리의 **T0**: `bit_cast t v` (무비용 plain↔plain).
-    //   T1(`view`)·T2(`encode`)는 있었는데 **가장 쉬운 칸이 비어 있었다.** 그리고 도구는
-    //   `bit_cast` 를 "E-IR-UNDEF: undefined name" 이라 했다 — *네 프로그램이 틀렸다*.
-    //   실제로는 *도구가 못 한다* 였다. **진단이 둘을 섞으면 아무것도 알 수 없다**(교훈 2).
-    IRW_BITCAST,  // a = size | IR_FLT_BIT | IR_SGN_BIT; 같은 폭 plain 값의 **비트 재해석**
-    // ★ `panic "msg" .` — SPEC-002 의 제어 어휘이자 effect 어휘(`effects panic`)인데
-    //   **구현이 없었고**, 도구는 "E-IR-UNDEF: undefined name" 이라 했다 — *네 프로그램이 틀렸다*.
-    //   아니다. **도구가 못 한 것이다.** bit_cast 와 같은 오진이다.
-    IRW_PANIC,    // a = string index; 즉시 트랩(복구 불가 — 계약 위반과 구별된다)
-                  //   a = IR_PANIC_SINKFULL 이면 도구가 넣은 멈춤: `collect into`·내장 map/filter 의 받는 자리가 찼다(X-0065)
-    // ★ SPEC-007 §28 — **채널 전환**. `try E else_none`(result→option) ·
-    //   `try E else_error <variant>`(option→result). 명세의 형태인데 **E-IR-ARITY**
-    //   ("여분의 피연산자") 로 거절됐다 — 또 오진이다(교훈 5).
-    IRW_ELSE_NONE,  // result → option : ok(v) → some(v) · err(_) → none
-    IRW_ELSE_ERR,   // a = error-name index; option → result : some(v) → ok(v) · none → err(E)
-    IRW_VARRAY,   // a = element size | IR_FLT_BIT; slice → typed array view (len=count, index=decode)
-    IRW_STR,      // a = string index (low_ir_t.strs); → byte slice of the literal
-    // RFC-0040 portable SIMD: lanes are comptime (from the binding's `vec t n` type);
-    // arith/compare lift onto vectors (compare → mask); only vector-specific ops are new
-    // float core + runtime cast (G2)
-    IRW_FCONST,   // a = IEEE-754 double bits
-    IRW_CAST,     // a = 0 → f64 | width(1/2/4/8) → integer truncate/mask
-    IRW_UNM,      // a = 0 sqrt | 1 abs | 2 floor | 3 ceil   (numeric, 1 operand)
-    IRW_BINM,     // a = 0 fmod | 1 min  | 2 max             (numeric, 2 operands)
-    IRW_SPLAT,    // a = lanes<<8 | elem size (| IR_FLT_BIT); scalar → vec
-    IRW_VLOAD,    // a = lanes<<8 | elem size (| IR_FLT_BIT); (varray|slice), elem idx → vec
-    IRW_VSTORE,   // a = 0; dst(varray|slice), idx, vec → () ; lanes/esz from the vec operand (VLOAD 의 역)
-    IRW_VLOADM,   // a = lanes<<8 | esz (| IR_FLT_BIT); (varray|slice), idx, mask → vec (꺼진 lane=0, 안 읽음)
-    IRW_VSTOREM,  // a = 0; dst, idx, vec, mask → () ; 켜진 lane 만 쓴다(나머지 보존). 레인/esz 는 vec 이 실어 온다
-    IRW_VAVG,     // a = 0; va, vb → vec — **target intrinsic**(RFC-0040 D5): 레인별 라운딩 평균 (a+b+1)>>1
-                  //   (x86 pavgb/pavgw · ARM vrhadd). widening 이라 단일 portable op 으로 표현 불가.
-                  //   `unsafe target <iset>` 안에서만 쓸 수 있다(격리). 비트-정확 ⇒ diff-sweep 로 VM≡native.
-    IRW_VALOR,    // a = 0; (option|result), default → t  — **총체형**: some/ok 면 payload, none/err 면 default
-    IRW_SPOP,     // a = 0; mut stack T → option T — **총체형**: 비었으면 none (부분형 panic 아님)
-    IRW_SELECT,   // mask, va, vb → lanewise m?a:b
-    IRW_VREVERSE, // a = 0; vec → vec (레인 역순). 레인수는 vec 이 실어 온다
-    IRW_VLOOKUP,  // ★ 2026-11-25 (RFC-0157 §8-19) a = 0; 표 vec 16 u8, 첨자 vec 16 u8 → vec 16 u8 — out[k] = 첨자[k] < 16 ? 표[첨자[k]] : 0
-    IRW_VROTATE,  // a = 회전량 n; vec → vec (out[k]=v[(k+n) mod lanes])
-    IRW_VSHUFFLE, // a = (count<<32) | idx0..idxN (4bit each); vec → vec (out[k]=v[idx[k]], comptime 순열)
-    IRW_RADD, IRW_RMUL, IRW_RMIN, IRW_RMAX,   // vec → scalar (horizontal)
-    IRW_MANY, IRW_MALL,                        // mask → bool
-    // RFC-0008/0053: 계약 진입 검사. bool → (없음). 거짓이면 E-VM-CONTRACT 트랩.
-    // **계약을 정적 사실로 쓰려면 그것이 강제되어야 한다** — 검사되지 않는 중복은 거짓말로 썩는다.
-    IRW_ASSERT,
-    // ★★★ **인라인 asm** (RFC-0041). a = asm 표의 인덱스.
-    //   컴파일러는 **템플릿 안을 안 읽는다** — 어셈블러의 몫이다. 그래서 이 낱말은
-    //   **불투명 블록**이다. 그런데 **피연산자와 템플릿은 서로를 참조한다** — 그리고
-    //   그 둘이 **한 뜻의 두 표현**이다(교훈 7). 그래서 **그 둘만은 반드시 대조한다.**
-    IRW_ASM,
-    // ★★★ **C 를 부른다** (RFC-0063). a = def 인덱스. VM 은 못 부르고 **그렇게 말한다**.
-    IRW_EXTERN,
-    // ★★★ **cstr → str** (RFC-0068 S4 · C2) — 널종단 C 문자열의 **길이를 몰라 스캔한다**(strlen, O(n)).
-    //   이름이 비용을 말한다(D4). cstr 는 **VM 밖 FFI 경계 전용**이라 VM 은 못 하고 **그렇게 말한다**
-    //   (extern 과 같은 정직함) — 네이티브 리프 빌트인 하나(strlen 격)로 `{p, strlen(p)}` 를 낸다.
-    IRW_CSTR2STR,
-    // ★★★ **str_buf → cstr** (RFC-0068 S4 · C4 · D2 봉인) — 널종단 바이트 버퍼의 **base 포인터**를
-    //   생 cstr 로 낸다(O(1)·무할당·**뷰**). `effects unsafe` — 널종단을 **호출자가 보증**한다(D4:
-    //   str 뷰는 널을 약속 못 하므로 안전한 str→cstr 은 없다 · str_buf 만이 봉인하는 봉인 경로다).
-    //   VM 은 못 본다(cstr 는 FFI 경계 전용 — E-VM-CSTR).
-    IRW_STR2CSTR,
-    // ★★★ **콜백 참조** (`unsafe_fn <op>`, RFC-0066) — export extern op 의 **주소**를 값으로 낸다.
-    //   a = def 인덱스. 씨에 함수 포인터로 넘긴다(경계 밖은 씨의 규율 — 이름이 unsafe 라 말한다).
-    IRW_FNREF,
-    // ★★★ **async 배달** (RFC-0009 — call/cast 분리). 값 `send` 는 동기(IRW_CALL)로 두고, `spawn
-    //   send <actor> <msg> [args]` 는 메시지를 **메일박스에 넣고 즉시 반환**한다(fire-and-forget).
-    //   `drain <actor>` 가 그 메일박스를 **FIFO 로** 비운다(단일 스레드 결정적 — 스케줄러 불필요).
-    IRW_ASEND,   // a = 핸들러 def 인덱스. [instance, args…](nparams 개) 팝 → 큐에 넣는다.
-    IRW_DRAIN,   // [instance] 팝 → 그 인스턴스의 메일박스를 FIFO 로 처리한다.
-    // ★★★ **결정적 스케줄러** (RFC-0009 D6, 첫 슬라이스) — `schedule .` 문. 인스턴스 하나가 아니라
-    //   **모든 actor 의 대기 메시지 전부**를 quiescence 까지 배달한다(핸들러가 또 보내면 그것도).
-    //   기본 순서는 FIFO(결정적). interleaving 오라클이 이 순서를 바꿔가며 결과 불변을 검사한다.
-    IRW_SCHED,   // 피연산자 0 — 전역 메일박스를 스케줄러 순서로 비운다. 단위값을 민다.
-    // ★★★ **구조적 동시성** (RFC-0009 D3-b, task_group) — `spawn <op> [args]` 가 그룹 안에서 태스크를
-    //   큐잉한다. a = op def 인덱스. [args…](nparams 개) 팝 → 태스크 큐(mbox 에 box=-1 마커)에 넣는다.
-    //   그룹 end 의 IRW_SCHED 가 태스크·메시지를 함께 quiescence 까지 join 한다(SC2). 태스크는 인스턴스가
-    //   없다(box=-1) — 스케줄러가 op 를 인자만으로 부른다. 오라클이 태스크 실행 순서를 탐색한다.
-    IRW_TSPAWN,
-    // ★★★ **green thread — `yield`** (RFC-0009, task_group→green_thread→channel 2/3). 실행 중인 태스크가
-    //   **중단**하고 스케줄러에 양보한다(다른 ready 태스크가 돌고 나중에 재개). VM 은 ucontext 코루틴으로
-    //   진짜 중단한다; 네이티브는 no-op(오라클이 순서 무관을 증명한 프로그램만 통과 → 완주해도 같은 결과).
-    //   블로킹의 최소 원시어 — channel 의 블로킹 recv 가 이 위에 얹힌다. 피연산자 0, 단위 push.
-    IRW_YIELD,
-    // ★★★ **channel — 블로킹 통신** (RFC-0009, task_group→green_thread→channel 3/3). green thread 의
-    //   yield 위에 얹는다: `chrecv` 는 빈 채널에서 **블록**(yield)하고 sender 가 넣으면 재개, `chsend` 는
-    //   찬 채널에서 블록(yield)하고 recver 가 빼면 재개. bounded FIFO(RFC-0009 D5: 통신=bounded channel).
-    IRW_CHNEW,   // 피연산자 0(또는 capacity) — 채널 하나 만들고 핸들(정수 인덱스)을 민다.
-    IRW_CHSEND,  // [ch, v] 팝 → 채널에 v 를 넣는다(full 이면 yield 로 블록). 단위 push.
-    IRW_CHRECV,  // [ch] 팝 → 채널에서 하나 뺀다(empty 면 yield 로 블록). 그 값을 push.
-    // ★★★ **await** (RFC-0009 §8.3) — `spawn <op>` 이 job 핸들을 돌려주고, `await <h>` 는 그 태스크가
-    //   **끝날 때까지 블록**(green thread yield)한 뒤 결과를 준다. 완료가 awaiter 를 깨운다(채널과 같은 규율).
-    IRW_AWAIT,   // [job핸들] 팝 → 그 job 완료까지 블록 → job 의 반환값을 push.
-    // ★★★ **cancel_on_error** (RFC-0009 SC4) — task_group 절. a=1 이면 취소 스코프 진입(자식 오류 →
-    //   형제 취소), a=0 이면 나감. 스케줄러가 이 전역을 보고 오류 자식이 나오면 안 시작한/블록된 형제를
-    //   취소한다(그 오류로 done 처리 — RFC-0006: unwinding 없는 취소, 오류는 await 로 표면화).
-    IRW_CANCELSCOPE,
-    // ★★★ **회복 가능한 backpressure** (RFC-0009 §AC3 — full=`try send`(즉시 실패)). `try spawn send`
-    //   는 IRW_ASEND 와 같이 큐잉하되, 메일박스가 **차면 트랩 대신 `result<unit, mailbox_full>`** 를
-    //   돌려준다(ok=넣었다 · err=찼다). 단일 스레드라 `wait`(backpressure)는 데드락 → 즉시 실패만
-    //   정직하다. a 하위 16비트=핸들러 def 인덱스, 상위(>>24)=`mailbox_full` 에러명 인덱스.
-    IRW_TASEND,
-    // ★★★ **배열 내용 술어** (R5 잔여) — `requires elem_lt s N` 의 진입 검사. a = cmp(0 lt·1 le·
-    //   2 gt·3 ge). [slice, N] → bool(모든 원소가 cmp N 이면 1). 분석은 이걸로 **원소 구간**을
-    //   심어 `index s i` 가 ⊤ 대신 그 구간을 낸다 — 구간 밖의 마지막 술어(배열 내용)를 닫는다.
-    IRW_ELEMCK,
-    // ★★★ **비트 연산** (RFC-0064) — 시스템 언어인데 **하나도 없었다.**
-    //   a = 타입 meta(폭·부호). **폭이 계약이다**: `bit_not` 은 그 폭에서 뒤집는다
-    //   (C 의 정수 승격이 없다 — `~(uint8_t)0` 이 `-1` 이 되는 그 결함이 여기엔 없다).
-    IRW_BAND, IRW_BOR, IRW_BXOR, IRW_BNOT,
-    IRW_SHL, IRW_SHR,           // 시프트 양 ≥ 폭 ⇒ **트랩**(C 의 UB 가 아니다)
-    IRW_WSHL, IRW_WSHR,         // wrap_* — 처분을 **이름이 고른다**(RFC-0052)
-    IRW_ROTL, IRW_ROTR,
-    IRW_CLMULLO, IRW_CLMULHI,          // 캐리 없는 곱셈의 아랫말·윗말 (RFC-0119)
-    IRW_AESROUND, IRW_AESLAST,         // AES 한 라운드 · 마지막 라운드 (RFC-0119)
-    // ★★★★ **ChaCha20 은 폭이 모자라서 낱말이 됐다** (RFC-0122, 2026-09-24).
-    //   알고리즘은 이 언어로 표현된다(`lib/chacha.low` 가 그렇게 쓰여 있고, 그것이 뜻의 정의로
-    //   남는다). 없는 것은 **폭**이다: 서로 독립인 블록 넷·여덟을 한 레지스터에 싣는 자리.
-    IRW_CHACHA20, // (key32, mut ctr16, src, mut dst) → u64  처리한 바이트 수 · 권한 없음
-    // ★★★ **Poly1305 의 블록 되풀이** (RFC-0122). 상태의 자리는 `lib/poly.low` 와 **같다**
-    //   (`st[0..5]` = h · `st[5..10]` = r) — `setup`·`emit` 은 언어에 남고 가운데만 내린다.
-    IRW_POLY1305, // (mut st(원소 10 이상), data) → u64  먹인 바이트 수 · 권한 없음
-    // ★★★★ **GCM 한 덩이** (RFC-0124, 2026-09-24). 흐름과 누산을 **한 바퀴에** 돈다 —
-    //   내린 것은 여전히 **계산**이고, 차례(무엇을 먼저 먹이나 · 언제 증언하나)는 `lib/gcm.low` 에 남는다.
-    //   ☞ 복호는 이 낱말을 **안 쓴다**: 태그를 먼저 증언하고 나서 푸는 차례가 그 자리의 물건이다.
-    IRW_AESGCM,   // (key16, mut ctr16, h16, mut z16, src, mut dst) → u64  흐른 바이트 수 · 권한 없음
-    // ★★★★ **ChaCha20-Poly1305 한 덩이** (RFC-0128) — 흐름과 누산을 한 바퀴에.
-    //   둘은 쓰는 실행 자원이 다르다(AVX2 벡터 대 정수 곱셈기) ⇒ 겹치면 거의 공짜다.
-    IRW_CHAPOLY,  // (key32, mut ctr16, mut st(u64 10↑), src, mut dst) → u64 · 권한 없음
-    IRW_POPCNT, IRW_CLZ, IRW_CTZ, IRW_BSWAP,
-    // ★★★ **level-3 atomic** (RFC-0018) — RC11 은 **증명됐는데**(LowentRC11.v, 7정리 Qed)
-    //   도구가 **안 줬다**(W-NOT-YET). *증명해 놓고 구현 안 한 것*도 검사되지 않는 중복이다.
-    //   a = ordering(하위 3비트: 0=relaxed 1=acquire 2=release 3=acq_rel 4=seq_cst) | 타입 meta.
-    //   load(1) · store(2) · rmw(2, add/sub/and/or/xor/swap) · cas(3) · fence(0).
-    IRW_ALOAD, IRW_ASTORE,
-    IRW_AADD, IRW_ASUB, IRW_AAND, IRW_AOR, IRW_AXOR, IRW_ASWAP,
-    IRW_ACAS, IRW_AFENCE,
-    // ★★★ **레지스터 블록을 자기 기저 주소에서 연다** (RFC-0042 §8-2). a = struct 인덱스.
-    //   피연산자 0 — **바이트 슬라이스 `{ (u8*)mmio_base, total }`** 를 민다. 뒤이은 IRW_VIEW 가
-    //   그것을 평소대로 먹는다(정렬·길이 계약이 공짜로 따라온다 — 기저 주소의 정렬은 MMIO 에서
-    //   **진짜 계약**이다).
-    //
-    //   ★ 이것이 필요한 이유: 블록을 얻는 길이 `view T <슬라이스>` 뿐이었고 그 슬라이스는
-    //     **호출자가 준다**. ISR 은 인자를 못 받으므로(E-ISR-PARAMS) **줄 사람이 없었다** —
-    //     디바이스 때문에 존재하는 함수가 디바이스에 닿을 수 없었다.
-    //   ★ VM 은 이것을 **못 돌린다**(0x40020000 을 만질 수 없다) — asm·extern·cstr 과 같은 자리다.
-    //     흉내내지 않고 **그렇게 말한다**(E-VM-MMIO).
-    IRW_MMIOBLK,
-    IRW_RESBLK,
-    // ★★★★★ **prefetch — 유일하게 승격된 특례** (RFC-0104 §8-14, 서명 2026-08-29).
-    //   후보 다섯을 문턱 `max(5%, 잡음×2)` = **5%** 로 재서 하나만 남았다:
-    //     bit scan/count −45%(타깃 플래그 문제였다) · wide CAS −50%(라이브러리 호출) ·
-    //     pause +29.6%(쓸 자리가 없다) · gather +13.1%(RFC-0040 소관) · **prefetch +25.2%**.
-    //   ☞ 그리고 prefetch 만 **결과를 안 바꾼다** — 순수 힌트라 "결과 동일" 을 잴 필요가 없다.
-    //   피연산자 둘(슬라이스·색인), 미는 값 **없음**. VM 은 **그냥 무시한다**(힌트니까).
-    IRW_PREFETCH,
-    // ★★★★★ **`value_or` 의 기본값을 지연시키려고 더한 내부 낱말** (결함 value-or-eager-default).
-    //   정본(SPEC-007 §8.4 · DECISION-0003 C1)은 *"기본값은 성공 시 미평가"* 라고 적었는데
-    //   도구는 **먼저 평가했다** — `value_or (some 7) (boom)` 이 트랩했다. 값이 있는데도.
-    //   ⇒ `value_or` 를 op 이 아니라 **분기**로 낮춘다(`and`/`or` 의 단락평가와 같은 처방).
-    //   그러려면 *"값이 들어 있나"* 를 묻는 술어가 필요한데, `is_some` 은 result 를 거절하고
-    //   `is_ok` 는 option 을 거절한다 — **둘 다 받는 것이 없었다.** 이것이 그 자리다.
-    //   ☞ **표면이 아니다**: 빌트인도 낱말도 아니고 하강이 만들어 쓰는 내부 낱말이다.
-    IRW_HASVAL,   // option|result → bool (some/ok = 1, none/err = 0)
-    // ★★ RFC-0132 T2b-2 — **틀 안 나열 자리**(§13.2 ⓐ·ⓒ). a = 틀 안 자리(off) | 길이(바이트) << 32.
-    //   그 자리를 0 으로 채우고 **쓸 수 있는 바이트 슬라이스**를 민다. 자리는 op 의 틀(부를 때마다 새것)에 있고,
-    //   선언 자리마다 한 칸이다 — 선언이 다시 돌면(반복) 같은 칸을 다시 0 으로 채운다. 끝에 붙인다(번호가 안 밀린다).
-    IRW_LBUF,
-    // ★★ RFC-0132 T2b-3 — **틀 안 자리를 상수 본으로 채운다**. a = 틀 안 자리(off) | 상수 풀 번호(si) << 32.
-    //   풀의 바이트(길이 = 그 자리의 길이)를 그 자리에 베끼고 쓸 수 있는 바이트 슬라이스를 민다 — 칸 골라 채우기의
-    //   상수 칸과 `_ <상수> .` 가 한 번에 들어간다(칸마다 저장하지 않는다). 끝에 붙인다.
-    IRW_LBUFC,
-    // ★★ RFC-0132 §13.7 — **받은 바이트를 나열의 본으로 채운다**. a = 길이(바이트) << 32 | (상수 풀 번호 + 1, 0 = 모두 0).
-    //   바이트 슬라이스를 꺼내(길이가 모자라면 멈춘다 — 할당자가 약속을 어겼다) 앞 `길이` 바이트를 본으로 채우고 그 앞부분을 민다.
-    IRW_BFILL,
-    // ★★ RFC-0132 P3 (§6) — **내용 복사** `copy <받는 쪽> <주는 쪽> .`: (dst, src) → 0. 두 조각의 바이트 길이가 같아야 하고
-    //   (다르면 멈춘다 — 번역 시점에 알면 검사층이 먼저 거절), 겹쳐도 옳게 옮긴다(memmove).
-    IRW_SCOPY,
-    IRW_MULHI,      // ★ RFC-0151 Q1 ⓐ — `u64` 두 수의 곱의 위쪽 64 비트(아래는 `wrap_mul`). 비트 연산 가족과 같은 자리를 지난다
-    IRW_MK128,      // ★ RFC-0151 Q1 ⓑ — a = 위 64 비트. 스택 꼭대기(아래 64 비트)와 합쳐 128 비트 정수를 짓는다
-    // ★★★ REQ-0036 (W-20261104-0013, 소유자 결정 «실행 중에 겹침 검사» 2026-11-04) — **두 조각이 겹치면 멈춘다**: (x, y) → 0.
-    //   op 입구에서 슬라이스·뷰 매개변수 짝마다 낸다. a = 갈래: IR_XCHK_WW 둘 다 쓴다(한 바이트라도 겹치면 멈춤) ·
-    //   IR_XCHK_WR 쓰기와 읽기, `inplace` 없음(겹치면 멈춤) · IR_XCHK_IN 쓰기와 읽기, `inplace` 있음(같은 구간이거나 안 겹치면 지난다).
-    //   빈 조각은 아무것과도 겹치지 않는다. 겹침은 **바이트 자리**로 가른다(원소 폭이 달라도 같은 저장소면 잡는다).
-    IRW_XCHK,
-    IRW_SFENCE,     // ★ W-20261116-1135 (RFC-0157 §8-4 · BTS LD-22) — `signal_fence`: 번역기의 차례만 막는다 · 기계 명령 없음 · 자리 하나를 민다(AFENCE 와 같은 규약)
+#define IRW_OP(id, name, pops, pushes, trap, backends, flags) id,
+#include "low_ir_ops.def"
+#undef IRW_OP
 } low_irw_t;
+enum { IRW_OP_COUNT = (int)IRW_SFENCE + 1 };
+
+/* Dynamic pop-count sentinels stored in `low_ir_opinfo_t.pops`. */
+#define IR_POP_CALL    (-2)   /* ir->defs[IR_CALL_IDX(a)].nparams */
+#define IR_POP_DEF16   (-3)   /* ir->defs[a & 0xffff].nparams */
+#define IR_POP_MAKE    (-4)   /* ir->makes[a].nfields */
+#define IR_POP_EXTERN  (-5)   /* (a >> 16) variadic arg count */
+
+typedef enum {
+    IR_TRAP_NEVER = 0,   /* always trap-free */
+    IR_TRAP_ARITH,       /* trap-free with PROVEN | WRAP | SAT | FLT */
+    IR_TRAP_PROVEN,      /* trap-free with PROVEN */
+    IR_TRAP_CAST,        /* trap-free with PROVEN | WRAP | SAT */
+    IR_TRAP_MAY,         /* may trap or have side effects */
+} low_ir_trap_t;
+
+#define IR_BE_VM          (1u << 0)  /* executes on VM */
+#define IR_BE_VM_REFUSE   (1u << 1)  /* VM honestly refuses with E-VM-* */
+#define IR_BE_CTAG        (1u << 2)  /* C tagged backend handles it */
+#define IR_BE_CFAST       (1u << 3)  /* C fast backend unconditionally handles it */
+#define IR_BE_CFAST_COND  (1u << 4)  /* C fast backend handles it conditionally (target/mode) */
+
+#define IR_OF_NONE        0u
+#define IR_OF_NO_ARITY    (1u << 0)  /* `ir_word_arity()` returns -1 (preserves historical def_hash) */
+#define IR_OF_POSIX       (1u << 1)  /* host leaf emitted with POSIX (refused on win64) */
+#define IR_OF_POOL        (1u << 2)  /* unconditionally allocates from a runtime pool */
+#define IR_OF_POOL_CHK    (1u << 3)  /* allocates from a runtime pool when IR_POL_CHK is set */
+#define IR_OF_PRE_VM      (1u << 4)  /* handled before main VM switch (vm_is_w128) */
+#define IR_OF_PRE_FAST    (1u << 5)  /* handled before main fast-path switch (cbe_is_w128) */
+
+typedef struct {
+    const char    *name;
+    signed char    pops;
+    signed char    pushes;
+    low_ir_trap_t  trap;
+    unsigned       backends;
+    unsigned       flags;
+} low_ir_opinfo_t;
+
+extern const low_ir_opinfo_t LOW_IR_OPINFO[IRW_OP_COUNT];
+static inline const low_ir_opinfo_t *low_ir_opinfo(low_irw_t w) {
+    return (unsigned)w < (unsigned)IRW_OP_COUNT ? &LOW_IR_OPINFO[(unsigned)w] : (const low_ir_opinfo_t *)0;
+}
 #define IR_XCHK_WW 0
 #define IR_XCHK_WR 1
 #define IR_XCHK_IN 2

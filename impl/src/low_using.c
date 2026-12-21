@@ -38,6 +38,37 @@
 #define US_MAXOPS   4096
 #define US_MAXSCOPE 256
 
+/* 패스 로컬 작업 메모리 — 호출자가 heap 을 넘겨도 패스 끝에 한꺼번에 돌려준다(LSan 누수 0). */
+typedef struct us_sblk { struct us_sblk *next; } us_sblk_t;
+typedef struct { proven_allocator_t real; us_sblk_t *head; } us_scr_t;
+static proven_result_mem_mut_t us_scr_alloc(void *ctx, proven_size_t size, proven_size_t align) {
+    us_scr_t *s = (us_scr_t *)ctx;
+    (void)align;
+    proven_size_t hdr = (sizeof(us_sblk_t) + alignof(max_align_t) - 1) & ~(alignof(max_align_t) - 1);
+    proven_result_mem_mut_t r = s->real.alloc_fn(s->real.ctx, hdr + (size ? size : 1), alignof(max_align_t));
+    if (r.err != PROVEN_OK) return r;
+    us_sblk_t *b = (us_sblk_t *)(void *)r.value.ptr;
+    b->next = s->head;
+    s->head = b;
+    r.value.ptr = (proven_byte_t *)r.value.ptr + hdr;
+    r.value.size = size;
+    return r;
+}
+static proven_allocator_t us_scr_open(us_scr_t *s, proven_allocator_t real) {
+    s->real = real;
+    s->head = NULL;
+    return (proven_allocator_t){ .ctx = s, .alloc_fn = us_scr_alloc, .realloc_fn = NULL, .free_fn = NULL };
+}
+static void us_scr_close(us_scr_t *s) {
+    us_sblk_t *b = s->head;
+    while (b) {
+        us_sblk_t *nx = b->next;
+        if (s->real.free_fn) s->real.free_fn(s->real.ctx, b);
+        b = nx;
+    }
+    s->head = NULL;
+}
+
 typedef struct {
     const low_cst_t    *form;       // 받는 op (원래 머리)
     proven_u8str_view_t name;       // op 이름(bare)
@@ -780,20 +811,23 @@ static void us_arrays_all(us_ctx_t *c, low_parse_result_t *pr) {
 // ★ 대조 스위치 `--flat` 은 `low_using` 을 건너뛴다. 그러면 입력의 `array T N` 이 바뀌지 않은 채 검사기에 닿아 `E-TYPE-ARRAY` 로
 //   거절됐다(2026-10-10 에 찾음 — docs/known-defects/flat-mode-array-input.md). 이 걸음만은 평면 모드도 지난다.
 void low_using_arrays(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     us_arrays_all(c, pr);
+    us_scr_close(&scr);
 }
 
 void low_using(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
-    c->cal = (us_callee_t *)work.alloc_fn(work.ctx, sizeof(us_callee_t) * US_MAXOPS, alignof(us_callee_t)).value.ptr;
-    if (!c->cal) return;
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
+    c->cal = (us_callee_t *)sw.alloc_fn(sw.ctx, sizeof(us_callee_t) * US_MAXOPS, alignof(us_callee_t)).value.ptr;
+    if (!c->cal) { us_scr_close(&scr); return; }
     us_arrays_all(c, pr);
     // ① 모은다
     proven_u8str_view_t mod = { 0 };
@@ -826,6 +860,7 @@ void low_using(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_all
     }
     // ③ 받는 쪽 머리를 바꿔 적는다
     for (proven_size_t i = 0; i < c->ncal; i++) us_rewrite_header(c, &c->cal[i]);
+    us_scr_close(&scr);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -1491,7 +1526,9 @@ static void dt_ar_block(dt_ctx_t *c, low_cst_t *blk, const low_cst_t *place, con
             if (st->nkids == 2 && us_atom(st->kids[1]) && proven_u8str_view_eq(st->kids[1]->tok.lex, place->tok.lex)) {
                 // return <자리> . — 그대로
             } else if (ai >= 0 && dt_ar_same(c->ar[ai].t, pt) && proven_u8str_view_eq(c->ar[ai].n, pn) && named &&
-                       ({ bool m_ = false; for (proven_size_t q = 1; q < st->nkids && !m_; q++) if (dt_ovl_mentions(c, st->kids[q])) m_ = true; m_; })) {
+                       ({ bool m_ = false;
+                          for (proven_size_t q = 1; q < st->nkids && !m_; q++) { if (dt_ovl_mentions(c, st->kids[q])) m_ = true; }
+                          m_; })) {
                 // ★ RFC-0132 P4c — 인자가 내 자리와 같은 바이트를 볼 수 있다: g 가 쓰는 동안 읽는 쪽이 새 값을 본다. 임시 자리에 받고 한 번 베낀다.
                 //   var $tK be (lit array T N _) .  ·  let $pK be slice T g … $tK .  ·  copy <자리> $tK .  ·  return <자리> .
                 const low_cst_t *r0 = st->kids[0];
@@ -1763,10 +1800,11 @@ void low_decl_migrate(low_parse_result_t *pr, proven_allocator_t node_alloc, pro
     dt_run(pr, node_alloc, work, false, true);
 }
 static void dt_run(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, bool strict, bool migrate) {
-    dt_ctx_t *c = (dt_ctx_t *)work.alloc_fn(work.ctx, sizeof(dt_ctx_t), alignof(dt_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    dt_ctx_t *c = (dt_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(dt_ctx_t), alignof(dt_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     c->strict = strict; c->migrate = migrate;
     g_dt_ar = c;
     for (proven_size_t i = 0; i < pr->nforms; i++) {
@@ -1809,6 +1847,7 @@ static void dt_run(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
         // ★ RFC-0015 §6.3 — 배열 모듈 상수 `let CRC array 256 u32 comptime crc_table . . .`(RFC-0015 §6.5 의 예) — 몸 안의 `let` 과 같은 바꿔 적기
         if (!migrate && c->nar) { low_cst_t *s0 = dt_ar_comptime_let(c, pr->forms[i]); if (s0) pr->forms[i] = s0; }
     }
+    us_scr_close(&scr);
 }
 
 
@@ -1816,10 +1855,11 @@ static void dt_run(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
 // `low_matrix.c` 는 선언 차례 패스 **앞**에서 돈다(이 패스의 배열 결과 · 이름 붙은 결과 풀이가 `array` 를 보아야 한다). 그 자리의
 // 묶기는 `let <이름> be <타입> <값>` 이라 타입이 어디서 끝나는지를 알아야 값이 보인다. 그 답은 이 파일이 이미 안다.
 void *low_tyctx_open(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    dt_ctx_t *c = (dt_ctx_t *)work.alloc_fn(work.ctx, sizeof(dt_ctx_t), alignof(dt_ctx_t)).value.ptr;
+    (void)work;
+    dt_ctx_t *c = (dt_ctx_t *)node_alloc.alloc_fn(node_alloc.ctx, sizeof(dt_ctx_t), alignof(dt_ctx_t)).value.ptr;
     if (!c) return NULL;
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = node_alloc, .out = pr };
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 2 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_MODULE &&
@@ -2102,11 +2142,13 @@ static void sl_walk(us_ctx_t *c, low_cst_t *nd) {
     for (proven_size_t i = 0; i < nd->nkids; i++) sl_walk(c, nd->kids[i]);
 }
 void low_surface_lower(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     for (proven_size_t i = 0; i < pr->nforms; i++) sl_walk(c, pr->forms[i]);
+    us_scr_close(&scr);
 }
 static void dr_walk(us_ctx_t *c, const low_cst_t *nd) {
     if (!nd || nd->kind == LOW_CST_ATOM) return;
@@ -2172,18 +2214,22 @@ static void ch_walk(us_ctx_t *c, low_cst_t *nd) {
     for (proven_size_t i = 0; i < nd->nkids; i++) ch_walk(c, nd->kids[i]);
 }
 void low_call_host_strip(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     for (proven_size_t i = 0; i < pr->nforms; i++) ch_walk(c, pr->forms[i]);
+    us_scr_close(&scr);
 }
 void low_def_require(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     for (proven_size_t i = 0; i < pr->nforms; i++) dr_walk(c, pr->forms[i]);
+    us_scr_close(&scr);
 }
 static void lr_drop(us_ctx_t *c, low_cst_t *blk, proven_size_t at);
 // ★★★ RFC-0150 §8-31 (소유자 2026-10-18 «열거에 폭을 적는다») — 열거 선언 안의 `layout u8 .`(u8 · u16 · u32 · u64)은 그 열거가 바이트
@@ -2199,10 +2245,11 @@ proven_u8 low_enum_layout_width(proven_u8str_view_t name) {
 }
 void low_enum_layout(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
     g_nenum_layout = 0;
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         low_cst_t *f = pr->forms[i];
         if (!f || f->kind != LOW_CST_FORM || f->nkids < 3 || !us_atom(f->kids[0]) || f->kids[0]->tok.kw != LOW_KW_ENUM ||
@@ -2262,6 +2309,7 @@ void low_enum_layout(low_parse_result_t *pr, proven_allocator_t node_alloc, prov
             if (vf->kind == LOW_CST_FORM && vf->nkids && us_atom(vf->kids[0]) && us_eq(vf->kids[0]->tok.lex, "layout")) lr_drop(c, blk, j);
         }
     }
+    us_scr_close(&scr);
 }
 
 // ★★ RFC-0132 P3 (§5 · Q3 · MK4) — 구조체 값의 **나머지** `lit T do <칸> <값> . … _ <값> . end`: `_ <값> .` 을 선언에 있고 적지 않은
@@ -2358,12 +2406,14 @@ static void lr_walk(us_ctx_t *c, low_cst_t *nd) {
     for (proven_size_t i = 0; i < nd->nkids; i++) lr_walk(c, nd->kids[i]);
 }
 void low_bind_else_expand(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     for (proven_size_t i = 0; i < pr->nforms; i++) lr_walk(c, pr->forms[i]);        // ★ RFC-0132 P3 — 구조체 값의 나머지
     for (proven_size_t i = 0; i < pr->nforms; i++) be_expand_any(c, pr->forms[i]);
+    us_scr_close(&scr);
 }
 
 /* 풀이: v 의 타입의 첫 낱말(option/result)과 result 의 오류 타입 낱말. */
@@ -2609,10 +2659,11 @@ static void br_walk(us_ctx_t *c, const low_cst_t *op, low_cst_t *body, low_cst_t
     }
 }
 void low_bind_else(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     static br_tmp_t t[256];
     g_br_curmod = (proven_u8str_view_t){ 0 };
     for (proven_size_t i = 0; i < pr->nforms; i++) {
@@ -2635,6 +2686,7 @@ void low_bind_else(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
             }
         }
     }
+    us_scr_close(&scr);
 }
 
 // ══ RFC-0121 P3·P4 — 캡처 없는 **로컬 op** ═══════════════════════════════════════════════════════════
@@ -2769,10 +2821,11 @@ static void ll_lift_op(us_ctx_t *c, low_cst_t *opf, proven_u8str_view_t owner, c
     blk->nkids = m;
 }
 void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0) {
-    us_ctx_t *c = (us_ctx_t *)work.alloc_fn(work.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
-    if (!c) return;
+    us_scr_t scr; proven_allocator_t sw = us_scr_open(&scr, work);
+    us_ctx_t *c = (us_ctx_t *)sw.alloc_fn(sw.ctx, sizeof(us_ctx_t), alignof(us_ctx_t)).value.ptr;
+    if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
-    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
+    c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
     // ★ 자리 아닌 선언은 로컬이 하나도 없는 op 에서도 말한다(if 안의 fn · 몸 안의 타입 선언).
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
@@ -2807,7 +2860,7 @@ void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, prove
                 for (proven_size_t z = 0; hb && hb->kind == LOW_CST_BLOCK && z < hb->nkids; z++) if (ll_is_opdecl(hb->kids[z])) any = true; }
         }
     }
-    if (!any) return;   // ★ 로컬이 없으면 폼 배열을 건드리지 않는다(옛 프로그램의 바이트가 그대로)
+    if (!any) { us_scr_close(&scr); return; }   // ★ 로컬이 없으면 폼 배열을 건드리지 않는다(옛 프로그램의 바이트가 그대로)
     ll_names_t modn = { .n = 0 };
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
@@ -2839,4 +2892,5 @@ void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, prove
     pr->forms = (low_cst_t **)nf.data;
     pr->nforms = nf.len;
     if (nforms0) *nforms0 += add0;
+    us_scr_close(&scr);
 }

@@ -527,7 +527,7 @@ typedef struct {
     proven_u8       *b;
     proven_size_t    n;
     proven_u8str_view_t tname;
-    const proven_u8str_view_t *fname;   // ★ W-20261210-0931 — 그 make 자리의 칸 이름 목록을 가리킨다(전엔 16 칸에 베꼈다)
+    proven_u8str_view_t *fname;         // ★ mk->fields 의 사본(임시 IR 이 사라진 뒤에도 산다 · ctfe_clear 가 푼다)
     proven_u8        first, nk;
 } ctfe_node_t;
 /* RFC-0015 §4.1 B — `comptime` 자리의 `fn` 부르기(low_ir.c 가 접고 low_ir_stmt.c 가 미리 짓는다) */

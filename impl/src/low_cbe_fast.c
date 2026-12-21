@@ -8,12 +8,7 @@
 static void cbe_wb(const low_ir_t *ir, const low_ir_def_t *d, low_out_t *out) {
     (void)ir;
     if (cbe_pmut(d)) {
-        proven_size_t nr = 0;
-        for (proven_size_t q = 0; q < d->nparams; q++) {
-            if ((d->param_slice >> q) & 1u) continue;
-            if (!((d->param_struct >> q) & 1u)) continue;
-            (void)nr++;   // ★ 되쓸 것이 없다 — 피호출자와 호출자가 **같은 바이트**를 본다.
-        }
+        // ★ 되쓸 것이 없다 — 피호출자와 호출자가 **같은 바이트**를 본다.
     }
     // ★ 비트셋 파라미터는 **언제나** 되쓴다 — 참조로 받았으니 참조로 돌려준다(비용은 store 하나).
     { proven_size_t nb = 0;

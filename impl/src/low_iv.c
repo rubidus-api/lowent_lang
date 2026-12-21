@@ -25,7 +25,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "low_hostfault.inc"
 #include <dirent.h>     // ★ 디렉터리 순회 (RFC-0069 §6 — opendir/readdir/closedir)
 #include "low_sha256.h"
 #include "low_sha512.h"        // ★ SHA-256 **한 벌** — VM 은 컴파일, 백엔드는 문자열화
@@ -71,7 +70,6 @@
 /* iv_t — low_ir_priv.h (계약→시험 절이 쓴다) */
 
  const iv_t IV_TOP = { INT64_MIN, INT64_MAX, 0 };
-static const iv_t IV_LEN = { 0, INT64_MAX, 0 };   // 길이는 결코 음수가 아니다
 static iv_t iv_of(proven_i64 v) { return (iv_t){ v, v, 0 }; }
  iv_t iv_ty(ityp_t t) {
     if (!t.known || t.flt || !t.bits) return IV_TOP;

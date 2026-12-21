@@ -18,7 +18,6 @@ extern char **environ;   // ★ cap env (RFC-0030 D2′) — 호스트 프로파
 #include <stdlib.h>
 #include <string.h>
 // ★★★ 호스트 잎의 **결함 주입기** (RFC-0075 S5) — 유일한 원본. 방출기도 같은 바이트를 찍는다.
-#include "low_hostfault.inc"
 #include <dirent.h>     // ★ 디렉터리 순회 (RFC-0069 §6 — opendir/readdir/closedir)
 #include "low_sha256.h"
 #include "low_sha512.h"        // ★ SHA-256 **한 벌** — VM 은 컴파일, 백엔드는 문자열화
@@ -684,17 +683,8 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
 //   ☞ 이 목록은 *지금 방출이 POSIX 를 쓰는 잎*이지 *"Windows 에서 불가능한 일"* 이 아니다.
 //     Win32 로 다시 쓰면 목록에서 빠진다(그때가 §6.7 의 ③④다).
 static bool ir_leaf_needs_posix(low_irw_t w) {
-    switch (w) {
-        case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FSEEK: case IRW_FCLOSE:
-        case IRW_DOPEN: case IRW_DREAD: case IRW_DCLOSE: case IRW_FTYPE: case IRW_LTYPE: case IRW_DMAKE:
-        case IRW_PREMOVE: case IRW_PRENAME:
-        case IRW_NPAIR: case IRW_NLISTEN: case IRW_NCONNECT:
-        case IRW_NSEND: case IRW_NRECV: case IRW_NCLOSE: case IRW_NPORT:
-        case IRW_TTYSIZE: case IRW_TTYRAW: case IRW_TTYREAD:
-        case IRW_TIMENOW: case IRW_TIMELOCAL: case IRW_RANDBYTES:   // ★ time_sleep 는 Windows 에도 있다(RFC-0136, Sleep)
-            return true;
-        default: return false;
-    }
+    const low_ir_opinfo_t *info = low_ir_opinfo(w);
+    return info && (info->flags & IR_OF_POSIX) != 0;
 }
 
  proven_size_t ir_emit(ir_ctx_t *c, low_irw_t w, proven_i64 a) {
@@ -1841,23 +1831,6 @@ proven_size_t ir_modqual_find(ir_ctx_t *c, proven_u8str_view_t v, bool *found) {
 //   *이름의 유일성*이 아니라 **참조가 유일하게 결정되는가** 였다.
 //
 //   ★ **이 판정은 해소기의 일이다.** 처음엔 검사층에서 CST 를 훑어 *"점이 있으면 한정"* 으로
-//     가리려 했는데, 그 원자의 낱말이 이미 `pick` 이었다(파싱 뒤 어느 패스가 뷰를 **제자리에서**
-//     좁힌다 — `lex.ptr` 이 `qa.pick` 안쪽을 가리키고 앞 세 글자가 `qa.` 다, 실측).
-//     ⇒ 구문으로 다시 유도하지 말고 **이미 아는 곳에서 묻는다.** 해소기는 한정으로 찾았는지
-//       맨이름으로 찾았는지 **정의상** 안다.
-static bool ir_bare_is_ambiguous(ir_ctx_t *c, proven_u8str_view_t name,
-                                 proven_u8str_view_t *m1, proven_u8str_view_t *m2) {
-    proven_u8str_view_t first = { 0 };
-    bool have = false;
-    for (proven_size_t i = 0; i < c->out->ndefs; i++) {
-        if (!proven_u8str_view_eq(c->out->defs[i].name, name)) continue;
-        proven_u8str_view_t om = c->out->defs[i].owner_mod;
-        if (!om.size) continue;                       // 모듈 밖 선언 — 가릴 것이 없다
-        if (!have) { first = om; have = true; continue; }
-        if (!proven_u8str_view_eq(first, om)) { *m1 = first; *m2 = om; return true; }
-    }
-    return false;
-}
 // ★ 타입 자리 한정 정규화 (RFC-0011): `M.Type`(M=선언 모듈·점 하나) → bare `Type`. 아니면 그대로.
 //   타입 이름은 빌트인과 안 겹치므로 좁혀도 안전. op 이름(get/len 충돌)은 여기 안 쓰고 ir_modqual_tail 이 맡는다.
  proven_u8str_view_t ir_strip_mod(ir_ctx_t *c, proven_u8str_view_t v) {

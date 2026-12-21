@@ -28,7 +28,7 @@
 // ★ 32 비트 낱말은 `uint32_t` 로 적는다 — `unsigned int` 는 AVR 에서 16 비트다(RFC-0054 §8-7 A2, 2026-10-25:
 //   avr-gcc 가 라운드 상수를 잘랐다). 호스트에서는 같은 타입이라 VM · 네이티브의 답이 그대로다.
 
-#define LOW_AES_BODY                                                                           \
+#define LOW_AES_BODY                                                                             \
 static const unsigned char lw_aes_sbox[256] = {                                                \
 0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,               \
 0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,               \
@@ -212,6 +212,8 @@ static long long lw_aes_gcm(const void *keyp, unsigned long long klen,          
 #define LOW_AES_STR(...)  LOW_AES_STR2(__VA_ARGS__)
 #define LOW_AES_C_SOURCE LOW_AES_STR(LOW_AES_BODY) "\n"
 
+#ifndef LOW_CRYPTO_STRINGS_ONLY
 LOW_AES_BODY
+#endif
 
 #endif

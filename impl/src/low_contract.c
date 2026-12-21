@@ -707,5 +707,8 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
     }
     low_nidx_free(&opix);
     low_formidx_free(&g_ct_fx);
+    work.free_fn(work.ctx, rn.value.ptr);
+    work.free_fn(work.ctx, ro.value.ptr);
+    work.free_fn(work.ctx, rc.value.ptr);
     return out;
 }

@@ -221,125 +221,24 @@ static void enc_operand(const low_ir_t *ir, low_irw_t w, proven_i64 a, hbuf_t *h
 #define TR_STMT    251
 typedef struct { proven_u8 w; proven_i64 a; proven_u16 kid[TR_MAXKID]; proven_u8 nk; } tr_node_t;
 
+/* Single-source-of-truth IR opcode table instantiated from `low_ir_ops.def`. */
+const low_ir_opinfo_t LOW_IR_OPINFO[IRW_OP_COUNT] = {
+#define IRW_OP(id, name, pops, pushes, trap, backends, flags) \
+    [id] = { (name), (signed char)(pops), (signed char)(pushes), (trap), (backends), (flags) },
+#include "low_ir_ops.def"
+#undef IRW_OP
+};
+_Static_assert(sizeof(LOW_IR_OPINFO) / sizeof(LOW_IR_OPINFO[0]) == IRW_OP_COUNT,
+               "LOW_IR_OPINFO must have one entry per low_irw_t opcode");
+
  int ir_word_arity(const low_ir_t *ir, low_irw_t w, proven_i64 a) {
-    switch (w) {
-        /* ★★★ **빌트인의 인자 수는 `low_arity.h` 한 곳에서 온다** (X-0047, 2026-09-21).
-           전에는 같은 80 개의 수를 여기에도 손으로 적었고, 떨어지는 `case` 묶음 사이에 새 잎
-           (`IRW_AESCTR`)을 끼우자 이웃 셋(`IRW_ALOAD`·`IRW_ELEMCK`·`IRW_SAMESL`)이 **넷을 문다**고
-           답했다 — 구간 분석이 스택을 잘못 세어 타입 메타가 사라지고, VM 은 옳은데 네이티브만
-           틀렸다. 같은 수를 두 곳에 적은 것이 원인이다. 이제 새 빌트인은 **이 표에 안 들어온다**;
-           누가 손으로 다시 적으면 `case` 가 겹쳐 **컴파일이 멈춘다**.
-           ☞ 아래에 남은 것은 표면 이름이 없는 **내부 낱말**(90 개)뿐이고, 그것들은 **한 줄씩 닫는다**
-             (`case X: return N;` — X-0047 ⓐ). 떨어지는 묶음이 없으니 사이에 끼워도 이웃이 안 바뀐다.
-             내부 낱말을 더할 때도 이 모양으로. */
-#define X(n, w, a) case w: return a;
-        LOW_BUILTINS(X)
-#undef X
-        case IRW_CONST: return 0;
-        case IRW_MK128: return 1;                              // ★ RFC-0151 — 아래 64 비트를 받아 128 비트 정수를 낸다
-        case IRW_LOAD: return 0;
-        case IRW_STR: return 0;
-        case IRW_REF: return 0;
-        case IRW_MREF: return 0;
-        case IRW_SCHED: return 0;                              // ★ `schedule` — 피연산자 0, 단위 push
-        case IRW_YIELD: return 0;                              // ★ `yield` — 피연산자 0, 단위 push
-        case IRW_CHNEW: return 0;                              // ★ `channel` — 피연산자 0, 핸들 push
-        case IRW_WRAP_ERR: return 0;                           // ★ `none` — 피연산자 0
-        case IRW_FCONST: return 0;
-        case IRW_WRAP_NONE: return 0;
-        case IRW_ARGC: return 0;                               // ★ 인자 개수 — 피연산자 0
-        case IRW_RMARK: return 0;                              // ★ region 표식 — 피연산자 0
-        case IRW_FNREF: return 0;                              // ★ `unsafe_fn <op>` — 주소를 낸다(0 소비)
-        case IRW_NPAIR: return 0;                              // ★ 소켓 쌍 — 피연산자 0(cap 만), option u64 push
-        case IRW_CAST: return 1;
-        case IRW_UNM: return 1;
-        case IRW_ASSERT: return 1;
-        case IRW_TTYSIZE: return 0;                            // ★ cap tty — 인자 없음
-        case IRW_PANIC: return 0;
-        case IRW_BINM: return 2;
-        case IRW_WRITE: return 2;                              // ★ (fd, bytes)
-        case IRW_RDIN: return 2;                               // ★ (fd, dst)
-        case IRW_RNEW: return 2;                               // ★ (mem, depth)
-        case IRW_FOPEN: return 2;                              // ★ 스트림 리프 (둘씩)
-        case IRW_FREAD: return 2;
-        case IRW_FWRITE: return 2;
-        case IRW_DREAD: return 2;                              // ★ (dh, dst)
-        case IRW_PRENAME: return 2;                            // ★ (old, new)
-        case IRW_NSEND: return 2;                              // ★ 소켓 (fd, bytes)/(fd, dst)
-        case IRW_NRECV: return 2;
-        case IRW_RREAD: return 3;                              // ★ (rh, fd, dst)
-        case IRW_RWRITE: return 3;                             // ★ (rh, fd, src)
-        case IRW_FSEEK: return 3;                              // ★ (fd, off, whence)
-        case IRW_TTYRAW: return 1;                             // ★ cap tty — (on)
-        case IRW_TTYREAD: return 1;                            // ★ cap tty — (dst)
-        case IRW_FCLOSE: return 1;                             // ★ (fd)
-        case IRW_DOPEN: return 1;                              // ★ (path)
-        case IRW_DCLOSE: return 1;                             // ★ (dh)
-        case IRW_FTYPE: return 1;                              // ★ (path)
-        case IRW_LTYPE: return 1;
-        case IRW_DMAKE: return 1;                              // ★ (path)
-        case IRW_PREMOVE: return 1;                            // ★ (path)
-        case IRW_RRESET: return 1;                             // ★ region 표식으로 되돌린다
-        case IRW_NCLOSE: return 1;                             // ★ 소켓 (fd)
-        case IRW_NLISTEN: return 1;                            // ★ 네트워크 (port)/(fd)
-        case IRW_NPORT: return 1;
-        case IRW_NCONNECT: return 2;                           // ★ (addr, port) — 2026-10-03: 1 로 남아 있었다(X-0032 에서 주소를 더할 때 이 줄만 안 고쳤다) — 구간 분석의 스택 셈이 한 칸 어긋났다
-        case IRW_NRESOLVE: return 1;                           // ★ (name)
-        case IRW_PSPAWN: return 1;                             // ★ RFC-0136 — (argv)
-        case IRW_PREAD: return 2;                              // ★ (h, dst)
-        case IRW_PPOLL: return 1;
-        case IRW_PWAIT: return 1;
-        case IRW_PKILL: return 1;
-        case IRW_NACCEPT: return 1;
-        case IRW_WRAP_OK: return 1;
-        case IRW_WRAP_SOME: return 1;
-        case IRW_ARGV: return 1;
-        case IRW_ENVGET: return 1;
-        case IRW_ALLOCB: return 1;
-        case IRW_HASVAL: return 1;                             // ★ option|result → bool (value_or 의 지연 분기용)
-        case IRW_TRY: return 1;
-        case IRW_VARRAY: return 1;
-        case IRW_ELSE_NONE: return 1;
-        case IRW_ELSE_ERR: return 1;
-        case IRW_VIEW: return 1;
-        case IRW_TRYVIEW: return 1;
-        case IRW_ENCODE: return 1;
-        case IRW_SPLAT: return 1;
-        case IRW_BITCAST: return 1;
-        case IRW_SNEW: return 1;
-        case IRW_FIELD: return 1;
-        case IRW_VREVERSE: return 1;                           // vec → vec (레인 재배열, vec 1개 소비)
-        case IRW_VROTATE: return 1;
-        case IRW_VSHUFFLE: return 1;
-        case IRW_SPOP_INTO: return 1;
-        case IRW_DRAIN: return 1;                              // ★ drain — 인스턴스 하나 소비
-        case IRW_CHRECV: return 1;                             // ★ chrecv — 채널 하나 소비, 값 push
-        case IRW_AWAIT: return 1;                              // ★ await — job 핸들 하나 소비, 결과 push
-        case IRW_CHSEND: return 2;                             // ★ chsend — 채널·값 소비, 단위 push
-        case IRW_VLOAD: return 2;
-        case IRW_FSTORE: return 2;
-        case IRW_VAVG: return 2;                               // va, vb → vec (target intrinsic)
-        case IRW_ELEMCK: return 2;
-        case IRW_ISTORE: return 3;
-        case IRW_VSTORE: return 3;
-        case IRW_VLOADM: return 4;                             // src, idx, mask, passthrough → vec (merge)
-        case IRW_VSTOREM: return 4;                            // dst, idx, vec, mask → ()
-        case IRW_PREFETCH: return 2;                           // ★ 슬라이스 + 색인 — 미는 값은 없다(힌트)
-        case IRW_RESBLK: return 0;                             // ★ 피연산자 0 — 저장소는 **링커가 준다**(RFC-0039 §9-2)
-        case IRW_MMIOBLK: return 0;                            // ★ 피연산자 0 — 기저 주소는 **타입 안에** 있다(RFC-0042 §8-2)
-        case IRW_CALL: return (int)ir->defs[IR_CALL_IDX(a)].nparams;
-        case IRW_ASEND: return (int)ir->defs[a & 0xffff].nparams;   // ★ async send — 핸들러 파라미터 수(instance+args) 소비
-        case IRW_TASEND: return (int)ir->defs[a & 0xffff].nparams;   // ★ try async send — 같은 팝(instance+args), result 를 민다
-        case IRW_TSPAWN: return (int)ir->defs[a & 0xffff].nparams;   // ★ task spawn — op 파라미터 수(인스턴스 없음) 소비
-        case IRW_MAKE: return (int)ir->makes[a].nfields;
-        case IRW_LBUF: return 0;                               // ★ T2b-2 — 피연산자 0, 슬라이스 push
-        case IRW_LBUFC: return 0;                              // ★ T2b-3 — 피연산자 0, 슬라이스 push
-        case IRW_BFILL: return 1;                              // ★ §13.7 — 슬라이스 → 채운 슬라이스
-        case IRW_SCOPY: return 2;                              // ★ RFC-0132 P3 — (받는 쪽, 주는 쪽) → 0
-        case IRW_XCHK: return 2;                               // ★ REQ-0036 — 두 조각 → 0(겹치면 멈춘다)
-        default:
-            return -1;   // statements (STORE/DROP/RET/BR/BRZ) handled separately
-    }
+    const low_ir_opinfo_t *info = low_ir_opinfo(w);
+    if (!info || (info->flags & IR_OF_NO_ARITY)) return -1;
+    if (info->pops == IR_POP_CALL)   return (int)ir->defs[IR_CALL_IDX(a)].nparams;
+    if (info->pops == IR_POP_DEF16)  return (int)ir->defs[a & 0xffff].nparams;
+    if (info->pops == IR_POP_MAKE)   return (int)ir->makes[a].nfields;
+    if (info->pops == IR_POP_EXTERN) return -1;
+    return (int)info->pops;
 }
 
 static void tr_encode_node(const low_ir_t *ir, const tr_node_t *nodes, proven_u16 n, hbuf_t *h,
@@ -552,117 +451,6 @@ static void scc_visit(scc_t *s, int u) {
 }
 
 const char *low_irw_name(low_irw_t w) {
-    switch (w) {
-        case IRW_CONST: return "push.const"; case IRW_LOAD: return "load.local";
-        case IRW_STORE: return "store.local"; case IRW_DROP: return "drop";
-        case IRW_ADD: return "add.i64"; case IRW_SUB: return "sub.i64";
-        case IRW_MUL: return "mul.i64"; case IRW_DIV: return "div.i64";
-        case IRW_MOD: return "mod.i64"; case IRW_NEG: return "neg.i64";
-        case IRW_AND: return "and"; case IRW_OR: return "or"; case IRW_NOT: return "not";
-        case IRW_EQ: return "eq.i64"; case IRW_NE: return "ne.i64";
-        case IRW_LT: return "lt.i64"; case IRW_LE: return "le.i64";
-        case IRW_GT: return "gt.i64"; case IRW_GE: return "ge.i64";
-        case IRW_BR: return "br"; case IRW_BRZ: return "brz";
-        case IRW_SWITCH: return "switch";
-        case IRW_CALL: return "call"; case IRW_RET: return "ret";
-        case IRW_LEN: return "len"; case IRW_INDEX: return "index";
-        case IRW_ISTORE: return "index.store"; case IRW_FSTORE: return "field.store";
-        case IRW_SUBSLICE: return "subslice"; case IRW_SWAP: return "swap";
-        case IRW_TTYRAW: return "tty_raw"; case IRW_TTYREAD: return "tty_read"; case IRW_TTYSIZE: return "tty_size";
-        case IRW_TIMENOW: return "time.now"; case IRW_TIMESLEEP: return "time.sleep";
-        case IRW_TIMELOCAL: return "time.local";
-        case IRW_HASH64: return "hash.bytes"; case IRW_CRC32: return "hash.crc32";
-        case IRW_SAMESL: return "slice.same";
-        case IRW_RANDBYTES: return "random.bytes"; case IRW_RNGNEXT: return "random.next";
-        case IRW_SHA256: return "hash.sha256";
-        case IRW_SHA512: return "hash.sha512";
-        case IRW_SHA384: return "hash.sha384";
-        case IRW_AESCTR: return "crypto.aes_ctr";
-        case IRW_GHASH:  return "crypto.ghash";
-        case IRW_AESROUND: return "crypto.aes_round"; case IRW_AESLAST: return "crypto.aes_round_last";
-        case IRW_CHACHA20: return "crypto.chacha20";
-        case IRW_POLY1305: return "crypto.poly1305";
-        case IRW_AESGCM:   return "crypto.aes_gcm";
-        case IRW_CHAPOLY:  return "crypto.chacha_poly";
-        case IRW_WRAP_OK: return "wrap.ok"; case IRW_WRAP_SOME: return "wrap.some"; case IRW_WRAP_NONE: return "wrap.none"; case IRW_WRAP_ERR: return "wrap.err";
-        case IRW_LBUF: return "frame.bytes"; case IRW_LBUFC: return "frame.bytes.from"; case IRW_BFILL: return "bytes.fill"; case IRW_TRY: return "try"; case IRW_MAKE: return "make"; case IRW_SCOPY: return "slice.copy";
-        case IRW_SNEW: return "stack.new"; case IRW_SPUSH: return "stack.push";
-        case IRW_SPOP_INTO: return "stack.pop"; case IRW_BNEW: return "bitset.new";
-        case IRW_CONTAINS: return "contains"; case IRW_COUNT: return "count";
-        case IRW_BREMOVE: return "set.remove"; case IRW_BUNION: return "set.union";
-        case IRW_BINTER: return "set.intersect"; case IRW_BDIFF: return "set.difference";
-        case IRW_BCOMPL: return "set.complement"; case IRW_BEMPTY: return "set.is_empty";
-        case IRW_BSUBSET: return "set.is_subset";
-        case IRW_REF: return "ref.local"; case IRW_MREF: return "mref.local";
-        case IRW_DEREF: return "deref"; case IRW_FIELD: return "field";
-        case IRW_ARGC: return "args.count"; case IRW_ARGV: return "args.at";
-        case IRW_ENVGET: return "env.get"; case IRW_WRITE: return "io.write";
-        case IRW_ALLOCB: return "alloc.bytes"; case IRW_FOPEN: return "file.open"; case IRW_FREAD: return "file.read"; case IRW_FSEEK: return "file.seek";
-        case IRW_DOPEN: return "dir.open"; case IRW_DREAD: return "dir.read"; case IRW_DCLOSE: return "dir.close";
-        case IRW_FTYPE: return "file.type"; case IRW_LTYPE: return "file.link_type";
-        case IRW_DMAKE: return "dir.make"; case IRW_PREMOVE: return "path.remove"; case IRW_PRENAME: return "path.rename";
-        case IRW_FWRITE: return "file.write"; case IRW_FCLOSE: return "file.close";
-        case IRW_NPAIR: return "net.pair"; case IRW_NSEND: return "net.send"; case IRW_NRECV: return "net.recv"; case IRW_NCLOSE: return "net.close";
-        case IRW_NLISTEN: return "net.listen"; case IRW_NPORT: return "net.port"; case IRW_NCONNECT: return "net.connect"; case IRW_NACCEPT: return "net.accept";
-        case IRW_NRESOLVE: return "net.resolve";
-        case IRW_PSPAWN: return "proc.spawn"; case IRW_PREAD: return "proc.read"; case IRW_PPOLL: return "proc.poll"; case IRW_PWAIT: return "proc.wait"; case IRW_PKILL: return "proc.kill";
-        case IRW_RMARK: return "region.mark"; case IRW_RRESET: return "region.reset"; case IRW_RDIN: return "io.read"; case IRW_RNEW: return "io.reactor"; case IRW_RREAD: return "io.rread"; case IRW_RWRITE: return "io.rwrite";
-        case IRW_VIEW: return "view"; case IRW_TRYVIEW: return "try.view";
-        case IRW_HASVAL: return "has.value";
-        case IRW_ISSOME: return "is.some"; case IRW_SOMEVAL: return "some.value";
-        case IRW_ISOK: return "is.ok"; case IRW_ISERR: return "is.err";
-        case IRW_OKVAL: return "ok.value"; case IRW_ERRVAL: return "err.value";
-        case IRW_ENCODE: return "encode";
-        case IRW_VARRAY: return "view.array"; case IRW_STR: return "push.str";
-        case IRW_BITCAST: return "bit_cast"; case IRW_PANIC: return "panic";
-        case IRW_ASM: return "asm";
-        case IRW_EXTERN: return "extern.call";
-        case IRW_CSTR2STR: return "cstr.scan";
-        case IRW_STR2CSTR: return "cstr.of";
-        case IRW_FNREF:  return "fn.ref";
-        case IRW_ASEND:  return "async.send";
-        case IRW_TASEND: return "try.async.send";
-        case IRW_DRAIN:  return "drain";
-        case IRW_SCHED:  return "schedule";
-        case IRW_TSPAWN: return "task.spawn";
-        case IRW_YIELD:  return "yield";
-        case IRW_CHNEW:  return "channel.new";
-        case IRW_CHSEND: return "channel.send";
-        case IRW_CHRECV: return "channel.recv";
-        case IRW_AWAIT:  return "await";
-        case IRW_CANCELSCOPE: return "cancel.scope";
-        case IRW_ELEMCK: return "elem.check";
-        case IRW_BAND: return "bit.and"; case IRW_BOR: return "bit.or";
-        case IRW_BXOR: return "bit.xor"; case IRW_BNOT: return "bit.not";
-        case IRW_SHL: return "shl"; case IRW_SHR: return "shr";
-        case IRW_WSHL: return "wrap.shl"; case IRW_WSHR: return "wrap.shr";
-        case IRW_ROTL: return "rotl"; case IRW_ROTR: return "rotr";
-        case IRW_CLMULLO: return "clmul.lo"; case IRW_CLMULHI: return "clmul.hi"; case IRW_MULHI: return "mul.hi"; case IRW_MK128: return "w128.make";
-        case IRW_XCHK: return "excl.check";
-        case IRW_POPCNT: return "count.ones"; case IRW_CLZ: return "leading.zeros";
-        case IRW_CTZ: return "trailing.zeros"; case IRW_BSWAP: return "byte.swap";
-        case IRW_ALOAD: return "atomic.load"; case IRW_ASTORE: return "atomic.store";
-        case IRW_AADD: return "atomic.add"; case IRW_ASUB: return "atomic.sub";
-        case IRW_AAND: return "atomic.and"; case IRW_AOR: return "atomic.or";
-        case IRW_AXOR: return "atomic.xor"; case IRW_ASWAP: return "atomic.swap";
-        case IRW_ACAS: return "atomic.cas"; case IRW_AFENCE: return "atomic.fence"; case IRW_SFENCE: return "atomic.signal_fence";
-        case IRW_PREFETCH: return "prefetch";
-        case IRW_MMIOBLK: return "mmio.block"; case IRW_RESBLK: return "reserve.block";
-        case IRW_ELSE_NONE: return "else.none"; case IRW_ELSE_ERR: return "else.err";
-        case IRW_FCONST: return "push.f64"; case IRW_CAST: return "cast";
-        case IRW_UNM: return "num.un"; case IRW_BINM: return "num.bin";
-        case IRW_ASSERT: return "assert";
-        case IRW_SPLAT: return "splat"; case IRW_VLOAD: return "vec.load"; case IRW_VSTORE: return "vector.store";
-        case IRW_VLOADM: return "vec.load_masked"; case IRW_VSTOREM: return "vector.store_masked";
-        case IRW_VAVG: return "vec.avg";
-        case IRW_VLOOKUP: return "vec.lookup";
-        case IRW_VALOR: return "value_or"; case IRW_SPOP: return "stack.pop";
-        case IRW_VREVERSE: return "vec.reverse"; case IRW_VROTATE: return "vec.rotate"; case IRW_VSHUFFLE: return "vec.shuffle";
-        case IRW_SELECT: return "select";
-        case IRW_RADD: return "reduce.add"; case IRW_RMUL: return "reduce.mul";
-        case IRW_RMIN: return "reduce.min"; case IRW_RMAX: return "reduce.max";
-        case IRW_MANY: return "mask.any"; case IRW_MALL: return "mask.all";
-    }
-    return "?";
+    const low_ir_opinfo_t *info = low_ir_opinfo(w);
+    return (info && info->name) ? info->name : "?";
 }
-

@@ -15,6 +15,7 @@
 #include "low_ir.h"         /* ★ IR_NARROW_F32_MSG — VM 과 같은 글(RFC-0157 §8-15) */
 #include "low_sha256.h"   /* ★ 방출 런타임이 VM 과 **같은 매크로**를 찍는다 — 갈릴 자리가 없다 */
 #include "low_sha512.h"
+#define LOW_CRYPTO_STRINGS_ONLY
 #include "low_aes.h"
 #include "low_chacha.h"
 #include "low_poly.h"

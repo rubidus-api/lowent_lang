@@ -613,129 +613,18 @@ int cbe_slot_by_name(const low_ir_t *ir, int sidx, proven_u8str_view_t nm) {
     return -1;
 }
 
-// 빠른 경로가 아는 낱말인가 (종류는 아래 시뮬레이터가 본다)
+// 빠른 경로가 아는 낱말인가 — `LOW_IR_OPINFO` 단일 메타표에서 읽는다 (종류는 아래 시뮬레이터가 본다)
 bool cbe_fast_word(const low_ir_ins_t *in) {
-    switch (in->w) {
-        case IRW_MK128:                                     // ★ W-20261105-2304 — 128 비트 정수(cbe_w128_step)
-        case IRW_CONST: case IRW_LOAD: case IRW_STORE:
-        case IRW_RET:   case IRW_BR:   case IRW_BRZ:   case IRW_SWITCH:   // ★ MM9-B2 점프 테이블
-        case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
-        case IRW_AND: case IRW_OR: case IRW_NOT: case IRW_SELECT:
-        case IRW_NEG: case IRW_DIV: case IRW_MOD:
-        case IRW_LEN: case IRW_INDEX: case IRW_ISTORE:      // ★ 슬라이스
-        case IRW_VARRAY:                                    // ★ 타입 슬라이스 정규화
-        case IRW_ASSERT:                                    // ★ **계약 검사도 그냥 정수 검사다**
-        // ★★★ **내용 계약도 빠른 경로에 온다** (2026-09-09, RFC-0111 §8-11).
-        //   `requires elem_le s N` 은 표면도 있고 구간 분석도 읽는데(`iv_apply_elem_requires`)
-        //   **방출이 없어서** 붙이는 순간 op 이 통째로 태그 경로로 떨어졌다 — 즉 «값이 나오라고
-        //   적는 계약» 이 **op 을 해석기로 보내는** 계약이었다. 편집 거리의 병목(표에서 읽은
-        //   값의 넘침 검사)을 지울 수 있는 **유일한 표면**이 그 길이었다.
-        //   ☞ *분석이 읽는 절은 방출도 낼 수 있어야 한다 — 아니면 그 절은 함정이다.*
-        case IRW_ELEMCK:                                    // ★ 내용 계약 (RFC-0111 §8-11)
-        case IRW_PANIC:
-        case IRW_MAKE: case IRW_FIELD: case IRW_FSTORE:     // ★ 구조체 = 값
-        case IRW_WRAP_SOME: case IRW_WRAP_NONE:             // ★ option·result = (태그,값) 쌍
-        case IRW_WRAP_OK:   case IRW_WRAP_ERR:
-        case IRW_ISSOME: case IRW_SOMEVAL:
-        case IRW_ISOK:   case IRW_ISERR: case IRW_OKVAL: case IRW_ERRVAL:
-        case IRW_VALOR:  case IRW_SPOP:  case IRW_HASVAL:
-        case IRW_ELSE_NONE: case IRW_ELSE_ERR: case IRW_TRY:
-        case IRW_BNEW: case IRW_CONTAINS: case IRW_COUNT:   // ★ 비트셋 = 64비트 마스크
-        case IRW_SAMESL:                                    // ★ 같은 바이트인가 — 두 슬라이스 → 참거짓
-        case IRW_AESCTR: case IRW_GHASH:                    // ★ 암호 잎 — 해시와 같은 모양(슬라이스와 수)
-        case IRW_CHACHA20:                                  // ★ ChaCha20 (RFC-0122) — `aes_ctr` 와 같은 모양
-        case IRW_POLY1305:                                  // ★ Poly1305 (RFC-0122) — 해시와 같은 모양
-        case IRW_AESGCM:                                    // ★ GCM 한 덩이 (RFC-0124) — 슬라이스 여섯
-        case IRW_CHAPOLY:                                   // ★ ChaCha20-Poly1305 한 덩이 (RFC-0128)
-        case IRW_AESROUND: case IRW_AESLAST:                // ★ AES 한 라운드 (RFC-0119 §10)
-        case IRW_SHA256: case IRW_SHA512: case IRW_SHA384: case IRW_CRC32:   // ★ 해시 — 태그와 **같은 함수**를 부른다
-        case IRW_HASH64: case IRW_RNGNEXT: case IRW_RANDBYTES:  // ★ 해시·난수 — 같은 모양
-        case IRW_VREVERSE: case IRW_VROTATE: case IRW_VSHUFFLE:  // ★ 레인 순열 — 그냥 레인 옮기기
-        case IRW_VAVG:                                          // ★ 레인 평균 — (a+b+1)>>1
-        case IRW_VLOOKUP:                                       // ★ 16 칸 표 고르기 (RFC-0157 §8-19)
-        case IRW_VLOADM: case IRW_VSTOREM:                      // ★ 마스크 적재·저장 — 켜진 레인만
-        case IRW_TIMENOW: case IRW_TIMELOCAL: case IRW_TIMESLEEP:  // ★ 시계 — 잎 하나를 부를 뿐
-        case IRW_ARGC: case IRW_ARGV:                       // ★ cap args (D2′)
-        case IRW_ENVGET:                                    // ★ cap env  (D2′)
-        case IRW_WRITE:                                     // ★ cap io   (A2)
-        case IRW_ALLOCB:                                    // ★ cap allocator (A3)
-        case IRW_RMARK: case IRW_RRESET:                    // ★ 영역 표식·되감기 — 커서 하나 (WO-0222)
-        case IRW_RDIN:                                      // ★ cap io — stdin (A5)
-        case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FCLOSE: case IRW_FSEEK:   // ★ 스트림 리프 (§6)
-        case IRW_DOPEN: case IRW_DREAD: case IRW_DCLOSE:   // ★ 디렉터리 순회 (§6)
-        case IRW_FTYPE: case IRW_LTYPE:                    // ★ 파일 타입 질의 (§6) — 따라가지 않는 짝(lstat)도
-        case IRW_DMAKE: case IRW_PREMOVE: case IRW_PRENAME:   // ★ 파일시스템 변경 (§6)
-        case IRW_NPAIR: case IRW_NSEND: case IRW_NRECV: case IRW_NCLOSE:   // ★ 소켓 리프 (cap net)
-        case IRW_NLISTEN: case IRW_NPORT: case IRW_NCONNECT: case IRW_NACCEPT:   // ★ 네트워크 면
-        case IRW_NRESOLVE:                                                       // ★ 이름 해석 (X-0032)
-        case IRW_TTYRAW: case IRW_TTYREAD: case IRW_TTYSIZE:                     // ★ 터미널 (cap tty · 2026-11-01)
-        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PKILL:   // ★ 자식 프로세스 (cap process · RFC-0136)
-        case IRW_PREFETCH:                                                       // ★ 힌트 — 답을 안 바꾼다
-        case IRW_BREMOVE: case IRW_BUNION: case IRW_BINTER: case IRW_BDIFF:
-        case IRW_BEMPTY: case IRW_BSUBSET: case IRW_BCOMPL:  // ★ 집합 연산 — 전부 워드 bitwise
-        case IRW_SNEW: case IRW_SPUSH: case IRW_SPOP_INTO:  // ★ 스택 = 배열 + 길이
-        case IRW_SUBSLICE:                                  // ★ 부분 슬라이스 = 포인터 + 길이
-        case IRW_SWAP:                                      // ★ 원소 맞바꾸기 (원소 타입 무관)
-        case IRW_SCOPY:                                     // ★ 내용 복사 — 두 슬라이스의 바이트(2026-10-31 · 결과 자리로 베끼는 `return r.`)
-        case IRW_XCHK:                                      // ★ REQ-0036 — 두 조각의 바이트 자리 견주기
-        case IRW_FCONST:                                    // ★ f64
-        case IRW_BINM:                                      // ★ 수치 프렐류드 (fmod·min·max)
-        case IRW_BAND: case IRW_BOR: case IRW_BXOR:         // ★ 비트 연산 (RFC-0064)
-        case IRW_SHL: case IRW_SHR: case IRW_WSHL: case IRW_WSHR:
-        case IRW_ROTL: case IRW_ROTR:
-        case IRW_CLMULLO: case IRW_CLMULHI:                 // ★ 캐리 없는 곱셈 (RFC-0119)
-        case IRW_MULHI:                                     // ★ 곱의 윗말 (RFC-0151)
-        case IRW_BNOT: case IRW_POPCNT: case IRW_CLZ: case IRW_CTZ: case IRW_BSWAP:
-        case IRW_ALOAD: case IRW_ASTORE: case IRW_AADD: case IRW_ASUB:   // ★ atomic (RFC-0018)
-        case IRW_AAND: case IRW_AOR: case IRW_AXOR: case IRW_ASWAP: case IRW_ACAS:
-        case IRW_AFENCE: case IRW_SFENCE:
-        case IRW_BITCAST:                                   // ★ 무비용 값 재해석 (SPEC-004 §190 T0)
-        case IRW_REF: case IRW_MREF: case IRW_DEREF:        // ★ 참조 = 프레임 지역의 이름
-        case IRW_ENCODE:                                    // ★ 레코드 → 바이트 (프레임 버퍼)
-        // ★★★ **asm 문장도 빠른 경로에 남는다** (RFC-0042 D11).
-        //   여기가 없으면 리셋 진입이 `wfi` 한 줄 때문에 **태그 경로로 떨어지고**, 태그 경로
-        //   하나가 인터프리터를 통째로 이미지에 끌고 온다(실측: .text 5442 B · bss 1 MB —
-        //   RFC-0039 §9-3 이 같은 값을 쟀다). 프리스탠딩에서 그것은 곧 **못 쓰는 프로그램**이다.
-        //   ☞ 피연산자가 있는 asm 은 아직 태그 경로다 — cbe_mark_scalar 가 그렇게 **말한다**.
-        case IRW_ASM:
-            return true;
-        // ★★★★★ **`store` 도 빠른 경로에 든다** (2026-08-17, SIMD-0001).
-        //   여기 `VSTORE` 가 없어서 **벡터를 쓰는 op 은 통째로 태그 인터프리터로 떨어졌다** —
-        //   실측: 네 줄짜리 커널에 `lw_s_*` 가 아예 안 생긴다. 즉 simd 벤치가 ×1.06 인 것은
-        //   **읽기만 하는 커널이라서**였고, 쓰는 커널은 그 값을 하나도 못 받고 있었다.
-        //   *짝이 없는 최적화는 절반만 참이다.*
-        case IRW_SPLAT: case IRW_VLOAD: case IRW_VSTORE:    // ★ SIMD — 정수·부동 레인 (종류 시뮬레이터가 본다)
-        case IRW_RADD: case IRW_RMUL: case IRW_RMIN: case IRW_RMAX:
-            return true;
-        case IRW_MANY: case IRW_MALL:                       // ★ 마스크 축약 — 정수만
+    const low_ir_opinfo_t *info = low_ir_opinfo(in->w);
+    if (!info) return false;
+    if (info->backends & IR_BE_CFAST) return true;
+    if (info->backends & IR_BE_CFAST_COND) {
+        if (in->w == IRW_MANY || in->w == IRW_MALL)
             return (in->a & IR_FLT_BIT) == 0 && (in->a & 0x10000) == 0;
-        case IRW_UNM:
-            // sum/sum_fast(5,6) 은 **부동 배열**을 훑는다 — 종류 시뮬레이터가 부동 슬라이스인지 본다.
-            return true;
-        case IRW_BFILL:                                     // ★ 할당기가 준 바이트를 나열의 본으로 채운다(2026-10-31)
-        case IRW_LBUF: case IRW_LBUFC:                      // ★ 틀 안 나열 자리 — 이 op 의 C 틀에 바이트 줄(2026-10-31 · W-20261031-1836)
-        case IRW_STR:                                       // ★ 문자열 리터럴 = 바이트 슬라이스
-        case IRW_RESBLK:                                    // ★ 링커가 준 칸(RFC-0039 §9-2)
-        case IRW_MMIOBLK:                                   // ★ 기저 주소 위의 레지스터 블록(RFC-0042 §8-2)
-        case IRW_VIEW:                                      // ★ 바이트 위의 무복사 구조체 뷰
-        case IRW_TRYVIEW:                                   // ★ try_view → some(view) | none
-        case IRW_EXTERN:                                    // ★ extern.call — C 함수를 직접 부른다
-        case IRW_CSTR2STR:                                  // ★ cstr → str (strlen 스캔, RFC-0068 S4)
-        case IRW_STR2CSTR:                                  // ★ str_buf → cstr (base 포인터, RFC-0068 S4)
-        case IRW_DROP:
-        case IRW_CALL:
-            return true;
-        // ★ 2a — 협력 floor(T0)는 칸이 작고 뜻이 따로 짜여 있어 태그 칸만 쓴다(빠른 판은 호스트 런타임에서만).
-        case IRW_ASEND: case IRW_DRAIN: case IRW_SCHED:
+        if (in->w == IRW_ASEND || in->w == IRW_DRAIN || in->w == IRW_SCHED)
             return !(low_ir_target()->no_heap || g_kc.conc_t0);
-        case IRW_CAST:
-            // narrow_try(0x40000) 는 **option** 을 낸다 — 이제 (태그,값) 쌍으로 내린다.
-            return true;
-        case IRW_ADD: case IRW_SUB: case IRW_MUL:
-            return true;   // chk_* 는 option 을 낸다 — ws[] 위의 (태그,값) 쌍으로 내린다
-        default:
-            return false;
     }
+    return false;
 }
 
 // ★ 이 def 의 슬라이스 파라미터들의 **원소 크기**(바이트). 0 = 슬라이스 없음 · -1 = 못 내린다.

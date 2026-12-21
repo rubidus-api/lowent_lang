@@ -1788,6 +1788,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 // ★ W-20261209-1712 — 전엔 op 마다 다시 추렸다(op N 개면 N² · 작업 아레나에 N 벌이 쌓였다 —
                 //   4000 op 에서 250 MB). 모듈이 바뀔 때만 다시 추린다(`topa` · `topma` 는 여기서 안 바뀐다).
                 if (!mine_ok || !proven_u8str_view_eq(mine_mod, scan)) {
+                    if (mine_ok) proven_array_destroy(&minea);
                     minea = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 32).value;
                     for (proven_size_t t = 0; t < topa.len; t++)
                         if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], scan))
@@ -1797,6 +1798,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 }
                 ck_op_names_deep(&out, f, (const proven_u8str_view_t *)minea.data, minea.len);
             }
+            if (mine_ok) proven_array_destroy(&minea);
         }
         for (proven_size_t i = 0; i < ops.len; i++)
             ck_head_claims(&out, tab0[i].body, tab0, ops.len);
@@ -1862,6 +1864,8 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             }
         }
         low_nidx_free(&topix);
+        proven_array_destroy(&topa);
+        proven_array_destroy(&topma);
     }
 
     // ★★ **말없이 무시되던 최상위 선언들** — `test` · `actor` · `contract`.

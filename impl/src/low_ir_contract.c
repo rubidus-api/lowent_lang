@@ -823,14 +823,18 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
     proven_array_t diags = PROVEN_ARRAY_INIT(work, low_diag_t, 8).value;
     // ★ X-0041 ⓐ — 바깥 세계에 닿는 op 을 먼저 가려 둔다(아래 세 갈래가 모두 건너뛴다).
     proven_u8 *world = NULL;
+    proven_array_t wra = { 0 };
     if (ir->ndefs) {
         proven_result_array_t wr = PROVEN_ARRAY_INIT(work, proven_u8, ir->ndefs);
-        if (wr.err == PROVEN_OK && wr.value.cap >= ir->ndefs) {
-            world = (proven_u8 *)wr.value.data;
-            memset(world, 0, ir->ndefs);
-            for (proven_size_t q = 0; q < ir->ndefs; q++) (void)ct_reaches_world(ir, q, world);
-            for (proven_size_t q = 0; q < ir->ndefs; q++)
-                if (world[q] == 3 && ir->defs[q].lowered && !ir->defs[q].is_test) r.world_skips++;
+        if (wr.err == PROVEN_OK) {
+            wra = wr.value;
+            if (wra.cap >= ir->ndefs) {
+                world = (proven_u8 *)wra.data;
+                memset(world, 0, ir->ndefs);
+                for (proven_size_t q = 0; q < ir->ndefs; q++) (void)ct_reaches_world(ir, q, world);
+                for (proven_size_t q = 0; q < ir->ndefs; q++)
+                    if (world[q] == 3 && ir->defs[q].lowered && !ir->defs[q].is_test) r.world_skips++;
+            }
         }
     }
 #define CT_SKIP_WORLD(di_) (world && world[(di_)] == 3)
@@ -1202,6 +1206,8 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
     r.step_budget  = low_oracle_budget();
     low_ir_set_run_budget(0);          // ★ 사용자 실행은 다시 무한이다
 #undef CT_SKIP_WORLD
+    proven_array_destroy(&wra);
+    proven_array_destroy(&diags);
     return r;
 }
 
@@ -1231,31 +1237,19 @@ bool low_ir_out_payload_unsigned(const low_ir_def_t *d) {
            proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr("result"));
 }
 
-// ── ★★★ RFC-0164 · RFC-0165 — 공유 무트랩 판정 고정점 (`low_cbe.c` `LW_PURE` + `parallel bulk` `PROVEN_NO_TRAP`) ──
+// ── ★★★ RFC-0164 · RFC-0165 — 공유 무트랩 판정 고정점 (`LOW_IR_OPINFO` 단일 메타표) ──
 bool low_ir_word_safe(const low_ir_ins_t *in) {
     if (!in) return false;
-    switch (in->w) {
-        case IRW_CONST: case IRW_FCONST: case IRW_LOAD: case IRW_STORE: case IRW_DROP:
-        case IRW_RET:   case IRW_BR:     case IRW_BRZ:
-        case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
-        case IRW_AND: case IRW_OR: case IRW_NOT: case IRW_SELECT:
-        case IRW_LEN: case IRW_COUNT:
-        case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR:
-        case IRW_WRAP_SOME: case IRW_WRAP_NONE:
-        case IRW_BAND: case IRW_BOR: case IRW_BXOR: case IRW_BNOT:
-        case IRW_POPCNT: case IRW_BSWAP: case IRW_ROTL: case IRW_ROTR:
-        case IRW_BINM: case IRW_WSHL: case IRW_WSHR:
-            return true;
-        case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_NEG:
-            return (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT | IR_TY_FLT)) != 0;
-        case IRW_DIV: case IRW_MOD: case IRW_INDEX: case IRW_SHL: case IRW_SHR:
-        case IRW_CLZ: case IRW_CTZ:
-            return (in->a & IR_POL_PROVEN) != 0;
-        case IRW_CAST:
-            return (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT)) != 0;
-        default:
-            return false;
+    const low_ir_opinfo_t *info = low_ir_opinfo(in->w);
+    if (!info) return false;
+    switch (info->trap) {
+        case IR_TRAP_NEVER:  return true;
+        case IR_TRAP_ARITH:  return (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT | IR_TY_FLT)) != 0;
+        case IR_TRAP_PROVEN: return (in->a & IR_POL_PROVEN) != 0;
+        case IR_TRAP_CAST:   return (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT)) != 0;
+        case IR_TRAP_MAY:    return false;
     }
+    return false;
 }
 static bool ir_notrap_dfs(const low_ir_t *ir, proven_size_t i, const bool *loc_ok,
                           proven_u8 *vis, bool *memo) {

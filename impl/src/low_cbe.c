@@ -1655,7 +1655,7 @@ void cbe_hdr_structs(low_out_t *out, const low_ir_t *ir, int phase) {
 
 int low_cbe_emit_header(const low_ir_t *ir, low_out_t *out) {
     low_optabs_fit(ir->ndefs);
-    int n = 0, nx = 0, skipped = 0;
+    int n = 0, nx = 0;
     cbe_sty_reset();   // ★ 2026-12-07 — 구조체 타입은 헤더 한 장에 한 번(두 단계가 같은 표)
     // ★★★ **헤더도 같은 판정을 쓴다** (RFC-0089 R1) — 그러려면 그 판정이 여기서도 **계산돼 있어야**
     //   한다. 전에는 헤더 경로가 하강 분석을 아예 안 돌려서 `cbe_sc_tab`·`g_kc.retk` 를 **볼 수가 없었고**,
@@ -1712,7 +1712,6 @@ int low_cbe_emit_header(const low_ir_t *ir, low_out_t *out) {
                 low_fpf(low_stderr(), "' is `export` but NO C symbol is emitted for it \u2014 {}. "
                                 "The header therefore does NOT declare it: a header that promises a "
                                 "symbol the object does not define fails at LINK time\n", proven_arg_cstr(pl->why));
-                skipped++;
             }
             continue;
         }
@@ -2121,14 +2120,14 @@ void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
         const low_ir_bulk_t *bk = &ir->bulks[d->bulk_id];
         unsigned m = g_argmask[i];
         bool sc = cbe_ret_scalar(i), dep = cbe_depparam(i);
-        proven_size_t ni = 0, ns = 0, nf = 0;
+        proven_size_t ni = 0, ns = 0;
         proven_size_t ni_lo = 0, ni_hi = 0, ni_mode = 0, ni_off = 0, ns_dst = 0;
         for (proven_size_t q = 0; q < d->nparams; q++) {
             if ((d->param_slice >> q) & 1u) {
                 if (bk->has_dst && q == bk->dst_param) ns_dst = ns;
                 ns++;
             } else if ((d->param_flt >> q) & 1u) {
-                nf++;
+                /* float params are not indexed here */
             } else {
                 if (q == bk->lo_param) ni_lo = ni;
                 else if (q == bk->hi_param) ni_hi = ni;

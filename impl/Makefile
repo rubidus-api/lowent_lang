@@ -138,7 +138,7 @@ DISTDIR := dist/lowent-linux-x64
 dist: OPT := -O2 -DNDEBUG
 dist: clean $(BIN)
 	@rm -rf $(DISTDIR) && mkdir -p $(DISTDIR)/bin $(DISTDIR)/std $(DISTDIR)/keys/official
-	$(CC) $(CFLAGS) -static $(PROVEN_OBJ) $(LOW_OBJ) $(BUILD)/src/main.o -o $(DISTDIR)/bin/lowentc -lm
+	$(CC) $(CFLAGS) -static $(PROVEN_OBJ) $(LOW_OBJ) $(MAIN_OBJ) -o $(DISTDIR)/bin/lowentc -lm
 	@strip $(DISTDIR)/bin/lowentc
 	@cp ../lib/*.low $(DISTDIR)/std/
 	@printf 'lowent — 정적 배포본 (linux x86_64)\n\nbin/lowentc      컴파일러+빌드도구 (정적 링크 — glibc 버전 무관)\nstd/             표준 모듈 (`use <이름> .` 이 여기서 풀린다; 이름 = 파일 안 module 선언)\nkeys/official/   신뢰 공개키 (.pub 를 넣으면 그 발행자의 서명을 믿는다)\n\n폴더째 아무 데나 두고 bin/lowentc 를 실행하면 된다 — 도구는 실행파일 기준 상대로 std 를 찾는다.\n사용자 데이터는 ~/.lowent/{lib,keys,cache,config} 에 산다. 자세한 것은 bin/lowentc 실행(도움말).\n' > $(DISTDIR)/README.md

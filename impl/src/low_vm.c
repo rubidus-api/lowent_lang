@@ -250,28 +250,6 @@ static bool vm_vec_may_rewind(const vm_ctx_t *vm, proven_size_t base) {
     if (vm->in_gsched) return false;         // 그린스레드들이 풀을 **공유**한다: 다른 흐름의 뿌리가 안 보인다
     return !vm_vec_outside(vm, base);
 }
-static void vm_vec_rewind(vm_ctx_t *vm, proven_size_t base,
-                          vmv_t *locals, proven_size_t nloc, vmv_t *stack, proven_size_t sp) {
-    if (!vm_vec_may_rewind(vm, base)) return;
-    proven_i32 map[32];
-    for (proven_size_t i = 0; i < 32; i++) map[i] = -1;
-    proven_size_t top = base;
-    for (proven_size_t old = base; old < vm->nvec; old++) {   // **오름차순** — 옮기는 자리는 늘 원래 자리 이하다
-        bool live = false;
-        for (proven_size_t i = 0; i < nloc && !live; i++)
-            live = (locals[i].tag == VMV_VEC && (proven_size_t)locals[i].box == old);
-        for (proven_size_t i = 0; i < sp && !live; i++)
-            live = (stack[i].tag == VMV_VEC && (proven_size_t)stack[i].box == old);
-        if (!live) continue;
-        if (top != old) vm->vecs[top] = vm->vecs[old];
-        map[old] = (proven_i32)top; top++;
-    }
-    for (proven_size_t i = 0; i < nloc; i++)
-        if (locals[i].tag == VMV_VEC && (proven_size_t)locals[i].box >= base) locals[i].box = map[locals[i].box];
-    for (proven_size_t i = 0; i < sp; i++)
-        if (stack[i].tag == VMV_VEC && (proven_size_t)stack[i].box >= base) stack[i].box = map[stack[i].box];
-    vm->nvec = top;
-}
 // 반환 — 콜리의 벡터는 콜리와 함께 죽는다. **돌려주는 벡터 하나**만 콜리의 바닥으로 내려온다
 // (호출자의 문장이 그것을 쓰는 동안 산다). 레코드·박스 풀이 이미 쓰는 워터마크와 같은 규율이다.
 static void vm_vec_ret(vm_ctx_t *vm, proven_size_t base, vmv_t *rv) {
@@ -562,7 +540,6 @@ bool vm_rec_clone_w(vm_ctx_t *vm, vmv_t *v, int depth, vm_win *w) {
     for (proven_size_t f = 0; f < dst->nfields; f++) if (!vm_rec_clone_w(vm, &VM_F(*dst, f), depth + 1, w)) return false;
     return vm_rec_arrays(vm, dst);
 }
-static bool vm_rec_clone(vm_ctx_t *vm, vmv_t *v, int depth) { return vm_rec_clone_w(vm, v, depth, NULL); }
 // ★ RFC-0132 P4e — 나가는 길에서 풀로 올린다 · 돌려줄 때 되튐 창으로 · 받는 쪽이 제 창(없으면 풀)으로 · 남의 레코드 칸에 쓸 때.
 bool vm_promote(vm_ctx_t *vm, vmv_t *v) { return (v->tag == VMV_REC && v->box < 0) ? vm_rec_clone_w(vm, v, 1, NULL) : true; }
 static bool vm_fw_ret(vm_ctx_t *vm, vm_win *w, vmv_t *v) {

@@ -35,31 +35,25 @@ static void rv_free(proven_allocator_t a, void *p) {
     a.free_fn(a.ctx, p);
 }
 
-/* ── Stack delta table (single source of truth via `ir_word_arity`) ── */
+/* ── Stack delta table (single source of truth: LOW_IR_OPINFO in low_ir_ops.def) ── */
 int low_rv_word_delta(const low_ir_t *ir, const low_ir_ins_t *in, int *pops, int *pushes) {
     if (!ir || !in || !pops || !pushes) return -1;
-    switch (in->w) {
-        case IRW_STORE: case IRW_DROP: case IRW_RET: case IRW_BRZ:
-        case IRW_SWITCH: case IRW_ASSERT: case IRW_RRESET:
-            *pops = 1; *pushes = 0; return 0;
-        case IRW_BR: case IRW_CANCELSCOPE:
-            *pops = 0; *pushes = 0; return 0;
-        case IRW_PANIC:
-            *pops = 0; *pushes = 0; return 0;
-        case IRW_ISTORE:
-            *pops = 3; *pushes = 0; return 0;
-        case IRW_FSTORE:
-            *pops = 2; *pushes = 0; return 0;
-        case IRW_EXTERN: {
-            proven_size_t vargc = (proven_size_t)((proven_u64)in->a >> 16);
-            *pops = (int)vargc; *pushes = 1; return 0;
-        }
-        default: {
-            int ar = ir_word_arity(ir, in->w, in->a);
-            if (ar < 0) return -1;
-            *pops = ar; *pushes = 1; return 0;
-        }
+    const low_ir_opinfo_t *info = low_ir_opinfo(in->w);
+    if (!info) return -1;
+    if (in->w == IRW_ASM) return -1;
+    if (in->w == IRW_RANDBYTES || in->w == IRW_SPOP || in->w == IRW_TIMELOCAL ||
+        in->w == IRW_TIMENOW || in->w == IRW_TIMESLEEP) return -1;
+    if (info->pops == IR_POP_EXTERN) {
+        *pops = (int)((proven_u64)in->a >> 16);
+        *pushes = info->pushes;
+        return 0;
     }
+    if (info->pops == IR_POP_CALL) { *pops = (int)ir->defs[IR_CALL_IDX(in->a)].nparams; *pushes = info->pushes; return 0; }
+    if (info->pops == IR_POP_DEF16) { *pops = (int)ir->defs[in->a & 0xffff].nparams; *pushes = info->pushes; return 0; }
+    if (info->pops == IR_POP_MAKE) { *pops = (int)ir->makes[in->a].nfields; *pushes = info->pushes; return 0; }
+    *pops = (int)info->pops;
+    *pushes = (int)info->pushes;
+    return 0;
 }
 
 /* ── Whole-unit Tarjan SCC (`RV_PHI`) & unified property propagation ── */

@@ -26,17 +26,11 @@ void low_ir_set_pool_report(bool on) { g_pool_report = on; }
 // 만드는 낱말 — VM 에서 상자 · 레코드 · 스택 풀의 칸을 얻는 자리(low_vm.c 의 `nbox++` · `nrecs++` · `nstk++` 를 낸 갈래)와 같은 목록이다.
 //   `chk_*` 셈 · `cast` 의 option 판 · `nonzero_of` 는 같은 낱말의 한 갈래라 낱말만 보고 센다(많게 세는 쪽이다).
 static bool ir_pool_allocs_ins(const low_ir_ins_t *in) {
-    switch (in->w) {
-        case IRW_WRAP_SOME: case IRW_WRAP_OK: case IRW_ELSE_NONE: case IRW_ELSE_ERR: case IRW_MAKE: case IRW_SNEW: case IRW_SPOP:
-        case IRW_VIEW: case IRW_TRYVIEW: case IRW_ALLOCB: case IRW_ARGV: case IRW_DOPEN: case IRW_DREAD: case IRW_ENVGET:
-        case IRW_FOPEN: case IRW_FREAD: case IRW_FSEEK: case IRW_FTYPE: case IRW_FWRITE: case IRW_NACCEPT: case IRW_NCONNECT:
-        case IRW_NLISTEN: case IRW_NPAIR: case IRW_NPORT: case IRW_NRECV: case IRW_NRESOLVE: case IRW_NSEND: case IRW_PPOLL:
-        case IRW_PWAIT: case IRW_PREAD: case IRW_PSPAWN: case IRW_RDIN: case IRW_RNEW: case IRW_RREAD: case IRW_RWRITE:
-        case IRW_TASEND: case IRW_TTYREAD: case IRW_TTYSIZE:
-            return true;
-        case IRW_ADD: case IRW_SUB: case IRW_MUL: return (in->a & IR_POL_CHK) != 0;
-        default: return false;
-    }
+    const low_ir_opinfo_t *info = low_ir_opinfo(in->w);
+    if (!info) return false;
+    if (info->flags & IR_OF_POOL) return true;
+    if (info->flags & IR_OF_POOL_CHK) return (in->a & IR_POL_CHK) != 0;
+    return false;
 }
 // ★★ 2026-11-11 (W-20261111-0940 O1) — 네이티브도 이제 참조를 쥔 op 을 되감는다: 그 틀이 선 뒤로 참조 너머에 쓴 풀 값이 **모두 제 칸**이면
 //   (lw_refw_ok). 못 되감는 것은 **바퀴 안에서 받은 참조로 부른 쪽 칸에 풀 값을 쓰는** 꼴뿐이다 — `set p. some …`(p 는 참조 매개변수) ·
@@ -927,7 +921,7 @@ static proven_u64 ctfe_steps(void) { return g_ctfe_steps_cli ? g_ctfe_steps_cli 
 static void ctfe_clear(ctfe_call_t *c) {
     low_free(c->bytes);
     for (proven_size_t q = 0; q < c->nrel; q++) low_free(c->rel[q].b);
-    for (proven_size_t q = 0; q < LOW_CAP_NODES; q++) low_free(c->tn[q].b);
+    for (proven_size_t q = 0; q < LOW_CAP_NODES; q++) { low_free(c->tn[q].b); low_free(c->tn[q].fname); }
     for (proven_size_t q = 0; q < LOW_HDR_MAXP; q++) low_free(c->argb[q]);
 }
 // ★ RFC-0015 §6.3 — 슬라이스 · 구조체 답을 날것에서 베낀다(포인터는 다음 실행까지만 산다). 답이 담지 못하는 꼴이면 까닭을 적는다.
@@ -963,7 +957,13 @@ static void ctfe_take_answer(const low_ir_t *ir, ctfe_call_t *c, const low_ir_ca
             if (s0->make_idx >= ir->nmakes || s0->nk > ir->makes[s0->make_idx].nfields) { low_bfmt(c->why, sizeof c->why, "`{}` returned a struct this tool cannot read back", low_sv((const char *)fnm.ptr, (int)fnm.size)); return; }
             const low_ir_make_t *mk = &ir->makes[s0->make_idx];
             d->tname = mk->type_name;
-            d->fname = mk->fields;
+            if (s0->nk) {
+                d->fname = (proven_u8str_view_t *)low_alloc(s0->nk * sizeof *d->fname);
+                if (!d->fname) { low_bfmt(c->why, sizeof c->why, "no memory for a compile-time answer"); return; }
+                memcpy(d->fname, mk->fields, s0->nk * sizeof *d->fname);
+            } else {
+                d->fname = NULL;
+            }
         } else if (s0->kind == 3) {
             total += s0->nbytes;
             if (total > IR_CTFE_MAXBYTES) { low_bfmt(c->why, sizeof c->why, "`{}` returned a struct whose slices hold more than {} bytes", low_sv((const char *)fnm.ptr, (int)fnm.size), PROVEN_ARG((unsigned)((unsigned)IR_CTFE_MAXBYTES))); return; }
@@ -3287,6 +3287,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             d->lowered = false;
             ir.ok = false;
             proven_array_destroy(&c.code);
+            proven_array_destroy(&c.xpairs);
+            proven_array_destroy(&c.xsites);
         }
     }
 
@@ -3394,6 +3396,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             }
         }
     }
+    work.free_fn(work.ctx, opf);
     return ir;
 }
 
@@ -3807,17 +3810,26 @@ void low_ir_dump(const low_ir_t *ir) {
 
 void low_ir_free(proven_allocator_t work, low_ir_t *ir) {
     low_vm_forget_ir(ir);
-    for (proven_size_t i = 0; i < ir->ndefs; i++)
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
         if (ir->defs[i].lowered && ir->defs[i].code) work.free_fn(work.ctx, ir->defs[i].code);
+        if (ir->defs[i].xpairs) work.free_fn(work.ctx, ir->defs[i].xpairs);
+        if (ir->defs[i].xsites) work.free_fn(work.ctx, ir->defs[i].xsites);
+    }
     if (ir->defs) work.free_fn(work.ctx, ir->defs);
+    for (proven_size_t i = 0; i < ir->nmakes; i++)
+        if (ir->makes[i].fields && ir->tabwork.free_fn) ir->tabwork.free_fn(ir->tabwork.ctx, ir->makes[i].fields);
     if (ir->makes) work.free_fn(work.ctx, ir->makes);
     if (ir->errs) work.free_fn(work.ctx, ir->errs);
     if (ir->fields) work.free_fn(work.ctx, ir->fields);
+    for (proven_size_t i = 0; i < ir->nstructs; i++)
+        if (ir->structs[i].f && ir->tabwork.free_fn) ir->tabwork.free_fn(ir->tabwork.ctx, ir->structs[i].f);
     if (ir->structs) work.free_fn(work.ctx, ir->structs);
     if (ir->strs) work.free_fn(work.ctx, ir->strs);
     if (ir->strew) work.free_fn(work.ctx, ir->strew);
     if (ir->srel) work.free_fn(work.ctx, ir->srel);
     if (ir->strrel) work.free_fn(work.ctx, ir->strrel);
+    if (ir->strbuf) work.free_fn(work.ctx, ir->strbuf);
+    if (ir->asms) work.free_fn(work.ctx, ir->asms);
     for (proven_size_t i = 0; i < ir->nmodmem; i++) work.free_fn(work.ctx, ir->modmem[i]);   // ★ W-20261209-2214 — 모듈 표 조각
     low_free(ir->enum_tab_num); low_free(ir->enum_tab_vi);
     proven_array_destroy(&ir->diags);

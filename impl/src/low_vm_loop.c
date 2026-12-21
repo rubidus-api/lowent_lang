@@ -2842,7 +2842,9 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 } else if (!fits) {
                     stack[sp++] = (vmv_t){ .tag = VMV_NONE };
                 } else if (({ low_ir_cfield_t cf_[64]; proven_size_t nc_ = low_ir_struct_cfields(vm->ir, (proven_size_t)in->a, cf_, 64);
-                              bool bad_ = false; for (proven_size_t q = 0; q < nc_; q++) if (!low_ir_cfield_ok(vm->ir, &cf_[q], b.p)) bad_ = true; bad_; })) {
+                              bool bad_ = false;
+                              for (proven_size_t q = 0; q < nc_; q++) { if (!low_ir_cfield_ok(vm->ir, &cf_[q], b.p)) bad_ = true; }
+                              bad_; })) {
                     stack[sp++] = (vmv_t){ .tag = VMV_NONE };   // ★ RFC-0150 §8-31 — `bool` 칸이 0 · 1 이 아니거나 열거 칸의 번호가 어느 갈래의 것도 아니다
                 } else {
                     if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL",
@@ -3303,7 +3305,12 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 stack[sp++] = rv;
                 break;
             }
-            default: {   // binary int words
+            case IRW_MK128:
+                /* handled before the switch by vm_is_w128 */
+                return false;
+            case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_DIV: case IRW_MOD:
+            case IRW_AND: case IRW_OR:
+            case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE: {   // binary int words
                 if (sp < 2) return false;
                 vmv_t bv = stack[--sp], av = stack[--sp];
                 if (av.tag == VMV_FLT && bv.tag == VMV_FLT) {   // float core (IEEE; div0 → inf)

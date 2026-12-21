@@ -601,6 +601,7 @@ static const low_repair_row_t NOREPAIR[] = {
 };
 
 const char *low_repair_for(const char *code) {
+    (void)NOREPAIR;
     if (!code) return 0;
     for (unsigned i = 0; i < sizeof REPAIR / sizeof REPAIR[0]; i++)
         if (strcmp(REPAIR[i].code, code) == 0) return REPAIR[i].repair;

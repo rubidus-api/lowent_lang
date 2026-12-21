@@ -115,6 +115,8 @@ static long long lw_chacha_poly(const void *keyp, unsigned long long klen,      
 #define LOW_CHACHA_STR(...)  LOW_CHACHA_STR2(__VA_ARGS__)
 #define LOW_CHACHA_C_SOURCE LOW_CHACHA_STR(LOW_CHACHA_BODY) "\n"
 
+#ifndef LOW_CRYPTO_STRINGS_ONLY
 LOW_CHACHA_BODY
+#endif
 
 #endif

@@ -103,7 +103,7 @@ fn rem_bounds output usize . do
 end .
 
 rem ★ 삭제 뒤 산술과 모든 집합 연산(union · intersect · difference · complement · is_empty · is_subset) 원소까지 확인 → 1111111
-fn rem_chain output usize . do
+fn rem_chain output u64 . do
   var a bitset 8 bitset_new 8 . .
   bitset_insert a. 1 .
   bitset_insert a. 2 .
@@ -117,7 +117,7 @@ fn rem_chain output usize . do
   let d bitset 8 bitset_difference a. b. . .
   let e bitset 8 bitset_difference a. a. . .
   let c bitset 8 bitset_complement a. . .
-  var r usize 0 .
+  var r u64 0 .
   if and eq bitset_count u. . 3 . not bitset_contains u. 1 . . . do
     if and bitset_contains u. 2 . and bitset_contains u. 3 . bitset_contains u. 4 . . . do
       set r. add r. 1000000 . .

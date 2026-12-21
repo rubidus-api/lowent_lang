@@ -38,7 +38,9 @@ def surface_clean(rel):
     r = subprocess.run([str(lowentc), '--check', str(ROOT / rel)], capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, cwd=str(ROOT / 'impl'))
     out = r.stdout + r.stderr
-    return '== lex diagnostics' not in out and '== surface diagnostics' not in out
+    # E-CLOSER-EXTRA is a surface closer error that can fire in low_cst.c under `parse diagnostics`.
+    return ('== lex diagnostics' not in out and '== surface diagnostics' not in out
+            and 'E-CLOSER-EXTRA' not in out)
 
 with cf.ThreadPoolExecutor(8) as ex:
     clean = dict(zip(files, ex.map(surface_clean, files)))

@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Lowent v1.51.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [Release notes](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.51.0) · [PDF manual(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-manual-v1.51.0-en.pdf) · [PDF manual(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-manual-v1.51.0-ko.pdf) · [PDF spec(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-spec-v0.0.32-ko.pdf)
+[한국어](README.ko.md) | **English** — **Lowent v1.52.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [Release notes](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.52.0) · [PDF manual(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-manual-v1.52.0-en.pdf) · [PDF manual(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-manual-v1.52.0-ko.pdf) · [PDF spec(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-spec-v0.0.32-ko.pdf)
 
 # Lowent
 
@@ -8,8 +8,8 @@
 > **Lowent is under active development, and the language design is still changing.**
 > Syntax, the standard library, diagnostic codes and command-line flags can change without notice. There is no compatibility promise yet, and it is not ready for production use.
 
-**Manual:** [read on the web](https://rubidus-api.github.io/lowent_lang/en/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-manual-v1.51.0-en.pdf) · [한국어판 웹](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [한국어판 PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-manual-v1.51.0-ko.pdf)  
-**Specification** (Korean, normative): [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-spec-v0.0.32-ko.pdf) — **English edition** (a translation; the Korean text prevails): [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-spec-v0.0.32-en.pdf)
+**Manual:** [read on the web](https://rubidus-api.github.io/lowent_lang/en/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-manual-v1.52.0-en.pdf) · [한국어판 웹](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [한국어판 PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-manual-v1.52.0-ko.pdf)  
+**Specification** (Korean, normative): [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-spec-v0.0.32-ko.pdf) — **English edition** (a translation; the Korean text prevails): [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-spec-v0.0.32-en.pdf)
 
 ```lowent
 module stats .
@@ -47,7 +47,17 @@ Systems languages have been carrying the same baggage for decades.
 4. **Docs, tests and code drift apart.** A comment that says "must be positive" is checked by no one, and it quietly turns false the day the code changes.
 5. **Syntax asks you to guess.** Operator precedence, symbols whose meaning depends on context, three spellings for the same thing. People get used to it. AI models writing code trip over exactly these spots.
 
-## How Lowent approaches it
+## Quick start
+
+```sh
+cd impl
+make                                         # → build/lowentc
+build/lowentc --check hello.low              # check only
+build/lowentc --run main hello.low           # run on the VM
+build/lowentc --fix --dry-run hello.low      # preview certain auto-fixes
+```
+
+## Features
 
 ### 1. Integers do only what you write
 
@@ -345,10 +355,6 @@ do
 end .
 ```
 
-## What's left out on purpose: pointers
-
-Ordinary code has no pointers: nothing takes an address or does arithmetic on one, and there is no null. This is not a free advantage but **a chosen restriction**. You cannot build structures that point at each other at will; they have to be redesigned with handles (numbers) or ownership. In return the ways out are narrow, and their names stand out: `unsafe_ptr` for handing a struct's bytes to C, `mmio` for device registers.
-
 ## Design principles
 
 - **Lean.** A small, orthogonal core with a generous standard library around it. Every new feature has to answer one question: does it follow from the existing principles, or does it add a new axis? If it adds a new axis, it stays out.
@@ -358,32 +364,6 @@ Ordinary code has no pointers: nothing takes an address or does arithmetic on on
 - **Built for real hardware.** Targets go down to 32-bit boards with no heap, and the size types are checked at a 16-bit address width too (translation only). Portable SIMD, inline assembly, MMIO registers, interrupt handlers and a two-way C FFI are part of the language.
 - **Unfinished features say so.** A feature whose name is reserved but whose meaning isn't implemented yet raises `W-NOT-YET` instead of being silently ignored.
 - **90 / 9 / 1.** Low-level work is split three ways: 90% by the safe defaults, 9% by special forms that meet all six conditions (a fixed layout and no added cost among them), and 1% given up as a compile error, marked `unsafe` with a visible boundary, or recorded as a limit. A policy, not a measurement.
-
-## Where it stands today
-
-Lowent is not just a design document. It grows together with a working compiler (compiler 1.51.0, language revision 1.42).
-
-- **The compiler, `lowentc`,** is written in C23. Its only external dependency is one vendored library (`proven_c_lib`, MIT). Native code goes out as C and is built by your system's C compiler. Targets: `x86_64`, `arm64`, `riscv64`, `mips_be`, `cortex_m`, `cortex_m0`, the AVR chips `atmega328p` and `atmega2560` (built with avr-gcc and run under QEMU), `atmega32u4` and `atmega4809` (built only), and, built but not run, `win64` and `cheriot`. `lowentc --targets` prints them as a tree.
-- **Caught at compile time:** effect and capability violations, borrow and lifetime errors, use-after-move, unfinished resources, integer conversions that could lose a value, and contradictory or dead contracts.
-- **Caught at run time:** bounds checks where nothing was proven, overflow, and contract violations. The VM and native code stop at the same place with the same diagnostic.
-- **Proven:** memory safety for the sequential fragment (no use-after-free, no dangling references) and freedom from data races are machine-checked in Coq, with no axioms and no `admit`. These proofs are about the language's **model**. Whether the implementation follows the model is checked by the regression suite and bounded model checking. What has *not* been proven gets its own chapter in the manual.
-- **Scale:** 2,385 regression checks and 78 standard library modules. Every example in the manual is run on both back ends and must produce the same output.
-
-## What you give up
-
-Lowent makes some deliberate trade-offs. You should know them before you pick it.
-
-- **It looks unfamiliar.** Prefix notation and forms closed by periods feel odd at first. Writing `add a. mul b. c. . .` instead of `a + b * c` takes some getting used to.
-- **It's wordy.** Effects, capabilities and width conversions are all written out, so code runs longer than the equivalent C. In exchange, the reader has less to guess.
-- **No inheritance, no lambdas, no exceptions.** Familiar tools are missing. The next section shows what to use instead.
-- **Dynamic dispatch is opt-in and visible.** A value of type `object <trait>` is called with `dyn` (since 1.42.0), and an op that does so must declare the `dyn` effect, so the indirect call shows in its signature. A call costs about twice a call through a trait bound (2.6 ns against 1.2 ns, measured). The usual tool is still compile-time generics, which generate code for every combination used, so binaries can grow.
-- **Some code is slower than C.** In a small test that filters, squares and sums through `pipe` (65,536 elements, x86-64, `cc -O2`), it took 1.1 ns per element and hand-written C 0.7 to 0.8 ns. A Lowent loop doing the same work was equal. Telling the C compiler behind it what was established as pure or non-overlapping, so that it can go faster, is hardly done yet.
-- **A `pipe` runs sequentially.** SIMD, several values in one instruction, is written separately with `vec`.
-- **`parallel` accepts a narrow form and promises no speed.** Only code in which it is plain that the split answer equals the sequential one is accepted; the rest is refused. A call is split only where the caller writes `parallel total data. .`, and splitting a small slice makes it slower. `parallel do … end .` runs independent calls side by side, but only calls to a pure `fn` the compiler proves trap-free, each bound to a `let`; anything else is refused.
-- **Certificates do not say everything.** In the test programs, 16% of the removed checks trust the fact they start from.
-- **An `object` holds a copy.** The original type cannot be recovered from it.
-- **A small ecosystem.** There is no package registry yet, the editor tooling (`tools/`: syntax highlighting and a language server that explains words) is basic, and there are few libraries beyond the standard one.
-- **No compatibility promise.** A language revision may break existing code. A changed spelling is usually refused with a diagnostic that names the new one, and the release notes carry a migration table. There is no automatic migration tool.
 
 ## Living without inheritance, lambdas and exceptions
 
@@ -464,7 +444,39 @@ do
 end .
 ```
 
-## Where it's headed
+## Non-goals
+
+### Pointers
+
+Ordinary code has no pointers: nothing takes an address or does arithmetic on one, and there is no null. This is not a free advantage but **a chosen restriction**. You cannot build structures that point at each other at will; they have to be redesigned with handles (numbers) or ownership. In return the ways out are narrow, and their names stand out: `unsafe_ptr` for handing a struct's bytes to C, `mmio` for device registers.
+
+### Trade-offs
+
+Lowent makes some deliberate trade-offs. You should know them before you pick it.
+
+- **It looks unfamiliar.** Prefix notation and forms closed by periods feel odd at first. Writing `add a. mul b. c. . .` instead of `a + b * c` takes some getting used to.
+- **It's wordy.** Effects, capabilities and width conversions are all written out, so code runs longer than the equivalent C. In exchange, the reader has less to guess.
+- **No inheritance, no lambdas, no exceptions.** Familiar tools are missing. The previous section shows what to use instead.
+- **Dynamic dispatch is opt-in and visible.** A value of type `object <trait>` is called with `dyn` (since 1.42.0), and an op that does so must declare the `dyn` effect, so the indirect call shows in its signature. A call costs about twice a call through a trait bound (2.6 ns against 1.2 ns, measured). The usual tool is still compile-time generics, which generate code for every combination used, so binaries can grow.
+- **Some code is slower than C.** In a small test that filters, squares and sums through `pipe` (65,536 elements, x86-64, `cc -O2`), it took 1.1 ns per element and hand-written C 0.7 to 0.8 ns. A Lowent loop doing the same work was equal. Telling the C compiler behind it what was established as pure or non-overlapping, so that it can go faster, is hardly done yet.
+- **A `pipe` runs sequentially.** SIMD, several values in one instruction, is written separately with `vec`.
+- **`parallel` accepts a narrow form and promises no speed.** Only code in which it is plain that the split answer equals the sequential one is accepted; the rest is refused. A call is split only where the caller writes `parallel total data. .`, and splitting a small slice makes it slower. `parallel do … end .` runs independent calls side by side, but only calls to a pure `fn` the compiler proves trap-free, each bound to a `let`; anything else is refused.
+- **Certificates do not say everything.** In the test programs, 16% of the removed checks trust the fact they start from.
+- **An `object` holds a copy.** The original type cannot be recovered from it.
+- **A small ecosystem.** There is no package registry yet, the editor tooling (`tools/`: syntax highlighting and a language server that explains words) is basic, and there are few libraries beyond the standard one.
+- **No compatibility promise.** A language revision may break existing code. A changed spelling is usually refused with a diagnostic that names the new one, and the release notes carry a migration table. `--fix` applies only the four certain mechanical edits (`E-CLAUSE-ORDER`, `E-DOT-MISSING`, `E-EFFECT-DUP`, `E-EFFECT-REDUNDANT`).
+
+## Status
+
+Lowent is not just a design document. It grows together with a working compiler (compiler 1.52.0, language revision 1.42).
+
+- **The compiler, `lowentc`,** is written in C23. Its only external dependency is one vendored library (`proven_c_lib`, MIT). Native code goes out as C and is built by your system's C compiler. Targets: `x86_64`, `arm64`, `riscv64`, `mips_be`, `cortex_m`, `cortex_m0`, the AVR chips `atmega328p` and `atmega2560` (built with avr-gcc and run under QEMU), `atmega32u4` and `atmega4809` (built only), and, built but not run, `win64` and `cheriot`. `lowentc --targets` prints them as a tree.
+- **Caught at compile time:** effect and capability violations, borrow and lifetime errors, use-after-move, unfinished resources, integer conversions that could lose a value, and contradictory or dead contracts.
+- **Caught at run time:** bounds checks where nothing was proven, overflow, and contract violations. The VM and native code stop at the same place with the same diagnostic.
+- **Proven:** memory safety for the sequential fragment (no use-after-free, no dangling references) and freedom from data races are machine-checked in Coq, with no axioms and no `admit`. These proofs are about the language's **model**. Whether the implementation follows the model is checked by the regression suite and bounded model checking. What has *not* been proven gets its own chapter in the manual.
+- **Scale:** 2,404 regression checks and 78 standard library modules. Every example in the manual is run on both back ends and must produce the same output.
+
+### Where it's headed
 
 These items are on the plan today. No dates are promised.
 
@@ -474,13 +486,25 @@ These items are on the plan today. No dates are promised.
 - **Async I/O:** adding io_uring and IOCP back ends and a work-stealing scheduler to today's reactor (poll, epoll and POSIX AIO).
 - **Wider proofs:** extending the proofs to weak memory ordering (atomics).
 
-## The goal
+### The goal
 
 Where Lowent wants to end up is **code you can trust from its signature alone**: a language where a function's signature says everything the function can do, and the compiler stops you the moment that stops being true. Code like that can be read without guesswork, changed one function at a time by an AI without collateral damage, and run under the same rules from a tiny microcontroller up to a server.
 
 Safety is stated in grades, never oversold: what is proven, what the compiler stops, what the runtime stops, and what nothing stops yet. The work of this project is to keep moving that line forward.
 
-## Quick start
+## Documentation
+
+| Where | What |
+|---|---|
+| [`docs/manual/`](docs/manual/README.md) | **The Lowent manual**, a book in English and Korean: the language, the standard library (one page per module) and what has been proven, with its limits. Read it on the [web](https://rubidus-api.github.io/lowent_lang/en/manual/) or as a [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-manual-v1.52.0-en.pdf) (Korean: [web](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-manual-v1.52.0-ko.pdf)); every example is run on both back ends |
+| [`docs/spec/canon/`](docs/spec/canon/) | The normative specification (in Korean), also as [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) and [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-spec-v0.0.32-ko.pdf). When the manual and the specification disagree, the specification wins |
+| [`docs/spec/canon-en/`](docs/spec/canon-en/) | The English edition of the specification, clause for clause — [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.52.0/lowent-spec-v0.0.32-en.pdf). It is a translation: where it and the Korean text differ, the Korean text is right |
+| [`docs/example/`](docs/example/) | Complete examples |
+| [`impl/`](impl/README.md) | The compiler, `lowentc` (C23) |
+| [`lib/`](lib/) | The standard library, written in Lowent |
+| [`skills/`](skills/) | Guides for AI agents writing Lowent |
+
+## Build
 
 All you need is a C23 compiler (gcc or clang) and a POSIX shell. There are no other dependencies.
 
@@ -497,20 +521,8 @@ cc -O2 -o hello hello.c -lm -lpthread && ./hello main
 
 For a project, put a `pkg.low` manifest at the root and use `lowentc run` and `lowentc build`. Neither will run or build a program that fails the checks.
 
-## Learn more
-
-| Where | What |
-|---|---|
-| [`docs/manual/`](docs/manual/README.md) | **The Lowent manual**, a book in English and Korean: the language, the standard library (one page per module) and what has been proven, with its limits. Read it on the [web](https://rubidus-api.github.io/lowent_lang/en/manual/) or as a [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-manual-v1.51.0-en.pdf) (Korean: [web](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-manual-v1.51.0-ko.pdf)); every example is run on both back ends |
-| [`docs/spec/canon/`](docs/spec/canon/) | The normative specification (in Korean), also as [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) and [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-spec-v0.0.32-ko.pdf). When the manual and the specification disagree, the specification wins |
-| [`docs/spec/canon-en/`](docs/spec/canon-en/) | The English edition of the specification, clause for clause — [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.51.0/lowent-spec-v0.0.32-en.pdf). It is a translation: where it and the Korean text differ, the Korean text is right |
-| [`docs/example/`](docs/example/) | Complete examples |
-| [`impl/`](impl/README.md) | The compiler, `lowentc` (C23) |
-| [`lib/`](lib/) | The standard library, written in Lowent |
-| [`skills/`](skills/) | Guides for AI agents writing Lowent |
-
 ## Copyright and license
 
-Copyright (c) 2026 rubidus <rubidus@gmail.com>
+Copyright (c) 2026 rubidus <rubidus [at] gmail.com>
 
 The code is MIT, see [`LICENSE`](LICENSE); the vendored [`proven_c_lib`](impl/vendor/proven/VENDORED.md) is MIT as well. The manual's text is CC BY-NC-SA 4.0, see [`docs/manual/LICENSE-NOTICE.md`](docs/manual/LICENSE-NOTICE.md).

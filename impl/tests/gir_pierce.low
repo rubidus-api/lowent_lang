@@ -1,0 +1,27 @@
+module gir_pierce .
+rem G-IR 첫 관통의 픽스처 — 분기 없는 64 비트 `+ - *` 와, 아직 건너뛰는 것 하나.
+
+fn add2 input a u64 . input b u64 . output u64 .
+do return add a. b. . . end .
+
+fn sub_u input a u64 . input b u64 . output u64 .
+do return sub a. b. . . end .
+
+fn mul_u input a u64 . input b u64 . output u64 .
+do return mul a. b. . . end .
+
+fn mix input a i64 . input b i64 . output i64 .
+do
+  let s i64 add a. b. . .
+  let t i64 mul s. 3 . .
+  return sub t. a. . .
+end .
+
+fn wrapped input a u64 . input b u64 . output u64 .
+do return wrap_add a. b. . . end .
+
+fn branched input a u64 . output u64 .
+do
+  if gt a. 5 . do return 1 . end .
+  return a. .
+end .

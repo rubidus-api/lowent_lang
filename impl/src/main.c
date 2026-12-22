@@ -631,7 +631,7 @@ static void print_usage(const char *argv0) {
         "    --fixed-bytes N      VM 의 고정 창 크기 — 다른 보드를 흉내 낸다 (기본: 타깃이 정한다)\n"
         "    --hw none|auto|pclmul,aes,sse2,avx2,asm,vaes  기계 명령의 **범위** (기본 none — 소프트만; auto 는 vaes 까지 담는다)\n"
         "    --absorbs            `unsafe` 를 흡수한 자리를 한 줄씩 낸다 (RFC-0120)\n"
-        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --zones  (C 방출 곁가지)\n"
+        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --emit-gir | --zones  (C 방출 곁가지)\n"
         "\n  누가 읽나\n"
         "    --version | -V       도구가 자기 버전을 말한다 — 버그 보고가 재현 가능해진다\n"
         "    --diag-json          진단을 **JSON 한 줄씩**(JSONL) 낸다 — 산문을 정규식으로 뜯지\n"
@@ -854,7 +854,7 @@ int main(int argc, char **argv) {
     //   **폼 배열을 합친다.** 이름은 단위 전체에서 보인다.
     #define MAX_FILES 32
     const char *paths[MAX_FILES]; int npaths = 0;
-    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false;
+    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false, want_gir = false;
     bool want_emitdb = false;
     bool want_emitproof = false;
     bool want_emitledger = false;
@@ -970,6 +970,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--no-carry") == 0) low_cbe_set_no_carry(true);
         else if (strcmp(argv[i], "--conc-t0") == 0) low_cbe_set_conc_t0(true);
         else if (strcmp(argv[i], "--why-slow") == 0) { want_why = true; want_emitc = true; }
+        else if (strcmp(argv[i], "--emit-gir") == 0) { want_gir = true; want_emitc = true; }   // G-IR 글(첫 관통)
         else if (strcmp(argv[i], "--emit-kinds") == 0) { want_kinds = true; want_emitc = true; }   // ★ B1-6 — 종류의 자료(새 뒤끝이 읽는다)
         else if (strcmp(argv[i], "--no-main") == 0) low_cbe_set_no_main(true);
         else if (strcmp(argv[i], "--emit-h") == 0) { want_emith = true; want_emitc = true; }
@@ -2038,6 +2039,8 @@ fix_retry:;
                     }
                 }
                 rc = (n >= 0 && ir.ok) ? 0 : 1;
+            } else if (want_gir) {
+                rc = (low_gir_emit(&pr, &ir, low_stdout()) >= 0 && ir.ok) ? 0 : 1;
             } else if (want_kinds) {
                 // ★ B1-6 (뒤끝 분리 계획 §6.4 · W-20261209-1058) — 종류 실행이 op 마다 · 명령마다 남긴 자료를 글로 낸다.
                 //   C 는 버리는 통로로 낸다(방출이 곧 자료를 만든다 — 두 번째 길을 짓지 않는다). 꼴은 low_kind.h 의 머리 주석.

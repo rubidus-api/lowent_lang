@@ -971,6 +971,7 @@ void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap);
 // ★ 증명 운반 검사(RFC-0086): 지운 검사마다 **규칙 id + 쓴 수**를 낸다.
 int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out);
 // ★ 검사 원장(RFC-0162 §8-6 · RFC-0182): lowledger 2 — 검사 자리 + 저자 선언·검사기 밖 자리.
+int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);   // low_gir.c — `--emit-gir`
 int low_ir_emit_ledger(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);
 // ★ 검토 요약(RFC-0182): 같은 수집기를 읽어 사람이 읽는 다섯 칸으로 묶는다.
 int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);

@@ -1,0 +1,13 @@
+module ens .
+rem `ensures eq ret n` 의 오른쪽은 수가 아니다 — 결과 범위를 지어내면 안 된다(2026-12-22 · W-20261222-2211)
+
+fn same input n i64 . output i64 .
+  ensures eq ret. n. . .
+do
+  return n. .
+end .
+
+fn use1 input x i64 . output i64 .
+do
+  return add same x. . 1 . .
+end .

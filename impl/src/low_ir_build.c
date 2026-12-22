@@ -3023,6 +3023,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                f->kids[k2]->tok.line, f->file);
                     continue;
                 }
+                nv = 0;
                 bool lit = ir_int_lit(f->kids[k2 + 2]->tok.lex, &nv);
                 if (c.nens < 4) {
                     c.ens[c.nens].w = w; c.ens[c.nens].n = lit ? nv : 0;
@@ -3030,6 +3031,9 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                     c.ens[c.nens].is_lit = lit;
                     c.nens++;
                 }
+                // ★★★ 결과 범위는 **오른쪽이 수일 때만** 안다. 이름·칸(`eq ret n`)이면 `nv` 는 아무 뜻이 없다 — 전에는
+                //   초기화도 안 된 채 읽혀 «결과는 0» 같은 거짓 사실이 부른 쪽으로 넘어갔고, 넘침 검사가 지워졌다.
+                if (!lit) continue;
                 switch (w) {                       // 술어 → 결과 범위
                     case IRW_LT: if (nv - 1 < ehi) ehi = nv - 1; any = true; break;
                     case IRW_LE: if (nv     < ehi) ehi = nv;     any = true; break;
@@ -3445,9 +3449,9 @@ int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out) {
     }
     // ★ 넘쳐서 못 적은 것은 **말한다.** 조용히 자르면 검증기가 "전부 봤다" 고 착각한다.
     if (g_cert_drop)
-        low_fpf(out, "# DROPPED {} certificate(s) — the buffer ({}) overflowed. "
+        low_fpf(out, "# DROPPED {} certificate(s) — the SMT coefficient table ({}) overflowed. "
                      "The validator must NOT read this file as complete.\n",
-                PROVEN_ARG((size_t)((size_t)g_cert_drop)), PROVEN_ARG((int)(IR_CERT_MAX)));
+                PROVEN_ARG((size_t)((size_t)g_cert_drop)), PROVEN_ARG((int)(IR_CERT_EXT_MAX)));
     return (int)g_ncert;
 }
 
@@ -3626,6 +3630,7 @@ typedef struct {
     proven_u8str_view_t why;
     bool                outside;
     bool                is_debug;
+    bool                enforced;   // 사람이 골랐고 검사기가 강제한다 — region · use · range (RFC-0182 §8-2)
 } low_decl_fact_t;
 
 static void low_decl_push(proven_array_t *arr, proven_u8str_view_t op, const char sh[17],
@@ -3640,6 +3645,7 @@ static void low_decl_push(proven_array_t *arr, proven_u8str_view_t op, const cha
     df.why = why;
     df.outside = outside;
     df.is_debug = is_debug;
+    df.enforced = !outside && (!strncmp(df.kind, "region:", 7) || !strncmp(df.kind, "use:", 4) || !strncmp(df.kind, "param:", 6));
     (void)proven_array_push(arr, &df);
 }
 
@@ -3869,27 +3875,32 @@ int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out
     proven_array_t decls = PROVEN_ARRAY_INIT(ir->diags.alloc, low_decl_fact_t, 16).value;
     low_ledger_collect_facts(pr, ir, notrap, ceff, &decls);
 
-    proven_size_t ndebug = 0, nauthor = 0, noutside = 0;
+    proven_size_t ndebug = 0, nauthor = 0, nenforced = 0, noutside = 0;
     for (proven_size_t i = 0; i < decls.len; i++) {
         const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
         if (df->is_debug) ndebug++;
         else if (df->outside) noutside++;
+        else if (df->enforced) nenforced++;
         else nauthor++;
     }
 
     low_fpf(out, "1. proven: {}\n", PROVEN_ARG((size_t)nproven));
     low_fpf(out, "2. may trap at run time: {} (unproven={}, debug={})\n",
             PROVEN_ARG((size_t)(nunproven + ndebug)), PROVEN_ARG((size_t)nunproven), PROVEN_ARG((size_t)ndebug));
-    low_fpf(out, "3. author-declared: {}\n", PROVEN_ARG((size_t)nauthor));
-    for (proven_size_t i = 0; i < decls.len; i++) {
-        const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
-        if (df->is_debug || df->outside) continue;
-        low_puts(out, "   - ");
-        low_write(out, df->op.ptr, df->op.size);
-        low_fpf(out, " L{} {} ({})\n", PROVEN_ARG((unsigned)df->line),
-                proven_arg_cstr(df->kind), proven_arg_cstr(df->detail));
+    // 3 = 아무도 검사하지 않는 말 · 4 = 사람이 골랐고 검사기가 강제하는 것 — 검토자가 «믿은 것» 만 골라 읽는다.
+    for (int col = 0; col < 2; col++) {
+        low_fpf(out, "{}: {}\n", proven_arg_cstr(col ? "4. author-chosen, checker-enforced" : "3. author-declared, not checked"),
+                PROVEN_ARG((size_t)(col ? nenforced : nauthor)));
+        for (proven_size_t i = 0; i < decls.len; i++) {
+            const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
+            if (df->is_debug || df->outside || df->enforced != (col == 1)) continue;
+            low_puts(out, "   - ");
+            low_write(out, df->op.ptr, df->op.size);
+            low_fpf(out, " L{} {} ({})\n", PROVEN_ARG((unsigned)df->line),
+                    proven_arg_cstr(df->kind), proven_arg_cstr(df->detail));
+        }
     }
-    low_fpf(out, "4. outside-checker: {}\n", PROVEN_ARG((size_t)noutside));
+    low_fpf(out, "5. outside-checker: {}\n", PROVEN_ARG((size_t)noutside));
     for (proven_size_t i = 0; i < decls.len; i++) {
         const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
         if (!df->outside) continue;
@@ -3903,7 +3914,7 @@ int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out
             low_putc(out, '\n');
         }
     }
-    low_fpf(out, "5. trusted without certificate: {}\n", PROVEN_ARG((size_t)ntrusted));
+    low_fpf(out, "6. trusted without certificate: {}\n", PROVEN_ARG((size_t)ntrusted));
     if (ntrusted > 0)
         low_puts(out, "   WARNING: trusted check(s) present without a matching proof certificate\n");
 

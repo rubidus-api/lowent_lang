@@ -499,9 +499,8 @@ void iv_apply_rel_requires(ir_ctx_t *c, const low_cst_t *f, ivstate_t *e0);
 void iv_state_blank(ivstate_t *st);   // 아무 사실도 모르는 상태(low_iv.c)
 void iv_apply_requires(ir_ctx_t *c, const low_cst_t *f, iv_t *sig);
 iv_t iv_ty(ityp_t t);
-#define IR_CERT_MAX 4096
 extern const iv_t IV_TOP;
-extern ir_cert_t g_cert[IR_CERT_MAX];
+extern ir_cert_t *g_cert;   // 검사 자리마다 하나 — 한도 없이 자란다(전엔 4096 칸: 넘치면 검사는 지워지고 증명서만 빠졌다)
 extern proven_size_t g_cert_drop;
 extern proven_i64 g_cert_ext[IR_CERT_EXT_MAX];
 extern proven_size_t g_ncert;

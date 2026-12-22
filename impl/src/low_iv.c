@@ -1595,10 +1595,11 @@ static void iv_narrow(ivstate_t *st, proven_u8 op, proven_i32 slot, iv_t rhs, pr
 //     **규칙 오적용**(off-by-one · 폭/부호 착각 · 전제 빠짐)이고, 그것이 실제로 이 저장소에서
 //     났던 결함의 종류다. 무엇을 못 잡는지 그 스크립트 머리에 적어 둔다.
 // ══════════════════════════════════════════════════════════════════════════
-/* IR_CERT_MAX — low_ir_priv.h */
+/* g_cert — low_ir_priv.h · 필요한 만큼 자란다 */
 /* ir_cert_t — low_ir_priv.h (계약→시험 절이 쓴다) */
 
- ir_cert_t g_cert[IR_CERT_MAX];
+ ir_cert_t *g_cert = NULL;
+static proven_size_t g_cert_cap = 0;
 /* IR_CERT_EXT_MAX — low_ir_priv.h */
  proven_i64 g_cert_ext[IR_CERT_EXT_MAX];
 static proven_size_t g_cert_ext_n = 0;
@@ -1612,7 +1613,8 @@ static proven_size_t g_cert_ext_n = 0;
 static bool cert_put_smt_rule(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule,
                               const low_smt_sys_t *s, const proven_i64 *lam) {
     proven_size_t need = 2 + s->nc * (s->nv + 1) + s->nc;
-    if (g_ncert >= IR_CERT_MAX || g_cert_ext_n + need > IR_CERT_EXT_MAX) { g_cert_drop++; return false; }
+    if (g_cert_ext_n + need > IR_CERT_EXT_MAX) { g_cert_drop++; return false; }
+    LOW_FIT(g_cert, g_cert_cap, g_ncert + 1);
     ir_cert_t *c = &g_cert[g_ncert++];
     c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = rule;
     c->nf = 0;
@@ -1640,7 +1642,7 @@ bool ir_cert_emit_smt(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, cons
 
 static void cert_put(const low_ir_def_t *d, proven_size_t pc, low_irw_t w,
                      const char *rule, int nf, ...) {
-    if (g_ncert >= IR_CERT_MAX) { g_cert_drop++; return; }
+    LOW_FIT(g_cert, g_cert_cap, g_ncert + 1);
     ir_cert_t *c = &g_cert[g_ncert++];
     c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = rule;
     c->ext_at = 0; c->ext_n = 0;
@@ -1650,7 +1652,7 @@ static void cert_put(const low_ir_def_t *d, proven_size_t pc, low_irw_t w,
     va_end(ap);
 }
 void ir_cert_emit(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const char *rule, int nf, ...) {
-    if (g_ncert >= IR_CERT_MAX) { g_cert_drop++; return; }
+    LOW_FIT(g_cert, g_cert_cap, g_ncert + 1);
     ir_cert_t *c = &g_cert[g_ncert++];
     c->def = d->name; c->pc = (proven_u32)pc; c->w = w; c->rule = rule;
     c->ext_at = 0; c->ext_n = 0;

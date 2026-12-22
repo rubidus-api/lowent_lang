@@ -631,7 +631,7 @@ static void print_usage(const char *argv0) {
         "    --fixed-bytes N      VM 의 고정 창 크기 — 다른 보드를 흉내 낸다 (기본: 타깃이 정한다)\n"
         "    --hw none|auto|pclmul,aes,sse2,avx2,asm,vaes  기계 명령의 **범위** (기본 none — 소프트만; auto 는 vaes 까지 담는다)\n"
         "    --absorbs            `unsafe` 를 흡수한 자리를 한 줄씩 낸다 (RFC-0120)\n"
-        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --zones  (C 방출 곁가지)\n"
+        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --zones  (C 방출 곁가지)\n"
         "\n  누가 읽나\n"
         "    --version | -V       도구가 자기 버전을 말한다 — 버그 보고가 재현 가능해진다\n"
         "    --diag-json          진단을 **JSON 한 줄씩**(JSONL) 낸다 — 산문을 정규식으로 뜯지\n"
@@ -858,6 +858,7 @@ int main(int argc, char **argv) {
     bool want_emitdb = false;
     bool want_emitproof = false;
     bool want_emitledger = false;
+    bool want_review = false;
     bool want_emitrvsdg = false;
     bool want_emitevents = false;
     const char *doc_out = NULL, *run_op = NULL;
@@ -985,6 +986,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--emit-proof") == 0) { want_emitproof = true; }
         // ★★★ `--emit-ledger` — 검사 원장(RFC-0162 §8-6 · 162-Q6). 요약 해시 + 검사 자리 + 규칙을 한 줄씩 낸다.
         else if (strcmp(argv[i], "--emit-ledger") == 0) { want_emitledger = true; }
+        else if (strcmp(argv[i], "--review") == 0) { want_review = true; }
         else if (strcmp(argv[i], "--emit-rvsdg") == 0) { want_emitrvsdg = true; }
         // ★★★ `--emit-events` — **모델의 입력을 IR 에서 뽑는다**(16장 ⑥′). 차용 이벤트를 낸다.
         //   유계 전수 모델 체크는 **합성한** 열을 돌린다 ⇒ 진짜 프로그램의 열을 같은 모델에
@@ -1825,7 +1827,17 @@ fix_retry:;
         rc = (n >= 0 && ir.ok) ? 0 : 1;
     } else if (want_emitledger) {
         low_ir_t ir = low_ir_build(heap, &pr);
-        int n = low_ir_emit_ledger(&ir, low_stdout());
+        int n = low_ir_emit_ledger(&pr, &ir, low_stdout());
+        rc = (n >= 0 && ir.ok) ? 0 : 1;
+        low_ir_free(heap, &ir);
+    } else if (want_review) {
+        low_ir_t ir = low_ir_build(heap, &pr);
+        int n = low_ir_emit_review(&pr, &ir, low_stdout());
+        rc = (n >= 0 && ir.ok) ? 0 : 1;
+        low_ir_free(heap, &ir);
+    } else if (want_review) {
+        low_ir_t ir = low_ir_build(heap, &pr);
+        int n = low_ir_emit_review(&pr, &ir, low_stdout());
         rc = (n >= 0 && ir.ok) ? 0 : 1;
     } else if (want_emitrvsdg) {
         low_ir_t ir = low_ir_build(heap, &pr);

@@ -3616,11 +3616,165 @@ static bool ir_check_kept(const low_ir_ins_t *in) {
     return !(in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT | IR_POL_CHK | IR_POL_NZ));
 }
 
-int low_ir_emit_ledger(const low_ir_t *ir, low_out_t *out) {
-    static bool *notrap; static proven_u32 *ceff; static proven_size_t ntcap, cecap;   // ★ W-20261209-1712 — op 수만큼
-    LOW_FIT(notrap, ntcap, ir->ndefs); LOW_FIT(ceff, cecap, ir->ndefs);
-    lowdb_compute_tables(ir, notrap, ceff);
+// ── RFC-0182 — `lowledger 2` (`declared` 줄) 와 `--review` 가 함께 읽는 단일 수집기 ────────────────
+typedef struct {
+    proven_u8str_view_t op;
+    char                sum[17];
+    proven_u32          line;
+    char                kind[96];
+    char                detail[96];
+    proven_u8str_view_t why;
+    bool                outside;
+    bool                is_debug;
+} low_decl_fact_t;
 
+static void low_decl_push(proven_array_t *arr, proven_u8str_view_t op, const char sh[17],
+                          proven_u32 line, const char *kind, const char *detail,
+                          proven_u8str_view_t why, bool outside, bool is_debug) {
+    low_decl_fact_t df = { 0 };
+    df.op = op;
+    memcpy(df.sum, sh, 17);
+    df.line = line;
+    low_bfmt(df.kind, sizeof df.kind, "{}", proven_arg_cstr(kind));
+    low_bfmt(df.detail, sizeof df.detail, "{}", proven_arg_cstr(detail));
+    df.why = why;
+    df.outside = outside;
+    df.is_debug = is_debug;
+    (void)proven_array_push(arr, &df);
+}
+
+static void low_decl_walk_body(proven_array_t *arr, proven_u8str_view_t op, const char sh[17],
+                               const low_cst_t *nd) {
+    if (!nd) return;
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && is_atom(nd->kids[0])) {
+        proven_u8str_view_t h = nd->kids[0]->tok.lex;
+        if (veq(h, "region") && is_atom(nd->kids[1])) {
+            char kb[96];
+            low_bfmt(kb, sizeof kb, "region:{}", low_sv((const char *)nd->kids[1]->tok.lex.ptr, (int)nd->kids[1]->tok.lex.size));
+            low_decl_push(arr, op, sh, nd->kids[0]->tok.line ? nd->kids[0]->tok.line : nd->line,
+                          kb, "canon-8", (proven_u8str_view_t){ 0 }, false, false);
+        } else if (nd->kids[0]->tok.kw == LOW_KW_LET || nd->kids[0]->tok.kw == LOW_KW_VAR) {
+            for (proven_size_t i = 2; i + 1 < nd->nkids; i++) {
+                if (!is_atom(nd->kids[i]) || !is_atom(nd->kids[i + 1])) continue;
+                proven_u8str_view_t w = nd->kids[i]->tok.lex;
+                if ((veq(w, "use") || veq(w, "keep") || veq(w, "using")) && !nd->kids[i]->synth) {
+                    char kb[96];
+                    low_bfmt(kb, sizeof kb, "use:{}", low_sv((const char *)nd->kids[i + 1]->tok.lex.ptr, (int)nd->kids[i + 1]->tok.lex.size));
+                    low_decl_push(arr, op, sh, nd->kids[i]->tok.line ? nd->kids[i]->tok.line : nd->line,
+                                  kb, "canon-8", (proven_u8str_view_t){ 0 }, false, false);
+                    break;
+                }
+            }
+        }
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++)
+        low_decl_walk_body(arr, op, sh, nd->kids[i]);
+}
+
+static void low_ledger_collect_facts(const low_parse_result_t *pr, const low_ir_t *ir,
+                                     const bool *notrap, const proven_u32 *ceff,
+                                     proven_array_t *out) {
+    if (!pr || !pr->forms) return;
+    for (proven_size_t fi = 0; fi < pr->nforms; fi++) {
+        const low_cst_t *f = pr->forms[fi];
+        if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0]) || !is_atom(f->kids[1])) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
+
+        proven_u8str_view_t op = f->kids[1]->tok.lex;
+        char sh[17] = "----------------";
+        for (proven_size_t i = 0; i < ir->ndefs; i++) {
+            if (proven_u8str_view_eq(ir->defs[i].name, op)) {
+                lowdb_def_sum(ir, i, notrap, ceff, sh);
+                break;
+            }
+        }
+        proven_size_t end = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) ? f->nkids - 1 : f->nkids;
+        low_op_header_t oh = low_op_header(f);
+
+        if (f->is_extern) {
+            low_decl_push(out, op, sh, f->line, "extern", "canon-7.4",
+                          (proven_u8str_view_t){ 0 }, true, false);
+        }
+
+        for (proven_size_t q = 0; q < oh.np; q++) {
+            bool has_range = false, has_region = false;
+            for (proven_size_t z = oh.p[q].ts; z < oh.p[q].te && z < end; z++) {
+                if (!is_atom(f->kids[z])) continue;
+                if (veq(f->kids[z]->tok.lex, "range")) has_range = true;
+                if (veq(f->kids[z]->tok.lex, "region")) has_region = true;
+            }
+            if (has_range) {
+                char kb[96];
+                low_bfmt(kb, sizeof kb, "param:{}:range", low_sv((const char *)oh.p[q].name.ptr, (int)oh.p[q].name.size));
+                low_decl_push(out, op, sh, f->line, kb, "canon-6.2.14",
+                              (proven_u8str_view_t){ 0 }, false, false);
+            }
+            if (has_region) {
+                char kb[96];
+                low_bfmt(kb, sizeof kb, "region:{}", low_sv((const char *)oh.p[q].name.ptr, (int)oh.p[q].name.size));
+                low_decl_push(out, op, sh, f->line, kb, "canon-8",
+                              (proven_u8str_view_t){ 0 }, false, false);
+            }
+        }
+
+        proven_u8str_view_t abs_cap = { 0 }, abs_ref = { 0 }, abs_why = { 0 };
+        proven_u32 abs_line = f->line;
+        for (proven_size_t j = 2; j < end; j++) {
+            if (!is_atom(f->kids[j])) continue;
+            proven_u8str_view_t w = f->kids[j]->tok.lex;
+            proven_u32 ln = f->kids[j]->tok.line ? f->kids[j]->tok.line : f->line;
+            if (veq(w, "input") && f->kids[j]->synth && j + 1 < end && is_atom(f->kids[j + 1])) {
+                char kb[96];
+                low_bfmt(kb, sizeof kb, "use:{}", low_sv((const char *)f->kids[j + 1]->tok.lex.ptr, (int)f->kids[j + 1]->tok.lex.size));
+                low_decl_push(out, op, sh, ln, kb, "canon-8",
+                              (proven_u8str_view_t){ 0 }, false, false);
+            } else if ((veq(w, "requires") || veq(w, "ensures")) && j + 1 < end && is_atom(f->kids[j + 1])) {
+                proven_u8str_view_t gr = f->kids[j + 1]->tok.lex;
+                if (veq(gr, "assume")) {
+                    char kb[96];
+                    low_bfmt(kb, sizeof kb, "{}:assume", low_sv((const char *)w.ptr, (int)w.size));
+                    low_decl_push(out, op, sh, ln, kb, "canon-6.4.9",
+                                  (proven_u8str_view_t){ 0 }, false, false);
+                } else if (veq(gr, "debug")) {
+                    char kb[96];
+                    low_bfmt(kb, sizeof kb, "{}:debug", low_sv((const char *)w.ptr, (int)w.size));
+                    low_decl_push(out, op, sh, ln, kb, "canon-6.4.9",
+                                  (proven_u8str_view_t){ 0 }, false, true);
+                }
+            } else if (veq(w, "absorbs") && j + 1 < end && is_atom(f->kids[j + 1])) {
+                abs_cap = f->kids[j + 1]->tok.lex;
+                abs_line = f->line;
+            } else if (veq(w, "reference") && j + 1 < end && is_atom(f->kids[j + 1])) {
+                abs_ref = f->kids[j + 1]->tok.lex;
+            } else if (veq(w, "why") && j + 1 < end && is_atom(f->kids[j + 1])) {
+                abs_why = f->kids[j + 1]->tok.lex;
+            } else if (veq(w, "link") && j + 1 < end && is_atom(f->kids[j + 1])) {
+                char kb[96];
+                low_bfmt(kb, sizeof kb, "link:{}", low_sv((const char *)f->kids[j + 1]->tok.lex.ptr, (int)f->kids[j + 1]->tok.lex.size));
+                for (char *p = kb; *p; p++) if (*p == ' ' || *p == '\t' || *p == '"') *p = '_';
+                low_decl_push(out, op, sh, ln, kb, "canon-7.4",
+                              (proven_u8str_view_t){ 0 }, true, false);
+            } else if (veq(w, "asm") && j + 1 < end && is_atom(f->kids[j + 1])) {
+                char kb[96];
+                low_bfmt(kb, sizeof kb, "asm:{}", low_sv((const char *)f->kids[j + 1]->tok.lex.ptr, (int)f->kids[j + 1]->tok.lex.size));
+                low_decl_push(out, op, sh, ln, kb, "canon-7.6",
+                              (proven_u8str_view_t){ 0 }, true, false);
+            }
+        }
+        if (abs_cap.size) {
+            char kb[96], db[96];
+            low_bfmt(kb, sizeof kb, "absorbs:{}", low_sv((const char *)abs_cap.ptr, (int)abs_cap.size));
+            low_bfmt(db, sizeof db, "ref={}",
+                     abs_ref.size ? low_sv((const char *)abs_ref.ptr, (int)abs_ref.size) : low_sv("-", 1));
+            low_decl_push(out, op, sh, abs_line, kb, db, abs_why, true, false);
+        }
+        if (oh.body) low_decl_walk_body(out, op, sh, oh.body);
+    }
+}
+
+static void low_ledger_count_checks(const low_ir_t *ir, proven_size_t *out_p,
+                                    proven_size_t *out_u, proven_size_t *out_t) {
     proven_size_t nproven = 0, nunproven = 0, ntrusted = 0;
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
         const low_ir_def_t *d = &ir->defs[i];
@@ -3638,10 +3792,25 @@ int low_ir_emit_ledger(const low_ir_t *ir, low_out_t *out) {
             else if (ir_check_kept(&d->code[pc]) || d->code[pc].w == IRW_XCHK) nunproven++;
         }
     }
+    *out_p = nproven;
+    *out_u = nunproven;
+    *out_t = ntrusted;
+}
 
-    low_puts(out, "lowledger 1\n");
-    low_fpf(out, "# proven {} unproven {} trusted {}\n",
-            PROVEN_ARG((size_t)nproven), PROVEN_ARG((size_t)nunproven), PROVEN_ARG((size_t)ntrusted));
+int low_ir_emit_ledger(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out) {
+    static bool *notrap; static proven_u32 *ceff; static proven_size_t ntcap, cecap;   // ★ W-20261209-1712 — op 수만큼
+    LOW_FIT(notrap, ntcap, ir->ndefs); LOW_FIT(ceff, cecap, ir->ndefs);
+    lowdb_compute_tables(ir, notrap, ceff);
+
+    proven_size_t nproven = 0, nunproven = 0, ntrusted = 0;
+    low_ledger_count_checks(ir, &nproven, &nunproven, &ntrusted);
+    proven_array_t decls = PROVEN_ARRAY_INIT(ir->diags.alloc, low_decl_fact_t, 16).value;
+    low_ledger_collect_facts(pr, ir, notrap, ceff, &decls);
+
+    low_puts(out, "lowledger 2\n");
+    low_fpf(out, "# proven {} unproven {} trusted {} declared {}\n",
+            PROVEN_ARG((size_t)nproven), PROVEN_ARG((size_t)nunproven),
+            PROVEN_ARG((size_t)ntrusted), PROVEN_ARG((size_t)decls.len));
 
     int rows = 0;
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
@@ -3678,7 +3847,68 @@ int low_ir_emit_ledger(const low_ir_t *ir, low_out_t *out) {
             }
         }
     }
+    for (proven_size_t i = 0; i < decls.len; i++) {
+        const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
+        low_write(out, df->op.ptr, df->op.size);
+        low_fpf(out, " {} L{} {} declared {}\n",
+                proven_arg_cstr(df->sum), PROVEN_ARG((unsigned)df->line),
+                proven_arg_cstr(df->kind), proven_arg_cstr(df->detail));
+        rows++;
+    }
+    proven_array_destroy(&decls);
     return rows;
+}
+
+int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out) {
+    static bool *notrap; static proven_u32 *ceff; static proven_size_t ntcap, cecap;
+    LOW_FIT(notrap, ntcap, ir->ndefs); LOW_FIT(ceff, cecap, ir->ndefs);
+    lowdb_compute_tables(ir, notrap, ceff);
+
+    proven_size_t nproven = 0, nunproven = 0, ntrusted = 0;
+    low_ledger_count_checks(ir, &nproven, &nunproven, &ntrusted);
+    proven_array_t decls = PROVEN_ARRAY_INIT(ir->diags.alloc, low_decl_fact_t, 16).value;
+    low_ledger_collect_facts(pr, ir, notrap, ceff, &decls);
+
+    proven_size_t ndebug = 0, nauthor = 0, noutside = 0;
+    for (proven_size_t i = 0; i < decls.len; i++) {
+        const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
+        if (df->is_debug) ndebug++;
+        else if (df->outside) noutside++;
+        else nauthor++;
+    }
+
+    low_fpf(out, "1. proven: {}\n", PROVEN_ARG((size_t)nproven));
+    low_fpf(out, "2. may trap at run time: {} (unproven={}, debug={})\n",
+            PROVEN_ARG((size_t)(nunproven + ndebug)), PROVEN_ARG((size_t)nunproven), PROVEN_ARG((size_t)ndebug));
+    low_fpf(out, "3. author-declared: {}\n", PROVEN_ARG((size_t)nauthor));
+    for (proven_size_t i = 0; i < decls.len; i++) {
+        const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
+        if (df->is_debug || df->outside) continue;
+        low_puts(out, "   - ");
+        low_write(out, df->op.ptr, df->op.size);
+        low_fpf(out, " L{} {} ({})\n", PROVEN_ARG((unsigned)df->line),
+                proven_arg_cstr(df->kind), proven_arg_cstr(df->detail));
+    }
+    low_fpf(out, "4. outside-checker: {}\n", PROVEN_ARG((size_t)noutside));
+    for (proven_size_t i = 0; i < decls.len; i++) {
+        const low_decl_fact_t *df = PROVEN_ARRAY_GET(&decls, low_decl_fact_t, i);
+        if (!df->outside) continue;
+        low_puts(out, "   - ");
+        low_write(out, df->op.ptr, df->op.size);
+        low_fpf(out, " L{} {} ({})\n", PROVEN_ARG((unsigned)df->line),
+                proven_arg_cstr(df->kind), proven_arg_cstr(df->detail));
+        if (df->why.size) {
+            low_puts(out, "       why: ");
+            low_write(out, df->why.ptr, df->why.size);
+            low_putc(out, '\n');
+        }
+    }
+    low_fpf(out, "5. trusted without certificate: {}\n", PROVEN_ARG((size_t)ntrusted));
+    if (ntrusted > 0)
+        low_puts(out, "   WARNING: trusted check(s) present without a matching proof certificate\n");
+
+    proven_array_destroy(&decls);
+    return (int)(nproven + nunproven + ntrusted + decls.len);
 }
 void low_ir_dump(const low_ir_t *ir) {
     low_pf("== stack IR ({} def{}) ==\n", PROVEN_ARG((size_t)((size_t)ir->ndefs)), proven_arg_cstr(ir->ndefs == 1 ? "" : "s"));

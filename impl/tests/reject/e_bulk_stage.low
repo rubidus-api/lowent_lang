@@ -1,0 +1,10 @@
+rem expect: E-BULK-STAGE
+
+module rej_bulk_stage .
+
+export fn bad input s slice u64 . output u64 . do
+  return bulk s. do
+    sort .
+    reduce 0 add .
+  end . .
+end .

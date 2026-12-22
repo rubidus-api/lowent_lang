@@ -16,6 +16,7 @@
 #include "low_ir.h"
 #include "low_arity.h"
 #include "low_fix.h"
+#include "low_closer.h"
 #include "low_blake3.h"
 #include "low_smt.h"
 #include "low_rvsdg.h"
@@ -4175,6 +4176,110 @@ int main(void) {
         low_ir_free(heap, &ir);
         if (p.forms) heap.free_fn(heap.ctx, p.forms);
         proven_array_destroy(&p.diags); proven_array_destroy(&l.tokens); proven_array_destroy(&l.diags);
+    }
+
+    printf("RFC-0175 Option A diagnostics:\n");
+    {
+        // 1. missing_arg_mul: emits E-IR-ARITY naming `mul` and NO E-TYPE-UNKNOWN
+        const char *s_mul =
+            "fn calc input a u8 . input b u8 . output u8 .\n"
+            "do\n"
+            "  return add a. mul b. . . .\n"
+            "end .\n";
+        low_lex_result_t lx1 = low_lex(heap, proven_u8str_view_from_cstr(s_mul));
+        proven_array_t cd1 = PROVEN_ARRAY_INIT(heap, low_diag_t, 4).value;
+        bool cl1 = low_closer_lower(heap, &lx1.tokens, &cd1);
+        proven_arena_reset(&arena);
+        low_parse_result_t pr1 = low_parse(nodes, heap, &lx1.tokens);
+        size_t ng1 = 0, gu1 = 0;
+        low_nest(&pr1, nodes, heap, &ng1, &gu1);
+        low_typecheck_result_t tr1 = low_typecheck(heap, &pr1);
+        bool saw_arity = false, saw_unk = false;
+        for (proven_size_t q = 0; q < tr1.diags.len; q++) {
+            const low_diag_t *d = PROVEN_ARRAY_GET(&tr1.diags, low_diag_t, q);
+            if (d->code && strcmp(d->code, "E-IR-ARITY") == 0 && strstr(d->detail, "mul")) saw_arity = true;
+            if (d->code && strcmp(d->code, "E-TYPE-UNKNOWN") == 0) saw_unk = true;
+        }
+        check(cl1 && !tr1.ok && saw_arity && !saw_unk,
+              "RFC-0175: missing_arg_mul emits E-IR-ARITY on `mul` without E-TYPE-UNKNOWN");
+        proven_array_destroy(&tr1.diags);
+        proven_array_destroy(&cd1);
+        if (pr1.forms) heap.free_fn(heap.ctx, pr1.forms);
+        proven_array_destroy(&pr1.diags);
+        proven_array_destroy(&lx1.tokens);
+        proven_array_destroy(&lx1.diags);
+
+        // 2. missing_dot_end: unambiguous, LOW_EDIT_CERTAIN
+        const char *s_end =
+            "fn calc input a u8 . input b u8 . output u8 .\n"
+            "do\n"
+            "  return add a. mul b. 2 . .\n"
+            "end .\n";
+        low_lex_result_t lx2 = low_lex(heap, proven_u8str_view_from_cstr(s_end));
+        proven_array_t cd2 = PROVEN_ARRAY_INIT(heap, low_diag_t, 4).value;
+        bool cl2 = low_closer_lower(heap, &lx2.tokens, &cd2);
+        const low_diag_t *d2 = cd2.len ? PROVEN_ARRAY_GET(&cd2, low_diag_t, 0) : NULL;
+        check(!cl2 && d2 && d2->code && strcmp(d2->code, "E-DOT-MISSING") == 0 &&
+              strstr(d2->detail, "opened at 3:3") && !strstr(d2->detail, "possible missing") &&
+              d2->edit.cert == LOW_EDIT_CERTAIN,
+              "RFC-0175: missing_dot_end reports opened at 3:3 with LOW_EDIT_CERTAIN");
+        proven_array_destroy(&cd2);
+        proven_array_destroy(&lx2.tokens);
+        proven_array_destroy(&lx2.diags);
+
+        // 3. missing_dot_mid: hedged candidate hint, LOW_EDIT_GUESS
+        const char *s_mid =
+            "fn calc input a u8 . input b u8 . output u8 .\n"
+            "do\n"
+            "  return add a mul b. 2 . . .\n"
+            "end .\n";
+        low_lex_result_t lx3 = low_lex(heap, proven_u8str_view_from_cstr(s_mid));
+        proven_array_t cd3 = PROVEN_ARRAY_INIT(heap, low_diag_t, 4).value;
+        bool cl3 = low_closer_lower(heap, &lx3.tokens, &cd3);
+        const low_diag_t *d3 = cd3.len ? PROVEN_ARRAY_GET(&cd3, low_diag_t, 0) : NULL;
+        check(!cl3 && d3 && d3->code && strcmp(d3->code, "E-DOT-MISSING") == 0 &&
+              strstr(d3->detail, "opened at 3:3") && strstr(d3->detail, "possible missing") &&
+              strstr(d3->detail, "`a`") && d3->edit.cert == LOW_EDIT_GUESS,
+              "RFC-0175: missing_dot_mid reports candidate `a` with LOW_EDIT_GUESS");
+        proven_array_destroy(&cd3);
+        proven_array_destroy(&lx3.tokens);
+        proven_array_destroy(&lx3.diags);
+    }
+
+    printf("SCC prelim[64] overflow fix (W-20261222-0036):\n");
+    {
+        char *src = (char *)malloc(32768);
+        size_t pos = 0;
+        pos += (size_t)snprintf(src + pos, 32768 - pos, "module scc66 .\n");
+        for (int i = 0; i < 66; i++) {
+            int nxt = (i + 1) % 66;
+            pos += (size_t)snprintf(src + pos, 32768 - pos,
+                "fn f%d input x u64 . output u64 . do if eq x. 0 . do return 0 . end . return f%d sub x. 1 . . . end .\n",
+                i, nxt);
+        }
+        low_lex_result_t lx = low_lex(heap, proven_u8str_view_from_cstr(src));
+        proven_array_t cd = PROVEN_ARRAY_INIT(heap, low_diag_t, 4).value;
+        bool cl = low_closer_lower(heap, &lx.tokens, &cd);
+        proven_arena_reset(&arena);
+        low_parse_result_t pr = low_parse(nodes, heap, &lx.tokens);
+        size_t ng = 0, gu = 0;
+        low_nest(&pr, nodes, heap, &ng, &gu);
+        low_ir_t ir = low_ir_build(heap, &pr);
+        int nonzero = 0;
+        for (proven_size_t i = 0; i < ir.ndefs; i++) {
+            bool any = false;
+            for (int b = 0; b < 32; b++) if (ir.defs[i].def_hash[b]) any = true;
+            if (any) nonzero++;
+        }
+        check(cl && ir.ok && ir.ndefs == 66 && nonzero == 66,
+              "SCC >64: 66-op mutually recursive cycle hashes every member without OOB");
+        low_ir_free(heap, &ir);
+        if (pr.forms) heap.free_fn(heap.ctx, pr.forms);
+        proven_array_destroy(&pr.diags);
+        proven_array_destroy(&cd);
+        proven_array_destroy(&lx.tokens);
+        proven_array_destroy(&lx.diags);
+        free(src);
     }
 
     free(amem);

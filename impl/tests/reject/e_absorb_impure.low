@@ -1,0 +1,31 @@
+rem expect: E-ABSORB-IMPURE
+
+module rej_absorb_impure .
+
+unsafe proc asm_id
+  input k cap machine .
+  input a u64 .
+  output u64 .
+  effects unsafe .
+  asm x86_64 .
+    reg a .
+    out reg r .
+    options pure nomem nostack .
+do
+  text ASM
+    mov {a}, {r}
+ASM
+end .
+
+proc soft_id input a u64 . output u64 . effects none . do
+  return a. .
+end .
+
+export proc bad_absorb input a u64 . output u64 . effects io .
+  absorbs machine k .
+  reference soft_id .
+  why "test impure absorb" .
+  requires ge a. 0 . .
+do
+  return asm_id k. a. . .
+end .

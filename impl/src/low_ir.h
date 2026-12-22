@@ -970,8 +970,10 @@ bool low_ir_cast_never_traps(const low_ir_ins_t *in);
 void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap);
 // ★ 증명 운반 검사(RFC-0086): 지운 검사마다 **규칙 id + 쓴 수**를 낸다.
 int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out);
-// ★ 검사 원장(RFC-0162 §8-6 · 162-Q6): 검사 자리마다 `<op> <sum> <pc> <opcode> <proven|unproven|trusted> <rule|none>` 을 낸다.
-int low_ir_emit_ledger(const low_ir_t *ir, low_out_t *out);
+// ★ 검사 원장(RFC-0162 §8-6 · RFC-0182): lowledger 2 — 검사 자리 + 저자 선언·검사기 밖 자리.
+int low_ir_emit_ledger(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);
+// ★ 검토 요약(RFC-0182): 같은 수집기를 읽어 사람이 읽는 다섯 칸으로 묶는다.
+int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);
 // ★ 저자를 향한 경고(W-CONTRACT-IGNORED 따위)를 켠다 — `--check`·`--ir` 만.
 void low_ir_set_author_warnings(bool on);
 

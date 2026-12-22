@@ -1,0 +1,12 @@
+rem expect: E-OPT-DEPENDS
+
+module rej_opt_depends .
+
+build option a bool default false depends ghost .
+
+fn f output u64 . do
+  if config a . do
+    return 1 .
+  end .
+  return 0 .
+end .

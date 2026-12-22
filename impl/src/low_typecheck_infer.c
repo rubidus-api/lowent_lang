@@ -93,10 +93,35 @@ ty_t tc_infer_run(tc_ctx_t *c, low_cst_t *const *k, proven_size_t start, proven_
             bool fnd = false; (void)env_find(env, nenv, k[start]->tok.lex, &fnd);
             if (!fnd && tc_builtin_arity(k[start]->tok.lex) < 0) t.bydecl = true;
         }
-        // 인자 수가 틀린 빌트인 op 은 하강층이 `E-IR-ARITY` 로 말한다 — S5 가 앞서 «모름» 이라 하지 않는다
+        // 인자 수가 모자란 빌트인 op 은 여기서 `E-IR-ARITY` 로 먼저 알린다(RFC-0175 안 A) —
+        //   하강층까지 미루면 바깥 셈이 `E-TYPE-UNKNOWN` 을 대신 말해 잘못된 수정을 유도한다.
+        //   (초과 인자는 평면 모드 `guard ge ... else ...` 같은 미정규화 폼이 있어 하강층이 그대로 말한다.)
         if (k[start]->kind == LOW_CST_ATOM && !sig_find(c, k[start]->tok.lex)) {
             int ar = tc_builtin_arity(k[start]->tok.lex);
-            if (ar >= 0 && (proven_size_t)ar != n - 1) t.bydecl = true;
+            if (ar >= 0 && (proven_size_t)ar != n - 1) {
+                if (n - 1 < (proven_size_t)ar) {
+                    const low_cst_t *last = (n >= 2) ? k[start + n - 1] : NULL;
+                    while (last && last->kind == LOW_CST_GROUP && last->nkids == 1) last = last->kids[0];
+                    proven_u8str_view_t lt = (last && last->kind == LOW_CST_ATOM) ? last->tok.lex : (proven_u8str_view_t){ 0 };
+                    if (lt.size)
+                        tc_emitf(c, "E-IR-ARITY", k[start]->line,
+                                 "`{}` takes {} operand(s), got {} — expression closed after `{}`",
+                                 low_sv((const char *)k[start]->tok.lex.ptr, (int)k[start]->tok.lex.size),
+                                 PROVEN_ARG((unsigned)ar),
+                                 PROVEN_ARG((unsigned)(n - 1)),
+                                 low_sv((const char *)lt.ptr, (int)(lt.size > 40 ? 40 : lt.size)));
+                    else
+                        tc_emitf(c, "E-IR-ARITY", k[start]->line,
+                                 "`{}` takes {} operand(s), got {}",
+                                 low_sv((const char *)k[start]->tok.lex.ptr, (int)k[start]->tok.lex.size),
+                                 PROVEN_ARG((unsigned)ar),
+                                 PROVEN_ARG((unsigned)(n - 1)));
+                    t.bydecl = true;
+                    t.undecl = true;
+                } else {
+                    t.bydecl = true;
+                }
+            }
         }
     }
     return t;

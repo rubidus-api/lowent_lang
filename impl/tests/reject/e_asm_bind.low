@@ -1,0 +1,18 @@
+rem expect: E-ASM-BIND
+
+module rej_asm_bind .
+
+unsafe proc bad_bind
+  input k cap machine .
+  input a u64 .
+  output u64 .
+  effects unsafe .
+  asm x86_64 .
+    reg missing .
+    out reg r .
+    options pure nomem nostack .
+do
+  text ASM
+    mov {missing}, {r}
+ASM
+end .

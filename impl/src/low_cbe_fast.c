@@ -1022,7 +1022,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 break;
             case IRW_TIMELOCAL:
                 low_puts(out, "    st[sp++] = lw_time_local();\n");
-                ks.k[ks.n] = K_INT; ks.o[ks.n] = -1; ks.n++; break;
+                break;
             // ★★★ **호스트 잎** (2026-10-31 · W-20261031-2053) — 태그 경로와 같은 함수(`lw_h_*`)를 부른다.
             //   option 은 (태그, 값) 쌍이다: 1 = some · 2 = none. 바이트 슬라이스 option 은 `ws[].s`.
 #define CBE_KSET(i_, k_) do { ks.k[(i_)] = (k_); ks.o[(i_)] = -1; ks.ve[(i_)] = 0; ks.vn[(i_)] = 0; ks.fl[(i_)] = 0; } while (0)
@@ -1031,7 +1031,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
 #define CBE_WSOPT_F(call_) "      if (" call_ ") {{ ws[wsp].v = r_; ws[wsp].tag = 1; }} else {{ ws[wsp].v = 0; ws[wsp].tag = 2; }} wsp++; }}\n"
             case IRW_ARGC:
                 low_puts(out, "    st[sp++] = (long long)lw_g_nargs;\n");
-                CBE_KSET(ks.n, K_INT); ks.n++; break;
+                break;
             case IRW_ARGV:
                 low_puts(out, "    { long long i_ = st[--sp]; lw_sl s_ = { 0, 0 };\n"
                       "      if (lw_h_argv(i_, &s_)) { ws[wsp].s = s_; ws[wsp].v = 0; ws[wsp].tag = 1; } else { ws[wsp].v = 0; ws[wsp].tag = 2; } wsp++; }\n");
@@ -1148,7 +1148,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     low_puts(out, "    { lw_r d_ = ws[--wsp]; lw_r r_ = ws[--wsp]; st[sp++] = (r_.tag == 1 || r_.tag == 3) ? r_.v : d_.v; }\n");
                 else
                     low_puts(out, "    { long long d_ = st[--sp]; lw_r r_ = ws[--wsp]; st[sp++] = (r_.tag == 1 || r_.tag == 3) ? r_.v : d_; }\n");
-                ks.n--; CBE_KSET(ks.n-1, K_INT); break;
+                break;
 #undef CBE_WSOPT
 #undef CBE_KSET
             case IRW_ISTORE: {
@@ -1162,7 +1162,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                         low_puts(out, "      if (LW_UNLIKELY(i_ < 0 || (unsigned long long)i_ >= s_.n))"
                               " lw_panic(\"slice index out of bounds\");\n");
                     low_fpf(out, "      memmove((unsigned char *)s_.p + (size_t)i_ * {}, v_, {}); }}\n", PROVEN_ARG((int)(stride_)), PROVEN_ARG((int)(stride_)));
-                    ks.n -= 3; break;
+                    break;
                 }
                 if (ks.k[ks.n-1] == K_FLT) {   // ★ 2026-11-01 — 부동 값을 그 폭의 비트로(VM 과 같게 f32 는 f32 로 반올림 — lw_f2b)
                     low_puts(out, "    { double v_ = fs[--fsp]; long long i_ = st[--sp]; lw_sl s_ = ss[--ssp];\n");
@@ -1170,7 +1170,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                         low_puts(out, "      if (LW_UNLIKELY(i_ < 0 || (unsigned long long)i_ >= s_.n))"
                               " lw_panic(\"slice index out of bounds\");\n");
                     low_fpf(out, "      lw_st_le((unsigned char *)s_.p + (size_t)i_ * {}, {}, lw_f2b(v_, {})); }}\n", PROVEN_ARG((int)(esz)), PROVEN_ARG((int)(esz)), PROVEN_ARG((int)(esz)));
-                    ks.n -= 3; break;
+                    break;
                 }
                 low_puts(out, "    { long long v_ = st[--sp], i_ = st[--sp]; lw_sl s_ = ss[--ssp];\n");
                 if (!(in->a & IR_POL_PROVEN))
@@ -1200,7 +1200,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                                  PROVEN_ARG((int)(q)), PROVEN_ARG((unsigned long long)((1ull << (esz * 8)) - 1)));
                 }
                 low_puts(out, "    }\n");
-                ks.n -= 3; break;
+                break;
             }
             case IRW_VARRAY: {
                 if (in->a & 0x80000) {   // ★ 줄의 배열(K_ROWS · 종류 실행과 짝) — 바이트 길이를 줄 바이트로 나눈다
@@ -1398,7 +1398,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     const int ln = (int)ks.vn[ks.n-1], ez = (int)ks.ve[ks.n-1];
                     low_fpf(out, "    {{ vsp--; unsigned long long b_ = 0; for (int k_ = 0; k_ < {}; k_++) b_ |= (unsigned long long)vs[vsp].{}[k_] << ({} * k_);\n"
                                  "      st[sp++] = (long long)b_; }}\n", PROVEN_ARG((int)ln), proven_arg_cstr(lw_vmem((unsigned)ez)), PROVEN_ARG((int)(8 * ez)));
-                    ks.k[ks.n-1] = K_INT; ks.vn[ks.n-1] = 0; ks.ve[ks.n-1] = 0; ks.fl[ks.n-1] = 0; ks.o[ks.n-1] = -1; break;
+                    break;
                 }
                 bool out_f = (in->a & 0x10000) != 0;
                 bool in_f  = (ks.k[ks.n-1] == K_FLT);
@@ -1412,7 +1412,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 } else {
                     low_fpf(out, "    st[sp-1] = lw_bitcast_ii({}, st[sp-1]);\n", PROVEN_ARG((long long)((long long)in->a)));
                 }
-                ks.o[ks.n-1] = -1; break;
+                break;
             }
             case IRW_SNEW:
                 // ★ 새 스택 — 집(홈 지역)은 바로 다음 STORE 가 정한다. 여기선 용량 상한만 본다.
@@ -1745,7 +1745,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 else
                     low_fpf(out, "    st[sp-2] = (st[sp-2] {} st[sp-1]) ? st[sp-2] : st[sp-1]; sp--;\n",
                             proven_arg_cstr((in->a & 0xff) == 1 ? "<" : ">"));
-                ks.n--; ks.o[ks.n-1] = -1; break;
+                break;
             case IRW_BNEW:
                 // ★ 비트셋 = **빈 마스크**. 박스도 풀도 없다.
                 low_puts(out, "    if (LW_UNLIKELY(st[sp-1] > 64)) lw_panic(\"bitset width > 64\");\n"
@@ -1891,7 +1891,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 else
                     low_fpf(out, "    st[sp-2] = lw_arith_i({}, {}, st[sp-2], st[sp-1]); sp--;\n",
                             PROVEN_ARG((long long)((long long)in->a)), PROVEN_ARG((int)(in->w == IRW_ADD ? 0 : in->w == IRW_SUB ? 1 : 2)));
-                ks.n--; break;
+                break;
             case IRW_MAKE: {
                 // ★★★ **박스가 없다.** 필드 값이 스택에서 곧장 슬롯으로 들어간다.
                 //   (태그 경로는 여기서 **64개짜리 풀**에서 레코드를 할당한다 — 루프에서
@@ -2437,10 +2437,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 }
                 if (ks.k[ks.n-1] == K_OPT && ks.ve[ks.n-1] == 0 && ks.fl[ks.n-1] == 0) {   // ★ 겹 — 안 태그를 t2 로
                     low_puts(out, "    ws[wsp-1].t2 = ws[wsp-1].tag; ws[wsp-1].tag = 1;\n");
-                    ks.k[ks.n-1] = K_OPT2; ks.o[ks.n-1] = -1; break;
+                    break;
                 }
                 low_puts(out, "    ws[wsp].v = st[--sp]; ws[wsp].tag = 1; wsp++;\n");
-                ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = 0; ks.fl[ks.n-1] = 0; break;
+                break;
             // ★★★★ WO-0222 — 뿌리에서 깎는다. 태그 경로와 **같은 함수**(`lw_root_take`)·같은 규칙(음수 → none, 못 얻으면 none).
             //   박스 풀을 안 쓰므로 박스 가드도 없다.
             case IRW_ALLOCB:
@@ -2468,10 +2468,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 }
                 if (ks.k[ks.n-1] == K_OPT && ks.ve[ks.n-1] == 0 && ks.fl[ks.n-1] == 0) {   // ★ 겹 — 안 태그를 t2 로
                     low_puts(out, "    ws[wsp-1].t2 = ws[wsp-1].tag; ws[wsp-1].tag = 3;\n");
-                    ks.k[ks.n-1] = K_OPT2; ks.o[ks.n-1] = -1; break;
+                    break;
                 }
                 low_puts(out, "    ws[wsp].v = st[--sp]; ws[wsp].tag = 3; wsp++;\n");
-                ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = 0; break;
+                break;
             case IRW_WRAP_NONE:
                 low_puts(out, "    ws[wsp].v = 0; ws[wsp].tag = 2; wsp++;\n");
                 break;
@@ -2498,14 +2498,14 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                           " if (LW_UNLIKELY(w_->tag == 2)) lw_panic(\"some_value of none\");"
                           " if (LW_UNLIKELY(w_->tag != 1)) lw_panic(\"some_value needs an option\");"
                           " w_->tag = w_->t2; w_->t2 = 0; }\n");
-                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = 0; ks.fl[ks.n-1] = 0; ks.o[ks.n-1] = -1; break;
+                    break;
                 }
                 if (ks.k[ks.n-1] == K_OPTSL) {   // ★ WO-0222 — 바이트 슬라이스를 꺼낸다
                     low_puts(out, "    { lw_r w_ = ws[--wsp];"
                           " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
                           " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
                           " ss[ssp++] = w_.s; }\n");
-                    ks.k[ks.n-1] = K_SL; ks.ve[ks.n-1] = ks.vn[ks.n-1] ? ks.vn[ks.n-1] : 1; ks.vn[ks.n-1] = 0; ks.o[ks.n-1] = -1; break;
+                    break;
                 }
                 if (ks.ve[ks.n-1] && ks.fl[ks.n-1]) {   // ★ 뷰를 감쌌으면 ss[] 로 꺼낸다
                     kind_t vx = (kind_t)(K_VIEW + kc_sx_emit(ks.ve[ks.n-1] - 1));
@@ -2513,7 +2513,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                           " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
                           " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
                           " ss[ssp++] = w_.s; }\n");
-                    ks.k[ks.n-1] = vx; ks.fl[ks.n-1] = 0; ks.o[ks.n-1] = -1; break;
+                    (void)vx; break;
                 }
                 if (ks.ve[ks.n-1]) {   // ★ 레코드를 감쌌으면 rs[] 로 꺼낸다
                     kind_t rx = (kind_t)(K_REC + kc_sx_emit(ks.ve[ks.n-1] - 1));
@@ -2523,20 +2523,20 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                           " rs[rsp] = rsb[rsp]; memcpy(rs[rsp], w_.r, LW_RECB); rsp++; }\n");
                     if (cbe_optrec_sl(ir, K_OPT, ks.ve[ks.n-1], 0))   // ★ 싼 레코드의 슬라이스 칸을 벗긴 자리로(방금 꺼낸 ws 자리 = wsp)
                         low_puts(out, "    memcpy(rssl[rsp-1], wssl[wsp], sizeof rssl[0]);\n");
-                    ks.k[ks.n-1] = rx; ks.o[ks.n-1] = -1; break;
+                    (void)rx; break;
                 }
                 low_puts(out, "    { lw_r w_ = ws[--wsp];"
                       " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
                       " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
                       " st[sp++] = w_.v; }\n");
-                ks.k[ks.n-1] = K_INT; ks.o[ks.n-1] = -1; break;
+                break;
             case IRW_OKVAL:
                 if (ks.k[ks.n-1] == K_OPT2) {   // ★ 겹을 벗긴다 — 안 태그가 바깥이 된다
                     low_puts(out, "    { lw_r *w_ = &ws[wsp-1];"
                           " if (LW_UNLIKELY(w_->tag == 4)) lw_panic(\"ok_value of an error\");"
                           " if (LW_UNLIKELY(w_->tag != 3)) lw_panic(\"ok_value needs a result\");"
                           " w_->tag = w_->t2; w_->t2 = 0; }\n");
-                    ks.k[ks.n-1] = K_OPT; ks.ve[ks.n-1] = 0; ks.fl[ks.n-1] = 0; ks.o[ks.n-1] = -1; break;
+                    break;
                 }
                 if (ks.ve[ks.n-1] && ks.fl[ks.n-1]) {   // ★ 뷰를 감쌌으면 ss[] 로 꺼낸다
                     kind_t vx = (kind_t)(K_VIEW + kc_sx_emit(ks.ve[ks.n-1] - 1));
@@ -2544,7 +2544,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                           " if (LW_UNLIKELY(w_.tag == 4)) lw_panic(\"ok_value of an error\");"
                           " if (LW_UNLIKELY(w_.tag != 3)) lw_panic(\"ok_value needs a result\");"
                           " ss[ssp++] = w_.s; }\n");
-                    ks.k[ks.n-1] = vx; ks.fl[ks.n-1] = 0; ks.o[ks.n-1] = -1; break;
+                    (void)vx; break;
                 }
                 if (ks.ve[ks.n-1]) {   // ★ 레코드를 감쌌으면 rs[] 로 꺼낸다
                     kind_t rx = (kind_t)(K_REC + kc_sx_emit(ks.ve[ks.n-1] - 1));
@@ -2554,13 +2554,13 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                           " rs[rsp] = rsb[rsp]; memcpy(rs[rsp], w_.r, LW_RECB); rsp++; }\n");
                     if (cbe_optrec_sl(ir, K_OPT, ks.ve[ks.n-1], 0))
                         low_puts(out, "    memcpy(rssl[rsp-1], wssl[wsp], sizeof rssl[0]);\n");
-                    ks.k[ks.n-1] = rx; ks.o[ks.n-1] = -1; break;
+                    (void)rx; break;
                 }
                 low_puts(out, "    { lw_r w_ = ws[--wsp];"
                       " if (LW_UNLIKELY(w_.tag == 4)) lw_panic(\"ok_value of an error\");"
                       " if (LW_UNLIKELY(w_.tag != 3)) lw_panic(\"ok_value needs a result\");"
                       " st[sp++] = w_.v; }\n");
-                ks.k[ks.n-1] = K_INT; ks.o[ks.n-1] = -1; break;
+                break;
             case IRW_ERRVAL:
                 low_puts(out, "    { lw_r w_ = ws[--wsp];"
                       " if (LW_UNLIKELY(w_.tag == 3)) lw_panic(\"error_value of an ok\");"
@@ -2673,7 +2673,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                             PROVEN_ARG((long long)((long long)in->a)));
                 else
                     low_fpf(out, "    st[sp-2] = lw_divs_i({}, st[sp-2], st[sp-1]); sp--;\n", PROVEN_ARG((long long)((long long)in->a)));
-                ks.n--; break;
+                break;
             case IRW_MOD:
                 if (ks.n >= 2 && ks.k[ks.n-1] == K_VEC && ks.k[ks.n-2] == K_VEC) {   // ★ 2026-11-03 — 레인마다 스칼라 `mod`(종류 실행과 짝 · lw_vmod1 은 태그 경로와 같은 함수)
                     const int ln_ = (int)ks.vn[ks.n-1], ez_ = (int)ks.ve[ks.n-1]; const char *m_ = lw_vmem((unsigned)ez_);
@@ -2691,7 +2691,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 else
                     low_fpf(out, "    st[sp-2] = (st[sp-2] {} st[sp-1]); sp--;\n",
                             proven_arg_cstr(in->w == IRW_EQ ? "==" : "!="));
-                ks.n--; ks.k[ks.n-1] = K_INT; break;
+                break;
             case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
                 if (ks.k[ks.n-1] == K_VEC) {
                   veccmp_:;
@@ -2725,7 +2725,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     low_fpf(out, "    st[sp-2] = lw_cmps_i({}, {}, st[sp-2], st[sp-1]); sp--;\n",
                             PROVEN_ARG((long long)((long long)in->a)),
                             PROVEN_ARG((int)(in->w == IRW_LT ? 2 : in->w == IRW_LE ? 3 : in->w == IRW_GT ? 4 : 5)));
-                ks.n--; ks.k[ks.n-1] = K_INT; break;
+                break;
             case IRW_AND:   low_puts(out, "    st[sp-2] = (st[sp-2] && st[sp-1]); sp--;\n"); break;
             case IRW_OR:    low_puts(out, "    st[sp-2] = (st[sp-2] || st[sp-1]); sp--;\n"); break;
             case IRW_NOT:   low_puts(out, "    st[sp-1] = !st[sp-1];\n"); break;

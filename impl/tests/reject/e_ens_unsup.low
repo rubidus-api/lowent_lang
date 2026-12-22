@@ -1,0 +1,13 @@
+rem expect: E-ENS-UNSUP
+
+module rej_ens_unsup .
+
+fn helper output u64 . do
+  return 1 .
+end .
+
+fn bad input a u64 . output u64 .
+  ensures ge ret. helper. . .
+do
+  return a. .
+end .

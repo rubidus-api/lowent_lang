@@ -1,0 +1,14 @@
+rem expect: E-BULK-IMPURE
+
+module rej_bulk_impure .
+
+proc bad_proc input x u64 . output u64 . effects none . do
+  return x. .
+end .
+
+export fn bad input s slice u64 . output u64 . do
+  return bulk s. do
+    map bad_proc .
+    reduce 0 add .
+  end . .
+end .

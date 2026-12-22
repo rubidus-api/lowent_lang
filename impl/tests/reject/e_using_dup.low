@@ -1,0 +1,7 @@
+rem expect: E-USING-DUP
+
+module rej_using_dup .
+
+proc bad input comptime a type . use al1 a . use al2 a . output u64 . effects none . do
+  return 0 .
+end .

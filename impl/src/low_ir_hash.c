@@ -415,8 +415,10 @@ static void scc_visit(scc_t *s, int u) {
         int *members = &s.scc_members[s.scc_start[g]];
         int n = s.scc_start[g + 1] - s.scc_start[g];
         // canonical member order by preliminary (name-free) hash
-        proven_u8 prelim[IR_MAXDEFS > 64 ? 64 : IR_MAXDEFS][32];   // n ≤ ndefs; scratch per group
-        for (int m = 0; m < n && m < 64; m++) {
+        proven_u8 prelim_buf[64][32];
+        proven_u8 (*prelim)[32] = (n > 64) ? (proven_u8 (*)[32])low_alloc((size_t)n * 32) : prelim_buf;
+        if (!prelim) return;
+        for (int m = 0; m < n; m++) {
             hbuf_t h = { .bytes = PROVEN_ARRAY_INIT(work, proven_u8, 256).value };
             hput(&h, "LOWPRE1", 7);
             ir_encode_def(ir, &ir->defs[members[m]], &h, ENC_PRELIM, s.scc_of, g, canon_idx);
@@ -429,6 +431,7 @@ static void scc_visit(scc_t *s, int u) {
                     proven_u8 t[32]; memcpy(t, prelim[a], 32); memcpy(prelim[a], prelim[b], 32); memcpy(prelim[b], t, 32);
                     int ti = members[a]; members[a] = members[b]; members[b] = ti;
                 }
+        if (prelim != prelim_buf) low_free(prelim);
         for (int m = 0; m < n; m++) canon_idx[members[m]] = m;
         // group hash over canonical encodings, then bind (group, index) per member
         hbuf_t gh = { .bytes = PROVEN_ARRAY_INIT(work, proven_u8, 512).value };

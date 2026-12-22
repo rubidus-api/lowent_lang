@@ -274,6 +274,7 @@ static void us_rewrite_header(us_ctx_t *c, const us_callee_t *u) {
     if (!nk) return;
     proven_size_t m = 0;
     low_cst_t *kw = us_atom_like(c, f->kids[at], proven_u8str_view_from_cstr("input"));
+    kw->synth = true;   // ★ RFC-0182 — `--emit-ledger` / `--review` 가 원래 `use` 절이었음을 안다
     for (proven_size_t i = 0; i < n; i++) {
         if (i == ins) { nk[m++] = kw; nk[m++] = f->kids[at + 1]; nk[m++] = f->kids[at + 2]; }
         if (i >= at && i <= at + 2) continue;

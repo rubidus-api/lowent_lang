@@ -43,6 +43,10 @@ typedef struct {
     proven_size_t *jl;       // 기록(칸 번호들)
     proven_size_t  jn;       // 기록의 길이
     unsigned       jdepth;   // 시도가 몇 겹인가(0 = 기록 안 함)
+    // ★ RFC-0175 안 A — 문장 안에서 점이 빠진 안쪽 후보(예: `return add a mul b. 2 . . .` 의 `a`).
+    proven_size_t  stmt_head;
+    proven_size_t  cand_idx[16];
+    unsigned       ncand;
 } cl_t;
 // `del[j] = 1` 은 모두 여기로 — 시도 안이면 되돌릴 수 있게 적는다.
 static inline void cl_del(cl_t *c, proven_size_t j) {
@@ -67,6 +71,18 @@ static bool cl_in(const low_token_t *t, const char *const *set) {
     for (proven_size_t i = 0; set[i]; i++) if (cl_eq(t, set[i])) return true;
     return false;
 }
+static int cl_builtin_arity(const low_token_t *t) {
+    if (!t || t->kind != LOW_TOK_IDENT) return -1;
+#define X(nm, w, a) if (cl_eq(t, #nm)) return (a);
+    LOW_BUILTINS_CORE(X)
+#undef X
+    return -1;
+}
+static void cl_cand_add(cl_t *c, proven_size_t idx) {
+    if (c->stmt_head == NOPE || c->ncand >= 16) return;
+    for (unsigned k = 0; k < c->ncand; k++) if (c->cand_idx[k] == idx) return;
+    c->cand_idx[c->ncand++] = idx;
+}
 [[noreturn]] static void cl_fail_edit(cl_t *c, proven_size_t i, const char *code, const char *what,
                                         low_edit_cert_t cert,
                                         proven_u32 fl, proven_u32 fc,
@@ -74,11 +90,27 @@ static bool cl_in(const low_token_t *t, const char *const *set) {
                                         const char *text) {
     const low_token_t *t = &c->T[i < c->n ? i : c->n - 1];
     c->err = (low_diag_t){ .sev = LOW_SEV_ERROR, .code = code, .line = t->line, .col = t->col };
+    char open_buf[48] = "";
+    char cand_buf[160] = "";
+    if (strcmp(code, "E-DOT-MISSING") == 0 && c->stmt_head != NOPE && c->stmt_head < c->n) {
+        const low_token_t *ht = &c->T[c->stmt_head];
+        low_bfmt(open_buf, sizeof open_buf, " (opened at {}:{})", PROVEN_ARG((unsigned)ht->line), PROVEN_ARG((unsigned)ht->col));
+        if (c->ncand > 0 && c->cand_idx[0] < c->n) {
+            const low_token_t *ct = &c->T[c->cand_idx[0]];
+            low_bfmt(cand_buf, sizeof cand_buf, "; possible missing `.` after `{}` at {}:{} — multiple candidate sites, not auto-fixed",
+                     low_sv((const char *)ct->lex.ptr, (int)(ct->lex.size > 40 ? 40 : ct->lex.size)),
+                     PROVEN_ARG((unsigned)ct->line), PROVEN_ARG((unsigned)ct->col));
+            if (cert == LOW_EDIT_CERTAIN) cert = LOW_EDIT_GUESS;
+        }
+    }
     if (t->kind == LOW_TOK_EOF)
-        low_bfmt(c->err.detail, sizeof c->err.detail, "{} — the file ends here (RFC-0142)", proven_arg_cstr(what));
+        low_bfmt(c->err.detail, sizeof c->err.detail, "{}{} — the file ends here (RFC-0142){}",
+                 proven_arg_cstr(what), proven_arg_cstr(open_buf), proven_arg_cstr(cand_buf));
     else
-        low_bfmt(c->err.detail, sizeof c->err.detail, "{} — found `{}` (RFC-0142: a name opens, a stop closes; a variable is written `a.`)",
-                 proven_arg_cstr(what), low_sv((const char *)t->lex.ptr, (int)(t->lex.size > 40 ? 40 : t->lex.size)));
+        low_bfmt(c->err.detail, sizeof c->err.detail, "{}{} — found `{}` (RFC-0142: a name opens, a stop closes; a variable is written `a.`){}",
+                 proven_arg_cstr(what), proven_arg_cstr(open_buf),
+                 low_sv((const char *)t->lex.ptr, (int)(t->lex.size > 40 ? 40 : t->lex.size)),
+                 proven_arg_cstr(cand_buf));
     if (cert != LOW_EDIT_NONE && text)
         low_diag_set_edit(&c->err, cert, fl, fc, tl, tc, text);
     longjmp(c->jb, 1);
@@ -499,10 +531,15 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
     }
     {   // 사용자 op — 인자는 모두 항이다
         proven_size_t j = i + 1; unsigned na = 0;
+        int self_bar = cl_builtin_arity(t);
+        bool absorbed_builtin = false;
         while (!cl_dot(c, j)) {
+            if (self_bar < 0 && t->kw == LOW_KW_NONE && j < c->n && cl_builtin_arity(&c->T[j]) >= 0)
+                absorbed_builtin = true;
             j = cl_term(c, j, true, false);
             na++;
         }
+        if (absorbed_builtin) cl_cand_add(c, i);
         // matrix 의 `idx` 는 색인이 여럿이다 — 뒤의 파서가 인자 둘로 끊지 않게 괄호로 싸서 넘긴다(옮겨 적는 것은 low_matrix.c)
         if (cl_eq(t, "idx") && na > 2 && !wrap && !keep && cl_dot(c, j)) cl_wrap(c, i, j - 1);
         return cl_done(c, i, j, wrap, keep);
@@ -548,7 +585,21 @@ static proven_size_t cl_fail_clause(cl_t *c, proven_size_t i) {
     return cl_endstop(c, j, "a stop `.` must close the statement after its `else` clause");
 }
 
+static proven_size_t cl_stmt_in(cl_t *c, proven_size_t i);
 static proven_size_t cl_stmt(cl_t *c, proven_size_t i) {
+    proven_size_t prev_head = c->stmt_head;
+    proven_size_t prev_cand[16];
+    unsigned prev_ncand = c->ncand;
+    if (prev_ncand) memcpy(prev_cand, c->cand_idx, prev_ncand * sizeof prev_cand[0]);
+    c->stmt_head = i;
+    c->ncand = 0;
+    proven_size_t r = cl_stmt_in(c, i);
+    c->stmt_head = prev_head;
+    c->ncand = prev_ncand;
+    if (prev_ncand) memcpy(c->cand_idx, prev_cand, prev_ncand * sizeof prev_cand[0]);
+    return r;
+}
+static proven_size_t cl_stmt_in(cl_t *c, proven_size_t i) {
     const low_token_t *t = cl_tk(c, i);
     if (t->kind == LOW_TOK_OP && i + 1 < c->n && c->T[i + 1].kind == LOW_TOK_OP && t->lex.size == 1 && t->lex.ptr[0] == '/')
         cl_fail(c, i, "E-VOCAB-REMOVED", "`//` does not start a comment — a comment is `rem …` to the end of the line");
@@ -849,7 +900,7 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
 }
 
 bool low_closer_lower(proven_allocator_t heap, proven_array_t *tokens, proven_array_t *diags) {
-    cl_t c = { .T = (low_token_t *)tokens->data, .n = tokens->len };
+    cl_t c = { .T = (low_token_t *)tokens->data, .n = tokens->len, .stmt_head = NOPE };
     if (c.n == 0) return true;
     // ★ W-20261112-0207 — 이 패스의 작업 배열 다섯은 한 아레나에서(끝에서 한 번에 돌려준다)
     low_scratch_t sc_;

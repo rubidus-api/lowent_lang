@@ -1,0 +1,16 @@
+rem expect: E-ASM-OPERAND
+
+module rej_asm_operand .
+
+unsafe proc bad_op
+  input k cap machine .
+  input a u64 .
+  output u64 .
+  effects unsafe .
+  asm x86_64 .
+    reg .
+do
+  text ASM
+    nop
+ASM
+end .

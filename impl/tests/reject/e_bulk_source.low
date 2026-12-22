@@ -1,0 +1,9 @@
+rem expect: E-BULK-SOURCE
+
+module rej_bulk_source .
+
+export fn bad output u64 . do
+  return bulk 42 do
+    reduce 0 add .
+  end . .
+end .

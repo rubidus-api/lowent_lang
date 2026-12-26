@@ -1662,6 +1662,18 @@ void ir_cert_emit(const low_ir_def_t *d, proven_size_t pc, low_irw_t w, const ch
     va_end(ap);
 }
 
+// `cmp a b` 가 **언제나 참**인가. 잘린(wide) 상계에는 기대지 않는다.
+static bool iv_always(proven_u16 cmp, iv_t a, iv_t b) {
+    switch ((low_irw_t)cmp) {
+        case IRW_LT: return !a.wide && a.hi <  b.lo;
+        case IRW_LE: return !a.wide && a.hi <= b.lo;
+        case IRW_GT: return !b.wide && a.lo >  b.hi;
+        case IRW_GE: return !b.wide && a.lo >= b.hi;
+        case IRW_EQ: return !a.wide && !b.wide && a.lo == a.hi && b.lo == b.hi && a.lo == b.lo;
+        case IRW_NE: return (!a.wide && a.hi < b.lo) || (!b.wide && a.lo > b.hi);
+        default: return false;
+    }
+}
 // 블록 하나를 통과시킨다. mark=true 면 증명된 자리에 IR_POL_PROVEN 을 세운다.
 // 반환: 블록의 종결 명령 인덱스. 종결이 BRZ 면 술어 정보를 *pop 으로 돌려준다.
 // ★ `iv_block` 은 이 표를 인자로 안 받는다(서명이 이미 여덟 개다) — def 마다 세워 두는
@@ -1689,7 +1701,7 @@ static proven_i64 g_ewr_at[IR_MAXLOCALS]; // 이 슬라이스에 쓰는 첫 자�
 static bool       g_ewr_out[IR_MAXLOCALS];// 루프 **밖**에서도 쓰는가(그러면 못 묶는다)
 
 static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, proven_size_t bend,
-                              ivstate_t *st, ivs_t *pred_out, bool mark,
+                              ivstate_t *st, ivs_t *pred_out, bool mark_all,
                               proven_size_t *proven, proven_size_t *total) {
     ivs_t stk[64]; proven_size_t sp = 0;
     // ★ 2026-11-25 (`make asan` · UBSan «load of value 7 … '_Bool'» 가 3300 줄의 `pr.puns` 에서) — 전엔 칸 몇 개만 적었다. 블록이
@@ -1705,8 +1717,16 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
     proven_size_t i = b0;
     for (; i < bend; i++) {
         low_ir_ins_t *in = &d->code[i];
+        // RFC-0187 M2 — 일반 식 계약 안의 검사는 지우지 않는다. 진입 식은 **뒤의** `requires` 가 심은 사실 위에 설 수 있고(아직 안 잰 사실),
+        //   «정해진 모양만 사실 · 증명» 이 그 절의 약속이다.
+        const bool mark = mark_all && !in->gct;
         if (in->w == IRW_BR || in->w == IRW_BRZ || in->w == IRW_RET || in->w == IRW_PANIC) break;   // ★ panic 도 끝이다(돌아오지 않는다)
         int ar = ir_word_arity(c->out, in->w, in->a);
+        if (mark_all && in->w == IRW_STORE && in->st != IR_ST_NONE && d->nsens) {   // `ensures static` — 저장되는 것이 결과다
+            bool all = sp > 0;
+            for (proven_u8 q = 0; all && q < d->nsens; q++) all = iv_always(d->sens[q].cmp, stk[sp - 1].v, iv_of(d->sens[q].n));
+            in->st = all ? IR_ST_OK : IR_ST_BAD;
+        }
         if (in->w == IRW_STORE) {
             if (sp) {
                 proven_size_t sl = (proven_size_t)in->a;
@@ -1861,6 +1881,23 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
         ivs_t ops[3] = { zero_ivs, zero_ivs, zero_ivs };
         if ((proven_size_t)ar > sp) { sp = 0; continue; }
         for (int k = ar - 1; k >= 0; k--) { ivs_t v = stk[--sp]; if (k < 3) ops[k] = v; }
+        // `requires static` — 이 부름의 인자들이 callee 의 조건을 언제나 만족하는가(빼낸 인자는 stk[sp..] 에 그대로 있다).
+        if (mark_all && in->w == IRW_CALL && IR_CALL_IDX(in->a) < c->out->ndefs) {
+            const low_ir_def_t *t = &c->out->defs[IR_CALL_IDX(in->a)];
+            bool all = true;
+            for (proven_u8 q = 0; q < t->nsreq; q++) {
+                const low_ir_stat_t *x = &t->sreq[q];
+                if (x->p >= ar || x->q >= ar || sp + (proven_size_t)ar > 64) { all = false; break; }
+                iv_t a = stk[sp + (proven_size_t)x->p].v;
+                if (x->len) {
+                    const proven_i32 sl = stk[sp + (proven_size_t)x->p].slot;
+                    if (sl < 0 || (proven_size_t)sl >= IR_MAXLOCALS) { all = false; break; }
+                    a = st->lenv[sl];
+                }
+                if (!iv_always(x->cmp, a, x->q >= 0 ? stk[sp + (proven_size_t)x->q].v : iv_of(x->n))) all = false;
+            }
+            if (t->nsreq) in->st = all ? IR_ST_OK : IR_ST_BAD;
+        }
         ivs_t res = zero_ivs;
         // ★★★ **레인 수는 값을 따라 흐른다** (2026-08-17, SIMD-0001).
         //   `vector.store` 의 IR 은 `a = 0` 이고 레인/폭을 **벡터 피연산자가 실어 온다**.
@@ -2930,7 +2967,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     }
                 }
                 if (diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || mid_bound || (ok && iv_in(r, t))) {
-                    if (mark) {
+                    if (mark && !(in->a & IR_ENTRY_CHECK)) {
                         in->a |= IR_POL_PROVEN; (*proven)++;
                         bool diff_used = (in->w == IRW_SUB &&
                             ops[0].slot >= 0 && (proven_size_t)ops[0].slot < IR_MAXLOCALS &&
@@ -2960,7 +2997,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     res.v = iv_ty(t);
                     // ★★★ **마지막 수단으로 SMT** — 특수 경우(부록 E·F)가 못 넘은 자리만 온다.
                     //   색인에 걸려 있던 것과 **같은 사실 수집기**를 쓴다(두 벌이면 갈린다).
-                    if (mark && g_smt_on && !t.sign &&
+                    if (mark && g_smt_on && !t.sign && !(in->a & IR_ENTRY_CHECK) &&
                         (in->w == IRW_ADD || in->w == IRW_SUB) &&
                         !(in->a & (IR_POL_WRAP | IR_POL_SAT | IR_POL_CHK))) {
                         low_smt_sys_t sy; proven_i64 lm[LOW_SMT_MAXC]; ivs_map_t mp;
@@ -3564,6 +3601,7 @@ void iv_state_blank(ivstate_t *st) {
         ivs_t pr;
         (void)iv_block(c, d, b, bend, &st, &pr, true, proven, total);
     }
+    d->iv_seen = true;
 }
 
 

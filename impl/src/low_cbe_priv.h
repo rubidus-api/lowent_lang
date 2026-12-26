@@ -91,6 +91,9 @@ proven_size_t cbe_export_cname(const low_ir_def_t *d, char *buf, proven_size_t c
 void cbe_put_export_name(low_out_t *o, const low_ir_def_t *d);
 void cbe_line(low_out_t *o, const low_ir_t *ir, const low_ir_ins_t *in,
               proven_u32 *last_ln, proven_u16 *last_fid);
+// RFC-0187 M3 — 트랩이 날 수 있는 명령 앞에 «지금 어느 op 의 몇 줄인가» 를 적어 둔다(`debug` · `test` · 호스티드만).
+bool cbe_places_traps(void);
+void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_ir_ins_t *in);
 void cbe_put_sym(low_out_t *o, const low_ir_def_t *d);
 void cbe_put_i64(low_out_t *out, proven_i64 v);
 

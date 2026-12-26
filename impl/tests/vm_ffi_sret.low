@@ -44,34 +44,34 @@ struct warr do
   v array 4 u16 .
 end .
 
-unsafe extern proc c_pt do input k cap c . input a i64 . output pt . effects unsafe . link lw_c_pt . end .
-unsafe extern proc c_mix do input k cap c . input a i64 . output mix . effects unsafe . link lw_c_mix . end .
-unsafe extern proc c_big do input k cap c . input a i64 . output big . effects unsafe . link lw_c_big . end .
-unsafe extern proc c_outer do input k cap c . input a i64 . output outer . effects unsafe . link lw_c_outer . end .
-unsafe extern proc c_warr do input k cap c . input a i64 . output warr . effects unsafe . link lw_c_warr . end .
+unsafe extern proc c_pt do input k cap c_abi . input a i64 . output pt . effects unsafe . link lw_c_pt . end .
+unsafe extern proc c_mix do input k cap c_abi . input a i64 . output mix . effects unsafe . link lw_c_mix . end .
+unsafe extern proc c_big do input k cap c_abi . input a i64 . output big . effects unsafe . link lw_c_big . end .
+unsafe extern proc c_outer do input k cap c_abi . input a i64 . output outer . effects unsafe . link lw_c_outer . end .
+unsafe extern proc c_warr do input k cap c_abi . input a i64 . output warr . effects unsafe . link lw_c_warr . end .
 
-unsafe proc pt_sum input k cap c . input a i64 . output i64 . effects unsafe . do
+unsafe proc pt_sum input k cap c_abi . input a i64 . output i64 . effects unsafe . do
   let p pt c_pt k. a. . .
   return add field p. x . field p. y . . .
 end .
 
-unsafe proc mix_sum input k cap c . input a i64 . output i64 . effects unsafe . do
+unsafe proc mix_sum input k cap c_abi . input a i64 . output i64 . effects unsafe . do
   let m mix c_mix k. a. . .
   return add add cast i64 field m. a . . cast i64 field m. b . . . add cast i64 field m. c . . cast i64 field m. d . . . . .
 end .
 
-unsafe proc big_sum input k cap c . input a i64 . output i64 . effects unsafe . do
+unsafe proc big_sum input k cap c_abi . input a i64 . output i64 . effects unsafe . do
   let g big c_big k. a. . .
   return add add field g. p . field g. q . . add field g. r . cast i64 field g. s . . . . .
 end .
 
-unsafe proc outer_sum input k cap c . input a i64 . output i64 . effects unsafe . do
+unsafe proc outer_sum input k cap c_abi . input a i64 . output i64 . effects unsafe . do
   let o outer c_outer k. a. . .
   let j inner field o. i . .
   return add add cast i64 field o. h . . field o. t . . add cast i64 field j. a . . cast i64 field j. b . . . . .
 end .
 
-unsafe proc warr_sum input k cap c . input a i64 . output i64 . effects unsafe . do
+unsafe proc warr_sum input k cap c_abi . input a i64 . output i64 . effects unsafe . do
   let w warr c_warr k. a. . .
   let v slice u16 field w. v . .
   return add cast i64 field w. n . . cast i64 add add idx v. 0 . idx v. 1 . . add idx v. 2 . idx v. 3 . . . . . .

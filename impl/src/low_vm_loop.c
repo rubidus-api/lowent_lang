@@ -11,6 +11,32 @@ LOW_SHA256_BODY
 LOW_SHA512_BODY
 LOW_SHA384_BODY
 
+// RFC-0187 M3 — 거짓인 `expect`. 바로 앞이 비교이고 두 값이 수면 `expect ge` 와 두 값을 말한다. 아니면 거짓이라고만 말한다.
+static bool vm_side(char *out, size_t cap, vmv_t v, bool uns) {
+    if (v.tag == VMV_FLT) low_bfmt(out, cap, "{:g}", PROVEN_ARG(vmv_f(v)));
+    else if (v.tag != VMV_INT) return false;
+    else if (uns) low_bfmt(out, cap, "{}", PROVEN_ARG((unsigned long long)v.i));
+    else low_bfmt(out, cap, "{}", PROVEN_ARG((long long)v.i));
+    return true;
+}
+static void vm_diag_expect(proven_array_t *diags, const low_ir_def_t *d, proven_size_t pc,
+                           proven_size_t cmp_at, vmv_t l, vmv_t r) {
+    static const char tail[] = "the test failed (this is not a contract violation: it is the test telling you the code is wrong)";
+    low_diag_t g = { .sev = LOW_SEV_ERROR, .code = "E-TEST-FAIL", .msg = NULL };
+    if (pc > 0 && cmp_at == pc - 1) {
+        const low_ir_ins_t *c = &d->code[pc - 1];
+        const bool uns = (c->a & IR_TY_KNOWN) && !(c->a & IR_TY_SIGNED);
+        const char *op = c->w == IRW_EQ ? "eq" : c->w == IRW_NE ? "ne" : c->w == IRW_LT ? "lt"
+                       : c->w == IRW_LE ? "le" : c->w == IRW_GT ? "gt" : "ge";
+        char ls[64], rs[64];
+        if (vm_side(ls, sizeof ls, l, uns) && vm_side(rs, sizeof rs, r, uns))
+            low_bfmt(g.detail, sizeof g.detail, "`expect {}` is false: left {}, right {} — {}", proven_arg_cstr(op),
+                     proven_arg_cstr(ls), proven_arg_cstr(rs), proven_arg_cstr(tail));
+    }
+    if (!g.detail[0]) low_bfmt(g.detail, sizeof g.detail, "an `expect` in this test is FALSE — {}", proven_arg_cstr(tail));
+    (void)proven_array_push(diags, &g);
+}
+
 // ★ P1b: 한 프레임을 **DONE·CALL·에러** 중 하나까지 돌린다(값 반환은 *ret, 단순 호출은 out_*).
 bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     const low_ir_def_t **out_callee, vmv_t *out_cargs) {
@@ -24,6 +50,8 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
     vmv_t *locals = a->locals;
     unsigned depth = a->depth;
     proven_size_t slot = a->slot;   // ★ D3: 참조 추적은 slot 으로 색인(depth 아님) — 그린스레드 창 없음
+    vmv_t cmp_l = vmv_int(0), cmp_r = vmv_int(0);
+    proven_size_t cmp_at = (proven_size_t)-1;
     for (proven_size_t pc = a->pc; pc < d->ncode; pc++) {
         if (vm->budget && ++vm->steps > vm->budget) {   // ★ 예산 초과 — 조용히 끝내지 않는다
             vm->budget_hit = true;
@@ -31,6 +59,10 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
             return false;
         }
         const low_ir_ins_t *in = &d->code[pc];
+        a->at = pc;
+        // RFC-0187 M3 (§6.3 2) — `expect` 바로 앞 비교의 두 값을 잡아 둔다(거짓이면 함께 말한다)
+        if (in->w >= IRW_EQ && in->w <= IRW_GE && sp >= 2 && pc + 1 < d->ncode
+            && d->code[pc + 1].w == IRW_ASSERT && (d->code[pc + 1].a & 4)) { cmp_l = stack[sp - 2]; cmp_r = stack[sp - 1]; cmp_at = pc; }
         if (vm_is_w128(in)) {   // ★ RFC-0151 — 128 비트 정수는 한 자리에서 돈다
             if (sp + 2 >= VM_STACK) { vm_diag(vm->diags, "E-VM-STACK", "operand stack overflow"); return false; }
             int w128 = vm_w128_step(vm, in, stack, &sp);
@@ -750,9 +782,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     // 진입(a=0) 은 **호출자**의 잘못, 출구(a&1) 는 **이 op** 의 잘못이다.
                     // 그리고 제거됐다고 표시된 출구 검사가 실패하면 그것은 **분석의 오류**다.
                     if ((in->a & 4) && !(in->a & IR_POL_PROVEN)) {   // ★ `expect` — 테스트 실패
-                        vm_diag(vm->diags, "E-TEST-FAIL",
-                                "an `expect` in this test is FALSE — the test failed (this is not a "
-                                "contract violation: it is the test telling you the code is wrong)");
+                        vm_diag_expect(vm->diags, d, pc, cmp_at, cmp_l, cmp_r);
                         return false;
                     }
                     const char *code = (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-CONTRACT";
@@ -955,10 +985,11 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                                       : (src_neg && !nsign) ? 0 : ity_sat(x, nb, nsign);
                         stack[sp++] = vmv_int(sv); break;
                     }
-                    vm_diag(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-CAST",
+                    vm_diag_cast(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-CAST",
                             (in->a & IR_POL_PROVEN)
                               ? "interval analysis claimed this narrowing always fits, but it did not"
-                              : "value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)");
+                              : "value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)",
+                            v, (in->a & IR_SRC_UNS) != 0, (unsigned)(in->a & 0xff), nsign);
                     return false;
                 }
                 break;
@@ -1033,11 +1064,11 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 }
                 if (iv.i < 0 || (proven_size_t)iv.i >= sv.n) {
                     // 읽기와 같은 규칙: 제거됐다고 표시된 검사가 실패하면 **분석의 오류**다.
-                    vm_diag(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-BOUNDS",
+                    vm_diag_bounds(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-BOUNDS",
                             (in->a & IR_POL_PROVEN)
                               ? "an index-store bounds check was eliminated but the index is OUT OF "
                                 "BOUNDS — the analysis is UNSOUND (compiler bug)"
-                              : "slice index out of bounds on write (panic)");
+                              : "slice index out of bounds on write (panic)", iv.i, sv.n);
                     return false;
                 }
                 if (is_structarr) {
@@ -1120,11 +1151,11 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if (iv.i < 0 || (proven_size_t)iv.i >= sv.n) {
                     // ★ RFC-0055 D5: 제거됐다고 표시된 검사가 실패하면 그것은 **분석의 오류**다.
                     //   VM 은 검사를 유지하고 스스로를 고발한다 — 퍼저가 이 분석의 검증기가 된다.
-                    vm_diag(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-BOUNDS",
+                    vm_diag_bounds(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-BOUNDS",
                             (in->a & IR_POL_PROVEN)
                               ? "index bounds check was eliminated but the index is OUT OF BOUNDS "
                                 "— the interval/relational analysis is UNSOUND (this is a compiler bug)"
-                              : "slice index out of bounds (panic)");
+                              : "slice index out of bounds (panic)", iv.i, sv.n);
                     return false;
                 }
                 if (sv.tag == VMV_SLICE) { stack[sp++] = vmv_int((proven_i64)sv.p[iv.i]); break; }
@@ -1365,7 +1396,8 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     vm_diag(vm->diags, "E-VM-TYPE", "swap needs a slice + two ints"); return false;
                 }
                 if (iv.i < 0 || jv.i < 0 || (proven_size_t)iv.i >= sv.n || (proven_size_t)jv.i >= sv.n) {
-                    vm_diag(vm->diags, "E-VM-BOUNDS", "swap index out of bounds (panic)"); return false;
+                    const long long bad = (iv.i < 0 || (proven_size_t)iv.i >= sv.n) ? iv.i : jv.i;
+                    vm_diag_bounds(vm->diags, "E-VM-BOUNDS", "swap index out of bounds (panic)", bad, sv.n); return false;
                 }
                 // 원소 크기 = 타입 있는 배열이면 box, 아니면 1(바이트 슬라이스).
                 proven_size_t esz = (sv.tag == VMV_VARRAY && sv.box > 0) ? (proven_size_t)sv.box : 1;
@@ -1386,7 +1418,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if (!thr_) return false;
                 if (sv.tag == VMV_VIEW) sv = (vmv_t){ .tag = VMV_SLICE, .p = sv.p, .n = sv.n };   // ★ RFC-0150 §6.0.6 — 마디의 바이트(돌려주기)
                 if ((sv.tag != VMV_SLICE && sv.tag != VMV_VARRAY) || lo.tag != VMV_INT || hi.tag != VMV_INT) { vm_diag(vm->diags, "E-VM-TYPE", "subslice needs slice + ints"); return false; }
-                if (lo.i < 0 || hi.i < lo.i || (proven_size_t)hi.i > sv.n) { vm_diag(vm->diags, "E-VM-BOUNDS", "subslice out of bounds (panic)"); return false; }
+                if (lo.i < 0 || hi.i < lo.i || (proven_size_t)hi.i > sv.n) { vm_diag_range(vm->diags, "E-VM-BOUNDS", "subslice out of bounds (panic)", lo.i, hi.i, sv.n); return false; }
                 // ★★★ **타입 있는 배열도 자를 수 있어야 한다** (2026-07-20, SoA 시범이 잡았다).
                 //   전엔 `VMV_SLICE` 만 받아 `subslice` 가 **`slice u8` 전용**이었다 — `slice u32`·
                 //   `slice u64` 는 E-VM-TYPE 이었다. SoA 는 필드마다 **타입 있는 배열**을 쓰므로

@@ -1,0 +1,13 @@
+rem `requires static` 을 부르는 자리에서 증명하지 못한다 — 거절 (E-CONTRACT-STATIC · 정본 §6.4).
+module m .
+
+fn need input n u64 . output u64 .
+  requires static le n. 5 . .
+do
+  return n. .
+end .
+
+fn pass_on input n u64 . output u64 .
+do
+  return need n. . .
+end .

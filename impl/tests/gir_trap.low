@@ -1,0 +1,264 @@
+module gir_trap .
+
+rem G-IR 의 나눗셈 · 나머지 · 시프트 · `bit_not` · 계약(`requires`/`ensures`) · `panic` 트랩. scripts/gir-pierce.py 가 VM · C · lowend 를 맞댄다.
+
+fn dv_u8 input a u8 . input b u8 . output u8 . do
+  return div a. b. . .
+end .
+
+fn md_u8 input a u8 . input b u8 . output u8 . do
+  return mod a. b. . .
+end .
+
+fn sl_u8 input a u8 . input b u32 . output u8 . do
+  return shl a. b. . .
+end .
+
+fn sr_u8 input a u8 . input b u32 . output u8 . do
+  return shr a. b. . .
+end .
+
+fn wl_u8 input a u8 . input b u32 . output u8 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_u8 input a u8 . input b u32 . output u8 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_u8 input a u8 . output u8 . do
+  return bit_not a. . .
+end .
+
+fn dv_u16 input a u16 . input b u16 . output u16 . do
+  return div a. b. . .
+end .
+
+fn md_u16 input a u16 . input b u16 . output u16 . do
+  return mod a. b. . .
+end .
+
+fn sl_u16 input a u16 . input b u32 . output u16 . do
+  return shl a. b. . .
+end .
+
+fn sr_u16 input a u16 . input b u32 . output u16 . do
+  return shr a. b. . .
+end .
+
+fn wl_u16 input a u16 . input b u32 . output u16 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_u16 input a u16 . input b u32 . output u16 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_u16 input a u16 . output u16 . do
+  return bit_not a. . .
+end .
+
+fn dv_u32 input a u32 . input b u32 . output u32 . do
+  return div a. b. . .
+end .
+
+fn md_u32 input a u32 . input b u32 . output u32 . do
+  return mod a. b. . .
+end .
+
+fn sl_u32 input a u32 . input b u32 . output u32 . do
+  return shl a. b. . .
+end .
+
+fn sr_u32 input a u32 . input b u32 . output u32 . do
+  return shr a. b. . .
+end .
+
+fn wl_u32 input a u32 . input b u32 . output u32 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_u32 input a u32 . input b u32 . output u32 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_u32 input a u32 . output u32 . do
+  return bit_not a. . .
+end .
+
+fn dv_u64 input a u64 . input b u64 . output u64 . do
+  return div a. b. . .
+end .
+
+fn md_u64 input a u64 . input b u64 . output u64 . do
+  return mod a. b. . .
+end .
+
+fn sl_u64 input a u64 . input b u32 . output u64 . do
+  return shl a. b. . .
+end .
+
+fn sr_u64 input a u64 . input b u32 . output u64 . do
+  return shr a. b. . .
+end .
+
+fn wl_u64 input a u64 . input b u32 . output u64 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_u64 input a u64 . input b u32 . output u64 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_u64 input a u64 . output u64 . do
+  return bit_not a. . .
+end .
+
+fn dv_i8 input a i8 . input b i8 . output i8 . do
+  return div a. b. . .
+end .
+
+fn md_i8 input a i8 . input b i8 . output i8 . do
+  return mod a. b. . .
+end .
+
+fn sl_i8 input a i8 . input b u32 . output i8 . do
+  return shl a. b. . .
+end .
+
+fn sr_i8 input a i8 . input b u32 . output i8 . do
+  return shr a. b. . .
+end .
+
+fn wl_i8 input a i8 . input b u32 . output i8 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_i8 input a i8 . input b u32 . output i8 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_i8 input a i8 . output i8 . do
+  return bit_not a. . .
+end .
+
+fn dv_i16 input a i16 . input b i16 . output i16 . do
+  return div a. b. . .
+end .
+
+fn md_i16 input a i16 . input b i16 . output i16 . do
+  return mod a. b. . .
+end .
+
+fn sl_i16 input a i16 . input b u32 . output i16 . do
+  return shl a. b. . .
+end .
+
+fn sr_i16 input a i16 . input b u32 . output i16 . do
+  return shr a. b. . .
+end .
+
+fn wl_i16 input a i16 . input b u32 . output i16 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_i16 input a i16 . input b u32 . output i16 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_i16 input a i16 . output i16 . do
+  return bit_not a. . .
+end .
+
+fn dv_i32 input a i32 . input b i32 . output i32 . do
+  return div a. b. . .
+end .
+
+fn md_i32 input a i32 . input b i32 . output i32 . do
+  return mod a. b. . .
+end .
+
+fn sl_i32 input a i32 . input b u32 . output i32 . do
+  return shl a. b. . .
+end .
+
+fn sr_i32 input a i32 . input b u32 . output i32 . do
+  return shr a. b. . .
+end .
+
+fn wl_i32 input a i32 . input b u32 . output i32 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_i32 input a i32 . input b u32 . output i32 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_i32 input a i32 . output i32 . do
+  return bit_not a. . .
+end .
+
+fn dv_i64 input a i64 . input b i64 . output i64 . do
+  return div a. b. . .
+end .
+
+fn md_i64 input a i64 . input b i64 . output i64 . do
+  return mod a. b. . .
+end .
+
+fn sl_i64 input a i64 . input b u32 . output i64 . do
+  return shl a. b. . .
+end .
+
+fn sr_i64 input a i64 . input b u32 . output i64 . do
+  return shr a. b. . .
+end .
+
+fn wl_i64 input a i64 . input b u32 . output i64 . do
+  return wrap_shl a. b. . .
+end .
+
+fn wr_i64 input a i64 . input b u32 . output i64 . do
+  return wrap_shr a. b. . .
+end .
+
+fn nt_i64 input a i64 . output i64 . do
+  return bit_not a. . .
+end .
+
+fn req input a u64 . input b u64 . output u64 . requires ge a. b. . . do
+  return sub a. b. . .
+end .
+
+fn req2 input a i32 . output i32 . requires gt a. 0 . . requires lt a. 100 . . do
+  return a. .
+end .
+
+fn ens input a u8 . output u8 . ensures lt ret. 7 . . do
+  return a. .
+end .
+
+fn both input a u16 . input b u16 . output u16 . requires ne b. 0 . . ensures le ret. a. . . do
+  return div a. b. . .
+end .
+
+proc stop input a u64 . output u64 . effects panic . do
+  if eq a. 2 . do panic . end .
+  if gt a. 100 . do panic . end .
+  return a. .
+end .
+
+fn through input a u64 . input b u64 . output u64 . do
+  return req a. b. . .
+end .
+
+fn through_ens input a u8 . output u8 . do
+  return ens a. . .
+end .
+
+fn pick input a u32 . input b u32 . output u32 . do
+  if eq b. 0 . do return 0 . end .
+  var x u32 a. .
+  set x. shr x. 1 . .
+  return mod x. b. . .
+end .

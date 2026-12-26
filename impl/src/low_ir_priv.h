@@ -93,7 +93,8 @@ typedef struct {
 
 typedef struct { char name[48], val[48]; } ir_cfg_t;
 
-typedef struct { low_irw_t w; proven_i64 n; proven_u8str_view_t rhs; bool is_lit; } ir_ens_t;
+// `gen` — 정해진 모양이 아니라 보통 식으로 내리는 절(RFC-0187 M2). `ws`·`we` 는 그 식의 낱말 구간.
+typedef struct { low_irw_t w; proven_i64 n; proven_u8str_view_t rhs; bool is_lit; bool gen; proven_size_t ws, we; const low_cst_t *src; } ir_ens_t;   // src = 절이 든 폼(NULL = op 자신 · 아니면 이름 붙인 계약의 절)
 
 typedef struct {
     bool known; proven_u8 bits; bool sign; bool flt;
@@ -173,6 +174,10 @@ typedef struct {
     // ★ 별칭의 **원소 폭**. 없으면 백엔드가 "모른다" 로 떨어져 **별칭을 쓴 op 은 전부**
     //   느린 경로에 남는다 — 그리고 별칭은 이 언어에서 **권장되는 모양**이다.
     proven_u8          *alias_ebits;
+    // `type N bool .` · `type N slice bool .` 의 이름 — 1 = 낱개 · 2 = 그 나열. 프로그램 입구가 0 · 1 을 재려면 알아야 한다.
+    proven_u8str_view_t *bool_alias;
+    proven_u8          *bool_akind;
+    proven_size_t       nbool_alias;
     // ★★ **스칼라 타입 별칭** — 이게 없었다. IR 은 **슬라이스 별칭만** 등록했다.
     //   그래서 `type h u8 .` 뒤의 `input a h .` 는 타입이 **미상**이 됐고, 미상이면 **검사가
     //   하나도 안 붙는다.** 실측: `output u8` 인 op 이 **400 을 반환했다.** 조용히 틀린 답이다.
@@ -199,6 +204,7 @@ typedef struct {
     proven_array_t       xsites;            // of low_ir_xsite_t — ★ 그 부름 자리의 슬라이스 인자(ir_xsite_note)
     // ★ W-20261105-2304 — 칸마다 `let` 별칭(`let X slice u64 subslice pt. 0 16 .`)이 무엇을 가리키는지(xal_ok 의 비트가 선 칸만)
     low_ir_xarg_t        xal[IR_MAXLOCALS];
+    proven_u64           mutref;    // B3-2 — `mut_ref` 로 선언한 지역의 비트 (d->mutref_locals)
     proven_u64           xal_ok;
     ir_local_t           locals[IR_MAXLOCALS];
     proven_size_t        nlocals;
@@ -220,7 +226,9 @@ typedef struct {
     //   맨 `- 5` 는 리터럴이 안 붙은 것이지 "섬에 단항이 없다" 가 아니다.
     proven_size_t        island;
     // ★ ensures — 출구 계약. 반환값을 담을 숨은 지역과 술어들.
-    ir_ens_t             ens[4];
+    ir_ens_t             ens[8];
+    bool                 gct;          // 지금 일반 식 계약을 내리는 중(명령에 표시한다)
+    proven_u16          *ctcall_out;   // 부름이 든 계약 절의 수(def)
     proven_u8            nens;
     proven_size_t        ret_slot;
     // ★ errors … when — 오류를 낼 때 **그 조건이 실제로 참인지** 검사한다.
@@ -457,9 +465,9 @@ extern const ityp_t ITY_UNK;                                                   /
 extern ir_cfg_t g_cfg[IR_MAXOPT];                                              /* 2회 */
 low_irw_t ir_cmp_word(proven_u8str_view_t op);                                 /* 2회 */
 void ir_diag(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line); /* 2회 */
-void ir_iface_hash(proven_allocator_t work, const low_cst_t *f, low_ir_def_t *d); /* 2회 */
+void ir_iface_hash(proven_allocator_t work, const low_parse_result_t *pr, const low_cst_t *f, low_ir_def_t *d); /* 2회 */
 ir_opt_t *ir_opt_find(proven_u8str_view_t n);                                  /* 2회 */
-proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_cst_t *f, proven_size_t from, proven_size_t to, bool *eflt, int *sidx, bool *esgn); /* 2회 */
+proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_parse_result_t *pr, const low_cst_t *f, proven_size_t from, proven_size_t to, bool *eflt, int *sidx, bool *esgn); /* 2회 */
 extern ir_bmode_t g_bmode;
 extern ir_opt_t g_opt[IR_MAXOPT];                                              /* 1회 */
 extern proven_size_t g_bdropped;                                               /* 1회 */
@@ -472,6 +480,13 @@ void ir_bset_context(ir_ctx_t *c, const low_cst_t *f, proven_size_t start, prove
 void ir_contract_entry(ir_ctx_t *c, const low_cst_t *f);                       /* 1회 */
 void ir_def_hashes(proven_allocator_t work, low_ir_t *ir);                     /* 1회 */
 bool ir_ensures_at(const low_cst_t *f, proven_size_t i, proven_size_t *k);     /* 1회 */
+void ir_contract_calls(low_ir_t *ir);
+void ir_named_ensures(ir_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *f);
+void ir_static_collect(const low_parse_result_t *pr, const low_cst_t *f, low_ir_def_t *d);
+void ir_static_check(low_ir_t *ir);
+proven_size_t ir_clause_end(const low_cst_t *f, proven_size_t i);
+proven_size_t ir_clause_expr(const low_cst_t *f, proven_size_t i);
+void ir_contract_general(ir_ctx_t *c, low_cst_t *const *k, proven_size_t s, proven_size_t e, proven_i64 kind, proven_u32 line);
 proven_i64 ir_machine(proven_u8str_view_t v, bool *found);                     /* 1회 */
 void ir_named_contracts(ir_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *f); /* 1회 */
 proven_u8str_view_t ir_content_word(const low_cst_t *f, proven_size_t s, proven_size_t e);   /* RFC-0148 S2 */

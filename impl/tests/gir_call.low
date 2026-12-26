@@ -1,0 +1,87 @@
+module gir_call .
+rem G-IR 로 내리는 부름의 픽스처(B3-4): 인자 차례 · 루프와 switch 안 · 재귀 · 상호 재귀 · 깊이 · 계산 중인 값 · 같은 이름의 두 모듈.
+use m from "gir_call_m.low" .
+
+fn three input a u64 . input b u64 . output u64 . do
+  return sub mul a. 1000 . b. . .
+end .
+
+fn ordered input a u64 . input b u64 . output u64 . do
+  return three bit_and a. 63 . bit_and b. 63 . . .
+end .
+
+fn base output u64 . do return 41 . end .
+
+fn zero_args input a u64 . output u64 . do
+  return wrap_add a. base. . .
+end .
+
+fn held input a u64 . input b u64 . output u64 . do
+  return wrap_add wrap_mul a. 7 . wrap_add three b. a. . three a. b. . . . .
+end .
+
+fn over_in_callee input a u64 . input b u64 . output u64 . do
+  return three a. b. . .
+end .
+
+fn loop_call input a u64 . input b u64 . output u64 . do
+  let n u64 bit_and a. 15 . .
+  var i u64 0 .
+  var s u64 b. .
+  while lt i. n. . do
+    set s. wrap_add s. three i. 1 . . .
+    set i. add i. 1 . .
+  end .
+  return s. .
+end .
+
+fn arm_call input a u64 . input b u64 . output u64 . do
+  var r u64 0 .
+  match bit_and a. 7 . do
+    case 0 do set r. base. . end .
+    case 1 do set r. three b. 0 . . end .
+    case 2 do return zero_args b. . . end .
+    case 3 do set r. ordered a. b. . . end .
+    case 4 do set r. 4 . end .
+    case 5 do set r. loop_call b. a. . . end .
+    case _ do set r. 9 . end .
+  end .
+  return r. .
+end .
+
+fn down input n u64 . output u64 . do
+  if eq n. 0 . do return 0 . end .
+  return add 1 down sub n. 1 . . . .
+end .
+
+fn depth input a u64 . output u64 . do
+  return down bit_and a. 255 . . .
+end .
+
+fn fib input a u64 . output u64 . do
+  let n u64 bit_and a. 15 . .
+  if lt n. 2 . do return n. . end .
+  return wrap_add fib sub n. 1 . . fib sub n. 2 . . . .
+end .
+
+fn ping input n u64 . input acc u64 . output u64 . do
+  if eq n. 0 . do return acc. . end .
+  return pong sub n. 1 . wrap_add acc. 3 . . .
+end .
+
+fn pong input n u64 . input acc u64 . output u64 . do
+  if eq n. 0 . do return acc. . end .
+  return ping sub n. 1 . wrap_mul acc. 5 . . .
+end .
+
+fn mutual input a u64 . output u64 . do
+  return ping bit_and a. 255 . 1 . .
+end .
+
+fn twice input a u64 . output u64 . do
+  return wrap_add a. a. . .
+end .
+
+fn both_twice input a u64 . output u64 . do
+  return wrap_add wrap_mul twice a. . 1000 . m.via_m a. . . .
+end .

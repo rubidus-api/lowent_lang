@@ -1,0 +1,79 @@
+/* g_pass.h - G-IR optimisation pass pipeline with fixed-point iteration and verification.
+ *
+ * Internal header. Passes are registered in an immutable table (no mutable global state).
+ * g_pass_run_list iterates the pass list until no pass reports *changed == true or
+ * opts->max_rounds is reached, running g_verify after every pass that modified the module
+ * when opts->verify_each is true.
+ */
+#ifndef G_PASS_H
+#define G_PASS_H
+
+#include "g_ir.h"
+
+#include <stddef.h>
+
+typedef struct {
+    const char *name;
+    bool drops_check; /* true if the pass removes runtime checks (requires certificates) */
+    g_err (*run)(g_mod *m, bool *changed);
+    bool settled;     /* true: runs only in a round in which no pass before it changed anything */
+} g_pass;
+
+typedef struct {
+    unsigned opt_level;        /* 0: run nothing; >= 1: run enabled passes */
+    const char *const *disabled;
+    size_t ndisabled;
+    uint32_t max_rounds;       /* 0 uses the default (16) */
+    bool verify_each;          /* run g_verify after every pass that reports changed */
+} g_pass_opts;
+
+typedef struct {
+    uint32_t rounds;           /* fixed-point rounds executed */
+    uint32_t runs;             /* individual pass invocations executed */
+    uint32_t changed_runs;     /* invocations that reported *changed == true */
+    bool hit_limit;            /* true if max_rounds was reached while still changing */
+    const char *failed_pass;   /* pass whose output failed g_verify or returned an error */
+} g_pass_stats;
+
+/* Immutable table of built-in passes. Sets *count to its length (0 when none registered). */
+const g_pass *g_pass_table(size_t *count);
+
+/* Returns true when name matches a built-in pass. */
+bool g_pass_known(const char *name);
+
+/* Runs passes[0..npasses) over m according to opts. When opts is null, runs at -O1 with
+ * default max_rounds and verify_each = true. Diagnostics on verification failure go to diag. */
+[[nodiscard]] g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pass_opts *opts,
+                                    g_sink *diag, g_pass_stats *stats);
+
+/* Runs the built-in pass table over m according to opts. */
+[[nodiscard]] g_err g_pass_run(g_mod *m, const g_pass_opts *opts, g_sink *diag, g_pass_stats *stats);
+
+/* Helpers shared by rebuild-and-swap optimisation passes. */
+/* Clones declarations (types, structs, traps, files, locs, symbols with empty func bodies)
+ * preserving exact 1:1 indices from src into freshly initialised dst. */
+[[nodiscard]] g_err g_pass_clone_decls(const g_mod *src, g_mod *dst);
+/* Compares canonical printed text of *dst and *rebuilt. Replaces *dst with *rebuilt and sets
+ * *changed = true only when the canonical text differs; otherwise frees *rebuilt. */
+[[nodiscard]] g_err g_pass_commit_if_changed(g_mod *dst, g_mod *rebuilt, bool *changed);
+
+/* Copies the body of function sym from src into dst, a clone of its declarations. cb, when not
+ * null, is asked at every node first: it may write something else through b, name the values the
+ * node's results stand for in vmap (by src value) and set *handled. */
+typedef g_err (*g_pass_node_cb)(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
+                                bool *handled);
+[[nodiscard]] g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx);
+/* Writes the checks the passes left out, one line each: `drop: @f trapif code=1 at a.c:3: WHY`. */
+void g_pass_put_drops(const g_mod *m, g_sink *s);
+
+/* Built-in passes. */
+[[nodiscard]] g_err g_pass_aegraph(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_mem(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_loads(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_short(g_mod *m, bool *changed); /* an if on what the if before it decided */
+[[nodiscard]] g_err g_pass_checks(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_div(g_mod *m, bool *changed); /* division by a constant */
+[[nodiscard]] g_err g_pass_facts(g_mod *m, bool *changed); /* takes the facts out; run it last */
+[[nodiscard]] g_err g_pass_inline(g_mod *m, bool *changed);
+
+#endif /* G_PASS_H */

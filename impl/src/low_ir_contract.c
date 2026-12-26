@@ -25,17 +25,18 @@
 //   len 이 원소 수가 아니라 **바이트 수**를 내고, index 가 **바이트**를 냈다.
 //   컴파일되고, 실행되고, **틀린 값을 냈다.** 미구현보다 나쁘다.
 // ★ 원소 크기. 스칼라면 폭, **구조체면 레이아웃 크기**(sidx 로 그 구조체를 알려 준다).
- proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_cst_t *f, proven_size_t from,
+ proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_parse_result_t *pr, const low_cst_t *f, proven_size_t from,
                                  proven_size_t to, bool *eflt, int *sidx, bool *esgn) {
     *eflt = false; if (sidx) *sidx = -1; if (esgn) *esgn = false;
     for (proven_size_t i = from; i < to && i < f->nkids; i++) {
         if (!is_atom(f->kids[i])) continue;
         if (!veq(f->kids[i]->tok.lex, "slice") && !veq(f->kids[i]->tok.lex, "array")) continue;
         if (i + 1 >= to || i + 1 >= f->nkids || !is_atom(f->kids[i + 1])) return 0;
-        ityp_t e = ity_of_word(f->kids[i + 1]->tok.lex);
+        const proven_u8str_view_t ew = ir_base_word(pr, f->kids[i + 1]->tok.lex);   // 별칭은 바탕 타입으로
+        ityp_t e = ity_of_word(ew);
         if (e.known && e.bits) { *eflt = e.flt; if (esgn) *esgn = e.sign; return (proven_u8)(e.bits / 8); }
         if (ir) {   // ★ 구조체 원소
-            bool sf; proven_size_t si = ir_struct_find(ir, f->kids[i + 1]->tok.lex, &sf);
+            bool sf; proven_size_t si = ir_struct_find(ir, ew, &sf);
             if (sf && ir->structs[si].viewable && ir->structs[si].total) {
                 if (sidx) *sidx = (int)si;
                 return ir->structs[si].total;
@@ -101,6 +102,7 @@ proven_size_t g_sched_step;
 
 proven_size_t low_ir_build_dropped(void) { return g_bdropped; }
 bool low_ir_mode_names_contracts(void) { return g_bmode == IR_BM_DEBUG || g_bmode == IR_BM_TEST || g_bmode == IR_BM_AUDIT; }
+bool low_ir_mode_places_traps(void) { return g_bmode == IR_BM_DEBUG || g_bmode == IR_BM_TEST; }
 bool low_ir_set_build_mode(proven_u8str_view_t m) {
     if      (veq(m, "debug"))         g_bmode = IR_BM_DEBUG;
     else if (veq(m, "test"))          g_bmode = IR_BM_TEST;
@@ -245,6 +247,7 @@ static bool ir_contract_node(ir_ctx_t *c, const low_cst_t *nd, proven_u32 line) 
 //   선언하고, 충족한다고 적고, **아무 일도 일어나지 않았다.** 그것이 곧 엔트로피다.
 //   (그리고 진입 requires 는 구간 분석이 **사실로 심는다** — 강제하지 않으면 그 사실은
 //    아무것도 뒷받침하지 않는다. 교훈 1 그대로다.)
+static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w);
 static void ir_req_emit(ir_ctx_t *c, const low_cst_t *const *k, proven_size_t kk) {
     // ★★★ **네 번째 복사본이었다.** 명명 계약(`satisfies N`)의 진입 검사도 **리터럴 우변과
     //   맨 지역만** 실었다 ⇒ 필드 경로(`s.w`)도 관계형(`le a b`)도 **조용히 무시**됐다.
@@ -266,6 +269,17 @@ static void ir_req_emit(ir_ctx_t *c, const low_cst_t *const *k, proven_size_t kk
     ir_emit(c, w, 0);
     ir_emit(c, IRW_ASSERT, 0);
 }
+// `contract N do … end .` 의 몸(없으면 NULL).
+static const low_cst_t *ir_contract_block(const low_parse_result_t *pr, proven_u8str_view_t name) {
+    for (proven_size_t q = 0; pr && q < pr->nforms; q++) {
+        const low_cst_t *ct = pr->forms[q];
+        if (ct->kind != LOW_CST_FORM || ct->nkids < 3 || !is_atom(ct->kids[0]) || !veq(ct->kids[0]->tok.lex, "contract") ||
+            !is_atom(ct->kids[1]) || !proven_u8str_view_eq(ct->kids[1]->tok.lex, name)) continue;
+        const low_cst_t *blk = ct->kids[ct->nkids - 1];
+        if (blk->kind == LOW_CST_BLOCK) return blk;
+    }
+    return NULL;
+}
 // op 이 `satisfies N` 이라 적은 **명명 계약**의 requires 들을 이 op 의 진입 검사로 낸다.
  void ir_named_contracts(ir_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *f) {
     for (proven_size_t i = 0; i + 1 < f->nkids; i++) {
@@ -282,19 +296,126 @@ static void ir_req_emit(ir_ctx_t *c, const low_cst_t *const *k, proven_size_t kk
                 if (blk->kind != LOW_CST_BLOCK) continue;
                 for (proven_size_t s = 0; s < blk->nkids; s++) {
                     const low_cst_t *rq = blk->kids[s];
-                    if (rq->kind != LOW_CST_FORM || rq->nkids < 4 || !is_atom(rq->kids[0])) continue;
+                    if (rq->kind != LOW_CST_FORM || rq->nkids < 2 || !is_atom(rq->kids[0])) continue;
                     if (!veq(rq->kids[0]->tok.lex, "requires")) continue;
-                    // ★ 피연산자는 낱말일 수도 **폼**(`(field s w)`)일 수도 있다 —
-                    //   원자만 통과시키면 `field` 계약이 **조용히 사라진다**.
-                    if (!is_atom(rq->kids[1])) continue;
+                    proven_size_t x = ir_clause_expr(rq, 0);
+                    if (x >= rq->nkids || (x > 1 && veq(rq->kids[x - 1]->tok.lex, "assume"))) continue;
+                    if (is_atom(rq->kids[x]) && c->pr && ir_names_trait(c->pr, rq->kids[x]->tok.lex)) continue;
                     // ★ 명명 계약도 계약이다 — 모드가 지우면 같이 지운다(2026-11-08 · 정본 §6.4.7 (4)).
                     //   전에는 `release_fast` 에서도 이 검사만 남았다: op 에 적은 `requires` 는 지우고
                     //   `satisfies` 로 들인 같은 모양은 안 지웠다. 등급 낱말이 없으니 `static` 이다.
                     if (!ir_grade_kept(false)) { g_bdropped++; if (c->dropped_out) (*c->dropped_out)++; continue; }
-                    ir_req_emit(c, (const low_cst_t *const *)rq->kids, 1);
+                    if (x == 1 && rq->nkids >= 4 && is_atom(rq->kids[1]) && ir_cmp_word(rq->kids[1]->tok.lex) != IRW_NOT &&
+                        ir_contract_loadable(c, rq->kids[2]) && ir_contract_loadable(c, rq->kids[3]))
+                        ir_req_emit(c, (const low_cst_t *const *)rq->kids, 1);
+                    else ir_contract_general(c, rq->kids, x, ir_clause_end(rq, 0), 0, rq->kids[x]->tok.line);
                 }
             }
         }
+    }
+}
+// 이름 붙인 계약의 `ensures` 를 이 op 의 출구 검사 목록에 더한다. 부른 쪽에 넘기는 사실(`eret`)에는 넣지 않는다.
+void ir_named_ensures(ir_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *f) {
+    for (proven_size_t i = 0; i + 1 < f->nkids; i++) {
+        if (!is_atom(f->kids[i]) || f->kids[i]->tok.kw != LOW_KW_SATISFIES) continue;
+        for (proven_size_t r = i + 1; r < f->nkids && is_atom(f->kids[r]) && f->kids[r]->tok.kw == LOW_KW_NONE; r++) {
+            const low_cst_t *blk = ir_contract_block(pr, f->kids[r]->tok.lex);
+            for (proven_size_t s = 0; blk && s < blk->nkids; s++) {
+                const low_cst_t *cl = blk->kids[s];
+                if (cl->kind != LOW_CST_FORM || cl->nkids < 2 || !is_atom(cl->kids[0]) || !veq(cl->kids[0]->tok.lex, "ensures")) continue;
+                if (c->nens >= 8) {
+                    ir_fail(c, "E-ENS-UNSUP", "an op carries at most 8 `ensures` clauses, counting those of its named contracts — join "
+                            "some with `and` (refused rather than silently left unchecked)", cl->kids[0]->tok.line);
+                    return;
+                }
+                proven_size_t k; low_irw_t w = IRW_NOT;
+                if (ir_ensures_at(cl, 0, &k) && (w = ir_cmp_word(cl->kids[k]->tok.lex)) != IRW_NOT) {
+                    proven_i64 nv = 0;
+                    const bool lit = ir_int_lit(cl->kids[k + 2]->tok.lex, &nv);
+                    c->ens[c->nens++] = (ir_ens_t){ .w = w, .n = lit ? nv : 0, .rhs = cl->kids[k + 2]->tok.lex, .is_lit = lit, .src = cl };
+                } else
+                    c->ens[c->nens++] = (ir_ens_t){ .w = IRW_NOT, .gen = true, .ws = ir_clause_expr(cl, 0), .we = ir_clause_end(cl, 0), .src = cl };
+            }
+        }
+    }
+}
+// ── `static` 등급 (정본 §6.4) — **부르는 자리(`requires`) · 나가는 자리(`ensures`)에서 증명하지 못하면 번역이 실패한다.**
+//   증명기는 구간 분석이다(low_iv.c). 여기서는 증명할 조건을 def 에 적어 두기만 한다. 증명기가 못 읽는 모양은 `*_other` 로
+//   적는다 — 못 읽는 것은 증명하지 못한 것이다. 진입 · 출구의 실행 검사는 그대로 남는다.
+static void ir_static_one(const low_parse_result_t *pr, const low_cst_t *f, proven_size_t i, const low_op_header_t *h, low_ir_def_t *d) {
+    const bool req = veq(f->kids[i]->tok.lex, "requires");
+    bool st = false, as = false;
+    for (proven_size_t j = i + 1; j < f->nkids && is_atom(f->kids[j]); j++) {
+        if (veq(f->kids[j]->tok.lex, "static")) st = true;
+        else if (veq(f->kids[j]->tok.lex, "assume")) as = true;
+        else if (!veq(f->kids[j]->tok.lex, "debug")) break;
+    }
+    if (!st || as) return;
+    const proven_size_t s = ir_clause_expr(f, i), e = ir_clause_end(f, i);
+    if (req && s < e && is_atom(f->kids[s]) && pr && ir_names_trait(pr, f->kids[s]->tok.lex)) return;   // 타입 경계는 타입 검사기의 일
+    bool *other = req ? &d->sreq_other : &d->sens_other;
+    proven_u8 *n = req ? &d->nsreq : &d->nsens;
+    low_ir_stat_t x = { .p = -1, .q = -1 };
+    if (e != s + 3 || !is_atom(f->kids[s]) || *n >= 4) { *other = true; return; }
+    x.cmp = (proven_u16)ir_cmp_word(f->kids[s]->tok.lex);
+    if (x.cmp == (proven_u16)IRW_NOT) { *other = true; return; }
+    const low_cst_t *L = f->kids[s + 1], *R = f->kids[s + 2];
+    while (L->kind == LOW_CST_GROUP && L->nkids == 1) L = L->kids[0];
+    while (R->kind == LOW_CST_GROUP && R->nkids == 1) R = R->kids[0];
+    if (req && L->kind == LOW_CST_FORM && L->nkids == 2 && is_atom(L->kids[0]) && veq(L->kids[0]->tok.lex, "len")) { x.len = true; L = L->kids[1]; }
+    if (!is_atom(L) || !is_atom(R)) { *other = true; return; }
+    if (req) { for (proven_size_t q = 0; q < h->np && q < 64; q++) if (proven_u8str_view_eq(h->p[q].name, L->tok.lex)) x.p = (proven_i16)q; }
+    else if (veq(L->tok.lex, "ret")) x.p = 0;
+    if (x.p < 0) { *other = true; return; }
+    if (!ir_int_lit(R->tok.lex, &x.n)) {
+        for (proven_size_t q = 0; req && q < h->np && q < 64; q++) if (proven_u8str_view_eq(h->p[q].name, R->tok.lex)) x.q = (proven_i16)q;
+        if (x.q < 0) { *other = true; return; }
+    }
+    (req ? d->sreq : d->sens)[(*n)++] = x;
+}
+void ir_static_collect(const low_parse_result_t *pr, const low_cst_t *f, low_ir_def_t *d) {
+    const low_op_header_t hh = low_op_header(f), *h = &hh;
+    for (proven_size_t i = 2; i + 1 < f->nkids; i++) {
+        if (!is_atom(f->kids[i])) continue;
+        if (veq(f->kids[i]->tok.lex, "requires") || veq(f->kids[i]->tok.lex, "ensures")) ir_static_one(pr, f, i, h, d);
+        if (f->kids[i]->tok.kw != LOW_KW_SATISFIES) continue;
+        for (proven_size_t r = i + 1; r < f->nkids && is_atom(f->kids[r]) && f->kids[r]->tok.kw == LOW_KW_NONE; r++) {
+            const low_cst_t *blk = ir_contract_block(pr, f->kids[r]->tok.lex);
+            for (proven_size_t s = 0; blk && s < blk->nkids; s++) {
+                const low_cst_t *cl = blk->kids[s];
+                if (cl->kind == LOW_CST_FORM && cl->nkids >= 2 && is_atom(cl->kids[0]) &&
+                    (veq(cl->kids[0]->tok.lex, "requires") || veq(cl->kids[0]->tok.lex, "ensures")))
+                    ir_static_one(pr, cl, 0, h, d);
+            }
+        }
+    }
+}
+static void ir_contract_diag(low_ir_t *ir, const low_ir_ins_t *in, const char *code, const char *msg) {
+    low_diag_t hd = { .sev = LOW_SEV_ERROR, .code = code, .msg = msg, .line = in->line, .col = 0 };
+    if (in->fileid && (proven_size_t)in->fileid < ir->nfiles) hd.file = ir->files[in->fileid];
+    (void)proven_array_push(&ir->diags, &hd);
+    ir->ok = false;
+}
+void ir_static_check(low_ir_t *ir) {
+    for (proven_size_t x = 0; x < ir->ndefs; x++) {
+        low_ir_def_t *d = &ir->defs[x];
+        if (!d->lowered) continue;
+        bool ens_bad = d->sens_other;
+        for (proven_size_t i = 0; i < d->ncode; i++) {
+            const low_ir_ins_t *in = &d->code[i];
+            if (d->nsens && ((in->st == IR_ST_BAD) || (in->st == IR_ST_RET && !d->iv_seen))) ens_bad = true;
+            if (in->w != IRW_CALL || IR_CALL_IDX(in->a) >= ir->ndefs) continue;
+            const low_ir_def_t *t = &ir->defs[IR_CALL_IDX(in->a)];
+            if (!t->nsreq && !t->sreq_other) continue;
+            if (t->sreq_other || !d->iv_seen || in->st == IR_ST_BAD)
+                ir_contract_diag(ir, in, "E-CONTRACT-STATIC", "this call is not PROVEN to satisfy the callee's `requires static` — `static` means "
+                                 "the translator proves it here or refuses the program (canon 6.4). Make the argument's range known (a literal, "
+                                 "a `guard` before the call, your own `requires`), or drop `static` and keep the run-time check");
+        }
+        if (ens_bad && d->ncode)
+            ir_contract_diag(ir, &d->code[0], "E-CONTRACT-STATIC", "an `ensures static` of this op is not PROVEN on every return — `static` means "
+                             "the translator proves it or refuses the program (canon 6.4). Make the returned value's range known, or drop "
+                             "`static` and keep the run-time check");
     }
 }
 // ★★★ **`add` 사슬은 진입에서 셀 수 있다** (2026-09-07 — 130 자리를 가른 결과).
@@ -329,7 +450,7 @@ static bool ir_contract_addchain(ir_ctx_t *c, const low_cst_t *n, proven_u32 lin
         veq(n->kids[0]->tok.lex, "add")) {
         if (!ir_contract_addchain(c, n->kids[1], line, depth + 1)) return false;
         if (!ir_contract_addchain(c, n->kids[2], line, depth + 1)) return false;
-        ir_emit(c, IRW_ADD, (proven_i64)IR_TY_KNOWN | 64);   // 넘치면 트랩한다
+        ir_emit(c, IRW_ADD, (proven_i64)IR_TY_KNOWN | IR_ENTRY_CHECK | 64);   // 넘치면 트랩한다
         return true;
     }
     return false;
@@ -350,6 +471,119 @@ static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w) 
         if (proven_u8str_view_eq(ct->kids[1]->tok.lex, tail)) return true;
     }
     return false;
+}
+
+// ── RFC-0187 M2 — **보통 식 계약** ────────────────────────────────────────────────
+//   정해진 모양(비교 · `len` · 덧셈 사슬 …)에 안 맞는 절은 보통 식 하강으로 보내고 `IRW_ASSERT` 를 붙인다. 정해진 모양은
+//   위의 길 그대로다(명령 · 증명서 · 생성 C 가 바뀌지 않는다). 여기서 낸 명령은 `gct` 를 달고, 분석은 그 검사를 지우지 않고
+//   그 절을 사실로 심지도 않는다(`iv_apply_requires` 는 정해진 모양만 읽는다).
+proven_size_t ir_clause_end(const low_cst_t *f, proven_size_t i) {
+    proven_size_t e = i + 1;
+    while (e < f->nkids && f->kids[e]->kind != LOW_CST_BLOCK &&
+           !(is_atom(f->kids[e]) && is_clause_word(f->kids[e]->tok.lex))) e++;
+    return e;
+}
+proven_size_t ir_clause_expr(const low_cst_t *f, proven_size_t i) {   // 절 낱말·등급 낱말 뒤 — 식이 시작하는 자리
+    proven_size_t j = i + 1;
+    while (j < f->nkids && is_atom(f->kids[j]) &&
+           (veq(f->kids[j]->tok.lex, "static") || veq(f->kids[j]->tok.lex, "debug") ||
+            veq(f->kids[j]->tok.lex, "assume"))) j++;
+    return j;
+}
+// 계약이 쓸 수 있는 낱말: 값을 읽고 셈하는 것과 `fn` 부름뿐이다. 쓰기 · 할당 · 권한 · 입출력은 없다(부름의 상대가 `fn` 인지는
+//   모든 op 를 내린 뒤에 본다 — `ir_contract_calls`).
+static bool ir_contract_word_ok(const low_ir_ins_t *in, proven_size_t first_hidden) {
+    switch (in->w) {
+        case IRW_CONST: case IRW_FCONST: case IRW_LOAD: case IRW_DROP: case IRW_STR:
+        case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_DIV: case IRW_MOD: case IRW_NEG: case IRW_UNM: case IRW_BINM:
+        case IRW_AND: case IRW_OR: case IRW_NOT: case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
+        case IRW_BR: case IRW_BRZ: case IRW_SWITCH: case IRW_CALL: case IRW_SELECT: case IRW_CAST: case IRW_BITCAST:
+        case IRW_LEN: case IRW_INDEX: case IRW_SUBSLICE: case IRW_FIELD: case IRW_DEREF: case IRW_REF: case IRW_VIEW:
+        case IRW_TRYVIEW: case IRW_ISSOME: case IRW_SOMEVAL: case IRW_ISOK: case IRW_ISERR: case IRW_OKVAL: case IRW_ERRVAL:
+        case IRW_ELSE_NONE: case IRW_ELSE_ERR: case IRW_HASVAL: case IRW_SAMESL:
+        case IRW_WRAP_OK: case IRW_WRAP_SOME: case IRW_WRAP_NONE: case IRW_WRAP_ERR:
+        case IRW_CONTAINS: case IRW_BEMPTY: case IRW_BSUBSET: case IRW_BUNION: case IRW_BINTER: case IRW_BDIFF:
+        case IRW_BCOMPL: case IRW_COUNT:
+        case IRW_BAND: case IRW_BOR: case IRW_BXOR: case IRW_BNOT: case IRW_SHL: case IRW_SHR: case IRW_WSHL: case IRW_WSHR:
+        case IRW_ROTL: case IRW_ROTR: case IRW_POPCNT: case IRW_CLZ: case IRW_CTZ: case IRW_BSWAP: case IRW_MULHI:
+            return true;
+        case IRW_STORE: return (proven_size_t)in->a >= first_hidden;   // 식이 스스로 만든 숨은 지역(`and`·`or`)
+        default: return false;
+    }
+}
+// 모든 op 를 내린 뒤 — 계약 식의 부름은 순수한 `fn` 만이고, 부른 것을 따라가 **자기 자신에게 돌아오면** 안 된다(그 계약을 셈하려면
+//   그 계약을 또 셈한다). `fn` 의 계약도 그 `fn` 의 코드 안에 있으므로 부름만 따라가면 계약끼리의 고리도 같이 걸린다.
+static bool ir_calls_back(const low_ir_t *ir, proven_size_t from, proven_size_t target, proven_size_t *todo, bool *seen) {
+    memset(seen, 0, ir->ndefs * sizeof *seen);
+    proven_size_t n = 0;
+    todo[n++] = from; seen[from] = true;
+    while (n) {
+        const proven_size_t x = todo[--n];
+        if (x == target) return true;
+        const low_ir_def_t *d = &ir->defs[x];
+        for (proven_size_t i = 0; i < d->ncode; i++) {
+            if (d->code[i].w != IRW_CALL) continue;
+            const proven_size_t t = IR_CALL_IDX(d->code[i].a);
+            if (t < ir->ndefs && !seen[t]) { seen[t] = true; todo[n++] = t; }
+        }
+    }
+    return false;
+}
+void ir_contract_calls(low_ir_t *ir) {
+    proven_size_t *todo = NULL; bool *seen = NULL;
+    for (proven_size_t x = 0; x < ir->ndefs; x++) {
+        const low_ir_def_t *d = &ir->defs[x];
+        for (proven_size_t i = 0; i < d->ncode; i++) {
+            const low_ir_ins_t *in = &d->code[i];
+            if (!in->gct || in->w != IRW_CALL) continue;
+            const proven_size_t t = IR_CALL_IDX(in->a);
+            if (t >= ir->ndefs) continue;
+            if (!ir->defs[t].is_calc || ir->defs[t].is_extern || (in->a & IR_CALL_TRY)) {
+                ir_contract_diag(ir, in, "E-CONTRACT-EXPR", "a contract calls only a pure `fn` written in Lowent — not a `proc`, "
+                                 "an `extern` or a `send`: checking a contract must change nothing");
+                continue;
+            }
+            if (!todo) {
+                todo = (proven_size_t *)low_alloc(ir->ndefs * sizeof *todo);
+                seen = (bool *)low_alloc(ir->ndefs * sizeof *seen);
+                if (!todo || !seen) { ir_contract_diag(ir, in, "E-CONTRACT-CYCLE", "out of memory while looking for contracts that call each other — refused, not skipped"); break; }
+            }
+            if (ir_calls_back(ir, t, x, todo, seen))
+                ir_contract_diag(ir, in, "E-CONTRACT-CYCLE", "this contract calls a `fn` that calls back into this op — checking the "
+                                 "contract would check the contract again, forever. Say the condition without that call");
+        }
+    }
+    low_free(todo); low_free(seen);
+}
+
+// `k[s..e)` 를 계약 식으로 내리고 검사를 붙인다. `kind` 는 ASSERT 의 a(0 진입 · 1 출구).
+void ir_contract_general(ir_ctx_t *c, low_cst_t *const *k, proven_size_t s, proven_size_t e, proven_i64 kind, proven_u32 line) {
+    if (c->failed) return;
+    if (s >= e) { ir_fail(c, "E-CONTRACT-EXPR", "this contract clause has no expression", line); return; }
+    c->contract_line = line;
+    const proven_size_t from = c->code.len, hidden = c->nlocals;
+    c->gct = true;
+    if (is_atom(k[s]) && k[s]->tok.kw == LOW_KW_EXPR) ir_run(c, k, s, e - s);
+    else {
+        proven_size_t pos = s;
+        ir_value(c, k, &pos, e);
+        if (!c->failed && pos != e)
+            ir_fail(c, "E-CONTRACT-EXPR", "this contract clause has words left over after its expression — a clause is ONE "
+                    "expression that answers `bool`", line);
+    }
+    bool calls = false;
+    for (proven_size_t i = from; !c->failed && i < c->code.len; i++) {
+        low_ir_ins_t *in = ir_at(c, i);
+        if (!in->line) in->line = line;   // 진단과 멈춤이 절의 줄을 말하게
+        if (in->w == IRW_CALL) calls = true;
+        if (!ir_contract_word_ok(in, hidden))
+            ir_fail(c, "E-CONTRACT-EXPR", "a contract only READS and computes: primitive operations and calls of a pure `fn`. "
+                    "This one writes, allocates, uses a capability, starts a task or leaves early (`try`) — do that in the "
+                    "body and check its answer", line);
+    }
+    if (!c->failed) ir_emit(c, IRW_ASSERT, kind);
+    c->gct = false;
+    if (calls && c->ctcall_out) (*c->ctcall_out)++;
 }
 
  void ir_contract_entry(ir_ctx_t *c, const low_cst_t *f) {
@@ -388,9 +622,17 @@ static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w) 
             ir_emit(c, IRW_CONST, hi); ir_emit(c, IRW_LE, 0); ir_emit(c, IRW_ASSERT, 0);
         }
     }
-    for (proven_size_t i = 0; i + 3 < f->nkids; i++) {
+    for (proven_size_t i = 0; i + 1 < f->nkids; i++) {
         proven_size_t k; bool is_assume, is_debug;
-        if (!ir_requires_at(f, i, &k, &is_assume, &is_debug)) continue;
+        if (!ir_requires_at(f, i, &k, &is_assume, &is_debug)) {
+            // 낱말 하나짜리 절(`requires ok. .`)은 모양 판정에 안 들어온다 — 전에는 말없이 사라졌다.
+            if (!is_atom(f->kids[i]) || !veq(f->kids[i]->tok.lex, "requires")) continue;
+            const proven_size_t s = ir_clause_expr(f, i), e = ir_clause_end(f, i);
+            if (s >= e || is_assume) continue;
+            if (!ir_grade_kept(is_debug)) { g_bdropped++; if (c->dropped_out) (*c->dropped_out)++; continue; }
+            ir_contract_general(c, f->kids, s, e, 0, f->kids[i]->tok.line);
+            continue;
+        }
         if (is_assume) continue;                     // assume = 검사 없음(선언 전용)
         // ★★★ **트레이트 경계는 이 자리의 일이 아니다** (2026-09-07 — 130 자리를 가르다 드러남).
         //   `requires allocs.byte_allocator a .` 는 비교가 아니라 **경계**이고,
@@ -623,7 +865,7 @@ static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w) 
                                     "something the tool cannot load here", f->kids[k]->tok.line);
                             continue;
                         }
-                        ir_emit(c, IRW_MUL, (proven_i64)IR_TY_KNOWN | 64);   // 우: p*q — **트랩 곱**이다
+                        ir_emit(c, IRW_MUL, (proven_i64)IR_TY_KNOWN | IR_ENTRY_CHECK | 64);   // 우: p*q — **트랩 곱**이다
                         ir_emit(c, cmp_m, 0);          // len s >= p*q 또는 len s == p*q
                         ir_emit(c, IRW_ASSERT, 0);     // 진입 계약 — 절대 제거하지 않는다
                         continue;
@@ -651,16 +893,9 @@ static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w) 
                     continue;
                 }
             }
-            // ★ **그 밖의 중첩 모양** — 진입 검사를 못 낸다. 전에는 여기서 조용히 사라졌다.
-            ir_warn_at(c, "W-CONTRACT-IGNORED",
-                    "this `requires` has an EXPRESSION in it that the ENTRY check cannot build "
-                    "(it knows `cmp <name> <literal>`, `cmp (len s) …`, `elem_*` and field paths). "
-                    "A call whose arguments are all CONSTANTS is still refused at the call site "
-                    "by the constant contract check — but a RUNTIME value that breaks this clause is "
-                    "stopped by NOBODY, and the interval analysis does not learn it either. "
-                    "So it is not unsound today; it is a promise the tool keeps only halfway. "
-                    "Say it in a `guard` (answer with a value) or write a shape the entry check knows",
-                    f->kids[k]->tok.line, f->file);
+            // ★ **그 밖의 모양** — 보통 식으로 내린다(RFC-0187 M2). 전에는 진입 검사 없이 `W-CONTRACT-IGNORED` 만 냈다.
+            if (!ir_grade_kept(is_debug)) { g_bdropped++; if (c->dropped_out) (*c->dropped_out)++; continue; }
+            ir_contract_general(c, f->kids, k, ir_clause_end(f, i), 0, f->kids[k]->tok.line);
             continue;
         }
         // ★★★ **처리표** — 모드가 이 등급을 지우면, **지웠다고 센다**(조용히 지우지 않는다).
@@ -693,12 +928,8 @@ static bool ir_names_trait(const low_parse_result_t *pr, proven_u8str_view_t w) 
         //   실제로 첫 판이 그랬다: 130 중 101 이 이 부류(그리고 단형화가 인스턴스마다 복제)였다.
         //   ⇒ 세 번째 자리가 절의 끝(절 낱말이거나 `do`)이면 **피연산자가 하나**다 — 넘어간다.
         //   ☞ *경고를 새로 낼 때는 «이미 다른 층이 지키는 것» 을 먼저 빼야 한다.*
-        if (w == IRW_NOT) {                          // 지원하지 않는 술어 — 검사 생략(분석도 안 쓴다)
-            ir_warn_at(c, "W-CONTRACT-IGNORED",
-                    "this `requires` uses a predicate the ENTRY check does not know "
-                    "(it knows lt · le · gt · ge · eq · ne · elem_*). Nothing stops a runtime "
-                    "value that breaks it, and the analysis does not learn it either",
-                    f->kids[k]->tok.line, f->file);
+        if (w == IRW_NOT) {                          // 비교가 아닌 머리(`even n.` · `or …`) — 보통 식이다
+            ir_contract_general(c, f->kids, k, ir_clause_end(f, i), 0, f->kids[k]->tok.line);
             continue;
         }
         // ★★★ **피연산자는 하나의 낮춤기로 싣는다** (ir_contract_operand).
@@ -902,6 +1133,13 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
                 for (proven_i64 q = 0; q < len; q++) {
                     proven_i64 v = 1 + q;
                     if (erng) { if (v < elo) v = elo; if (v > ehi) v = ehi; }
+                    // ★ `bool` 자리의 바이트는 0 · 1 이어야 입구를 지난다(`slice bool` · 구조체 나열의 `bool` 칸).
+                    if (d->param_boolel & 1u) v &= 1;
+                    if ((d->param_slice & 1u) && d->param_selem[0]) {
+                        low_ir_cfield_t cf_[64]; const proven_size_t si_ = (proven_size_t)d->param_selem[0] - 1;
+                        const proven_size_t nc_ = low_ir_struct_cfields(ir, si_, cf_, 64), tot_ = ir->structs[si_].total;
+                        for (proven_size_t k_ = 0; k_ < nc_ && tot_; k_++) if (cf_[k_].isbool && (proven_size_t)q % tot_ == cf_[k_].off) v &= 1;
+                    }
                     args[q] = v;
                 }
                 proven_size_t base = diags.len;

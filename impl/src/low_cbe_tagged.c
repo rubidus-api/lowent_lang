@@ -13,6 +13,44 @@ static proven_size_t cbe_fw(const low_ir_t *ir) {
     for (proven_size_t i = 0; i < ir->nmakes; i++) if (ir->makes[i].nfields > mf) mf = ir->makes[i].nfields;
     return mf;
 }
+// ★ 입구의 `bool` 바이트 검사(VM 의 `low_ir_param_bools_ok` 와 같은 판정). 낱개 `bool` 은 `ptype` 0 · 1 이 잰다.
+static bool cbe_has_bytebools(const low_ir_t *ir, const low_ir_def_t *d) {
+    if (d->param_boolel) return true;
+    for (proven_size_t q = 0; q < d->nparams && q < LOW_MAX_PARAMS; q++) {
+        proven_size_t si;
+        if ((d->param_struct >> q) & 1u) si = d->param_sidx[q];
+        else if (((d->param_slice >> q) & 1u) && d->param_selem[q]) si = (proven_size_t)d->param_selem[q] - 1;
+        else continue;
+        low_ir_cfield_t cf[64]; const proven_size_t nc = low_ir_struct_cfields(ir, si, cf, 64);
+        for (proven_size_t k = 0; k < nc; k++) if (cf[k].isbool) return true;
+    }
+    return false;
+}
+static void cbe_put_bool_check(low_out_t *out, const low_ir_t *ir, const low_ir_def_t *d, proven_size_t q, const char *p, const char *n) {
+    const char *msg = "lw_panic(\"a parameter's TYPE range was violated at the program boundary\");";
+    if (q >= LOW_MAX_PARAMS) return;
+    if ((d->param_boolel >> q) & 1u) {
+        low_fpf(out, "    for (size_t k = 0; k < {}; k++) if (LW_UNLIKELY(((const unsigned char *){})[k] > 1)) {}\n",
+                proven_arg_cstr(n), proven_arg_cstr(p), proven_arg_cstr(msg));
+        return;
+    }
+    proven_size_t si;
+    if ((d->param_struct >> q) & 1u) si = d->param_sidx[q];
+    else if (((d->param_slice >> q) & 1u) && d->param_selem[q]) si = (proven_size_t)d->param_selem[q] - 1;
+    else return;
+    low_ir_cfield_t cf[64]; const proven_size_t nc = low_ir_struct_cfields(ir, si, cf, 64);
+    const unsigned total = (unsigned)ir->structs[si].total;
+    for (proven_size_t k = 0; k < nc && total; k++) {
+        if (!cf[k].isbool) continue;
+        if ((d->param_struct >> q) & 1u)   // 값 하나
+            low_fpf(out, "    if (LW_UNLIKELY({} >= {}u && ((const unsigned char *){})[{}] > 1)) {}\n", proven_arg_cstr(n), PROVEN_ARG(total),
+                    proven_arg_cstr(p), PROVEN_ARG((unsigned)cf[k].off), proven_arg_cstr(msg));
+        else
+            low_fpf(out, "    for (size_t at = 0; at + {}u <= {}; at += {}u) if (LW_UNLIKELY(((const unsigned char *){})[at + {}] > 1)) {}\n",
+                    PROVEN_ARG(total), proven_arg_cstr(n), PROVEN_ARG(total), proven_arg_cstr(p), PROVEN_ARG((unsigned)cf[k].off), proven_arg_cstr(msg));
+    }
+}
+
 static void cbe_put_prelude(const low_ir_t *ir, low_out_t *out) {
     proven_size_t mf = 8;
     for (proven_size_t i = 0; i < ir->nstructs; i++) if (ir->structs[i].nf > mf) mf = ir->structs[i].nf;
@@ -114,6 +152,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     // ★ 세 칸이다: 프리스탠딩(아무것도 없음) · Windows(표준 C 만) · POSIX(다 있음).
     low_puts(out, freestanding ? LW_HDR_FREE
                        : (low_ir_target()->posix ? LW_HDR_HOSTED : LW_HDR_WIN));
+    if (cbe_places_traps())   // RFC-0187 M3 — 패닉이 op 과 줄을 둘째 줄로 말한다(배포 모드의 생성 C 는 그대로다)
+        low_puts(out, "static _Thread_local const char *lw_where;\n#undef LW_DIE\n"
+                      "#define LW_DIE(m) do { fprintf(stderr, \"panic: %s\\n\", (m)); if (lw_where) fprintf(stderr, \"  at %s\\n\", lw_where); exit(70); } while (0)\n");
     // ★ 주입기는 **호스티드에서만**: 프리스탠딩엔 getenv 도 파일계도 없다(그쪽엔 주입할 잎이 없다).
     if (!freestanding) low_puts(out, LW_HOSTFAULT_C);
     // ★★★ **option/result 운반체의 레코드 칸은 이 단위의 최대 구조체만큼만** (WO-0177, 2026-09-03).
@@ -1408,6 +1449,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             const low_ir_ins_t *in = &d->code[j];
             cbe_line(out, ir, in, &lastln2_, &lastfid2_);
             if (target[j]) low_fpf(out, "L{}:\n", PROVEN_ARG((size_t)((size_t)j)));
+            cbe_at(out, ir, d, in);
             if (cbe_is_w128(in) && in->w != IRW_BITCAST && in->w != IRW_MK128) {   // ★ RFC-0151 — 128 비트 정수(프렐류드 lw_w_*). `bit_cast` · `IRW_MK128` 은 아래 switch 에서 처리한다(RFC-0157 §8-18)
                 static const struct { low_irw_t w; int op; } WB[] = {
                     { IRW_ADD, 0 }, { IRW_SUB, 1 }, { IRW_MUL, 2 }, { IRW_DIV, 3 }, { IRW_MOD, 4 }, { IRW_LT, 5 }, { IRW_LE, 6 }, { IRW_GT, 7 },
@@ -2406,7 +2448,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     //   프로그램 안의 `f32` 와 밖에서 들어온 `f32` 가 같은 정밀도를 갖는다(VM 도 같은 자리에서 한다).
     low_puts(out, "struct lw_entry { const char *name; lowv (*fn)(const lowv *); int nparams; unsigned pslice;"
           " unsigned pflt; unsigned pf32; unsigned pu64; unsigned pstruct; int ounsigned; unsigned short psidx[LW_MAXP];"
-          " struct lw_prng prng[LW_MAXP]; struct lw_prng ptype[LW_MAXP]; unsigned pcap; unsigned pw128, pw128s; };\n");
+          " struct lw_prng prng[LW_MAXP]; struct lw_prng ptype[LW_MAXP]; unsigned pcap; unsigned pw128, pw128s; void (*bchk)(const lowv *); unsigned pi8; };\n");
     // ★★★ R2 — `parallel s split` op 마다 이름표에 `<name>_par` 를 낸다(바깥에서 부르는 길).
     //   ★ 청크는 **부분 슬라이스**다 — 같은 버퍼를 가리키므로 쓰기가 그대로 반영된다.
     //     LowentPar.v(Qed)가 **병렬 = 순차**라고 말했으니, 결과는 순차와 **비트 동일**해야 한다.
@@ -2453,6 +2495,20 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         low_puts(out, !d->out_tyname.size ? "(ai, as, af); return lw_int(0);\n}\n" : "(ai, as, af));\n}\n");
     }
 
+    // ★ `bool` 의 나열 · `bool` 칸이 있는 구조체를 받는 op — 입구에서 바이트가 0 · 1 인가를 잰다(낱개는 `ptype` 이 잰다).
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        if (!cbe_emittable(d) || !cbe_has_bytebools(ir, d)) continue;
+        low_puts(out, "static void lw_bchk_"); put_sym(out, d); low_puts(out, "(const lowv *a) {\n");
+        for (proven_size_t q = 0; q < d->nparams; q++) {
+            char p_[48], n_[64];
+            (void)low_bfmt(p_, sizeof p_, "a[{}].p", PROVEN_ARG((size_t)q));
+            (void)low_bfmt(n_, sizeof n_, "(a[{}].tag == LWV_VARRAY ? a[{}].n * (size_t)a[{}].box : a[{}].n)",
+                           PROVEN_ARG((size_t)q), PROVEN_ARG((size_t)q), PROVEN_ARG((size_t)q), PROVEN_ARG((size_t)q));
+            cbe_put_bool_check(out, ir, d, q, p_, n_);
+        }
+        low_puts(out, "    (void)a;\n}\n");
+    }
     low_puts(out, "static const struct lw_entry lw_ops[] = {\n");
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
         if (!cbe_emittable(&ir->defs[i])) continue;
@@ -2490,7 +2546,13 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             put_i64(out, ir->defs[i].ptype[p].rlo); low_puts(out, ",");
             put_i64(out, ir->defs[i].ptype[p].rhi); low_puts(out, "}");
         }
-        low_fpf(out, "}}, {}u, {}u, {}u }},\n", PROVEN_ARG((unsigned)(ir->defs[i].param_cap)), PROVEN_ARG((unsigned)(ir->defs[i].param_w128)), PROVEN_ARG((unsigned)(ir->defs[i].param_w128s)));
+        low_fpf(out, "}}, {}u, {}u, {}u, ", PROVEN_ARG((unsigned)(ir->defs[i].param_cap)), PROVEN_ARG((unsigned)(ir->defs[i].param_w128)), PROVEN_ARG((unsigned)(ir->defs[i].param_w128s)));
+        if (cbe_has_bytebools(ir, &ir->defs[i])) { low_puts(out, "lw_bchk_"); put_sym(out, &ir->defs[i]); }
+        else low_puts(out, "0");
+        unsigned pi8 = 0;   // `i8` 원소 슬라이스 — 목록 원소를 -128..127 로 재는 자리(VM 의 `brk` 판정과 같다)
+        for (proven_size_t p = 0; p < ir->defs[i].nparams && p < LOW_MAX_PARAMS && p < 32; p++)
+            if (ir->defs[i].param_ebits[p] == 108 || (ir->defs[i].param_rowb[p] && ir->defs[i].param_rowe[p] == 1 && (ir->defs[i].param_rowfl[p] & 2u))) pi8 |= 1u << p;
+        low_fpf(out, ", {}u }},\n", PROVEN_ARG(pi8));
         }
     }
     if (emitted == 0) low_puts(out, "    { \"\", 0, 0, 0u, 0u, 0u, {0}, {{0,0,0}}, {{0,0,0}} },\n");
@@ -2562,6 +2624,22 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                   PROVEN_ARG((size_t)((size_t)(ni ? ni : 1))), PROVEN_ARG((size_t)((size_t)(ns ? ns : 1))), PROVEN_ARG((size_t)((size_t)(nfl ? nfl : 1))), PROVEN_ARG((size_t)((size_t)(nst ? nst : 1))), PROVEN_ARG((size_t)((size_t)(nst ? nst : 1))),
                   PROVEN_ARG((size_t)((size_t)(nab ? nab : 1))), PROVEN_ARG((size_t)((size_t)(nao ? nao : 1))), PROVEN_ARG((size_t)((size_t)(nav ? nav : 1))));
           low_write(out, fill, fl); }
+        // ★ C 가 부르는 입구도 프로그램 입구다 — `bool` 은 0 · 1 만(C 쪽 서명은 정수라 7 이 들어올 수 있다).
+        for (proven_size_t q = 0; q < d->nparams; q++) {
+            if ((d->param_bool >> q) & 1u)
+                low_fpf(out, "    if (LW_UNLIKELY(x{} != 0 && x{} != 1)) lw_panic(\"a parameter's TYPE range was violated at the program boundary\");\n",
+                        PROVEN_ARG((size_t)q), PROVEN_ARG((size_t)q));
+            char p_[64], n_[64];
+            if ((d->param_struct >> q) & 1u) {
+                (void)low_bfmt(p_, sizeof p_, "((const unsigned char *)&s{})", PROVEN_ARG((size_t)q));
+                (void)low_bfmt(n_, sizeof n_, "sizeof s{}", PROVEN_ARG((size_t)q));
+            } else {
+                const unsigned w_ = d->param_selem[q] ? (unsigned)ir->structs[d->param_selem[q] - 1].total : d->param_rowb[q] ? d->param_rowb[q] : 1u;
+                (void)low_bfmt(p_, sizeof p_, "((const unsigned char *)p{})", PROVEN_ARG((size_t)q));
+                (void)low_bfmt(n_, sizeof n_, "n{} * {}u", PROVEN_ARG((size_t)q), PROVEN_ARG(w_));
+            }
+            cbe_put_bool_check(out, ir, d, q, p_, n_);
+        }
         // ★★ W-20261104-1345 — 몸에서 지운 겹침 검사(단위 안의 모든 부름 자리가 보증했다)를 **C 입구에서** 견준다.
         //   C 가 부르는 자리는 그 보증 밖이다. 몸에 남은 짝은 몸이 견주므로 여기서 다시 하지 않는다(같은 뜻 · 같은 문장).
         for (proven_size_t q = 0; q < d->nxpairs; q++) {

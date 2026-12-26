@@ -1481,9 +1481,9 @@ void ck_narrower_decls(low_check_result_t *out, const low_parse_result_t *pr, co
             }
             // ★ 이름 붙은 결과(RFC-0132 P4a)가 끼운 `var` 는 저자가 적은 문장이 아니다 — 한 번도 안 써도(0 을 돌려준다) 알리지 않는다.
             if (!w && !d->kids[0]->synth)
-                warn(out, "W-VAR-NEVER-SET",
+                ck_warn_at(out, "W-VAR-NEVER-SET",
                      "this `var` is never changed — write `let` (a `let` cannot be reassigned, which is what this name already "
-                     "does, and the interval analysis keeps its facts) — RFC-0113 O4", d->kids[0]->tok.line);
+                     "does, and the interval analysis keeps its facts) — RFC-0113 O4", d->kids[1]);
         }
         // O3
         if (kw != LOW_KW_PROC || veq(f->kids[1]->tok.lex, "main")) continue;
@@ -1513,9 +1513,9 @@ void ck_narrower_decls(low_check_result_t *out, const low_parse_result_t *pr, co
                     veq(a[i]->tok.lex, "drain") || veq(a[i]->tok.lex, "channel")) { calls = true; break; }
         }
         if (!calls)
-            warn(out, "W-PROC-PURE",
+            ck_warn_at(out, "W-PROC-PURE",
                  "this `proc` declares `effects none`, takes no `mut` input and calls no `proc` — it can be a `fn` "
-                 "(then callers know it is pure, and the C back end may treat it so) — RFC-0113 O3", f->line);
+                 "(then callers know it is pure, and the C back end may treat it so) — RFC-0113 O3", f->kids[1]);
     }
 }
 void ck_result_discard_walk(low_check_result_t *out, const low_cst_t *body,

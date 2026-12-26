@@ -1,0 +1,11 @@
+rem 증인 — `build --backend lowend` 의 고정 창 할당(cap allocator): 64 KiB 를 넘기면 none. 종료 코드 = 잡은 조각 수.
+proc main input al cap allocator . output u8 . effects alloc . do
+  var n usize 0 .
+  var got u64 0 .
+  while lt got. 100 . do
+    let m option mut slice u8 alloc_bytes al. capacity 1000 . .
+    guard is_some m. . else return cast u8 got. . . .
+    set got. add got. 1 . .
+  end .
+  return 200 .
+end .

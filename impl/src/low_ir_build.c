@@ -1199,6 +1199,43 @@ low_ir_t low_ir_build(proven_allocator_t work, const low_parse_result_t *pr) {
     return ir;
 }
 proven_u64 g_ir_build_gen;
+// `f->kids[s..e)` 의 타입이 `bool` 이면 1, `bool` 의 나열(`slice bool` · `slice (array bool M)` · 그 별칭)이면 2, 아니면 0.
+static proven_u8 ir_bool_word(const ir_ctx_t *mod, proven_u8str_view_t w) {
+    if (veq(w, "bool")) return 1;
+    for (proven_size_t i = 0; i < mod->nbool_alias; i++) if (proven_u8str_view_eq(mod->bool_alias[i], w)) return mod->bool_akind[i];
+    return 0;
+}
+static proven_u8 ir_bool_leaf(const ir_ctx_t *mod, const low_cst_t *t) {   // 줄의 배열 `(array (array bool N) M)` 의 맨 안
+    while (t && !is_atom(t)) {
+        if (t->nkids == 1) t = t->kids[0];
+        else if (t->nkids == 3 && is_atom(t->kids[0]) && veq(t->kids[0]->tok.lex, "array")) t = t->kids[1];
+        else return 0;
+    }
+    return t ? ir_bool_word(mod, t->tok.lex) : 0;
+}
+static proven_u8 ir_bool_kind(const ir_ctx_t *mod, const low_cst_t *f, proven_size_t s, proven_size_t e) {
+    while (s < e && s < f->nkids && is_atom(f->kids[s]) && (veq(f->kids[s]->tok.lex, "mut") || veq(f->kids[s]->tok.lex, "owned"))) s++;
+    if (s >= f->nkids || !is_atom(f->kids[s])) return 0;
+    if (!veq(f->kids[s]->tok.lex, "slice")) return ir_bool_word(mod, f->kids[s]->tok.lex);
+    return s + 1 < f->nkids && ir_bool_leaf(mod, f->kids[s + 1]) == 1 ? 2 : 0;
+}
+
+// ★ 2026-12-24 (W-20261224-2059) — 원소 낱말의 **바탕 타입**: `type w u32 .` · `newtype k w .` 를 끝까지 푼다. 전엔 `slice w` 의 원소 폭이 «모름»
+//   이 되어 슬라이스 매개변수를 **바이트**로 읽었다(`len` 이 4 배, 원소가 틀린 값 — 말없이). 별칭이 아니면 그대로 돌려준다.
+proven_u8str_view_t ir_base_word(const low_parse_result_t *pr, proven_u8str_view_t w) {
+    for (int depth = 0; depth < 16; depth++) {
+        const low_cst_t *to = NULL;
+        for (proven_size_t i = 0; i < pr->nforms && !to; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind == LOW_CST_FORM && f->nkids == 3 && is_atom(f->kids[0]) && is_atom(f->kids[1]) && is_atom(f->kids[2]) &&
+                (veq(f->kids[0]->tok.lex, "type") || veq(f->kids[0]->tok.lex, "newtype")) && proven_u8str_view_eq(f->kids[1]->tok.lex, w))
+                to = f->kids[2];
+        }
+        if (!to) break;
+        w = to->tok.lex;
+    }
+    return w;
+}
 static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_result_t *pr) {
     g_ir_build_gen++;
     // ★★★ `build <mode> .` — **처리표를 켠다** (RFC-0008 §6.5).
@@ -1284,7 +1321,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         mod.cap_modnames = nmodn; mod.cap_use = nuse;
         IR_MODTAB(mod.mconst, mod.cap_let);       IR_MODTAB(mod.mconstv, mod.cap_let);      IR_MODTAB(mod.mconstt, mod.cap_let);
         IR_MODTAB(mod.mdata, mod.cap_let);        IR_MODTAB(mod.mdatand, mod.cap_let);
-        IR_MODTAB(mod.slice_alias, mod.cap_type); IR_MODTAB(mod.alias_ebits, mod.cap_type); IR_MODTAB(mod.ty_alias, mod.cap_type);
+        IR_MODTAB(mod.slice_alias, mod.cap_type); IR_MODTAB(mod.alias_ebits, mod.cap_type); IR_MODTAB(mod.bool_alias, mod.cap_type); IR_MODTAB(mod.bool_akind, mod.cap_type); IR_MODTAB(mod.ty_alias, mod.cap_type);
         IR_MODTAB(mod.ty_alias_ty, mod.cap_type); IR_MODTAB(mod.ptr_alias, mod.cap_type);
         #undef IR_MODTAB
         if (!okm) {   // ★ W-20261210-0931 — 말없이 물러나지 않는다
@@ -2172,14 +2209,23 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             // ★ `is` 를 없앴다 ⇒ 대상은 kids[2] 다 (`type <name> <type> .`).
             //   ★ newtype 도 여기서 별칭으로 등록한다 — **런타임 표현은 base 와 동일**(명목 구별은
             //     타입검사에서만). 그래야 파라미터·지역·필드·cast 가 base 레이아웃/검사를 얻는다.
+            {   // ★ `bool` 의 별칭(낱개 · 나열)을 따로 적는다 — 입구 검사가 이름 뒤의 `bool` 을 본다(별칭의 별칭도)
+                proven_u8 bk_ = ir_bool_kind(&mod, f, 2, f->nkids);
+                if (bk_ && mod.nbool_alias < mod.cap_type) {
+                    mod.bool_alias[mod.nbool_alias] = f->kids[1]->tok.lex;
+                    mod.bool_akind[mod.nbool_alias++] = bk_;
+                }
+            }
             if (ir_type_is_slice(&mod, f->kids[2]->tok.lex)) {
                 IR_LIMIT(mod.nalias >= mod.cap_type, "type aliases");
                 if (mod.nalias < mod.cap_type) {
                     mod.alias_ebits[mod.nalias] = 255;
                     if (f->nkids >= 4 && is_atom(f->kids[3])) {
-                        proven_u8str_view_t e = f->kids[3]->tok.lex;
-                        mod.alias_ebits[mod.nalias] = veq(e, "u8") ? 8 : veq(e, "u16") ? 16
-                                                    : veq(e, "u32") ? 32 : veq(e, "u64") ? 64 : veq(e, "usize") ? low_ir_target()->addr_bits : 255;
+                        const proven_u8str_view_t e = ir_base_word(pr, f->kids[3]->tok.lex);
+                        mod.alias_ebits[mod.nalias] = (veq(e, "u8") || veq(e, "bool")) ? 8 : veq(e, "u16") ? 16
+                                                    : veq(e, "u32") ? 32 : veq(e, "u64") ? 64 : veq(e, "usize") ? low_ir_target()->addr_bits
+                                                    : veq(e, "i8") ? 108 : veq(e, "i16") ? 116 : veq(e, "i32") ? 132 : veq(e, "i64") ? 164
+                                                    : veq(e, "idiff") ? (proven_u8)(100 + low_ir_target()->addr_bits) : 255;
                     }
                     mod.slice_alias[mod.nalias++] = f->kids[1]->tok.lex;
                 }
@@ -2462,12 +2508,14 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                         //   `slice u32` 에서 `u32` 를 **못 본다**(구간이 `slice` 에서 끝난다).
                         if (d->nparams < LOW_MAX_PARAMS) {
                             proven_u8 eb = 255;
+                            const proven_u8str_view_t ew = tw + 1 < f->nkids && is_atom(f->kids[tw + 1])
+                                                           ? ir_base_word(pr, f->kids[tw + 1]->tok.lex) : (proven_u8str_view_t){0};
                             // ★★ **별칭이면 별칭의 폭을 쓴다** — `type graph slice u8 .` 처럼.
                             for (proven_size_t ai2 = 0; ai2 < mod.nalias; ai2++)
                                 if (proven_u8str_view_eq(mod.slice_alias[ai2], t0))
                                     eb = mod.alias_ebits[ai2];
                             if (eb == 255 && tw + 1 < f->nkids && is_atom(f->kids[tw + 1])) {
-                                proven_u8str_view_t e = f->kids[tw + 1]->tok.lex;
+                                const proven_u8str_view_t e = ew;
                                 // ★ 2026-10-31 (W-20261031-1610) — `slice bool` 은 한 바이트 0/1 의 나열이다(바이트 슬라이스와 같은 표현) — 빠른 경로가 폭 8 로 나른다
                                 eb = (veq(e, "u8") || veq(e, "bool")) ? 8 : veq(e, "i8") ? 108
                                    : veq(e, "u16") ? 16 : veq(e, "u32") ? 32
@@ -2480,14 +2528,14 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                    : veq(e, "idiff") ? (proven_u8)(100 + low_ir_target()->addr_bits) : 255;
                             }
                             d->param_ebits[d->nparams] = eb;
-                            if (tw + 1 < f->nkids && is_atom(f->kids[tw + 1])) d->param_esz[d->nparams] = ir_field_size(f->kids[tw + 1]->tok.lex);
+                            if (tw + 1 < f->nkids && is_atom(f->kids[tw + 1])) d->param_esz[d->nparams] = ir_field_size(ew);
                             // ★ 2026-11-01 (W-20261101-1150) — 줄의 나열 `slice (array T M)`: 줄 바이트 · 원소 폭 · 표식을 적는다(빠른 경로의 K_ROWS).
                             if (eb == 255 && tw + 1 < f->nkids && f->kids[tw + 1]->kind == LOW_CST_GROUP && f->kids[tw + 1]->nkids == 1) {
                                 const low_cst_t *rf_ = f->kids[tw + 1]->kids[0];
                                 proven_i64 rm_ = 0;
                                 if (rf_->kind == LOW_CST_FORM && rf_->nkids == 3 && is_atom(rf_->kids[0]) && veq(rf_->kids[0]->tok.lex, "array") &&
                                     is_atom(rf_->kids[1]) && is_atom(rf_->kids[2]) && ir_int_lit(rf_->kids[2]->tok.lex, &rm_) && rm_ > 0) {
-                                    const proven_u8str_view_t re_ = rf_->kids[1]->tok.lex;
+                                    const proven_u8str_view_t re_ = ir_base_word(pr, rf_->kids[1]->tok.lex);
                                     const proven_u8 rz_ = veq(re_, "bool") ? 1 : ir_field_size(re_);
                                     if ((rz_ == 1 || rz_ == 2 || rz_ == 4 || rz_ == 8) && rm_ * rz_ <= 255) {
                                         d->param_rowb[d->nparams] = (proven_u8)(rm_ * rz_);
@@ -2500,6 +2548,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                          !is_atom(rf_->kids[1])) {
                                     proven_u8str_view_t lf_ = {0}; proven_u64 rb3_ = 0; proven_u8 sub3_ = 0;
                                     if (ir_row_shape(&ir, rf_, &lf_, &rb3_, &sub3_) && sub3_ && sub3_ <= 63 && rb3_ <= 255) {
+                                        lf_ = ir_base_word(pr, lf_);
                                         const proven_u8 rz_ = veq(lf_, "bool") ? 1 : ir_field_size(lf_);
                                         if (rz_ == 1 || rz_ == 2 || rz_ == 4 || rz_ == 8) {
                                             d->param_rowb[d->nparams] = (proven_u8)rb3_;
@@ -2513,13 +2562,13 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                             // ★ 2026-11-01 (W-20261101-1150) — 부동소수 원소(`slice f32` · `slice f64`)를 적어 둔다. 폭 표(ebits)는 정수 원소만
                             //   말하므로(부동은 255) 빠른 경로가 그 op 을 통째로 태그 경로로 보냈다. 폭은 param_esz 가 안다.
                             if (eb == 255 && tw + 1 < f->nkids && is_atom(f->kids[tw + 1]) &&
-                                (veq(f->kids[tw + 1]->tok.lex, "f32") || veq(f->kids[tw + 1]->tok.lex, "f64")))
+                                (veq(ew, "f32") || veq(ew, "f64")))
                                 d->param_sflt |= 1u << d->nparams;
                             if (!d->param_esz[d->nparams] && eb != 255) d->param_esz[d->nparams] = (proven_u8)((eb >= 100 ? eb - 100 : eb) / 8);
                             // ★ 원소가 **구조체**면 그 인덱스를 든다(폭 대신).
                             if (eb == 255 && tw + 1 < f->nkids && is_atom(f->kids[tw + 1])) {
                                 bool esf; proven_size_t esi =
-                                    ir_struct_find(&ir, f->kids[tw + 1]->tok.lex, &esf);
+                                    ir_struct_find(&ir, ew, &esf);
                                 // ★ 2026-10-31 (W-20261031-1118) — 슬라이스 칸이 있는 구조체는 **그림자 배치**의 번호를 든다: 진입이 그 배치로
                                 //   감싸므로(아래 view.array) 빠른 경로의 원소 뷰도 같은 배치여야 한다. 원래 번호는 바이트 배치가 없어 거절됐다.
                                 if (esf && !ir.structs[esi].viewable) { proven_i32 sh_ = ir_alloc_shadow(&ir, esi); if (sh_ >= 0) esi = (proven_size_t)sh_; }
@@ -2527,6 +2576,11 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                     d->param_selem[d->nparams] = (proven_u16)(esi + 1);
                             }
                         }
+                    }
+                    if (d->nparams < LOW_MAX_PARAMS) {
+                        const proven_u8 bk_ = ir_bool_kind(&mod, f, tw, h.p[q].te);
+                        if (bk_ == 1) d->param_bool |= 1u << d->nparams;
+                        else if (bk_ == 2) d->param_boolel |= 1u << d->nparams;
                     }
                     if (veq(t0, "cap") && d->nparams < LOW_MAX_PARAMS)
                         d->param_cap |= 1u << d->nparams;   // ★ 능력 = 권리(값이 아니다)
@@ -2679,7 +2733,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 d->out_cname = ir_content_word(f, oh_.out_s, oh_.out_e);
             }
         }
-        ir_iface_hash(work, f, d);
+        ir_iface_hash(work, pr, f, d);
+        ir_static_collect(pr, f, d);   // `static` 절은 부르는 op 의 몸을 내리기 전에 알아야 한다
     }
 
     // ★ 2026-10-31 (W-20261031-1118) — 모듈 상수의 `comptime` 자리를 구조체 배치가 선 뒤 한 번 더 적는다: 위에서 적을 때는 구조체가 아직
@@ -2695,7 +2750,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         const low_cst_t *f = opf[i].f;
         low_ir_def_t *d = &ir.defs[di++];
         ir_ctx_t c = mod;   // inherit module tables; fresh per-def state
-        c.nlocals = 0; c.nloops = 0; c.failed = false; c.ncint = 0;
+        c.nlocals = 0; c.mutref = 0; c.nloops = 0; c.failed = false; c.ncint = 0;
         c.lbuf_off = 0; c.lit_frame = false;   // ★ T2b-2 — 틀 안 나열 자리는 op 마다 0 에서
         g_nrg = 0; g_nrel = 0; g_using_ov = (proven_size_t)-1; g_relsub_atom = nullptr;   // ★ 앞 op 이 영역 안에서 실패했어도 이 op 은 빈 영역 쌓기에서 시작한다
         if (opf[i].sidx >= 0) {          // ★ actor 핸들러: 슬롯 0 = 인스턴스, 상태 필드를 싣는다
@@ -2731,6 +2786,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             for (proven_size_t q = 0; q < hh.np; q++) {
                 proven_size_t sl = ir_local_declare(&c, hh.p[q].name, f->line);
                 c.locals[sl].ty = ity_of_decl_c(&c, f, hh.p[q].ts, hh.p[q].te);    // S2
+                for (proven_size_t z = hh.p[q].ts; z < hh.p[q].te && z < f->nkids; z++)
+                    if (sl < 64 && is_atom(f->kids[z]) && veq(f->kids[z]->tok.lex, "mut_ref")) c.mutref |= 1ull << sl;
                 // ★★★ **원소의 타입도 싣는다** (2026-09-09, REQ-0013 · 결함 u64-index-comparison).
                 //   `slice u64` 는 스칼라가 아니라 `ty` 가 미상이다 — 그런데 `index s i` 는
                 //   **스칼라를 낸다**. 그 부호를 아무도 안 실어서 순서 비교가 부호 있는 비교로
@@ -2786,7 +2843,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         low_op_header_t vh = low_op_header(f);          // ★ 헤더가 유일한 답이다
         for (proven_size_t q = 0; q < vh.np; q++) {
             bool eflt, esgn; int esidx = -1;
-            proven_u32 esz = ir_slice_esz_ex(&ir, f, vh.p[q].ts, vh.p[q].te, &eflt, &esidx, &esgn);
+            proven_u32 esz = ir_slice_esz_ex(&ir, pr, f, vh.p[q].ts, vh.p[q].te, &eflt, &esidx, &esgn);
             // ★ u8 바이트 슬라이스는 그대로 둔다 — 단, **부호형 i8** 은 감싼다: 런타임에
             //   부호를 실어야 `index` 가 부호 확장을 한다(안 그러면 0xFF 가 255 로 샌다).
             // ★★★★★ **조용히 건너뛰면 런타임에 터진다** (2026-08-27, WO-0127).
@@ -2993,44 +3050,27 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         {
             proven_i64 elo = INT64_MIN, ehi = INT64_MAX;
             bool any = false;
-            for (proven_size_t j = 0; j + 3 < f->nkids; j++) {
+            for (proven_size_t j = 0; j + 1 < f->nkids; j++) {
                 proven_size_t k2;
-                if (!ir_ensures_at(f, j, &k2)) {
-                    // ★★ **못 세운 `ensures` 는 말한다**(결함 노트 #11). `requires` 쪽은 이미
-                    //   `W-CONTRACT-IGNORED` 로 「이 절은 절반만 지킨다」고 말하는데, `ensures` 는
-                    //   같은 모양을 **조용히 버렸다** — `ensures le (mul ret 2) n .` 은 아무 데서도
-                    //   검사되지 않으면서 문서에는 약속으로 남는다. 검사되지 않는 약속을 조용히
-                    //   두는 것이 이 언어가 거절하는 바로 그것이다(정본 §6.4.12).
-                    if (is_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "ensures"))
-                        ir_warn_at(&c, "W-CONTRACT-IGNORED",
-                                   "this `ensures` is not enforced at the exit. The exit check knows "
-                                   "one shape — `ensures <cmp> ret <literal|name|field path>` — and "
-                                   "this clause is not it (an expression on either side, or a left "
-                                   "side that is not `ret`). Nothing stops a return value that breaks "
-                                   "it, and the caller's interval analysis does not learn it either: "
-                                   "the promise stands in the documentation and nowhere else. Return "
-                                   "through a name you can compare directly, or say it with `guard`",
-                                   f->kids[j]->tok.line, f->file);
+                low_irw_t w = IRW_NOT;
+                const bool shaped = ir_ensures_at(f, j, &k2) && (w = ir_cmp_word(f->kids[k2]->tok.lex)) != IRW_NOT;
+                if (!shaped && !(is_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "ensures"))) continue;
+                if (c.nens >= 8) {
+                    ir_fail(&c, "E-ENS-UNSUP", "an op carries at most 8 `ensures` clauses — join some with `and` "
+                            "(refused rather than silently left unchecked)", f->kids[j]->tok.line);
+                    break;
+                }
+                if (!shaped) {   // 정해진 모양이 아니다 — 보통 식으로, 나갈 때마다 셈한다(RFC-0187 M2)
+                    const proven_size_t es = ir_clause_expr(f, j), ee = ir_clause_end(f, j);
+                    c.ens[c.nens] = (ir_ens_t){ .w = IRW_NOT, .gen = true, .ws = es, .we = ee };
+                    c.nens++;
                     continue;
                 }
-                low_irw_t w = ir_cmp_word(f->kids[k2]->tok.lex);
                 proven_i64 nv;
-                if (w == IRW_NOT) {
-                    ir_warn_at(&c, "W-CONTRACT-IGNORED",
-                               "this `ensures` uses a predicate the EXIT check does not know (it knows "
-                               "lt · le · gt · ge · eq · ne). Nothing stops a return value that breaks "
-                               "it, and the analysis does not learn it either",
-                               f->kids[k2]->tok.line, f->file);
-                    continue;
-                }
                 nv = 0;
                 bool lit = ir_int_lit(f->kids[k2 + 2]->tok.lex, &nv);
-                if (c.nens < 4) {
-                    c.ens[c.nens].w = w; c.ens[c.nens].n = lit ? nv : 0;
-                    c.ens[c.nens].rhs = f->kids[k2 + 2]->tok.lex;
-                    c.ens[c.nens].is_lit = lit;
-                    c.nens++;
-                }
+                c.ens[c.nens] = (ir_ens_t){ .w = w, .n = lit ? nv : 0, .rhs = f->kids[k2 + 2]->tok.lex, .is_lit = lit };
+                c.nens++;
                 // ★★★ 결과 범위는 **오른쪽이 수일 때만** 안다. 이름·칸(`eq ret n`)이면 `nv` 는 아무 뜻이 없다 — 전에는
                 //   초기화도 안 된 채 읽혀 «결과는 0» 같은 거짓 사실이 부른 쪽으로 넘어갔고, 넘침 검사가 지워졌다.
                 if (!lit) continue;
@@ -3043,6 +3083,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                     default: break;                // ne 는 구간으로 표현 불가
                 }
             }
+            ir_named_ensures(&c, pr, f);   // ★ `satisfies N` 의 `ensures` 도 나갈 때 검사한다(정본 §6.4.5 (2))
             if (c.nens > 0) c.ret_slot = ir_local_declare(&c, proven_u8str_view_from_cstr("ret"), f->line);
             // ★ 결과 범위는 **선언된 출력 타입과의 교집합**이다. `ensures le ret 200` 은
             //   상계만 준다 — 하계는 타입이 준다(u16 이면 0). 그것을 놓치면 호출자가
@@ -3063,6 +3104,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             if (any && elo <= ehi) d->eret = (low_ir_prng_t){ true, elo, ehi };
         }
         c.dropped_out = &d->ndropped;
+        c.ctcall_out = &d->nctcall;
         d->mtmp = 0; c.mtmp_out = &d->mtmp;
         ir_contract_entry(&c, f);   // ★ 계약을 사실로 쓰려면 강제해야 한다 (RFC-0053 §8-7)
         ir_named_contracts(&c, pr, f);   // ★ `satisfies N` — **명명 계약도 계약이다**
@@ -3080,12 +3122,17 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 ityp_t bare = t; bare.has_rng = false;      // range 를 뺀 '타입만' 의 구간
                 iv_t tv = iv_ty(bare);
                 d->ptype[k2] = (low_ir_prng_t){ t.known && !t.flt, tv.lo, tv.hi };
+                // ★ `bool` 의 타입 범위는 0 · 1 이다(정본 §6.2 «유효한 값은 0 과 1 뿐»). 입구가 이것을 잰다.
+                if ((d->param_bool >> k2) & 1u) d->ptype[k2] = (low_ir_prng_t){ true, 0, 1 };
             }
             iv_apply_requires(&c, f, sig);                  // requires 를 얹는다
             iv_apply_named(&c, pr, f, sig);                 // ★ **명명 계약도 계약이다**
             for (proven_size_t k2 = 0; k2 < c.nlocals && k2 < LOW_MAX_PARAMS; k2++)
                 d->ptest[k2] = (low_ir_prng_t){ c.locals[k2].ty.known && !c.locals[k2].ty.flt,
                                                 sig[k2].lo, sig[k2].hi };
+            // ★ `bool` 은 위에서 «모르는 타입» 이라 표가 비었다. 입구가 받는 0 · 1 을 적는다(아니면 경계 시험이 2 를 «적법» 이라 부른다).
+            for (proven_size_t k2 = 0; k2 < c.nlocals && k2 < LOW_MAX_PARAMS; k2++)
+                if ((d->param_bool >> k2) & 1u) d->ptest[k2] = (low_ir_prng_t){ true, 0, 1 };
             // ★★ R5 — 관계형 requires 를 **오라클에게도** 준다. 안 주면 오라클이 계약을 어기는
             //   입력을 "적법" 이라 부르고 넣는다(그리고 실제로 그렇게 고발했다).
             d->nprel = 0;
@@ -3249,6 +3296,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             d->code = (low_ir_ins_t *)(void *)c.code.data;
             d->ncode = c.code.len;
             d->nlocals = c.nlocals;
+            d->mutref_locals = c.mutref;
             for (proven_size_t q = 0; q < c.nlocals && q < sizeof d->loc_meta / sizeof d->loc_meta[0]; q++) {   // ★ RFC-0054 §8-9 — C 원형의 인자 폭
                 const ityp_t t = c.locals[q].ty;
                 d->loc_meta[q] = (t.known && !t.flt && (t.bits == 8 || t.bits == 16 || t.bits == 32))
@@ -3270,6 +3318,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             d->code = (low_ir_ins_t *)(void *)c.code.data;
             d->ncode = c.code.len;
             d->nlocals = c.nlocals;
+            d->mutref_locals = c.mutref;
             static_assert(IR_MAXLOCALS <= sizeof d->loc_meta / sizeof d->loc_meta[0], "loc_meta holds every local");
             for (proven_size_t q = 0; q < c.nlocals; q++) {   // ★ RFC-0150 §8-10 — 선언 폭(8 · 16 · 32 비트 정수만)
                 const ityp_t t = c.locals[q].ty;
@@ -3298,6 +3347,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
 
     // pass 3: SCC fixed-point Merkle def-hashes
     ir_def_hashes(work, &ir);
+    ir_static_check(&ir);    // `static` 등급: 증명 못 한 부름 · 반환은 거절
+    ir_contract_calls(&ir);  // ★ RFC-0187 M2 — 계약 식의 부름: 순수한 `fn` 만, 되돌아오는 고리 없이(부름을 고쳐 쓰는 패스 전)
     ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 풀 셈이 틀 창에 드는 값을 빼려면 먼저 센다(아래 패스는 부르는 곳만 고쳐 쓴다 — 칸 수는 그대로다)
     ir_pool_scan(&ir);   // ★ RFC-0150 §8-11 — 풀을 되감지 못하는 반복을 찾는다(저자 경고 · 아래)
     // ★★★ **인스턴스 dedup** (RFC-0012) — iface·def 해시가 **둘 다** 같은 def 은 같은 정의다.
@@ -3645,7 +3696,9 @@ static void low_decl_push(proven_array_t *arr, proven_u8str_view_t op, const cha
     df.why = why;
     df.outside = outside;
     df.is_debug = is_debug;
-    df.enforced = !outside && (!strncmp(df.kind, "region:", 7) || !strncmp(df.kind, "use:", 4) || !strncmp(df.kind, "param:", 6));
+    static const char *const held[] = { "region:", "use:", "param:", "disjoint:", "origin:", "inplace:", "invalidates:" };
+    for (proven_size_t i = 0; !outside && i < sizeof held / sizeof *held; i++)
+        if (!strncmp(df.kind, held[i], strlen(held[i]))) df.enforced = true;
     (void)proven_array_push(arr, &df);
 }
 
@@ -3748,6 +3801,30 @@ static void low_ledger_collect_facts(const low_parse_result_t *pr, const low_ir_
                     low_decl_push(out, op, sh, ln, kb, "canon-6.4.9",
                                   (proven_u8str_view_t){ 0 }, false, true);
                 }
+            } else if (veq(w, "disjoint") || veq(w, "origin") || veq(w, "inplace") || veq(w, "invalidates")) {
+                // 절이 부른 입력 이름들을 모은다(다음 낱말이 입력 이름이 아니면 끝).
+                char kb[96], names[72];
+                proven_size_t n = 0;
+                names[0] = 0;
+                for (proven_size_t k = j + 1; k < end && is_atom(f->kids[k]); k++) {
+                    proven_u8str_view_t a = f->kids[k]->tok.lex;
+                    bool param = false;
+                    for (proven_size_t q = 0; q < oh.np; q++) param = param || proven_u8str_view_eq(oh.p[q].name, a);
+                    if (!param) break;
+                    low_bfmt(names + n, sizeof names - n, "{}{}", proven_arg_cstr(n ? "," : ""), low_sv((const char *)a.ptr, (int)a.size));
+                    n = strlen(names);
+                }
+                if (n) {
+                    low_bfmt(kb, sizeof kb, "{}:{}", low_sv((const char *)w.ptr, (int)w.size), proven_arg_cstr(names));
+                    // 몸이 없는 `extern` 의 `origin` · `inplace` 는 맞대어 볼 몸이 없다 — 검사기 밖.
+                    bool out_of_reach = f->is_extern && (veq(w, "origin") || veq(w, "inplace"));
+                    low_decl_push(out, op, sh, ln, kb, "canon-8", (proven_u8str_view_t){ 0 }, out_of_reach, false);
+                }
+            } else if ((veq(w, "vector") || veq(w, "priority")) && j + 1 < end && is_atom(f->kids[j + 1])) {
+                char kb[96];   // 번호와 급함은 하드웨어에 대한 주장이다 — 검사기는 처리기의 모양만 본다.
+                low_bfmt(kb, sizeof kb, "{}:{}", low_sv((const char *)w.ptr, (int)w.size),
+                         low_sv((const char *)f->kids[j + 1]->tok.lex.ptr, (int)f->kids[j + 1]->tok.lex.size));
+                low_decl_push(out, op, sh, ln, kb, "canon-7.7", (proven_u8str_view_t){ 0 }, true, false);
             } else if (veq(w, "absorbs") && j + 1 < end && is_atom(f->kids[j + 1])) {
                 abs_cap = f->kids[j + 1]->tok.lex;
                 abs_line = f->line;
@@ -3917,6 +3994,19 @@ int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out
     low_fpf(out, "6. trusted without certificate: {}\n", PROVEN_ARG((size_t)ntrusted));
     if (ntrusted > 0)
         low_puts(out, "   WARNING: trusted check(s) present without a matching proof certificate\n");
+    // RFC-0187 M2 (§6.2 6) — 함수를 부르는 계약은 실행할 때 그만큼 더 돈다. 있을 때만 적는다.
+    proven_size_t nct = 0;
+    for (proven_size_t i = 0; i < ir->ndefs; i++) nct += ir->defs[i].nctcall;
+    if (nct) {
+        low_fpf(out, "7. contract clauses that call a function (run every time): {}\n", PROVEN_ARG((size_t)nct));
+        for (proven_size_t i = 0; i < ir->ndefs; i++) {
+            const low_ir_def_t *d = &ir->defs[i];
+            if (!d->nctcall) continue;
+            low_puts(out, "   - ");
+            low_write(out, d->name.ptr, d->name.size);
+            low_fpf(out, " ({})\n", PROVEN_ARG((unsigned)d->nctcall));
+        }
+    }
 
     proven_array_destroy(&decls);
     return (int)(nproven + nunproven + ntrusted + decls.len);
@@ -3937,8 +4027,16 @@ void low_ir_dump(const low_ir_t *ir) {
             low_pf("  {:3}  {:<11}", PROVEN_ARG((size_t)((size_t)j)), proven_arg_cstr(low_irw_name(d->code[j].w)));
             switch (d->code[j].w) {
                 case IRW_CONST: case IRW_LOAD: case IRW_STORE: case IRW_BR: case IRW_BRZ:
-                case IRW_SWITCH:
+                case IRW_SWITCH: case IRW_REF: case IRW_MREF: case IRW_SPOP_INTO:
                     low_pf(" {}", PROVEN_ARG((long long)((long long)d->code[j].a))); break;
+                case IRW_EXTERN:   // 가변인자 부름의 밀어 둔 수
+                    low_pf(" argc {}", PROVEN_ARG((long long)((long long)((proven_u64)d->code[j].a >> 16)))); break;
+                case IRW_ASEND: case IRW_TSPAWN: case IRW_TASEND: {
+                    const low_ir_def_t *t = &ir->defs[d->code[j].a & 0xffff];
+                    low_puts(low_stdout(), " ");
+                    low_write(low_stdout(), t->name.ptr, t->name.size);
+                    low_pf("/{}", PROVEN_ARG((size_t)t->nparams)); break;
+                }
                 case IRW_CALL: {
                     proven_size_t cix = IR_CALL_IDX(d->code[j].a);
                     char ch[17]; hex8(ir->defs[cix].def_hash, ch);

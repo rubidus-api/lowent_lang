@@ -1,0 +1,43 @@
+module list_elem .
+
+rem 명령줄 목록 원소의 범위와 별칭 원소의 폭 (W-20261224-2059). .
+rem `[...]` 의 원소는 바이트 하나다: `u8` 0..255 · `i8` -128..127 · `bool` 0 1 · 더 넓은 원소는 바이트이므로 0..255. .
+rem 별칭 원소(`slice w`, `w` = u32)는 바탕 타입으로 읽는다 — 전엔 바이트로 읽었다(`len` 이 4 배, 원소가 틀렸다). .
+
+type w32 u32 .
+type s32 i32 .
+type flag2 bool .
+
+type small i8 .
+
+fn a input v slice u8 . output u64 . do
+  return widen u64 idx v. 0 . . .
+end .
+
+fn b input v slice i8 . output i64 . do
+  return widen i64 idx v. 0 . . .
+end .
+
+fn al input v slice small . output i64 . do
+  return widen i64 idx v. 0 . . .
+end .
+
+fn w input v slice u32 . output u64 . do
+  return widen u64 idx v. 0 . . .
+end .
+
+fn f input x u64 . input v slice bool . output u64 . do
+  return add x. widen u64 cast u8 idx v. 0 . . . . .
+end .
+
+fn ew input v slice w32 . output u64 . do
+  return widen u64 idx v. 1 . . .
+end .
+
+fn nw input v slice w32 . output u64 . do
+  return cast u64 len v. . . .
+end .
+
+fn es input v slice s32 . output i64 . do
+  return widen i64 idx v. 0 . . .
+end .

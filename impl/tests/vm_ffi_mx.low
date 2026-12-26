@@ -4,7 +4,7 @@ module vm_ffi_mx .
 
 rem C reads cell [r][c] of a 3 x 4 table
 unsafe extern proc c_cell34 do
-  input k cap c .
+  input k cap c_abi .
   input s slice u32 .
   input r i64 .
   input c i64 .
@@ -19,7 +19,7 @@ end .
 
 rem C writes r * 10 + c into every cell of a 3 x 4 table
 unsafe extern proc c_fill34 do
-  input k cap c .
+  input k cap c_abi .
   input s mut slice u32 .
   output i64 .
   effects unsafe .
@@ -27,14 +27,14 @@ unsafe extern proc c_fill34 do
 end .
 
 rem Lowent builds the table, C indexes it as a[r][c]
-unsafe proc read_in_c input k cap c . input r i64 . input c i64 . output i64 . effects unsafe .
+unsafe proc read_in_c input k cap c_abi . input r i64 . input c i64 . output i64 . effects unsafe .
 do
   let m lit matrix 2 3 4 u32 1 2 3 4 5 6 7 8 9 10 11 12 . .
   return c_cell34 k. flat m. . r. c. . .
 end .
 
 rem C fills the table as a[r][c], Lowent indexes it with `idx m. r. c. .`
-unsafe proc write_in_c input k cap c . input r usize . input c usize . output u64 . effects unsafe .
+unsafe proc write_in_c input k cap c_abi . input r usize . input c usize . output u64 . effects unsafe .
 do
   var m lit matrix 2 3 4 u32 _ . .
   let n i64 c_fill34 k. flat m. . . .

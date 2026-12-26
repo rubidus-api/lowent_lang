@@ -1,0 +1,52 @@
+rem 증인 — `main` 이 `cap c_abi` 를 받아 C 함수를 부른다(W-20261226-1534). C 뒤끝과 lowend 실행 파일의 출력 · 종료 코드가 같아야 한다:
+rem i32 · i64 · u8 결과, 계약(`requires`), C 가 모아 둔 글과 `write_out` 의 차례.
+unsafe extern proc c_putchar do
+  input k cap c_abi .
+  input ch i32 .
+  output i32 .
+  effects unsafe .
+  link "putchar" .
+end .
+unsafe extern proc c_abs do
+  input k cap c_abi .
+  input a i32 .
+  output i32 .
+  effects unsafe .
+  link "abs" .
+end .
+unsafe extern proc c_llabs do
+  input k cap c_abi .
+  input a i64 .
+  output i64 .
+  effects unsafe .
+  link "llabs" .
+  requires ne a. 0 . .
+end .
+unsafe extern proc c_toupper do
+  input k cap c_abi .
+  input ch i32 .
+  output u8 .
+  effects unsafe .
+  link "toupper" .
+end .
+unsafe proc show input k cap c_abi . input ch u8 . output i32 . effects unsafe . do
+  return c_putchar k. cast i32 ch. . . .
+end .
+unsafe proc main input k cap c_abi . input a cap args . input o cap io . output u8 . effects unsafe io . do
+  let zz i32 0 .
+  let n40 i32 sub zz. 40 . .
+  let x i32 c_abs k. n40. . .
+  let zw i64 0 .
+  let n2 i64 sub zw. 2 . .
+  let y i64 c_llabs k. n2. . .
+  let u u8 c_toupper k. 97 . .
+  let p i32 show k. u. . .
+  let j usize call_builtin write_out o. 1 "12" . .
+  let q i32 show k. 10 . .
+  let n usize len a. . .
+  if eq n. 1 . do
+    let z i64 c_llabs k. sub cast i64 cast u64 n. . . 1 . . .
+  end .
+  let t i64 add cast i64 x. . y. . .
+  return narrow u8 t. . .
+end .

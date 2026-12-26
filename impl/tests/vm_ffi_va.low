@@ -14,7 +14,7 @@ module vm_ffi_va .
 
 rem lw_c_vsum(long long n, ...) — n 개의 정수를 더한다. n = 개수, k = cap(안 넘어감), 나머지 = 가변.
 unsafe extern proc c_vsum do
-  input k cap c .
+  input k cap c_abi .
   input n i64 .
   output i64 .
   effects unsafe .
@@ -22,10 +22,10 @@ unsafe extern proc c_vsum do
   link lw_c_vsum .
 end .
 
-unsafe proc vsum3 input k cap c . input a i64 . input b i64 . input d i64 . output i64 . effects unsafe . do
+unsafe proc vsum3 input k cap c_abi . input a i64 . input b i64 . input d i64 . output i64 . effects unsafe . do
   return c_vsum k. 3 a. b. d. . .
 end .
 
-unsafe proc vsum0 input k cap c . output i64 . effects unsafe . do
+unsafe proc vsum0 input k cap c_abi . output i64 . effects unsafe . do
   return c_vsum k. 0 . .
 end .

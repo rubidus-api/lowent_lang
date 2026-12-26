@@ -1,0 +1,179 @@
+module gir_slice .
+
+rem 슬라이스를 G-IR 로 내린 것(W-20261224-2059 · B3-5) — `scripts/gir-pierce.py` 가 VM · C · lowend 를 맞댄다. .
+
+type w32 u32 .
+type s16 i16 .
+
+fn at_u8 input v slice u8 . input i usize . output u8 . do
+  return idx v. i. . .
+end .
+
+fn at_i8 input v slice i8 . input i usize . output i8 . do
+  return idx v. i. . .
+end .
+
+fn at_u16 input v slice u16 . input i usize . output u16 . do
+  return idx v. i. . .
+end .
+
+fn at_i16 input v slice i16 . input i usize . output i16 . do
+  return idx v. i. . .
+end .
+
+fn at_u32 input v slice u32 . input i usize . output u32 . do
+  return idx v. i. . .
+end .
+
+fn at_i32 input v slice i32 . input i usize . output i32 . do
+  return idx v. i. . .
+end .
+
+fn at_u64 input v slice u64 . input i usize . output u64 . do
+  return idx v. i. . .
+end .
+
+fn at_i64 input v slice i64 . input i usize . output i64 . do
+  return idx v. i. . .
+end .
+
+fn at_bool input v slice bool . input i usize . output bool . do
+  return idx v. i. . .
+end .
+
+fn at_w32 input v slice w32 . input i usize . output u32 . do
+  return idx v. i. . .
+end .
+
+fn at_s16 input v slice s16 . input i usize . output i16 . do
+  return idx v. i. . .
+end .
+
+fn len_u8 input v slice u8 . output usize . do
+  return len v. . .
+end .
+
+fn len_u32 input v slice u32 . output usize . do
+  return len v. . .
+end .
+
+fn len_i64 input v slice i64 . output usize . do
+  return len v. . .
+end .
+
+fn sum_u32 input v slice u32 . output u64 . do
+  var t u64 0 .
+  var k usize 0 .
+  while lt k. len v. . . do
+    set t. add t. widen u64 idx v. k. . . . .
+    set k. add k. 1 . .
+  end .
+  return t. .
+end .
+
+fn min_i16 input v slice i16 . output i16 . do
+  var m i16 32767 .
+  var k usize 0 .
+  while lt k. len v. . . do
+    if lt idx v. k. . m. . do
+      set m. idx v. k. . .
+    end .
+    set k. add k. 1 . .
+  end .
+  return m. .
+end .
+
+proc put_u8 input v mut slice u8 . input i usize . input x u8 . input j usize . output u8 . effects none . do
+  set idx v. i. . x. .
+  return idx v. j. . .
+end .
+
+proc put_i8 input v mut slice i8 . input i usize . input x i8 . input j usize . output i8 . effects none . do
+  set idx v. i. . x. .
+  return idx v. j. . .
+end .
+
+proc put_u16 input v mut slice u16 . input i usize . input x u16 . input j usize . output u16 . effects none . do
+  set idx v. i. . x. .
+  return idx v. j. . .
+end .
+
+proc put_i32 input v mut slice i32 . input i usize . input x i32 . input j usize . output i32 . effects none . do
+  set idx v. i. . x. .
+  return idx v. j. . .
+end .
+
+proc put_u64 input v mut slice u64 . input i usize . input x u64 . input j usize . output u64 . effects none . do
+  set idx v. i. . x. .
+  return idx v. j. . .
+end .
+
+proc put_bool input v mut slice bool . input i usize . input x bool . input j usize . output bool . effects none . do
+  set idx v. i. . x. .
+  return idx v. j. . .
+end .
+
+fn part_len input v slice u32 . input a usize . input b usize . output usize . do
+  let p slice u32 subslice v. a. b. . .
+  return len p. . .
+end .
+
+fn part_at input v slice i16 . input a usize . input b usize . input i usize . output i16 . do
+  let p slice i16 subslice v. a. b. . .
+  return idx p. i. . .
+end .
+
+proc part_write input v mut slice u8 . input a usize . input x u8 . input j usize . output u8 . effects none . do
+  let p mut slice u8 subslice v. a. len v. . . .
+  set idx p. 0 . x. .
+  return idx v. j. . .
+end .
+
+fn drop_front input v slice u8 . input n usize . output u64 . do
+  var p slice u8 v. .
+  var k usize 0 .
+  while lt k. n. . do
+    set p. subslice p. 1 len p. . . .
+    set k. add k. 1 . .
+  end .
+  var t u64 0 .
+  var j usize 0 .
+  while lt j. len p. . . do
+    set t. add mul t. 256 . widen u64 idx p. j. . . . .
+    set j. add j. 1 . .
+  end .
+  return t. .
+end .
+
+fn pick input v slice u32 . input c bool . output u64 . do
+  var p slice u32 v. .
+  if c. do
+    set p. subslice v. 1 len v. . . .
+  end .
+  return widen u64 idx p. 0 . . .
+end .
+
+fn inner input v slice u16 . input i usize . output u16 . do
+  return idx v. i. . .
+end .
+
+fn outer input v slice u16 . input a usize . input i usize . output u16 . do
+  return inner subslice v. a. len v. . . i. . .
+end .
+
+fn dot input a slice u8 . input b slice i8 . output i64 . do
+  var t i64 0 .
+  var k usize 0 .
+  while and lt k. len a. . . lt k. len b. . . . do
+    set t. add t. mul widen i64 idx a. k. . . widen i64 idx b. k. . . . . .
+    set k. add k. 1 . .
+  end .
+  return t. .
+end .
+
+fn walk input v slice u8 . input i usize . output u64 . do
+  if ge i. len v. . . do
+    return 0 .
+  end .
+  return add widen u64 idx v. i. . . walk v. add i. 1 . . . .
+end .

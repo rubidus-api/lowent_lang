@@ -1,0 +1,38 @@
+rem `requires static` · `ensures static` 이 **증명되는** 자리(정본 §6.4). 거절되는 짝은 reject/e_contract_static.low.
+module m .
+
+fn need input n u64 . output u64 .
+  requires static le n. 5 . .
+do
+  return n. .
+end .
+
+fn by_literal output u64 .
+do
+  return need 3 . .
+end .
+
+fn by_guard input n u64 . output u64 .
+do
+  guard le n. 4 . else return 0 . .
+  return need n. . .
+end .
+
+fn sz input s slice u8 . output u8 .
+  requires static ge len s. . 2 . .
+do
+  return idx s. 1 . .
+end .
+
+fn by_len input s slice u8 . output u8 .
+do
+  guard ge len s. . 2 . else return 0 . .
+  return sz s. . .
+end .
+
+fn lim input n u8 . output u8 .
+  ensures static le ret. 10 . .
+do
+  guard le n. 10 . else return 0 . .
+  return n. .
+end .

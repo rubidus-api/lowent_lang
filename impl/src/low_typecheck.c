@@ -3257,7 +3257,13 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                     if (nenv >= TC_MAXENV) tc_emit(&c, "E-TYPE-LIMIT", "too many names in scope to check this `ensures` (the checker's table is full) — refused, not skipped", of->line);
                     else { env[nenv].name = (proven_u8str_view_t){ (const proven_byte_t *)"ret", 3 }; env[nenv++].ty = c.sigs[i].ret; }
                 }
-                if (vs < e) (void)tc_infer_run(&c, of->kids, vs, e - vs, env, nenv);
+                if (vs < e) {
+                    const ty_t ct = tc_infer_run(&c, of->kids, vs, e - vs, env, nenv);
+                    // RFC-0187 M2 — `requires`·`ensures` 의 식은 `bool` 이다. 수를 내는 식이 검사에 들어가면 «0 이 아니면 참» 이 된다.
+                    if (!veq(kj->tok.lex, "errors") && (ct.k == TK_INT || ct.k == TK_FLOAT))
+                        tc_emit(&c, "E-TYPE-COND", "a contract clause must be `bool`, not a number — say what the test is "
+                                "(`ne x. 0 .`)", kj->tok.line);
+                }
                 nenv = nsave;
             }
         }

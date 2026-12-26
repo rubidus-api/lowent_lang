@@ -1,0 +1,10 @@
+module entry_overflow .
+
+rem 입구 계약의 셈은 넘치면 멈춘다 — 계약이 그 셈의 검사를 지우는 근거가 되면 안 된다 (W-20261224-2059) .
+
+fn grid input s slice u8 . input w usize . input h usize . input x usize . output u64 .
+  requires ge len s. . mul w. h. . . .
+  requires lt x. w. . .
+do
+  return widen u64 idx s. x. . . .
+end .

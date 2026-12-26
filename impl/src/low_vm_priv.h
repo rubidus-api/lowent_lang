@@ -239,6 +239,7 @@ typedef struct vm_act {
     struct vm_act      *parent;   // 호출자 프레임(NULL=이 드라이버의 진입). 자유 리스트도 이걸 잇는다.
     const low_ir_def_t *d;        // 실행 중인 op
     unsigned            pc;       // 다음 명령 위치(suspend/resume)
+    proven_size_t       at;       // RFC-0187 M3 — 지금 실행 중인 명령(멈추면 그 줄을 진단에 싣는다)
     unsigned            depth;    // 호출 깊이 — **ceiling 검사 전용**(더는 frames[] 색인이 아니다)
     proven_size_t       slot;     // ★ D3: 참조 추적 프레임 슬롯(frames[slot]). 그린스레드마다 유일 → 창 없음
     proven_size_t       sp;       // 피연산자 스택 포인터
@@ -328,6 +329,10 @@ proven_u64 vm_f2wrap(double d);
 proven_i64 ity_wrap(proven_i64 r, proven_u8 bits, bool sign);
 proven_i64 ity_sat(proven_i64 r, proven_u8 bits, bool sign);
 void vm_diag(proven_array_t *diags, const char *code, const char *msg);
+// RFC-0187 M3 — `msg: index 5, length 3` 처럼 값을 붙여 낸다.
+void vm_diag_bounds(proven_array_t *diags, const char *code, const char *msg, long long index, unsigned long long len);
+void vm_diag_range(proven_array_t *diags, const char *code, const char *msg, long long lo, long long hi, unsigned long long len);
+void vm_diag_cast(proven_array_t *diags, const char *code, const char *msg, vmv_t v, bool uns, unsigned bytes, bool sign);
 vmv_t vm_through(vm_ctx_t *vm, vmv_t v, bool write, bool *ok);
 proven_i32 vm_mk_arr(vm_ctx_t *vm, proven_size_t mk);
 bool vm_mk_is_value(const vm_ctx_t *vm, proven_size_t mk);

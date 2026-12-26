@@ -195,6 +195,7 @@ bool ir_capacity_mark(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, prov
     return false;
 }
 
+static void ir_undef_emit(ir_ctx_t *c, const char *msg, const low_cst_t *nd);
 void ir_fail_buf(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line) {
     if (!c->failed) {
         low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .line = line, .col = 0,
@@ -744,7 +745,7 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
                 break;
             case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_DIV: case IRW_MOD:
                 res = ity_join(ops[0], ops[1]);
-                if (!c->tstk_bad) a = ity_meta(res) | (a & (IR_POL_MASK | IR_POL_CHK | IR_POL_NZ));   // ★ 부호·폭 + 정책
+                if (!c->tstk_bad) a = ity_meta(res) | (a & (IR_POL_MASK | IR_POL_CHK | IR_POL_NZ | IR_ENTRY_CHECK));   // ★ 부호·폭 + 정책
                 break;
             case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
                 if (!c->tstk_bad) a = ity_meta(ity_join(ops[0], ops[1]));   // ★ 순서 비교의 부호
@@ -922,7 +923,7 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
                                    fid_ = (proven_u16)o_->nfiles++; }
         }
     }
-    low_ir_ins_t ins = { .w = w, .a = a, .line = ln_, .fileid = fid_ };
+    low_ir_ins_t ins = { .w = w, .a = a, .line = ln_, .fileid = fid_, .gct = c->gct };
     (void)proven_array_push(&c->code, &ins);
     return c->code.len - 1;
 }
@@ -1963,7 +1964,52 @@ void ir_fail_undef(ir_ctx_t *c, const low_cst_t *nd) {
     else
         low_bfmt(buf, sizeof buf, "undefined name `{}` — not a local, an input, an op, a constant or an enum "
                  "variant in scope here", low_sv((const char *)lex.ptr, (int)lex.size));
-    ir_fail_buf(c, "E-IR-UNDEF", buf, nd->line);
+    ir_undef_emit(c, buf, nd);
+}
+// ★ RFC-0187 M5 — 글자 하나가 다르거나(바뀜 · 빠짐 · 더함) 이웃 글자가 뒤바뀐 이름인가.
+static bool ir_one_off(proven_u8str_view_t a, proven_u8str_view_t b) {
+    if (a.size + 1 < b.size || b.size + 1 < a.size) return false;
+    proven_size_t i = 0;
+    while (i < a.size && i < b.size && a.ptr[i] == b.ptr[i]) i++;
+    if (i == a.size && i == b.size) return false;
+    if (a.size != b.size) {
+        const proven_u8str_view_t l = a.size > b.size ? a : b, s = a.size > b.size ? b : a;
+        return memcmp(l.ptr + i + 1, s.ptr + i, s.size - i) == 0;
+    }
+    if (memcmp(a.ptr + i + 1, b.ptr + i + 1, a.size - i - 1) == 0) return true;
+    return i + 1 < a.size && a.ptr[i] == b.ptr[i + 1] && a.ptr[i + 1] == b.ptr[i] &&
+           memcmp(a.ptr + i + 2, b.ptr + i + 2, a.size - i - 2) == 0;
+}
+static void ir_near(proven_u8str_view_t want, proven_u8str_view_t cand, proven_u8str_view_t *hit, int *nhit) {
+    if (!cand.size || !ir_one_off(want, cand)) return;
+    for (proven_size_t i = 0; i < cand.size; i++)   // 단형화 · 끌어올린 이름은 저자의 낱말이 아니다
+        if (cand.ptr[i] == '#' || cand.ptr[i] == ':') return;
+    if (*nhit && proven_u8str_view_eq(*hit, cand)) return;
+    *hit = cand; (*nhit)++;
+}
+// 제안은 보이는 이름(지역 · 입력 · op · 열거 갈래) 가운데 **하나뿐일 때만**. 두 글자 이하 낱말은 거리 1 이 아무 뜻도 없어 제안하지 않는다.
+static void ir_undef_emit(ir_ctx_t *c, const char *msg, const low_cst_t *nd) {
+    if (c->failed) { c->failed = true; return; }
+    const proven_u8str_view_t lex = nd->tok.lex;
+    const proven_size_t n0 = c->out->diags.len;
+    ir_fail_buf(c, "E-IR-UNDEF", msg, nd->line);
+    if (c->out->diags.len == n0) return;
+    low_diag_t *d = (low_diag_t *)c->out->diags.data + n0;
+    d->col = nd->tok.col;
+    if (lex.size < 3 || nd->tok.line != nd->line || nd->qual_mod.size) return;
+    proven_u8str_view_t hit = { 0 }; int nhit = 0;
+    for (proven_size_t i = 0; i < c->nlocals; i++) ir_near(lex, c->locals[i].name, &hit, &nhit);
+    for (proven_size_t i = 0; i < c->out->ndefs; i++) ir_near(lex, c->out->defs[i].name, &hit, &nhit);
+    for (proven_size_t i = 0; i < c->nenumv; i++) ir_near(lex, c->enumv[i], &hit, &nhit);
+    if (nhit != 1) return;
+    proven_size_t at = strlen(d->detail);
+    if (at + hit.size + 24 < sizeof d->detail)
+        low_bfmt(d->detail + at, sizeof d->detail - at, " — did you mean `{}`?", low_sv((const char *)hit.ptr, (int)hit.size));
+    char word[128];
+    if (hit.size < sizeof word) {
+        memcpy(word, hit.ptr, hit.size); word[hit.size] = '\0';
+        low_diag_set_edit(d, LOW_EDIT_GUESS, nd->tok.line, nd->tok.col, nd->tok.line, nd->tok.col + (proven_u32)lex.size, word);
+    }
 }
 bool ir_is_enum_variant(const ir_ctx_t *c, proven_u8str_view_t name) {
     for (proven_size_t i = 0; i < c->nenumv; i++)
@@ -2151,6 +2197,21 @@ bool low_ir_cfield_ok(const low_ir_t *ir, const low_ir_cfield_t *cf, const unsig
     else        for (proven_u8 k = cf->size; k-- > 0; ) x = (x << 8) | p[k];
     for (proven_u16 q = cf->elo; q < cf->ehi; q++) if ((proven_u64)ir->enum_tab_num[q] == x) return true;
     return false;
+}
+bool low_ir_param_bools_ok(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t q, const unsigned char *p, proven_size_t n) {
+    if ((d->param_boolel >> q) & 1u) { for (proven_size_t k = 0; k < n; k++) if (p[k] > 1) return false; return true; }
+    proven_size_t si;
+    if ((d->param_struct >> q) & 1u) si = d->param_sidx[q];
+    else if (((d->param_slice >> q) & 1u) && d->param_selem[q]) si = (proven_size_t)d->param_selem[q] - 1;
+    else return true;
+    low_ir_cfield_t cf[64]; const proven_size_t nc = low_ir_struct_cfields(ir, si, cf, 64);
+    const proven_size_t total = ir->structs[si].total;
+    if (!total) return true;
+    for (proven_size_t at = 0; at + total <= n; at += total) {
+        for (proven_size_t k = 0; k < nc; k++) if (cf[k].isbool && p[at + cf[k].off] > 1) return false;
+        if ((d->param_struct >> q) & 1u) break;   // 값 하나 — 뒤의 남는 바이트는 보지 않는다
+    }
+    return true;
 }
 bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si) {
     low_ir_cfield_t cf[64]; proven_size_t n = low_ir_struct_cfields(ir, si, cf, 64);

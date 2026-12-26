@@ -1,5 +1,5 @@
 module gir_pierce .
-rem G-IR 첫 관통의 픽스처 — 분기 없는 64 비트 `+ - *` 와, 아직 건너뛰는 것 하나.
+rem G-IR 첫 관통의 픽스처 — 64 비트 `+ - *` 와 분기 하나, 부름 하나, 그리고 아직 건너뛰는 것(`sat_add`)과 그것을 부르는 것. 분기 · 루프 · 부름은 gir_flow · gir_switch · gir_call.
 
 fn add2 input a u64 . input b u64 . output u64 .
 do return add a. b. . . end .
@@ -25,3 +25,12 @@ do
   if gt a. 5 . do return 1 . end .
   return a. .
 end .
+
+fn calls input a u64 . output u64 .
+do return branched a. . . end .
+
+fn saturated input a u64 . output u64 .
+do return sat_add a. a. . . end .
+
+fn calls_saturated input a u64 . output u64 .
+do return saturated a. . . end .

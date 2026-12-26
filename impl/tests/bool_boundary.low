@@ -1,0 +1,57 @@
+module bool_boundary .
+
+rem 프로그램 입구의 `bool` 은 0 · 1 만 받는다(정본 §6.2) — 낱개 · 별칭 · 나열 · 구조체 칸 · C 에서 부르는 op.
+
+type flag bool .
+
+export struct pair do
+  n u8 .
+  live bool .
+end .
+
+fn one input a bool . output u64 . do
+  if a. do return 1 . end .
+  return 0 .
+end .
+
+fn named input a flag . output u64 . do
+  if a. do return 1 . end .
+  return 0 .
+end .
+
+fn second input n u64 . input a bool . output u64 . do
+  if a. do return n. . end .
+  return 0 .
+end .
+
+fn first_of input xs slice bool . output u64 . do
+  let x bool idx xs. 0 . .
+  if x. do return 1 . end .
+  return 0 .
+end .
+
+fn field_of input v pair . output u64 . do
+  if field v. live . do return 1 . end .
+  return 0 .
+end .
+
+export extern fn from_c input a bool . input n u64 . output u64 . do
+  if a. do return n. . end .
+  return 0 .
+end .
+
+export extern fn from_c_list input xs slice bool . output u64 . do
+  return cast u64 len xs. . . .
+end .
+
+export extern fn from_c_pair input v pair . output u64 . do
+  return widen u64 field v. n . . .
+end .
+
+export extern fn from_c_pairs input xs slice pair . output u64 . do
+  return cast u64 len xs. . . .
+end .
+
+export extern fn from_c_rows input xs slice (array 2 bool) . output u64 . do
+  return cast u64 len xs. . . .
+end .

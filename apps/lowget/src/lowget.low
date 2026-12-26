@@ -136,7 +136,7 @@ proc handshake input k cap net . input fd u64 . input buf mut slice u8 . input h
     if ne tlscli.rec_type subslice buf. 20000 20005 . . 23 . do
       continue .
     end .
-    let pl usize tls13.record_open suite. subslice buf. 56296 add 56296 ksz. . . subslice buf. add 56296 ksz. . add 56296 add ksz. 12 . . . seq. subslice buf. 20000 add 20000 rn. . . subslice buf. 36700 53100 . subslice buf. 53100 53740 . u. . else return 102 . .
+    let pl usize tls13.record_open suite. subslice buf. 56296 add 56296 ksz. . . subslice buf. add 56296 ksz. . add 56296 add ksz. 12 . . . seq. subslice buf. 20000 add 20000 rn. . . subslice buf. 36700 53100 . subslice w. 0 640 . u. . else return 102 . .
     guard gt pl. 0 . else return 102 . .
     set seq. add seq. 1 . .
     guard eq tls13.inner_type subslice buf. 36700 cast usize add 36700 pl. . . . . 22 . else return 103 . .

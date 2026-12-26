@@ -58,7 +58,7 @@
 mean2(10, 20) = 15
 $ lowentc --run mean2 average.low 4294967295 1
 == ir diagnostics (1) ==
-0:0 E-VM-OVERFLOW: integer overflow at the declared width (use wrap_*/sat_*, or prove the range)
+average.low:8:0 E-VM-OVERFLOW: integer overflow at the declared width (use wrap_*/sat_*, or prove the range) — in op `mean2`
 $ lowentc --test average.low
   [PASS] small_numbers
 == tests: 1 run, 1 passed, 0 FAILED ==
@@ -93,4 +93,4 @@ $ lowentc --ir average_fixed.low
                             remove that check and the proof breaks</code></pre><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">Tests show that a wrong input <strong>exists</strong>, and proofs show that no input is wrong. Lowent overlaps proof, exhaustive checking and cross-checking, and does not mix “proven”, “exhaustively checked” and “sketch”. The 31 Coq files have no <code>Admitted</code> or <code>Axiom</code>. Proofs are built by invariant preservation, reduction to order structures and exhaustive checking, and they decide what the compiler must reject. Proofs are about the language’s rules, not a guarantee that your program is correct.</div></div>
 <div class="nav"><a href="ch37.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch39.html">Next →</a></div>
 </div></main>
-<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch38.html", "ver": "v1.53.1", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch38.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

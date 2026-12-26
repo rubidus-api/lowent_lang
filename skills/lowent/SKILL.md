@@ -33,7 +33,7 @@ diagnostic is one JSON line on **stderr**, and the verdict is one more line:
 
 ```
 $ lowentc --check --diag-json prog.low
-{"rule":"E-CHAR","sev":"error","phase":"lex","span":{"line":3,"col":12},"relation":"violates","msg":"unexpected character"}
+{"rule":"E-CHAR","sev":"error","phase":"lex","file":"prog.low","span":{"line":3,"col":12},"relation":"violates","msg":"unexpected character"}
 {"result":"violations","exit":1}
 ```
 
@@ -46,9 +46,10 @@ $ lowentc --check --diag-json prog.low
 - Without `--diag-json` the same information is printed as `== phase (N) ==` headers
   plus `line:col CODE: msg` — fine for a human, awkward for a parser.
 
-⚠ `line`/`col` locate within a file but the record carries **no file identifier**.
-With multiple input files you cannot tell which file from the JSON alone. Don't invent
-one.
+`file` names the source the diagnostic belongs to. It is absent only when the tool does not
+know which file of a multi-file unit it was — don't guess one. `col` is 0 when the column is
+unknown. An `edit` marked `"certainty":"guess"` (for example the similar name offered for
+`E-IR-UNDEF`) is a suggestion: `--fix` does not apply it, so check it before you do.
 
 ## The loop
 

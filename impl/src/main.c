@@ -2,6 +2,9 @@
 #define _DEFAULT_SOURCE
 // lowentc — Lowent compiler CLI (see main_priv.h).
 #include "main_priv.h"
+#include "low_cfg.h"
+#include "low_live.h"
+#include "low_struct.h"
 #include "low_fix.h"
 
 static bool g_stack_report_on;   /* RFC-0150 §8-11 — `--stack-report` 의 풀 상한 머리줄 */
@@ -59,6 +62,7 @@ static void dump_tokens(const low_lex_result_t *lex) {
 //   ⚠ 정직: 코드만으로 수리가 정해지지 않는 자리는 **비운다**(레지스트리의 NOREPAIR 목록에
 //   이유가 적혀 있다). 지어낸 수리는 없는 수리보다 나쁘다 — 읽는 쪽이 그대로 실행한다.
 static bool g_diag_json = false;
+static const char *g_only_file = NULL;   // ★ RFC-0187 M5 — 단위가 파일 하나면 파일 없는 진단의 파일은 그것이다
 
 static void json_str(low_out_t *f, const char *s) {
     low_putc(f, '"');
@@ -149,7 +153,7 @@ static void dump_diags(const char *what, const proven_array_t *diags) {
             // ★ 규칙을 어긴 것이 진단이다 — relation 은 언제나 `violates`.
             // ★ 수리는 **한 곳에서** 온다: 방출 자리가 채웠으면 그것, 아니면 레지스트리.
             //   (`low_repair.c` — 코드가 수리를 결정하는 자리만 표에 있다.)
-            expl_json(d->code, sev_name(d->sev), phase, d->file, d->line, d->col,
+            expl_json(d->code, sev_name(d->sev), phase, d->file ? d->file : g_only_file, d->line, d->col,
                       NULL, NULL, "violates", low_diag_text(d),
                       d->repair ? d->repair : low_repair_for(d->code),
                       d->edit.cert != LOW_EDIT_NONE ? &d->edit : NULL);
@@ -588,13 +592,14 @@ bool resolve_entry(const char *arg, low_pkg_t *pkg, char out[600], char err[256]
 
 // ★ 사용법 — 기능만이 아니라 **읽는 곳**(환경변수·파일 위치·외부 도구)도 전부 말한다.
 //   도구가 무엇을 참조하는지 말하지 않으면 사용자는 동작을 재현할 수도 감사할 수도 없다.
-static void print_usage(const char *argv0) {
-    low_fpf(low_stderr(),
+static void print_usage(low_out_t *o, const char *argv0) {
+    low_fpf(o,
         "usage: {} <mode> [options] <file.low>… [args…]\n"
         "\n  서브커맨드 (RFC-0033 — 같은 일의 짧은 이름; 플래그 언어도 그대로 산다)\n"
         "    check · test · doc · fmt · ir · lock   = 아래 같은 이름의 플래그\n"
         "    run [entry] [args…]    엔트리를 VM 으로 돌린다 (생략 = pkg.low entry → src/main.low)\n"
-        "    build [entry] [--target T --config F] [--pad-branches]  네이티브 실행파일 (emit-c → cc, out/<이름>;\n"
+        "    build [entry] [--target T --config F] [--pad-branches] [--backend c|lowend]  네이티브 실행파일 (emit-c → cc, out/<이름>;\n"
+        "                           --backend lowend = C 컴파일러 없이 lowend 로 (x86-64 리눅스; 그 뒤끝이 못 내리는 main 은 까닭을 말하고 짓지 않는다);\n"
         "                           증분 = 방출된 C 의 내용해시 캐시 ~/.lowent/cache/build/;\n"
         "                           --pad-branches = x86 에서 분기를 32 바이트 경계에서 비켜 놓는다 — Skylake 계열 Intel 의 JCC 정오표)\n"
         "    add <name> <source> [--hash H]  의존을 pkg.low 에 **해시 핀과 함께** 적는다 — <source> 는 경로나 URL.\n"
@@ -631,7 +636,7 @@ static void print_usage(const char *argv0) {
         "    --fixed-bytes N      VM 의 고정 창 크기 — 다른 보드를 흉내 낸다 (기본: 타깃이 정한다)\n"
         "    --hw none|auto|pclmul,aes,sse2,avx2,asm,vaes  기계 명령의 **범위** (기본 none — 소프트만; auto 는 vaes 까지 담는다)\n"
         "    --absorbs            `unsafe` 를 흡수한 자리를 한 줄씩 낸다 (RFC-0120)\n"
-        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --emit-gir | --zones  (C 방출 곁가지)\n"
+        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --emit-gir | --emit-cfg | --emit-live | --emit-struct | --zones  (C 방출 곁가지)\n"
         "\n  누가 읽나\n"
         "    --version | -V       도구가 자기 버전을 말한다 — 버그 보고가 재현 가능해진다\n"
         "    --diag-json          진단을 **JSON 한 줄씩**(JSONL) 낸다 — 산문을 정규식으로 뜯지\n"
@@ -746,16 +751,24 @@ static int run_arg_take(const char *tok, const char *run_op,
         (*any_bracket) = true;
         proven_size_t k = (*nshaped), n = 0;
         bool over = false;
-        for (const char *p = tok + 1; *p && *p != ']'; ) {
+        proven_u8 brk = 0;
+        const char *p = tok + 1;
+        while (*p && *p != ']') {
             if (*p == ',' || *p == ' ') { p++; continue; }
             char *e = NULL; long long v = strtoll(p, &e, 10);
-            if (e == p) break;
+            if (e == p || (*e && *e != ',' && *e != ' ' && *e != ']')) break;   // 수가 아닌 글자 — 아래에서 거절한다
             // ★★★ **조용히 자르지 않는다.** 전에는 `n < 8192` 를 루프 조건에 두어
             //   8192 바이트를 넘는 배열이 **말 없이 잘렸다** — 12000 을 주면 1024 개
             //   u64 가 들어오고, 프로그램은 *"버퍼가 짧다"* 며 0 을 답했다.
             //   그 0 을 보고 사람은 **자기 코드를 뒤진다.** 자름은 도구가 말해야 한다.
             if (n >= sizeof sbufs[0]) { over = true; break; }
+            brk |= (proven_u8)(v < -128 || v > 255 ? 4 : v < 0 ? 1 : v > 127 ? 2 : 0);   // 넘친 수는 strtoll 이 끝값으로 — 4
             sbufs[k][n++] = (proven_u8)v; p = e;
+        }
+        if (!over && (p[0] != ']' || p[1])) {
+            low_fpf(low_stderr(), "E-CLI-ARGLIST: `{}` is not a list of whole numbers written `[a,b,c]` — refusing rather than "
+                    "reading only the part before the unreadable character\n", proven_arg_cstr(tok));
+            return 2;
         }
         if (over) {
             low_fpf(low_stderr(),
@@ -767,7 +780,7 @@ static int run_arg_take(const char *tok, const char *run_op,
             return 2;
         }
 
-        shaped[(*nshaped)++] = (low_ir_arg_t){ .is_slice = true, .bytes = sbufs[k], .n = n };
+        shaped[(*nshaped)++] = (low_ir_arg_t){ .is_slice = true, .bytes = sbufs[k], .n = n, .brk = brk };
         return 0;
     }
     // ★ f64 인자. 예전엔 `.` 이 있어야만 부동소수로 봤다 — 그래서 **`1e10` 은
@@ -854,7 +867,7 @@ int main(int argc, char **argv) {
     //   **폼 배열을 합친다.** 이름은 단위 전체에서 보인다.
     #define MAX_FILES 32
     const char *paths[MAX_FILES]; int npaths = 0;
-    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false, want_gir = false;
+    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false, want_gir = false, gir_program = false, want_cfg = false, want_live = false, want_struct = false;
     bool want_emitdb = false;
     bool want_emitproof = false;
     bool want_emitledger = false;
@@ -971,6 +984,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--conc-t0") == 0) low_cbe_set_conc_t0(true);
         else if (strcmp(argv[i], "--why-slow") == 0) { want_why = true; want_emitc = true; }
         else if (strcmp(argv[i], "--emit-gir") == 0) { want_gir = true; want_emitc = true; }   // G-IR 글(첫 관통)
+        else if (strcmp(argv[i], "--emit-gir-program") == 0) { want_gir = gir_program = true; want_emitc = true; }   // `build --backend lowend` 가 쓴다 — `export` 한 `@main` 까지
         else if (strcmp(argv[i], "--emit-kinds") == 0) { want_kinds = true; want_emitc = true; }   // ★ B1-6 — 종류의 자료(새 뒤끝이 읽는다)
         else if (strcmp(argv[i], "--no-main") == 0) low_cbe_set_no_main(true);
         else if (strcmp(argv[i], "--emit-h") == 0) { want_emith = true; want_emitc = true; }
@@ -1010,6 +1024,10 @@ int main(int argc, char **argv) {
         //   파일 이름인 줄 안 것이다. 버전을 못 말하는 도구는 **버그 보고를 받을 수 없다**:
         //   무엇이 그 답을 냈는지 재현할 수가 없다. 릴리스를 선언하는 순간 이건 결함이다.
         //   ☞ 숫자는 `LOW_VERSION` 한 곳에서 온다 — 문서와 도구가 어긋나면 게이트가 잡는다.
+        else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {   // ★ RFC-0187 M5 — 물어본 사용법은 표준 출력 · 0
+            print_usage(low_stdout(), argv[0]);
+            return 0;
+        }
         else if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-V") == 0) {
             low_pf("lowentc {} (Lowent {}) — on {}\n",
                    proven_arg_cstr(LOW_VERSION), proven_arg_cstr(LOW_VERSION), proven_arg_cstr(PROVEN_VERSION_STRING));
@@ -1042,6 +1060,9 @@ int main(int argc, char **argv) {
         //   외부 솔버(Z3·CVC5)가 같은 답을 내는지 대조하는 게이트의 재료다.
         else if (strcmp(argv[i], "--emit-smt") == 0) low_ir_set_smt_emit(true);
         else if (strcmp(argv[i], "--ir") == 0) want_ir = true;
+        else if (strcmp(argv[i], "--emit-cfg") == 0) { want_cfg = true; want_ir = true; }   // 제어 흐름 그래프 — `--ir` 과 같은 IR 에서
+        else if (strcmp(argv[i], "--emit-live") == 0) { want_live = true; want_cfg = true; want_ir = true; }   // 합류 자리의 매개변수
+        else if (strcmp(argv[i], "--emit-struct") == 0) { want_struct = true; want_cfg = true; want_ir = true; }   // 구조로 되살린 것
         else if (strcmp(argv[i], "--emit-c") == 0) want_emitc = true;
         else if (strcmp(argv[i], "--run") == 0 && i + 1 < argc) run_op = argv[++i];
         // ★ `--run-batch` — **한 번 번역하고 여러 번 돌린다** (RFC-0146). 표준 입력의 한 줄이 `--run` 한 번이다
@@ -1173,7 +1194,7 @@ int main(int argc, char **argv) {
         //   그리고 아무도 그것을 재지 않는다(교훈 4: 도구가 표현 못 하는 것은 아무도 실행하지 않는다).
         //   같은 논증이 **읽는 곳**에도 선다: 도구가 어떤 환경변수·파일 위치를 참조하는지
         //   말하지 않으면, 사용자는 도구의 동작을 재현할 수도 감사할 수도 없다.
-        print_usage(argv[0]);
+        print_usage(low_stderr(), argv[0]);
         return 2;
     }
 
@@ -1471,6 +1492,7 @@ fix_retry:;
         bool ok = true;
         proven_result_array_t da = PROVEN_ARRAY_INIT(heap, low_diag_t, 8);
         proven_array_t diags = da.value;
+        g_only_file = npaths == 1 ? paths[0] : NULL;
         for (int fi = 0; fi < npaths; fi++) {
             proven_u8str_view_t s2 = { .ptr = bufs[fi], .size = lens[fi] };
             low_lex_result_t lx = low_lex(heap, s2);
@@ -1478,7 +1500,7 @@ fix_retry:;
             //   노드에는 아래에서 파일을 새기지만, 렉서·파서의 진단은 그보다 **먼저** 찍혀 줄만 들고 나갔다.
             //   그래서 `lib/x509.low` 133 줄의 잘못이 `lowget.low` 를 검사할 때 `133:27 E-DOT-MISSING` 으로만
             //   나왔다 — 부르는 파일에는 133 줄이 없기도 했다. 첫 파일(fi == 0)은 전처럼 둔다(출력 모양 그대로).
-            if (fi != 0)
+            if (fi != 0 || g_diag_json)
                 for (proven_size_t q = 0; q < lx.diags.len; q++) {
                     low_diag_t *dq = &((low_diag_t *)lx.diags.data)[q];
                     if (!dq->file) dq->file = paths[fi];
@@ -1512,7 +1534,7 @@ fix_retry:;
                 if ((low_closer_lenient(want_fmt), !low_closer_lower(heap, &lx.tokens, &lx.diags))) {   // ★ RFC-0155 §8-2 — 서식기만 옛 차례를 받는다
                     for (proven_size_t q = d0; q < lx.diags.len; q++) {
                         low_diag_t *dq = &((low_diag_t *)lx.diags.data)[q];
-                        if (!dq->file && fi != 0) dq->file = paths[fi];
+                        if (!dq->file && (fi != 0 || g_diag_json)) dq->file = paths[fi];
                     }
                     proven_array_t tail = lx.diags;
                     tail.data = (proven_byte_t *)lx.diags.data + d0 * sizeof(low_diag_t);
@@ -1571,7 +1593,7 @@ fix_retry:;
                 low_fpf(low_stderr(), "migrate: {} edit(s)\n", PROVEN_ARG((size_t)((size_t)nfx)));
                 return 0;
             }
-            if (fi != 0)   // ★ X-0064 — 위와 같다(가져온 파일의 파스 진단)
+            if (fi != 0 || g_diag_json)   // ★ X-0064 — 위와 같다(가져온 파일의 파스 진단)
                 for (proven_size_t q = 0; q < p2.diags.len; q++) {
                     low_diag_t *dq = &((low_diag_t *)p2.diags.data)[q];
                     if (!dq->file) dq->file = paths[fi];
@@ -1929,7 +1951,9 @@ fix_retry:;
             low_pf("-- build mode: {} contract check(s) DROPPED by the mode (RFC-0008 §6.5). "
                    "A mode that removes checks SILENTLY is not an optimisation — it is the "
                    "quiet death of a guarantee. --\n", PROVEN_ARG((size_t)((size_t)low_ir_build_dropped())));
-        if (want_ir) {
+        if (want_cfg) {
+            rc = (want_struct ? low_struct_dump(&ir, low_stdout()) : want_live ? low_live_dump(&ir, low_stdout()) : low_cfg_dump(&ir, low_stdout())) && ir.ok ? 0 : 1;
+        } else if (want_ir) {
             low_ir_dump(&ir);
             // ★ RFC-0008 §6.4/Q6 — 계약에서 뽑은 경계값 테스트. **계약이 오라클도 준다.**
             low_ir_ctest_t ct = low_ir_contract_tests(&ir, heap, false);
@@ -2040,7 +2064,7 @@ fix_retry:;
                 }
                 rc = (n >= 0 && ir.ok) ? 0 : 1;
             } else if (want_gir) {
-                rc = (low_gir_emit(&pr, &ir, low_stdout()) >= 0 && ir.ok) ? 0 : 1;
+                rc = (low_gir_emit(&pr, &ir, low_stdout(), gir_program) >= 0 && ir.ok) ? 0 : 1;
             } else if (want_kinds) {
                 // ★ B1-6 (뒤끝 분리 계획 §6.4 · W-20261209-1058) — 종류 실행이 op 마다 · 명령마다 남긴 자료를 글로 낸다.
                 //   C 는 버리는 통로로 낸다(방출이 곧 자료를 만든다 — 두 번째 길을 짓지 않는다). 꼴은 low_kind.h 의 머리 주석.
@@ -2139,7 +2163,7 @@ fix_retry:;
         }
 
         // ★★★ R2 — `parallel` op 을 **진짜로 쪼개어 돌리고 순차와 비교한다**(DET-1).
-        if (want_ir) {
+        if (want_ir && !want_cfg) {
             low_ir_par_t pr2 = low_ir_par_check(&ir, heap, true);
             if (pr2.ops)
                 low_pf("\n-- parallel split (RFC-0009 DET-1 · LowentPar.v: parallel == sequential) --\n"
@@ -2363,7 +2387,7 @@ fix_retry:;
                 }
             }
             rc = rr.ok ? 0 : 1;
-        } else if (want_ir) {
+        } else if (want_ir && !want_cfg) {
             rc = ir.ok ? 0 : 1;
         }
         dump_diags("ir diagnostics", &ir.diags);
@@ -2555,7 +2579,7 @@ fix_retry:;
                 "  the old tree-walking interpreter (and the second, undocumented language it ran)\n"
                 "  has been deleted: THE LANGUAGE IS ONE. use --check / --run OP / --ir / --test / --doc.\n\n",
                 proven_arg_cstr(argv[0]));
-        print_usage(argv[0]);   // ★ 무엇을 잘못했는지 말했으면, 무엇이 가능한지도 말한다
+        print_usage(low_stderr(), argv[0]);   // ★ 무엇을 잘못했는지 말했으면, 무엇이 가능한지도 말한다
         rc = 2;
     }
     if ((lex.diags.len || pr.diags.len || !pr.ok) && rc != 2) rc = 1;   // ★ 파스 오류는 `pr.ok` 에만 남는다(위 2026-09-27)

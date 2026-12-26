@@ -94,7 +94,7 @@ PROVEN_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PROVEN_SRC))
 BIN  := $(BUILD)/lowentc
 TESTBIN := $(BUILD)/lowtest
 
-.PHONY: check all clean distclean asan alloccheck run test
+.PHONY: check all clean distclean asan alloccheck run test lowend
 all: $(BIN)
 
 $(BIN): $(PROVEN_OBJ) $(LOW_OBJ) $(MAIN_OBJ)
@@ -122,6 +122,10 @@ asan: OPT := -g -O0 -fsanitize=address,undefined
 asan: clean all
 	@find $(BUILD) -name '*.o' -delete
 	@echo "asan: 다음 \`make\` 가 섞이지 않도록 .o 를 지웠다(바이너리는 남았다)"
+
+# make lowend — 벤더한 G-IR 뒤끝(vendor/VENDORED-lowend.md)의 도구를 build/lowend/ 에 짓는다. 기본 `make` 는 짓지 않는다 · x86-64 리눅스.
+lowend:
+	@$(MAKE) --no-print-directory -C vendor/lowend BUILD_DIR=../../$(BUILD)/lowend ../../$(BUILD)/lowend/lowend
 
 # make alloccheck — 힙을 proven 의 블록을 아는 할당기(`alloc_check.h`)로 감싼 처리기를 build-ac/ 에 따로 짓고, 시험 픽스처마다
 #   `--check` 를 돌린다. 남의 블록 해제 · 두 번 해제 · 크기가 틀린 realloc 은 그 자리에서 멈춘다(보통 build/ 는 안 건드린다).

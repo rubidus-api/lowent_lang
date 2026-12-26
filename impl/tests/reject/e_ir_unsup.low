@@ -1,0 +1,12 @@
+rem expect: E-IR-UNSUP
+rem 칸을 쓰는 자리의 받는 값은 지금 지역 이름이어야 한다 — 첨자를 거친 쓰기는 아직 짓지 않았다(E-OWN-MOVED 문장이 이 코드를 부르던 것이 덮임으로 잘못 세였다).
+module e_place .
+
+struct order do
+  amount u64 .
+end .
+
+proc f input xs mut slice order . output u64 . effects none . do
+  set field idx xs. 0 . amount . 5 .
+  return 0 .
+end .

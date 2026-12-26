@@ -106,6 +106,23 @@ void cbe_line(low_out_t *o, const low_ir_t *ir, const low_ir_ins_t *in,
     }
     low_puts(o, "\"\n");
 }
+bool cbe_places_traps(void) { return low_ir_mode_places_traps() && !low_ir_target()->no_heap; }
+// RFC-0187 M3 (§6.3 4) — 패닉은 도우미 함수 안에서도 나므로 `#line` 만으로는 `.low` 줄을 모른다. 그래서 명령 앞에 자리를 적고, 패닉이 그것을 읽는다.
+//   값도 분기도 만들지 않는 낱말은 건너뛴다. 계약 검사는 제 글에 op 과 줄을 이미 붙이므로 자리를 비운다(`expect` 는 아니다).
+void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_ir_ins_t *in) {
+    if (!cbe_places_traps()) return;
+    switch (in->w) {
+        case IRW_CONST: case IRW_FCONST: case IRW_LOAD: case IRW_DROP: case IRW_BR: case IRW_BRZ:
+        case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
+        case IRW_AND: case IRW_OR: case IRW_NOT: return;
+        default: break;
+    }
+    if (!in->line || (in->w == IRW_ASSERT && !(in->a & 4))) low_puts(o, "    lw_where = 0;\n");
+    else low_fpf(o, "    lw_where = \"op `{}`, line {}{}\";\n", low_sv((const char *)d->name.ptr, (int)d->name.size), PROVEN_ARG((unsigned)in->line),
+                 proven_arg_cstr(in->gct ? ", while evaluating a contract" : ""));
+    proven_u32 ln_ = 0; proven_u16 fid_ = 0;
+    cbe_line(o, ir, in, &ln_, &fid_);   // 적은 줄만큼 밀린 `#line` 을 다시 못 박는다
+}
 // ★ 몸이 끝나면 자리표를 **되돌린다**. `#line` 은 전처리기 상태라 함수 경계를 안 지킨다 —
 //   되돌리지 않으면 그 뒤의 **글루 코드**(FFI 감싸개·디스패처·`main`)가 앞 함수의 `.low`
 //   파일에 **없는 줄 번호**로 붙는다(실측: 9 줄짜리 파일의 `149` 줄). 생성물은 생성물이라고

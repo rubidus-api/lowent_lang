@@ -832,6 +832,49 @@ do
 end .
 ```
 
+(8f) The **sources** of (8a) · (8b) also hold for exclusivity. Binding a slice (a value whose type has `slice` in it) to a name makes that name
+      **borrow** the storage its source reaches — a write borrow if `mut`, a read borrow otherwise. So do a slice returned by a call (its sources are the
+      inputs that flow into the result), a slice stored in a struct field (the struct name borrows), a slice cut with `subslice`, and a slice made from a
+      slice. While that borrow lives, (1) holds: writing the source (an element, a field, the whole of it, or passing it to a `mut` place) is refused
+      (`E-EXCL`). A write through that name, or through a slice made from it, is a write of that borrow. It is also refused (`E-EXCL`) when a call makes a
+      read slice from an earlier argument and a call inside a later argument writes its source.
+      When the processor cannot tell at translation time whether the two overlap, it accepts the program and warns (`W-EXCL-RANGE`): a slice whose cut ends
+      are not constants, a write at a non-constant index against a slice of a constant range, or two slices returned by calls that come from the same storage.
+      Two constant ranges that do not overlap get no warning.
+      A **struct view** (`view T`) is not counted as a borrow here — two write windows over the same bytes are allowed by ⟦§6.2.13⟧. A write through a
+      struct view is still a write of the source, and a slice made from a field of a struct view borrows the source.
+      This check looks inside one op body. It does not follow names bound in `match` arms, or slices stored across an op boundary.
+
+```lowent-거부: writing the source while the returned slice lives · E-EXCL
+module ex_view_returned .
+
+fn same input a slice u8 . output slice u8 . do
+  return a. .
+end .
+
+proc f output u8 . effects none . do
+  var t lit array 4 u8 _ . .
+  let h slice u8 same t. . .
+  set idx t. 0 . 7 .
+  return idx h. 0 . .
+end .
+```
+
+```lowent 예제: two ranges that do not overlap, and a write after the slices are done · 결과: f() = 10
+module ex_view_apart .
+
+proc f output u8 . effects none . do
+  var t lit array 8 u8 _ . .
+  var lo mut slice u8 subslice t. 0 4 . .
+  var hi mut slice u8 subslice t. 4 8 . .
+  set idx lo. 0 . 1 .
+  set idx hi. 0 . 2 .
+  let sum u8 add idx lo. 0 . idx hi. 0 . . .
+  set idx t. 0 . 7 .
+  return add sum. idx t. 0 . . .
+end .
+```
+
 > [!산문]
 > What this rule protects is the same as ⟦§8.8⟧ — **the reader's trust**. But where §8.8 decides «can it be written» by type,
 > this one decides «who is here together right now».

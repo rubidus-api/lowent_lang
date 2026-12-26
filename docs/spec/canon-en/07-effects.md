@@ -190,7 +190,7 @@ end .
 > [`cap allocator`], [obtaining memory from a fixed window (it does not grow)],
 > [`cap heap`], [obtaining memory from a growing root — can be received only on machines with an operating system],
 > [`cap env`], [reading the variables of the execution environment],
-> [`cap c`], [calling C functions (#cref("6.9"))],
+> [`cap c_abi`], [calling functions linked through the C ABI, whatever language they were written in (#cref("6.9"))],
 > [`cap mmio`], [reading and writing device registers],
 > [`cap args`], [counting · reading the arguments given when the program was called],
 > [`cap machine`], [issuing machine instructions directly (⟦§6.9⟧) — the processor cannot see inside],
@@ -654,17 +654,19 @@ end .
       there is nobody to hand it over.
 
 (2) The capabilities the starting place can receive are **a closed row** — `args` · `env` · `io` ·
-      `allocator` · `heap` · `file_system` · `net` · `process` · `tty` · `clock` · `random` · `atomic`.
-      (`process` — the right to start other programs and watch them.)
+      `allocator` · `heap` · `file_system` · `net` · `process` · `tty` · `clock` · `random` · `atomic` · `c_abi`.
+      (`process` — the right to start other programs and watch them. `c_abi` — the right to call functions linked through the C ABI (⟦§6.9⟧).)
       If the starting place requires any other capability, it is refused (`E-ENTRY-CAP`) — writing a right nobody can give
       is decoration, and **decoration is a lie.**
 
 > [!산문]
-> Why only these twelve? The capabilities of the starting place shall be **what the executing side can actually hand over**.
+> Why only these thirteen? The capabilities of the starting place shall be **what the executing side can actually hand over**.
 > Capabilities not on the list (for example machine instructions · devices) **cannot be made up by the program
 > itself**, nor are they something the executing side can hand over — such capabilities shall be made at a place entitled to
 > give them and flow as arguments. Devices (`mmio`) and machine instructions
-> (`machine`) are such, and so is the door into C (`c`).
+> (`machine`) are such. The door into C (`c_abi`) is handed over by the executing side — whether a program built together with C
+> opens that door is the builder's decision, and the decision is written as `cap c_abi` in the signature of the starting place.
+> The C code behind it is outside this language's checks.
 
 (3) Names of other modules can be used only if that side `export`ed them (`E-VISIBILITY`). Writing the module
       in front of a name does not create an authority that was not there.

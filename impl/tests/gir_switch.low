@@ -1,0 +1,524 @@
+module gir_switch .
+rem `switch` 시험 30 개 (lowend RFC-0002 §6.5 B3-3). 빈칸 · 0 이 아닌 시작 · 루프 안의 break/continue/return · 겹침.
+
+fn sw01 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 3 do set r. add r. 13 . . end .
+    case 4 do set r. add r. 14 . . end .
+    case 5 do set r. add r. 15 . . end .
+    case 6 do set r. add r. 16 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw02 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 4 do set r. add r. 13 . . end .
+    case 5 do set r. add r. 14 . . end .
+    case 7 do set r. add r. 15 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw03 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and bit_xor a. b. . 15 . do
+    case 0 do set r. add r. 10 . . end .
+    case 3 do set r. add r. 11 . . end .
+    case 5 do set r. add r. 12 . . end .
+    case 9 do set r. add r. 13 . . end .
+    case 12 do set r. add r. 14 . . end .
+    case 15 do set r. add r. 15 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw04 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do end .
+    case 1 do set r. add r. 1 . . end .
+    case 2 do end .
+    case 3 do set r. add r. 3 . . end .
+    case 4 do end .
+    case 5 do set r. add r. 5 . . end .
+    case _ do end .
+  end .
+  return r. .
+end .
+
+fn sw05 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and bit_xor a. b. . 15 . do
+    case 2 do set r. add r. 10 . . end .
+    case 3 do set r. add r. 11 . . end .
+    case 4 do set r. add r. 12 . . end .
+    case 5 do set r. add r. 13 . . end .
+    case 6 do set r. add r. 14 . . end .
+    case 7 do set r. add r. 15 . . end .
+    case 8 do set r. add r. 16 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw06 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and bit_xor a. b. . 15 . do
+    case 9 do set r. add r. 10 . . end .
+    case 10 do set r. add r. 11 . . end .
+    case 11 do set r. add r. 12 . . end .
+    case 12 do set r. add r. 13 . . end .
+    case 13 do set r. add r. 14 . . end .
+    case 14 do set r. add r. 15 . . end .
+    case 15 do set r. add r. 16 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw07 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do return 100 . end .
+    case 1 do return 101 . end .
+    case 2 do return 102 . end .
+    case 3 do return 103 . end .
+    case 4 do return 104 . end .
+    case 5 do return 105 . end .
+    case 6 do return 106 . end .
+    case _ do return 1 . end .
+  end .
+  return r. .
+end .
+
+fn sw08 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 0 . . end .
+    case 1 do return r. . end .
+    case 2 do set r. add r. 2 . . end .
+    case 3 do return r. . end .
+    case 4 do set r. add r. 4 . . end .
+    case 5 do return r. . end .
+    case 6 do set r. add r. 6 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw09 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 3 do set r. add r. 13 . . end .
+    case 4 do set r. add r. 14 . . end .
+    case 5 do set r. add r. 15 . . end .
+    case _ do return 7 . end .
+  end .
+  return r. .
+end .
+
+fn sw10 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 3 do set r. add r. 13 . . end .
+    case 4 do set r. add r. 14 . . end .
+    case 5 do set r. add r. 15 . . end .
+    case _ do set r. add r. 50 . . end .
+  end .
+  match bit_and bit_xor a. b. . 15 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 3 do set r. add r. 13 . . end .
+    case 4 do set r. add r. 14 . . end .
+    case 5 do set r. add r. 15 . . end .
+    case _ do set r. add r. 60 . . end .
+  end .
+  return r. .
+end .
+
+fn sw11 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  if gt a. b. . do
+    match bit_and a. 7 . do
+      case 0 do set r. add r. 10 . . end .
+      case 1 do set r. add r. 11 . . end .
+      case 2 do set r. add r. 12 . . end .
+      case 3 do set r. add r. 13 . . end .
+      case 4 do set r. add r. 14 . . end .
+      case 5 do set r. add r. 15 . . end .
+      case _ do set r. add r. 50 . . end .
+    end .
+  end .
+  set r. add r. 1 . .
+  return r. .
+end .
+
+fn sw12 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do set r. add r. 10 . . end .
+      case 1 do set r. add r. 11 . . end .
+      case 2 do set r. add r. 12 . . end .
+      case 3 do set r. add r. 13 . . end .
+      case 4 do set r. add r. 14 . . end .
+      case 5 do set r. add r. 15 . . end .
+      case _ do set r. add r. 1 . . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw13 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do set r. add r. 0 . . end .
+      case 1 do set r. add r. 1 . . end .
+      case 2 do set r. add r. 2 . . end .
+      case 3 do set r. add r. 3 . . end .
+      case 4 do set r. add r. 4 . . end .
+      case 5 do break . end .
+      case _ do set r. add r. 1 . . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw14 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do continue . end .
+      case 1 do set r. add r. 1 . . end .
+      case 2 do set r. add r. 2 . . end .
+      case 3 do continue . end .
+      case 4 do set r. add r. 4 . . end .
+      case 5 do set r. add r. 5 . . end .
+      case _ do set r. add r. 1 . . end .
+    end .
+    set r. add r. 100 . .
+  end .
+  return r. .
+end .
+
+fn sw15 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do set r. add r. 10 . . end .
+      case 1 do set r. add r. 11 . . end .
+      case 2 do set r. add r. 12 . . end .
+      case 3 do set r. add r. 13 . . end .
+      case 4 do set r. add r. 14 . . end .
+      case 5 do set r. add r. 15 . . end .
+      case _ do break . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw16 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do set r. add r. 0 . . end .
+      case 1 do set r. add r. 1 . . end .
+      case 2 do set r. add r. 2 . . end .
+      case 3 do return r. . end .
+      case 4 do set r. add r. 4 . . end .
+      case 5 do set r. add r. 5 . . end .
+      case _ do continue . end .
+    end .
+    set r. add r. 3 . .
+  end .
+  return r. .
+end .
+
+fn sw17 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and add i. b. . 7 . do
+      case 0 do if gt r. 200 . do break . end . set r. add r. 0 . . end .
+      case 1 do if gt r. 200 . do break . end . set r. add r. 1 . . end .
+      case 2 do if gt r. 200 . do break . end . set r. add r. 2 . . end .
+      case 3 do if gt r. 200 . do break . end . set r. add r. 3 . . end .
+      case 4 do if gt r. 200 . do break . end . set r. add r. 4 . . end .
+      case 5 do if gt r. 200 . do break . end . set r. add r. 5 . . end .
+      case _ do set r. add r. 1 . . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw18 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do if eq i. b. . do continue . end . set r. add r. 0 . . end .
+      case 2 do if eq i. b. . do continue . end . set r. add r. 2 . . end .
+      case 4 do if eq i. b. . do continue . end . set r. add r. 4 . . end .
+      case 6 do if eq i. b. . do continue . end . set r. add r. 6 . . end .
+      case 7 do if eq i. b. . do continue . end . set r. add r. 7 . . end .
+      case 1 do if eq i. b. . do continue . end . set r. add r. 1 . . end .
+      case _ do set r. add r. 1 . . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw19 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do 
+      match bit_and b. 7 . do
+        case 0 do set r. add r. 10 . . end .
+        case 1 do set r. add r. 11 . . end .
+        case 2 do set r. add r. 12 . . end .
+        case 3 do set r. add r. 13 . . end .
+        case 4 do set r. add r. 14 . . end .
+        case 5 do set r. add r. 15 . . end .
+        case _ do set r. add r. 5 . . end .
+      end .
+    end .
+    case 1 do set r. add r. 10 . . end .
+    case 2 do set r. add r. 11 . . end .
+    case 3 do set r. add r. 12 . . end .
+    case 4 do set r. add r. 13 . . end .
+    case 5 do set r. add r. 14 . . end .
+    case 6 do set r. add r. 15 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw20 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 3 do set r. add r. 13 . . end .
+    case 4 do set r. add r. 14 . . end .
+    case 5 do 
+      match bit_and b. 7 . do
+        case 0 do return 0 . end .
+        case 1 do return 1 . end .
+        case 2 do return 2 . end .
+        case 3 do return 3 . end .
+        case 4 do return 4 . end .
+        case 5 do return 5 . end .
+        case _ do set r. add r. 8 . . end .
+      end .
+    end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw21 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do var j u64 0 . while lt j. bit_and b. 7 . . do set j. add j. 1 . . set r. add r. j. . . end . end .
+    case 1 do set r. add r. 10 . . end .
+    case 2 do set r. add r. 11 . . end .
+    case 3 do set r. add r. 12 . . end .
+    case 4 do set r. add r. 13 . . end .
+    case 5 do set r. add r. 14 . . end .
+    case _ do set r. add r. 99 . . end .
+  end .
+  return r. .
+end .
+
+fn sw22 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 10 . . end .
+    case 1 do set r. add r. 11 . . end .
+    case 2 do set r. add r. 12 . . end .
+    case 3 do set r. add r. 13 . . end .
+    case 4 do set r. add r. 14 . . end .
+    case 5 do var j u64 0 . while lt j. 10 . do if eq j. bit_and b. 15 . . do break . end . set j. add j. 1 . . end . set r. add r. j. . . end .
+    case _ do var j u64 0 . while lt j. bit_and b. 7 . . do set j. add j. 1 . . set r. add r. j. . . end . end .
+  end .
+  return r. .
+end .
+
+fn sw23 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 15 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do var j u64 0 . while lt j. bit_and b. 7 . . do set j. add j. 1 . . set r. add r. j. . . end . end .
+      case 1 do set r. add r. 10 . . end .
+      case 2 do set r. add r. 11 . . end .
+      case 3 do set r. add r. 12 . . end .
+      case 4 do set r. add r. 13 . . end .
+      case 5 do set r. add r. 14 . . end .
+      case _ do break . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw24 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do continue . end .
+      case 1 do continue . end .
+      case 2 do continue . end .
+      case 3 do continue . end .
+      case 4 do continue . end .
+      case 5 do continue . end .
+      case _ do break . end .
+    end .
+    set r. add r. 1000 . .
+  end .
+  return r. .
+end .
+
+fn sw25 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    match bit_and i. 7 . do
+      case 0 do break . end .
+      case 1 do break . end .
+      case 2 do break . end .
+      case 3 do return add r. 3 . . end .
+      case 4 do return add r. 4 . . end .
+      case 5 do return add r. 5 . . end .
+      case _ do continue . end .
+    end .
+  end .
+  return r. .
+end .
+
+fn sw26 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do if lt b. 5 . do set r. add r. 0 . . end . end .
+    case 1 do if lt b. 5 . do set r. add r. 1 . . end . end .
+    case 2 do if lt b. 5 . do set r. add r. 2 . . end . end .
+    case 3 do if lt b. 5 . do set r. add r. 3 . . end . end .
+    case 4 do if lt b. 5 . do set r. add r. 4 . . end . end .
+    case 5 do if lt b. 5 . do set r. add r. 5 . . end . end .
+    case _ do if gt b. 5 . do return 2 . end . end .
+  end .
+  return r. .
+end .
+
+fn sw27 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  var t u64 bit_and a. 7 . .
+  match t. do
+    case 0 do set t. add t. 1 . . set r. add r. 0 . . end .
+    case 1 do set t. add t. 1 . . set r. add r. 1 . . end .
+    case 2 do set t. add t. 1 . . set r. add r. 2 . . end .
+    case 3 do set t. add t. 1 . . set r. add r. 3 . . end .
+    case 4 do set t. add t. 1 . . set r. add r. 4 . . end .
+    case 5 do set t. add t. 1 . . set r. add r. 5 . . end .
+    case _ do set r. add r. 9 . . end .
+  end .
+  set r. add r. mul t. 1000 . . .
+  return r. .
+end .
+
+fn sw28 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  var t u64 0 .
+  match bit_and a. 7 . do
+    case 0 do set t. 0 . end .
+    case 1 do set t. 3 . end .
+    case 2 do set t. 6 . end .
+    case 3 do set t. 9 . end .
+    case 4 do set t. 12 . end .
+    case 5 do set t. 15 . end .
+    case _ do set t. b. . end .
+  end .
+  set r. bit_xor r. t. . .
+  return r. .
+end .
+
+fn sw29 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  match bit_and a. 7 . do
+    case 0 do set r. add r. 0 . . end .
+    case 1 do set r. add r. 18446744073709551610 . . end .
+    case 2 do set r. add r. 2 . . end .
+    case 3 do set r. add r. 3 . . end .
+    case 4 do set r. add r. 4 . . end .
+    case 5 do set r. add r. 5 . . end .
+    case _ do set r. add r. 1 . . end .
+  end .
+  return r. .
+end .
+
+fn sw30 input a u64 . input b u64 . output u64 . do
+  var r u64 bit_and b. 255 . .
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    set i. add i. 1 . .
+    if eq bit_and i. 1 . 0 . do
+      match bit_and i. 15 . do
+        case 0 do set r. add r. 10 . . end .
+        case 2 do set r. add r. 11 . . end .
+        case 4 do set r. add r. 12 . . end .
+        case 6 do set r. add r. 13 . . end .
+        case 8 do set r. add r. 14 . . end .
+        case 10 do set r. add r. 15 . . end .
+        case _ do set r. add r. 1 . . end .
+      end .
+    end .
+  end .
+  return r. .
+end .

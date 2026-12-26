@@ -1,0 +1,16 @@
+rem 증인 — `build --backend lowend` 의 권한 입력 main: 명령줄 인자(cap args)와 표준 출력(cap io)을 라이브러리로 쓴다.
+use outbuf .
+use args .
+
+proc main input o cap io . input k cap args . output u8 . effects io . do
+  let w option usize outbuf.write_all o. 1 "usage:\n" . .
+  var i usize 0 .
+  while lt i. len k. . . do
+    let a option slice u8 args.get k. cast u64 i. . . .
+    guard is_some a. . else return 2 . .
+    let w2 option usize outbuf.write_all o. 1 some_value a. . . .
+    let w3 option usize outbuf.write_all o. 1 "\n" . .
+    set i. add i. 1 . .
+  end .
+  return 0 .
+end .

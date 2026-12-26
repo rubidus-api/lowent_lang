@@ -1,0 +1,58 @@
+; trap.gir - what a program does at a trap, unless it brings a __lw_trap of its own: the line
+; `lowend: TEXT` on stderr, after what stdio still holds, and the exit value of the record.
+; The record (src/l_common.h): i32 code, i32 exit value, i32 length, the text.
+gir 1 ptrbits=64
+
+extern @write(i32, ptr, i64, st) -> (i64, st)
+extern @fflush(i64, st) -> (i32, st)   ; of a null pointer, everything: 0 goes where that would
+extern @_exit(i32, st) -> (st)
+
+data @name x"6c6f77656e643a20" align=1
+data @newline x"0a" align=1
+
+; Writes n bytes to stderr, in as many writes as it takes; gives up when one fails.
+func @say(%p: ptr, %n: i64, $s) -> (st) {
+  %zero: i64 = const 0
+  %err: i32 = const 2
+  $end = loop (%q: ptr = %p, %left: i64 = %n, $a = $s) {
+    %none: i1 = icmp.sle %left, %zero
+    if %none {
+      exit 1, $a
+    } else {
+      yield
+    }
+    %k: i64, $b = call @write(%err, %q, %left, $a)
+    %bad: i1 = icmp.sle %k, %zero
+    if %bad {
+      exit 1, $b
+    } else {
+      yield
+    }
+    %r: ptr = ptradd %q, %k
+    %m: i64 = sub %left, %k
+    next %r, %m, $b
+  }
+  return $end
+}
+
+func @__lw_trap(%record: ptr, $s) -> (st) export {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %four: i64 = const 4
+  %eight: i64 = const 8
+  %twelve: i64 = const 12
+  %f: i32, $a = call @fflush(%zero, $s)
+  %name: ptr = symaddr @name
+  $b = call @say(%name, %eight, $a)
+  %lenp: ptr = ptradd %record, %eight
+  %len: i32, $c = load %lenp, $b align=4
+  %n: i64 = zext %len
+  %text: ptr = ptradd %record, %twelve
+  $d = call @say(%text, %n, $c)
+  %nl: ptr = symaddr @newline
+  $e = call @say(%nl, %one, $d)
+  %valp: ptr = ptradd %record, %four
+  %value: i32, $g = load %valp, $e align=4
+  $h = call @_exit(%value, $g)
+  return $h
+}

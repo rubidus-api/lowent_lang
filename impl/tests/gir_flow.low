@@ -1,0 +1,106 @@
+module gir_flow .
+rem G-IR 로 내리는 분기 · 루프 · switch 의 픽스처(W · B3-3). 반복 수는 `bit_and` 로 묶어 어떤 인자에서도 끝난다.
+
+fn pick input a u64 . input b u64 . output u64 . do
+  if gt a. b. . do return a. . end .
+  return b. .
+end .
+
+fn chain input a u64 . input b u64 . output u64 . do
+  var r u64 0 .
+  if lt a. b. . do set r. 1 . end .
+  if eq a. b. . do set r. add r. 2 . . end .
+  if and gt a. 5 . lt b. 9 . . do set r. add r. 4 . . end .
+  if or eq a. 0 . not le b. a. . . . do set r. add r. 8 . . end .
+  return r. .
+end .
+
+fn sum_to input a u64 . input b u64 . output u64 . do
+  let n u64 bit_and a. 63 . .
+  var i u64 0 .
+  var s u64 b. .
+  while lt i. n. . do
+    set s. wrap_add s. i. . .
+    set i. add i. 1 . .
+  end .
+  return s. .
+end .
+
+fn brk_cont input a u64 . input b u64 . output u64 . do
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  var s u64 0 .
+  while lt i. 40 . do
+    set i. add i. 1 . .
+    if gt i. n. . do break . end .
+    if eq bit_and i. 1 . b. . do continue . end .
+    set s. add s. i. . .
+  end .
+  return s. .
+end .
+
+fn early input a u64 . input b u64 . output u64 . do
+  let n u64 bit_and a. 31 . .
+  var i u64 0 .
+  while lt i. n. . do
+    if eq i. b. . do return add i. 1000 . . end .
+    set i. add i. 1 . .
+  end .
+  return i. .
+end .
+
+fn nest input a u64 . input b u64 . output u64 . do
+  let n u64 bit_and a. 15 . .
+  let m u64 bit_and b. 15 . .
+  var i u64 0 .
+  var s u64 0 .
+  while lt i. n. . do
+    var j u64 0 .
+    while lt j. m. . do
+      if eq j. i. . do break . end .
+      set s. add s. j. . .
+      set j. add j. 1 . .
+    end .
+    if eq i. 7 . do return s. . end .
+    set i. add i. 1 . .
+  end .
+  return s. .
+end .
+
+fn swap_loop input a u64 . input b u64 . output u64 . do
+  var x u64 a. .
+  var y u64 b. .
+  var k u64 bit_and a. 7 . .
+  while gt k. 0 . do
+    let t u64 x. .
+    set x. y. .
+    set y. t. .
+    set k. sub k. 1 . .
+  end .
+  return bit_xor x. wrap_mul y. 3 . . .
+end .
+
+fn over input a u64 . input b u64 . output u64 . do
+  var s u64 a. .
+  var i u64 0 .
+  while lt i. 3 . do
+    set s. add s. b. . .
+    set i. add i. 1 . .
+  end .
+  return s. .
+end .
+
+fn table input a u64 . input b u64 . output u64 . do
+  var r u64 b. .
+  match bit_and bit_xor a. b. . 7 . do
+    case 0 do set r. 10 . end .
+    case 1 do set r. 11 . end .
+    case 2 do set r. add r. 1 . . end .
+    case 3 do return 13 . end .
+    case 4 do set r. 14 . end .
+    case 5 do set r. 15 . end .
+    case 6 do set r. 16 . end .
+    case _ do set r. 99 . end .
+  end .
+  return r. .
+end .

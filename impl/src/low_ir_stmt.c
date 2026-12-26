@@ -338,6 +338,55 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
     c->nloops--;
     #undef HID
 }
+/* 식 안에 `try` 가 있는가 — 있으면 값을 내는 도중에 일찍 돌아갈 수 있다 */
+static bool ir_has_try(const low_cst_t *nd) {
+    if (!nd) return false;
+    if (is_atom(nd)) return veq(nd->tok.lex, "try");
+    for (proven_size_t i = 0; i < nd->nkids; i++) if (ir_has_try(nd->kids[i])) return true;
+    return false;
+}
+
+/* 이 op 의 `output` 이 `result …` 인가 */
+static bool ir_returns_result(const ir_ctx_t *c) {
+    const low_cst_t *f = c->def_form;
+    if (!f) return false;
+    const low_op_header_t h = low_op_header(f);
+    return h.out_e > h.out_s && h.out_s < f->nkids && is_atom(f->kids[h.out_s]) && veq(f->kids[h.out_s]->tok.lex, "result");
+}
+
+/* `errors E when C` 의 출구 검사 — 오류를 내지 않고 돌아갈 때는 모든 `when` 이 거짓이어야 한다 */
+static void ir_errwhen_exit(ir_ctx_t *c) {
+    for (proven_u8 wi = 0; wi < c->newhen; wi++) {
+        if (c->ewhen[wi].we <= c->ewhen[wi].ws) continue;
+        ir_run(c, c->def_form->kids, c->ewhen[wi].ws, c->ewhen[wi].we - c->ewhen[wi].ws);
+        ir_emit(c, IRW_NOT, 0);          // ★ 이 오류의 조건은 **거짓**이어야 한다
+        ir_emit(c, IRW_ASSERT, 9);       // a=9: 출구(1) + **errors 절의 완전성**(8)
+    }
+}
+
+// `ret` 지역에 op 의 출력 타입을 붙인다 — 일반 식 `ensures` 의 셈이 본문의 값과 같은 폭·부호를 쓰고, 칸(`field ret w`)을 읽을 수 있게.
+static void ir_ret_typed(ir_ctx_t *c) {
+    const low_cst_t *f = c->def_form;
+    const low_op_header_t h = low_op_header(f);
+    if (h.out_e <= h.out_s || h.out_s >= f->nkids) return;
+    ir_local_t *l = &c->locals[c->ret_slot];
+    l->ty = ity_of_decl_c(c, f, h.out_s, h.out_e);
+    l->elem = ITY_UNK;
+    for (proven_size_t z = h.out_s; z + 1 < h.out_e && z + 1 < f->nkids; z++) {
+        if (!is_atom(f->kids[z])) continue;
+        const proven_u8str_view_t w0 = f->kids[z]->tok.lex;
+        if (veq(w0, "slice") || veq(w0, "vec") || veq(w0, "array") || veq(w0, "option") || veq(w0, "result")) {
+            l->elem = ity_of_decl_c(c, f, z + 1, z + 2);
+            break;
+        }
+    }
+    if (is_atom(f->kids[h.out_s])) {
+        l->tyname = ir_strip_mod(c, f->kids[h.out_s]->tok.lex);
+        l->tymod = ir_type_mod(c, f->kids[h.out_s]);
+    }
+    l->cname = ir_content_word(f, h.out_s, h.out_e);
+}
+
 // guard diverge / plain terminal statements from an operand run
 static void ir_diverge(ir_ctx_t *c, low_cst_t *const *k, proven_size_t start, proven_size_t n, proven_u32 line) {
     if (n == 0 || !is_atom(k[start])) { ir_fail(c, "E-IR-UNSUP", "unsupported guard diverge", line); return; }
@@ -361,25 +410,46 @@ static void ir_diverge(ir_ctx_t *c, low_cst_t *const *k, proven_size_t start, pr
         //     보고 이 검사를 **지운다**(비용 0). 임의의 `if` 로 같은 일을 하면 분석이 대개
         //     증명하지 못해 **런타임 검사가 남는다.** guard 는 이제 **더 빠르다.**
         bool is_err = (n > 1 && ir_head_named(k[start + 1], "error"));
-        if (!is_err && c->newhen && c->def_form) {
-            for (proven_u8 wi = 0; wi < c->newhen; wi++) {
-                if (c->ewhen[wi].we <= c->ewhen[wi].ws) continue;
-                ir_run(c, c->def_form->kids, c->ewhen[wi].ws,
-                       c->ewhen[wi].we - c->ewhen[wi].ws);
-                ir_emit(c, IRW_NOT, 0);          // ★ 이 오류의 조건은 **거짓**이어야 한다
-                ir_emit(c, IRW_ASSERT, 9);       // a=9: 출구(1) + **errors 절의 완전성**(8)
-            }
+        //   ★ 돌려주는 것이 **값으로 받은 `result`**(부름 · 지역 · `else_error`)면 오류인지는 실행해야 안다 — 태그를 보고, 오류가
+        //     아닐 때만 검사한다(`return <부름>` 은 `try` 처럼 남의 오류를 넘긴다 · 정본 §6.4.3 (1c1)). 값 안에 `try` 가 있으면 거기서
+        //     일찍 돌아갈 수 있으므로 검사는 값을 낸 **뒤**에 둔다(W-20261225-1154).
+        const bool checks = !is_err && c->newhen && c->def_form && n > 1;
+        bool late = false;
+        if (checks && ir_returns_result(c)) {
+            late = !ir_head_named(k[start + 1], "ok");
+            for (proven_size_t i = 1; !late && i < n; i++) late = ir_has_try(k[start + i]);
         }
+        if (!is_err && !late && c->newhen && c->def_form) ir_errwhen_exit(c);
         if (n > 1) ir_run(c, k, start + 1, n - 1);
         else ir_emit(c, IRW_CONST, 0);
+        if (late && !c->failed) {
+            const proven_size_t hv = ir_hidden_local(c, line);
+            if (c->failed) return;
+            ir_emit(c, IRW_STORE, (proven_i64)hv);
+            ir_emit(c, IRW_LOAD, (proven_i64)hv); ir_emit(c, IRW_ISERR, 0); ir_emit(c, IRW_NOT, 0);
+            const proven_size_t skip = ir_emit(c, IRW_BRZ, 0);
+            ir_errwhen_exit(c);
+            if (c->failed) return;
+            ir_at(c, skip)->a = (proven_i64)c->code.len;
+            ir_emit(c, IRW_LOAD, (proven_i64)hv);
+        }
         // ★ RFC-0053 §6.6 — 계약을 사실로 쓰려면 **강제해야 한다.** ensures 도 마찬가지다.
         //   반환값을 숨은 지역 `ret` 에 담고, 술어를 검사하고, 되돌려 준다.
         //   a = 1 로 표시한다: 이것은 **출구** 검사이므로 구간 분석이 제거할 수 있다.
         //   (진입 requires 검사는 a = 0 — 절대 제거하지 않는다. 그것을 제거하면 분석이
         //    자기가 심은 사실로 자기를 정당화하는 **순환**이 된다.)
         if (c->nens > 0) {
-            ir_emit(c, IRW_STORE, (proven_i64)c->ret_slot);
+            const proven_size_t sat = ir_emit(c, IRW_STORE, (proven_i64)c->ret_slot);
+            if (!c->failed) ir_at(c, sat)->st = IR_ST_RET;   // `ensures static` 은 검사가 값을 좁히기 **전**, 여기서 증명한다
             for (proven_u8 e = 0; e < c->nens; e++) {
+                if (c->ens[e].gen) {   // RFC-0187 M2 — `ret` 에 출력 타입을 붙여 둔 채 식을 셈한다(정해진 모양의 명령은 그대로다)
+                    const ir_local_t keep = c->locals[c->ret_slot];
+                    ir_ret_typed(c);
+                    const low_cst_t *sf = c->ens[e].src ? c->ens[e].src : c->def_form;
+                    ir_contract_general(c, sf->kids, c->ens[e].ws, c->ens[e].we, 1, sf->kids[c->ens[e].ws < sf->nkids ? c->ens[e].ws : 0]->tok.line);
+                    c->locals[c->ret_slot] = keep;
+                    continue;
+                }
                 ir_emit(c, IRW_LOAD, (proven_i64)c->ret_slot);
                 // ★ 우변은 **리터럴이거나 이름**이다 — 하나의 낮춤기가 싣는다.
                 if (c->ens[e].is_lit) ir_emit(c, IRW_CONST, c->ens[e].n);
@@ -2096,6 +2166,8 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
             if (slot < 64 && xal_v.kind) { c->xal[slot] = xal_v; c->xal_ok |= 1ull << slot; }   // ★ W-20261105-2304
             if (cint_got && c->ncint < IR_MAXCINT) { c->cint[c->ncint].name = f->kids[1]->tok.lex; c->cint[c->ncint].val = cint_v; c->ncint++; }
             c->locals[slot].ty = ity_of_decl_c(c, f, 2, (be < f->nkids) ? be : f->nkids);   // S2
+            for (proven_size_t z = 2; z < be && z < f->nkids; z++)   // B3-2 — 타입 꾸밈의 `mut_ref`
+                if (slot < 64 && is_atom(f->kids[z]) && veq(f->kids[z]->tok.lex, "mut_ref")) { c->mutref |= 1ull << slot; break; }
             // ★★★ **지역의 원소 타입도 싣는다** (2026-09-09, REQ-0013). 파라미터만 실었더니
             //   `var v be mut slice u64 view_array u64 buf .` 위의 `lt (index v 0) (index v 1)` 이
             //   여전히 부호 있는 비교였다 — **같은 규칙이 두 곳에 있고 한 곳만 옳은** 그 모양이다

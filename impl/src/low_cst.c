@@ -615,7 +615,7 @@ static low_cst_t *low_parse_block_stmt(low_parser_t *p) {
                     // 옛 꼴 `extern proc f <절>* end` — 거절하되 같은 나무로 읽고(뒤 진단이 이어지게) `end` 를 먹는다.
                     low_pdiag(p, "E-STMT-NODO",
                               "an `extern` op whose body is in C is a block declaration: its clauses go inside "
-                              "`do … end`, like the fields of a struct — `unsafe extern proc f do input k cap c . "
+                              "`do … end`, like the fields of a struct — `unsafe extern proc f do input k cap c_abi . "
                               "output i64 . effects unsafe . link \"f\" . end`. `end` closes only its own `do`. "
                               "`--fmt` writes it for you", head.line, head.col);
                     low_adv(p);
@@ -1842,7 +1842,7 @@ void low_cst_fmt(const low_parse_result_t *pr) {
         else if (f && f->is_extern && f->kind == LOW_CST_FORM && f->nkids > 2) {
             // ★ WO-0217 — 몸 없는 extern 머리도 같은 차례로 찍는다.
             // ★★ X-0059 — 그리고 **같은 모양으로** 찍는다: 절마다 한 줄, 자기 점. 전엔 한 줄에 원자만 늘어놓아 절의 점을
-            //   모두 지웠다(`… input k cap c input w i64 … link "x" . end`) — 서식기가 규범에 없는 꼴을 만들었다.
+            //   모두 지웠다(`… input k cap c_abi input w i64 … link "x" . end`) — 서식기가 규범에 없는 꼴을 만들었다.
             low_fmt_decl_head(f, f->nkids, true);
             low_puts(low_stdout(), "end\n");
             continue;

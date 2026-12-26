@@ -22,8 +22,8 @@ static const low_repair_row_t REPAIR[] = {
     { "E-ASM-NOCAP",           "R-ADD-CAP-MACHINE" },
     { "E-MMIO-NOCAP",          "R-ADD-CAP-MACHINE" },
     { "E-RESERVE-NOCAP",       "R-ADD-CAP-MACHINE" },
-    { "E-FFI-NOCAP",           "R-ADD-CAP-C" },
-    { "E-FFI-CAPKIND",         "R-ADD-CAP-C" },
+    { "E-FFI-NOCAP",           "R-ADD-CAP-C-ABI" },
+    { "E-FFI-CAPKIND",         "R-ADD-CAP-C-ABI" },
     // ★ 호스트 잎에 **종류가 다른** 권한을 줬다 — 고침은 하나뿐이다: 그 잎이 이름하는 권리를 받는다.
     { "E-CAP-KIND",            "R-ADD-CAP" },
     { "E-CAP-MISSING",         "R-ADD-CAP" },
@@ -97,7 +97,6 @@ static const low_repair_row_t REPAIR[] = {
     { "E-EXPR-CHAIN",          "R-SPLIT-COMPARISON" },
     // ★ 섬에는 단항이 없다 — 고치는 법은 **접두 op 을 쓰는 것**이다(`neg`·`not`·`bit_not`).
     { "E-EXPR-UNARY",          "R-USE-PREFIX-OP" },
-    { "E-IR-UNDEF",            "R-DECLARE-HANDLER" },
     { "E-REGION-UNDEF",        "R-ADD-REGION-PARAM" },
     { "E-OPT-DEPENDS",         "R-DECLARE-OPTION" },
     { "E-CONFIG-UNDEF",        "R-NAME-OPTION" },
@@ -456,6 +455,8 @@ static const low_repair_row_t REPAIR[] = {
 // ── **수리가 없다** — 그리고 왜 없는지 (게이트가 이 목록도 읽는다) ──────────────
 // ☞ 이 목록에 있는 것은 *"아직 안 적었다"* 가 아니라 *"코드만으로는 정할 수 없다"* 이다.
 static const low_repair_row_t NOREPAIR[] = {
+    { "E-CONTRACT-STATIC",  "인자의 범위를 알려 줄지(`guard` · 자기 `requires`), `static` 을 떼고 실행 검사에 맡길지는 쓴 사람만 정한다(정본 §6.4)" },
+    { "E-IR-UNDEF",         "한 코드가 여러 뜻을 낸다(없는 이름 · 없는 타입 · 받지 않는 메시지). 메시지를 받지 않는 자리만 방출할 때 `R-DECLARE-HANDLER` 를 싣고, 비슷한 이름이 있으면 `edit` 가 따로 간다" },
     // ★ RFC-0159 (2026-11-19) — `object` · `dyn`. 고칠 꼴이 저자의 뜻에 달렸다(어느 트레이트 · 어느 타입 · 효과를 적을지).
     { "E-DYN-EFFECT",       "`effects … dyn .` 을 적을지(실행 중에 고른다고 서명에 밝힌다), 아니면 트레이트 경계(`input comptime t type .` + `requires <트레이트> t.`)로 번역 때 고를지는 저자의 뜻이다(RFC-0159)" },
     { "E-DYN-RECV",         "받는 값을 `object <트레이트>` 로 적은 이름에 담을지, 타입을 알고 있으니 `method` 로 부를지는 저자의 뜻이다(RFC-0159)" },
@@ -535,7 +536,8 @@ static const low_repair_row_t NOREPAIR[] = {
     //   코드만으로는 어느 쪽인지 정해지지 않는다 — 그래서 수리를 지어내지 않는다.
     // ★ 값은 **한 문자열 리터럴**이어야 한다 — 표를 읽는 게이트(check-repair)가 이어붙인 것을
     //   행으로 못 읽는다(실측: 두 조각으로 적었더니 «분류되지 않은 코드» 로 걸렸다).
-    { "W-CONTRACT-IGNORED", "고칠 길이 **둘**이고 어느 쪽인지는 저자의 뜻이다 — 진입 검사가 아는 모양으로 다시 적으면 강제되고, `guard` 로 값을 답하면 실행 시각에 정해지는 폭도 다룬다" },
+    { "E-CONTRACT-EXPR",   "계약이 무엇을 말하려 했는지에 달렸다 — 읽고 셈하는 식과 순수한 `fn` 부름으로 다시 적거나, 그 일을 몸에서 하고 답을 검사한다" },
+    { "E-CONTRACT-CYCLE",  "어느 부름을 빼야 뜻이 남는지는 쓴 사람만 안다 — 계약이 부르는 `fn` 이 이 op 로 돌아오지 않게 조건을 다시 적는다" },
     { "E-EFFECT",          "옛 총칭 코드 — 구체 코드(E-EFFECT-*)로 갈라져 있고 수리는 그쪽에 있다" },
     { "E-FIELD-MARK",      "표식의 종류마다 고칠 것이 달라 코드만으로 정해지지 않는다" },
     { "E-TYPE-LET",        "`let` 자리의 무엇이 어긋났는지가 자리마다 다르다" },
@@ -559,6 +561,7 @@ static const low_repair_row_t NOREPAIR[] = {
     { "E-CONTRACT-UNSAT",   "두 전제 가운데 어느 것이 뜻한 것인지는 쓴 사람만 안다" },
     { "E-ERRORS-STATE",     "조건을 어떤 입력으로 다시 쓸지는 op 의 뜻에 달렸다 — 바뀌는 것은 몸 안의 guard 로 옮긴다" },
     { "E-EXCL-INPLACE",     "겹치지 않게 저장소를 나누는 방법은 호출자의 배치에 달렸다" },
+    { "W-EXCL-RANGE",       "겹치는지 번역 때 모른다는 경고다 — 구간을 상수로 나눌지, 차례를 바꿀지, 그대로 둘지는 저자가 안다(RFC-0187 M1)" },
     { "E-INPLACE-UNPROVEN", "길이 둘이다 — 몸을 증명되는 두 모양 가운데 하나로 바꾸거나, `inplace` 선언을 지운다" },
     { "E-LOOP-OUTSIDE",     "뜻이 둘이다 — 루프가 빠졌거나 `return` 을 뜻했다. 어느 쪽인지는 쓴 사람만 안다" },
     { "E-LOOP-COUNT",       "몇 겹을 벗어나려 했는지는 쓴 사람만 안다 — 수가 틀렸을 수도, 감싸는 되풀이가 빠졌을 수도 있다" },

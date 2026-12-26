@@ -920,7 +920,7 @@ void ck_mref_slice(low_check_result_t *out, const low_cst_t *f) {
                  "already writable through a plain `mut slice` (the descriptor is copied, the "
                  "bytes are shared). The ONLY thing it adds is replacing the caller's descriptor, "
                  "which silently changes the length behind the caller's back. Say the new slice "
-                 "with a RETURN VALUE instead (SPEC-004 §4.4a: the windows through which someone "
+                 "with a RETURN VALUE instead (the windows through which someone "
                  "else can change your local are listed, and this one is closed)",
                  f->kids[j]->tok.line);
     }

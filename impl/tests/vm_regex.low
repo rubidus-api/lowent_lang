@@ -79,16 +79,16 @@ proc rejects input prog mut slice u64 . input st mut slice u64 . input cl mut sl
   guard ge len prog. . 32 . else return 90 . .
   guard ge len st. . 5 . else return 91 . .
   let four mut slice u64 subslice st. 0 4 . .
-  let five mut slice u64 subslice st. 0 5 . .
   guard is_none rx.compile "a" prog. four. . . else return 4 . .
+  let five mut slice u64 subslice st. 0 5 . .
   guard is_some rx.compile "(a)" prog. five. . . else return 5 . .
   guard eq compile_status "(ab" prog. . 1 . else return 6 . .
   guard eq compile_status "a)" prog. . 1 . else return 7 . .
+  guard eq compile_status "ab[c]" prog. . 0 . else return 11 . .
   let short mut slice u64 subslice prog. 0 8 . .
   guard eq compile_status "ab" short. . 2 . else return 8 . .
   guard eq compile_status "ab?" short. . 2 . else return 9 . .
   guard eq compile_status "ab[c]" short. . 2 . else return 10 . .
-  guard eq compile_status "ab[c]" prog. . 0 . else return 11 . .
   guard eq compile_status "" short. . 0 . else return 12 . .
   let a option u64 rx.compile "(ab" prog. st. . .
   guard is_some a. . else do

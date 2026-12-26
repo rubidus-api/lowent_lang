@@ -1,0 +1,429 @@
+module gir_narrow .
+rem 좁은 정수 · usize · bool 과 변환의 픽스처(B3-4). 비교 도구가 타입마다 경계와 경계 바로 밖을 넣는다.
+
+fn add_u8 input a u8 . input b u8 . output u8 . do
+  return add a. b. . .
+end .
+
+fn sub_u8 input a u8 . input b u8 . output u8 . do
+  return sub a. b. . .
+end .
+
+fn mul_u8 input a u8 . input b u8 . output u8 . do
+  return mul a. b. . .
+end .
+
+fn add_i8 input a i8 . input b i8 . output i8 . do
+  return add a. b. . .
+end .
+
+fn sub_i8 input a i8 . input b i8 . output i8 . do
+  return sub a. b. . .
+end .
+
+fn mul_i8 input a i8 . input b i8 . output i8 . do
+  return mul a. b. . .
+end .
+
+fn add_u16 input a u16 . input b u16 . output u16 . do
+  return add a. b. . .
+end .
+
+fn sub_u16 input a u16 . input b u16 . output u16 . do
+  return sub a. b. . .
+end .
+
+fn mul_u16 input a u16 . input b u16 . output u16 . do
+  return mul a. b. . .
+end .
+
+fn add_i16 input a i16 . input b i16 . output i16 . do
+  return add a. b. . .
+end .
+
+fn sub_i16 input a i16 . input b i16 . output i16 . do
+  return sub a. b. . .
+end .
+
+fn mul_i16 input a i16 . input b i16 . output i16 . do
+  return mul a. b. . .
+end .
+
+fn add_u32 input a u32 . input b u32 . output u32 . do
+  return add a. b. . .
+end .
+
+fn sub_u32 input a u32 . input b u32 . output u32 . do
+  return sub a. b. . .
+end .
+
+fn mul_u32 input a u32 . input b u32 . output u32 . do
+  return mul a. b. . .
+end .
+
+fn add_i32 input a i32 . input b i32 . output i32 . do
+  return add a. b. . .
+end .
+
+fn sub_i32 input a i32 . input b i32 . output i32 . do
+  return sub a. b. . .
+end .
+
+fn mul_i32 input a i32 . input b i32 . output i32 . do
+  return mul a. b. . .
+end .
+
+fn add_i64 input a i64 . input b i64 . output i64 . do
+  return add a. b. . .
+end .
+
+fn sub_i64 input a i64 . input b i64 . output i64 . do
+  return sub a. b. . .
+end .
+
+fn mul_i64 input a i64 . input b i64 . output i64 . do
+  return mul a. b. . .
+end .
+
+fn add_u64 input a u64 . input b u64 . output u64 . do
+  return add a. b. . .
+end .
+
+fn sub_u64 input a u64 . input b u64 . output u64 . do
+  return sub a. b. . .
+end .
+
+fn mul_u64 input a u64 . input b u64 . output u64 . do
+  return mul a. b. . .
+end .
+
+fn add_usize input a usize . input b usize . output usize . do
+  return add a. b. . .
+end .
+
+fn sub_usize input a usize . input b usize . output usize . do
+  return sub a. b. . .
+end .
+
+fn mul_usize input a usize . input b usize . output usize . do
+  return mul a. b. . .
+end .
+
+fn wadd_u8 input a u8 . input b u8 . output u8 . do
+  return wrap_add a. b. . .
+end .
+
+fn wsub_u8 input a u8 . input b u8 . output u8 . do
+  return wrap_sub a. b. . .
+end .
+
+fn wmul_u8 input a u8 . input b u8 . output u8 . do
+  return wrap_mul a. b. . .
+end .
+
+fn wadd_i8 input a i8 . input b i8 . output i8 . do
+  return wrap_add a. b. . .
+end .
+
+fn wsub_i8 input a i8 . input b i8 . output i8 . do
+  return wrap_sub a. b. . .
+end .
+
+fn wmul_i8 input a i8 . input b i8 . output i8 . do
+  return wrap_mul a. b. . .
+end .
+
+fn wadd_u16 input a u16 . input b u16 . output u16 . do
+  return wrap_add a. b. . .
+end .
+
+fn wsub_u16 input a u16 . input b u16 . output u16 . do
+  return wrap_sub a. b. . .
+end .
+
+fn wmul_u16 input a u16 . input b u16 . output u16 . do
+  return wrap_mul a. b. . .
+end .
+
+fn wadd_i16 input a i16 . input b i16 . output i16 . do
+  return wrap_add a. b. . .
+end .
+
+fn wsub_i16 input a i16 . input b i16 . output i16 . do
+  return wrap_sub a. b. . .
+end .
+
+fn wmul_i16 input a i16 . input b i16 . output i16 . do
+  return wrap_mul a. b. . .
+end .
+
+fn wadd_u32 input a u32 . input b u32 . output u32 . do
+  return wrap_add a. b. . .
+end .
+
+fn wsub_u32 input a u32 . input b u32 . output u32 . do
+  return wrap_sub a. b. . .
+end .
+
+fn wmul_u32 input a u32 . input b u32 . output u32 . do
+  return wrap_mul a. b. . .
+end .
+
+fn wadd_i32 input a i32 . input b i32 . output i32 . do
+  return wrap_add a. b. . .
+end .
+
+fn wsub_i32 input a i32 . input b i32 . output i32 . do
+  return wrap_sub a. b. . .
+end .
+
+fn wmul_i32 input a i32 . input b i32 . output i32 . do
+  return wrap_mul a. b. . .
+end .
+
+fn lt_u8 input a u8 . input b u8 . output bool . do
+  return lt a. b. . .
+end .
+
+fn bits_u8 input a u8 . input b u8 . output u8 . do
+  return bit_xor bit_and a. b. . bit_or a. b. . . .
+end .
+
+fn lt_i8 input a i8 . input b i8 . output bool . do
+  return lt a. b. . .
+end .
+
+fn bits_i8 input a i8 . input b i8 . output i8 . do
+  return bit_xor bit_and a. b. . bit_or a. b. . . .
+end .
+
+fn lt_u32 input a u32 . input b u32 . output bool . do
+  return lt a. b. . .
+end .
+
+fn bits_u32 input a u32 . input b u32 . output u32 . do
+  return bit_xor bit_and a. b. . bit_or a. b. . . .
+end .
+
+fn lt_i32 input a i32 . input b i32 . output bool . do
+  return lt a. b. . .
+end .
+
+fn bits_i32 input a i32 . input b i32 . output i32 . do
+  return bit_xor bit_and a. b. . bit_or a. b. . . .
+end .
+
+fn nar_u64_u8 input a u64 . output u8 . do
+  return narrow u8 a. . .
+end .
+
+fn nwr_u64_u8 input a u64 . output u8 . do
+  return narrow_wrap u8 a. . .
+end .
+
+fn nar_u64_i8 input a u64 . output i8 . do
+  return narrow i8 a. . .
+end .
+
+fn nwr_u64_i8 input a u64 . output i8 . do
+  return narrow_wrap i8 a. . .
+end .
+
+fn nar_u64_u32 input a u64 . output u32 . do
+  return narrow u32 a. . .
+end .
+
+fn nwr_u64_u32 input a u64 . output u32 . do
+  return narrow_wrap u32 a. . .
+end .
+
+fn nar_u64_i32 input a u64 . output i32 . do
+  return narrow i32 a. . .
+end .
+
+fn nwr_u64_i32 input a u64 . output i32 . do
+  return narrow_wrap i32 a. . .
+end .
+
+fn nar_u64_i64 input a u64 . output i64 . do
+  return narrow i64 a. . .
+end .
+
+fn nwr_u64_i64 input a u64 . output i64 . do
+  return narrow_wrap i64 a. . .
+end .
+
+fn nar_i64_u8 input a i64 . output u8 . do
+  return narrow u8 a. . .
+end .
+
+fn nwr_i64_u8 input a i64 . output u8 . do
+  return narrow_wrap u8 a. . .
+end .
+
+fn nar_i64_i8 input a i64 . output i8 . do
+  return narrow i8 a. . .
+end .
+
+fn nwr_i64_i8 input a i64 . output i8 . do
+  return narrow_wrap i8 a. . .
+end .
+
+fn nar_i64_u32 input a i64 . output u32 . do
+  return narrow u32 a. . .
+end .
+
+fn nwr_i64_u32 input a i64 . output u32 . do
+  return narrow_wrap u32 a. . .
+end .
+
+fn nar_i64_i32 input a i64 . output i32 . do
+  return narrow i32 a. . .
+end .
+
+fn nwr_i64_i32 input a i64 . output i32 . do
+  return narrow_wrap i32 a. . .
+end .
+
+fn nar_i64_u64 input a i64 . output u64 . do
+  return narrow u64 a. . .
+end .
+
+fn nwr_i64_u64 input a i64 . output u64 . do
+  return narrow_wrap u64 a. . .
+end .
+
+fn nar_i32_u8 input a i32 . output u8 . do
+  return narrow u8 a. . .
+end .
+
+fn nwr_i32_u8 input a i32 . output u8 . do
+  return narrow_wrap u8 a. . .
+end .
+
+fn nar_i32_i8 input a i32 . output i8 . do
+  return narrow i8 a. . .
+end .
+
+fn nwr_i32_i8 input a i32 . output i8 . do
+  return narrow_wrap i8 a. . .
+end .
+
+fn nar_i32_u32 input a i32 . output u32 . do
+  return narrow u32 a. . .
+end .
+
+fn nwr_i32_u32 input a i32 . output u32 . do
+  return narrow_wrap u32 a. . .
+end .
+
+fn nar_u8_i8 input a u8 . output i8 . do
+  return narrow i8 a. . .
+end .
+
+fn nwr_u8_i8 input a u8 . output i8 . do
+  return narrow_wrap i8 a. . .
+end .
+
+fn nar_i8_u8 input a i8 . output u8 . do
+  return narrow u8 a. . .
+end .
+
+fn nwr_i8_u8 input a i8 . output u8 . do
+  return narrow_wrap u8 a. . .
+end .
+
+fn wid_u8_u64 input a u8 . output u64 . do
+  return widen u64 a. . .
+end .
+
+fn wid_i8_i64 input a i8 . output i64 . do
+  return widen i64 a. . .
+end .
+
+fn wid_u8_i32 input a u8 . output i32 . do
+  return widen i32 a. . .
+end .
+
+fn wid_u32_i64 input a u32 . output i64 . do
+  return widen i64 a. . .
+end .
+
+fn wid_i16_i64 input a i16 . output i64 . do
+  return widen i64 a. . .
+end .
+
+fn cst_u64_u8 input a u64 . output u8 . do
+  return cast u8 a. . .
+end .
+
+fn cst_i32_u8 input a i32 . output u8 . do
+  return cast u8 a. . .
+end .
+
+fn cst_u32_i32 input a u32 . output i32 . do
+  return cast i32 a. . .
+end .
+
+fn cst_i64_u64 input a i64 . output u64 . do
+  return cast u64 a. . .
+end .
+
+fn cst_u64_i64 input a u64 . output i64 . do
+  return cast i64 a. . .
+end .
+
+fn not_b input a bool . output bool . do
+  return not a. . .
+end .
+
+fn both input a bool . input b bool . output bool . do
+  return and a. b. . .
+end .
+
+fn same input a bool . input b bool . output bool . do
+  return eq a. b. . .
+end .
+
+fn choose input c bool . input x u8 . output u8 . do
+  if c. do return x. . end .
+  return 9 .
+end .
+
+fn inner8 input a u8 . output u8 . do
+  return add a. 1 . .
+end .
+
+fn call8 input a u8 . input b u8 . output u8 . do
+  return inner8 wrap_add a. b. . . .
+end .
+
+fn count8 input n u8 . output u8 . do
+  var i u8 250 .
+  var k u8 0 .
+  while lt k. n. . do
+    set i. add i. 1 . .
+    set k. add k. 1 . .
+  end .
+  return i. .
+end .
+
+fn down8 input n u8 . output u8 . do
+  if eq n. 0 . do return 0 . end .
+  return add 1 down8 sub n. 1 . . . .
+end .
+
+fn sw8 input a u8 . output u32 . do
+  var r u32 0 .
+  match a. do
+    case 0 do set r. 10 . end .
+    case 1 do set r. 11 . end .
+    case 2 do set r. 12 . end .
+    case 3 do set r. 13 . end .
+    case 4 do set r. 14 . end .
+    case 5 do set r. 15 . end .
+    case 7 do set r. 17 . end .
+    case _ do set r. 99 . end .
+  end .
+  return r. .
+end .

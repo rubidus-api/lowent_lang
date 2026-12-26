@@ -711,6 +711,8 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
     if (da.err != PROVEN_OK) { out.ok = false; return out; }
     out.diags = da.value;
     rg_ctx_t c = { .diags = &out.diags, .ok = &out.ok, .pr = pr };
+    const bool views = low_region_view_begin(work, pr);   // RFC-0187 M1 — 이름에 묶은 조각의 출처(low_region_view.c)
+    if (!views) out.ok = false;
 
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
@@ -723,8 +725,10 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
         collect_refholders(&c, body);   // ★ 이름이 담은 것까지 — 고정점(2026-08-27)
         walk_escape(&c, body, false);
         c.nbors = 0; c.nowns = 0; c.tick = 0;
+        const proven_size_t before = out.diags.len;
         excl2_block(&c, body, 0);
         excl2_conflicts(&c);
+        const bool report = out.diags.len == before;       // 위에서 이미 거절한 op 에는 덧붙이지 않는다
         // ★★★ **모델의 입력을 IR 에서 뽑는다** (2026-07-31 · 16장 ⑥′ 의 "손이 닿는 것" 마지막 줄).
         //   유계 전수 모델 체크(`run_tests.c`)는 **합성한** 이벤트 열을 돌린다 — 그래서
         //   *"모델이 옳다"* 는 말하지만 *"컴파일러가 그 모델대로 본다"* 는 말하지 못한다.
@@ -748,7 +752,9 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
                        low_sv(c.owns[oi].target.ptr, (int)c.owns[oi].target.size),
                        PROVEN_ARG((int)(c.owns[oi].write ? 1 : 0)), PROVEN_ARG((size_t)((size_t)c.owns[oi].t)));
         }
+        if (views) low_region_view_op(pr, f, &out.diags, &out.ok, report, low_region_emit_events(), c.nbors);
     }
+    low_region_view_end();
     low_formidx_free(&g_rg_fx);
     return out;
 }

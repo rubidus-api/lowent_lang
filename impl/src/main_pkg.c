@@ -5,14 +5,61 @@
 
 // `lowentc build [entry.low]` — C 방출 → cc → 실행 파일. 도구가 이미 아는 것만 잇는다:
 //   emit-c(코드) · emit-ld(링크 플래그, 손으로 -lm 을 37곳에 적던 그 교훈) · 매니페스트(이름).
+/* lowend 도구를 찾는다: `LOWENTC_LOWEND` → lowentc 옆의 `lowend/lowend`(`make -C impl lowend` 의 자리) → 옆의 `lowend` → PATH. */
+static void lowend_tool(const char *self, char out[600]) {
+    const char *env = getenv("LOWENTC_LOWEND");
+    if (env && env[0]) { low_bfmt(out, 600, "{}", proven_arg_cstr(env)); return; }
+    const char *sl = strrchr(self, '/');
+    const int dn = sl ? (int)(sl - self) : 0;
+    static const char *const rel[] = { "lowend/lowend", "lowend" };
+    for (size_t i = 0; sl && i < 2; i++) {
+        low_bfmt(out, 600, "{}/{}", low_sv(self, dn), proven_arg_cstr(rel[i]));
+        struct stat st;
+        if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) return;
+    }
+    low_bfmt(out, 600, "lowend");
+}
+
+/* G-IR 로 내고 lowend 가 어셈블러와 링커만으로 짓는다. C 뒤끝이 받는 것 가운데 일부만 내려간다 — 못 내리면 까닭을 말하고 짓지 않는다. */
+static int build_lowend(const char *self, const char *pass, bool pad, const char *entry,
+                        const char *outdir, const char *name, const char *bin) {
+    if (pad || strstr(pass, "--target")) {
+        low_fpf(low_stderr(), "lowentc build: `--backend lowend` builds for x86-64 Linux only and takes neither `--target` nor `--pad-branches`\n");
+        return 2;
+    }
+    char gir[736], tool[600], cmd[4096];
+    lowend_tool(self, tool);
+    low_bfmt(gir, sizeof gir, "{}/.{}.gir", proven_arg_cstr(outdir), proven_arg_cstr(name));
+    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-gir-program \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(gir));
+    if (low_system(cmd) != 0) { remove(gir); low_fpf(low_stderr(), "lowentc build: nothing built — use the C backend (the default) for {}\n", proven_arg_cstr(entry)); return 1; }
+    low_bfmt(cmd, sizeof cmd, "\"{}\" build \"{}\" -o \"{}\"", proven_arg_cstr(tool), proven_arg_cstr(gir), proven_arg_cstr(bin));
+    const int rc = low_system(cmd);
+    if (rc != 0) {
+        low_fpf(low_stderr(), "lowentc build: `{} build` failed (the G-IR is kept at {}). The tool is found through LOWENTC_LOWEND, "
+                              "next to lowentc (`make -C impl lowend`), or on PATH\n", proven_arg_cstr(tool), proven_arg_cstr(gir));
+        return 1;
+    }
+    remove(gir);
+    low_pf("built {} (lowend)\n", proven_arg_cstr(bin));
+    return 0;
+}
+
 int cmd_build(int nargs, char **args) {
     // ★ 크로스빌드 손잡이(RFC-0031)는 **컴파일러에게 그대로 넘긴다** — 도구가 두 번째로
     //   해석하면 그것이 곧 갈라지는 두 번째 표현이다. build 는 잇기만 한다.
     const char *arg = NULL;
     char pass[1024] = { 0 };
     bool pad = false;   // ★ RFC-0150 §8-45 ⓑ (소유자 2026-11-19) — `--pad-branches`: cc 에 분기 경계 완화를 준다(켜야 켜진다)
+    bool use_lowend = false;   // `--backend lowend` — C 컴파일러 없이 lowend(G-IR 뒤끝)로 짓는다. 기본은 `c`.
     for (int i = 0; i < nargs; i++) {
         if (strcmp(args[i], "--pad-branches") == 0) { pad = true; continue; }
+        if (strcmp(args[i], "--backend") == 0) {
+            const char *b = i + 1 < nargs ? args[++i] : "";
+            if (strcmp(b, "lowend") == 0) use_lowend = true;
+            else if (strcmp(b, "c") == 0) use_lowend = false;
+            else { low_fpf(low_stderr(), "lowentc build: `--backend` takes `c` or `lowend`\n"); return 2; }
+            continue;
+        }
         if ((strcmp(args[i], "--target") == 0 || strcmp(args[i], "--config") == 0 || strcmp(args[i], "--limb-bits") == 0) && i + 1 < nargs) {
             size_t n = strlen(pass);
             low_bfmt(pass + n, sizeof pass - n, " {} {}", proven_arg_cstr(args[i]), proven_arg_cstr(args[i + 1]));
@@ -94,6 +141,10 @@ int cmd_build(int nargs, char **args) {
         return 2;
     }
     low_free(clog);
+    if (use_lowend) {
+        low_bfmt(bin, sizeof bin, "{}/{}", proven_arg_cstr(outdir), proven_arg_cstr(name));
+        return build_lowend(self, pass, pad, entry, outdir, name, bin);
+    }
     low_bfmt(cfile, sizeof cfile, "{}/.{}.c", proven_arg_cstr(outdir), proven_arg_cstr(name));
     low_bfmt(bin, sizeof bin, "{}/{}", proven_arg_cstr(outdir), proven_arg_cstr(name));
     low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-c \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(cfile));

@@ -1,0 +1,10 @@
+module m .
+
+contract small do
+  ensures lt ret. 5 . .
+end .
+
+fn f satisfies small . input n u8 . output u8 .
+do
+  return n. .
+end .

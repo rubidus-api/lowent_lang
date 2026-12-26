@@ -578,10 +578,10 @@ static void ir_send(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven
         hf = true; hd = q; break;
     }
     if (!hf) {
-        ir_fail(c, "E-IR-UNDEF",
+        ir_fail_r(c, "E-IR-UNDEF",
                 "send names a message this actor does not handle (the handler is looked up "
                 "IN THE RECEIVER'S TYPE — it used to be found by BARE NAME, so two actors "
-                "with a handler of the same name silently shared one)", line);
+                "with a handler of the same name silently shared one)", "R-DECLARE-HANDLER", line);
         return;
     }
     proven_size_t want = c->out->defs[hd].nparams;      // 인스턴스 + 인자들
@@ -1858,7 +1858,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 if (!plain) {
                     ir_fail(c, "E-TYPE-BITCAST",
                             "bit_cast's target must be a `plain` scalar type — every bit pattern "
-                            "valid, no padding (SPEC-004 §190). bool/enum have trap representations "
+                            "valid, no padding. bool/enum have trap representations "
                             "and are NOT plain, so they are outside safe punning", nd->line);
                     return;
                 }
@@ -2862,7 +2862,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         else if (b->w == IRW_ASTORE) ok = (ord == 0 || ord == 2 || ord == 4);
                         else if (b->w == IRW_AFENCE || b->w == IRW_SFENCE) ok = (ord != 0);
                         if (!ok) {
-                            ir_fail(c, "E-ATOMIC-ORDER", "this memory ordering is not valid for this atomic op (a load cannot release, a store cannot acquire, a fence cannot be relaxed — SPEC-018 §6.1)", nd->line);
+                            ir_fail(c, "E-ATOMIC-ORDER", "this memory ordering is not valid for this atomic op (a load cannot release, a store cannot acquire, a fence cannot be relaxed)", nd->line);
                             return;
                         }
                         ameta = ord;

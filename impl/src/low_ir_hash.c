@@ -49,7 +49,26 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
     if (veq(v, "concurrent")) return IR_EFF_CONCURRENT;
     return 0u;   // none
 }
- void ir_iface_hash(proven_allocator_t work, const low_cst_t *f, low_ir_def_t *d) {
+// 계약 절의 나무 하나를 싣는다. 원자만 늘어선 절의 바이트는 전과 같고, 묶음 · 폼은 괄호를 쳐서 속까지 싣는다.
+static void hput_tree(hbuf_t *h, const low_cst_t *n) {
+    if (n->kind == LOW_CST_ATOM) { hput_view(h, n->tok.lex); return; }
+    hput(h, "(", 1);
+    for (proven_size_t k = 0; k < n->nkids; k++) hput_tree(h, n->kids[k]);
+    hput(h, ")", 1);
+}
+// `satisfies N` 으로 들인 `contract N` 의 절들도 이 op 의 계약이다.
+static void hput_named(hbuf_t *h, const low_parse_result_t *pr, proven_u8str_view_t name) {
+    for (proven_size_t q = 0; pr && q < pr->nforms; q++) {
+        const low_cst_t *ct = pr->forms[q];
+        if (ct->kind != LOW_CST_FORM || ct->nkids < 3 || !is_atom(ct->kids[0]) || !veq(ct->kids[0]->tok.lex, "contract") ||
+            !is_atom(ct->kids[1]) || !proven_u8str_view_eq(ct->kids[1]->tok.lex, name)) continue;
+        const low_cst_t *blk = ct->kids[ct->nkids - 1];
+        if (blk->kind != LOW_CST_BLOCK) continue;
+        hput(h, "N", 1);
+        hput_tree(h, blk);
+    }
+}
+ void ir_iface_hash(proven_allocator_t work, const low_parse_result_t *pr, const low_cst_t *f, low_ir_def_t *d) {
     hbuf_t h = { .bytes = PROVEN_ARRAY_INIT(work, proven_u8, 64).value };
     hput(&h, "LOWIFACE1", 9);
     proven_u8 kind = d->is_calc ? 1 : 2;
@@ -57,6 +76,11 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
     for (proven_size_t i = 2; i < f->nkids; i++) {
         if (!is_atom(f->kids[i])) continue;
         proven_u8str_view_t w = f->kids[i]->tok.lex;
+        if (f->kids[i]->tok.kw == LOW_KW_SATISFIES) {
+            for (proven_size_t r = i + 1; r < f->nkids && is_atom(f->kids[r]) && f->kids[r]->tok.kw == LOW_KW_NONE; r++)
+                hput_named(&h, pr, f->kids[r]->tok.lex);
+            continue;
+        }
         if (!is_clause_word(w)) continue;
         bool is_input = veq(w, "input"), is_output = veq(w, "output"), is_effects = veq(w, "effects");
         // ★★★ RFC-0012 §6.7 — **계약도 인터페이스다.** 여기가 시그니처만 해싱하고 있었다.
@@ -89,9 +113,9 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
         if (is_ctr || is_reg) {
             hput_view(&h, w);                       // 어느 절인가(requires/ensures/errors/disjoint/origin…)
             for (proven_size_t j = i + 1; j < f->nkids; j++) {
-                if (!is_atom(f->kids[j])) break;
-                if (is_clause_word(f->kids[j]->tok.lex)) break;
-                hput_view(&h, f->kids[j]->tok.lex);
+                if (f->kids[j]->kind == LOW_CST_BLOCK) break;
+                if (is_atom(f->kids[j]) && is_clause_word(f->kids[j]->tok.lex)) break;
+                hput_tree(&h, f->kids[j]);
             }
             continue;
         }

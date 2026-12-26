@@ -313,6 +313,52 @@ void vm_diag(proven_array_t *diags, const char *code, const char *msg) {
     low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = msg, .line = 0, .col = 0 };
     (void)proven_array_push(diags, &d);
 }
+void vm_diag_bounds(proven_array_t *diags, const char *code, const char *msg, long long index, unsigned long long len) {
+    low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = NULL };
+    low_bfmt(d.detail, sizeof d.detail, "{}: index {}, length {}", proven_arg_cstr(msg), PROVEN_ARG(index), PROVEN_ARG(len));
+    (void)proven_array_push(diags, &d);
+}
+void vm_diag_range(proven_array_t *diags, const char *code, const char *msg, long long lo, long long hi, unsigned long long len) {
+    low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = NULL };
+    low_bfmt(d.detail, sizeof d.detail, "{}: from {} to {}, length {}", proven_arg_cstr(msg), PROVEN_ARG(lo), PROVEN_ARG(hi), PROVEN_ARG(len));
+    (void)proven_array_push(diags, &d);
+}
+void vm_diag_cast(proven_array_t *diags, const char *code, const char *msg, vmv_t v, bool uns, unsigned bytes, bool sign) {
+    low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = NULL };
+    char val[64]; val[0] = 0;
+    if (v.tag == VMV_FLT) low_bfmt(val, sizeof val, "{:g}", PROVEN_ARG(vmv_f(v)));
+    else if (uns) low_bfmt(val, sizeof val, "{}", PROVEN_ARG((unsigned long long)v.i));
+    else low_bfmt(val, sizeof val, "{}", PROVEN_ARG((long long)v.i));
+    low_bfmt(d.detail, sizeof d.detail, "{}: value {}, target {}{}", proven_arg_cstr(msg), proven_arg_cstr(val),
+             proven_arg_cstr(sign ? "i" : "u"), PROVEN_ARG(bytes * 8u));
+    (void)proven_array_push(diags, &d);
+}
+// RFC-0187 M3 (§6.3 1) — 실행 중이던 명령의 줄과 op 이름을, 아직 자리가 없는 진단에 싣는다. 줄을 모르면 그대로 0 이다.
+static bool vm_in_contract(const vm_act *a) {
+    for (; a; a = a->parent) if (a->at < a->d->ncode && a->d->code[a->at].gct) return true;
+    return false;
+}
+static void vm_place(const vm_ctx_t *vm, proven_size_t from, const vm_act *top) {
+    const low_ir_def_t *d = top->d; const proven_size_t at = top->at;
+    const bool ct = vm_in_contract(top);
+    if (at >= d->ncode || !d->code[at].line) return;
+    const low_ir_ins_t *in = &d->code[at];
+    for (proven_size_t k = from; k < vm->diags->len; k++) {
+        low_diag_t *g = (low_diag_t *)vm->diags->data + k;
+        if (g->line || g->sev != LOW_SEV_ERROR) continue;
+        // 정본 §6.4.7 (3) — `release_safe` 에서 깨진 계약은 짧은 고정 문구 그대로다
+        if (!low_ir_mode_names_contracts() && strcmp(g->code, "E-VM-CONTRACT") == 0) continue;
+        g->line = in->line;
+        if (in->fileid && (proven_size_t)in->fileid < vm->ir->nfiles) g->file = vm->ir->files[in->fileid];
+        if (d->is_test) continue;   // test 이름은 `[FAIL] 이름` 줄이 이미 말한다
+        char buf[sizeof g->detail];
+        low_bfmt(buf, sizeof buf, "{} — in op `{}`{}", proven_arg_cstr(low_diag_text(g)),
+                 low_sv((const char *)d->name.ptr, (int)d->name.size),
+                 proven_arg_cstr(ct && strcmp(g->code, "E-VM-CONTRACT") != 0 ? ", while evaluating a contract" : ""));
+        memcpy(g->detail, buf, sizeof buf);
+        g->msg = NULL;
+    }
+}
 
 // ★★★ **참조를 통과해 읽는다 — 그리고 통과할 때마다 빌림을 검사한다.**
 //   (2026-07-19: 참조가 op 경계를 넘게 하는 조각. HANDOFF §5-2 가 "정직한 경계" 로 지목한 것.)
@@ -899,8 +945,10 @@ static bool vm_exec(vm_ctx_t *vm, const low_ir_def_t *d,
     for (;;) {
         vmv_t rv = vmv_int(0);
         int outcome = VMOUT_DONE; const low_ir_def_t *callee = NULL; vmv_t cargs[VM_LOCALS];
+        const proven_size_t dg0 = vm->diags->len;
         bool ok = vm_loop(vm, top, &rv, &outcome, &callee, cargs);
         if (!ok) {   // 에러 — 이 드라이버의 체인을 전부 걷고 실패 전파
+            vm_place(vm, dg0, top);
             while (top) { vm->frames[top->slot].locs = NULL; vm->frames[top->slot].gen = 0; slot_free(top->slot);
                           vm_act *p = top->parent; act_free(top); top = p; }
             { vm->sbytes = sb_entry; VM_CHAIN_LEAVE(); return false; }
@@ -917,7 +965,7 @@ static bool vm_exec(vm_ctx_t *vm, const low_ir_def_t *d,
             unsigned nd = top->depth + 1;
             vm_act *fc = (nd >= vm->cur_ceiling) ? NULL : act_alloc();
             proven_size_t sc = fc ? slot_alloc(vm) : (proven_size_t)-1;
-            if (nd >= vm->cur_ceiling) vm_diag(vm->diags, "E-VM-DEPTH", "call depth limit exceeded");
+            if (nd >= vm->cur_ceiling) { vm_diag(vm->diags, "E-VM-DEPTH", "call depth limit exceeded"); vm_place(vm, dg0, top); }
             else if (!fc || sc == (proven_size_t)-1) vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the call stack");
             if (!fc || sc == (proven_size_t)-1) {   // 깊이 초과(값) 또는 OOM — 체인을 걷고 실패
                 if (fc) act_free(fc);
@@ -1365,9 +1413,11 @@ int vm_w128_step(vm_ctx_t *vm, const low_ir_ins_t *in, vmv_t *stack, proven_size
         else if (in->a & IR_POL_WRAP) out = raw;   // 아래 비트를 남긴다(아래에서 폭으로 자른다)
         else if (in->a & IR_POL_SAT) out = neg ? (nsign ? (vm_u128)0 - lomag : 0) : hi;
         else {
-            vm_diag(vm->diags, (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-CAST",
-                    (in->a & IR_POL_PROVEN) ? "interval analysis claimed this narrowing always fits, but it did not"
-                                            : "value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)");
+            const char *cm = (in->a & IR_POL_PROVEN) ? "interval analysis claimed this narrowing always fits, but it did not"
+                                                     : "value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)";
+            const char *cc = (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-CAST";
+            if (src_w || v.tag != VMV_INT) vm_diag(vm->diags, cc, cm);
+            else vm_diag_cast(vm->diags, cc, cm, v, !src_sg, (unsigned)(in->a & 0xff), nsign);
             return 0;
         }
         vmv_t r;
@@ -1752,6 +1802,11 @@ low_ir_par_t low_ir_par_check(const low_ir_t *ir, proven_allocator_t work, bool 
     return r;
 }
 
+static void vm_test_diag(const low_diag_t *g) {
+    low_pf("\n         ");
+    if (g->line && g->file && g->file[0]) low_pf("{}:{} ", proven_arg_cstr(g->file), PROVEN_ARG((unsigned)g->line));
+    low_pf("{}: {}", proven_arg_cstr(g->code), proven_arg_cstr(low_diag_text(g)));
+}
 low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t work, bool verbose) {
     low_ir_test_result_t r = { 0 };
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
@@ -1816,7 +1871,7 @@ low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t wor
                     (void)low_ir_run(ir, d->name, NULL, 0, work, &dg);
                     for (proven_size_t k = 0; k < dg.len; k++) {
                         const low_diag_t *g = (const low_diag_t *)proven_array_get(&dg, k);
-                        low_pf("\n         {}: {}", proven_arg_cstr(g->code), proven_arg_cstr(low_diag_text(g)));
+                        vm_test_diag(g);
                     }
                     proven_array_destroy(&dg);
                 }
@@ -1834,7 +1889,7 @@ low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t wor
             if (!ok) {
                 for (proven_size_t k = 0; k < diags.len; k++) {
                     const low_diag_t *dg = (const low_diag_t *)proven_array_get(&diags, k);
-                    low_pf("\n         {}: {}", proven_arg_cstr(dg->code), proven_arg_cstr(low_diag_text(dg)));
+                    vm_test_diag(dg);
                 }
             }
             low_pf("\n");
@@ -1941,6 +1996,19 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
             vm_diag(diags, "E-VM-ARITY",
                     args[i].is_slice ? "a slice was given where the op wants a scalar"
                                      : "the op wants a slice here — write it as [a,b,c]");
+            return out;
+        }
+        if (args[i].is_slice && args[i].brk) {   // 원소 타입 범위 — `i8` 은 -128..127, 그 밖(넓은 원소 = 바이트)은 0..255
+            const bool sg = i < LOW_MAX_PARAMS && (d->param_ebits[i] == 108 || (d->param_rowb[i] && d->param_rowe[i] == 1 && (d->param_rowfl[i] & 2u)));
+            if (args[i].brk & (sg ? 4u | 2u : 4u | 1u)) {
+                vm_diag(diags, "E-VM-CONTRACT", "a parameter's TYPE range was violated at the program boundary — a list element is "
+                                                "outside its range (`u8` 0..255 · `i8` -128..127 · wider elements are written as bytes, 0..255)");
+                return out;
+            }
+        }
+        if (args[i].is_slice && i < LOW_MAX_PARAMS && !low_ir_param_bools_ok(ir, d, i, args[i].bytes, args[i].n)) {
+            vm_diag(diags, "E-VM-CONTRACT", "a parameter's TYPE range was violated at the program boundary — a `bool` byte "
+                                            "(in a slice or a struct field) must be 0 or 1");
             return out;
         }
         if (args[i].is_slice && ((d->param_struct >> i) & 1u)) {
@@ -2162,8 +2230,16 @@ low_ir_run_result_t low_ir_run_written(const low_ir_t *ir, proven_u8str_view_t o
         }
         proven_size_t n = nargs - (d->nparams - 1);
         if (n > sizeof sbuf) n = sizeof sbuf;
-        for (proven_size_t i = 0; i < n; i++) sbuf[i] = (proven_u8)args[d->nparams - 1 + i];
-        a[d->nparams - 1] = (low_ir_arg_t){ .is_slice = true, .bytes = sbuf, .n = n };
+        proven_u8 brk = 0;   // 꼬리 원소도 `[...]` 와 같은 범위 — 부호는 **적은 글자**로 안다(2^64-1 은 비트로는 -1 이다)
+        for (proven_size_t i = 0; i < n; i++) {
+            const proven_size_t at = d->nparams - 1 + i;
+            const proven_i64 v = args[at];
+            const bool neg = written && at < nwritten && !written[at].is_slice && written[at].v == v && (written[at].wide & 1)
+                             ? (written[at].wide & 2) != 0 : v < 0;
+            brk |= (proven_u8)(neg ? (v < -128 || v >= 0 ? (v ? 4 : 0) : 1) : (v < 0 || v > 255 ? 4 : v > 127 ? 2 : 0));
+            sbuf[i] = (proven_u8)v;
+        }
+        a[d->nparams - 1] = (low_ir_arg_t){ .is_slice = true, .bytes = sbuf, .n = n, .brk = brk };
         return low_ir_run_argv(ir, op, a, d->nparams, work, diags, NULL, 0);
     }
     if (nargs > VM_LOCALS) { vm_diag(diags, "E-VM-ARITY", "too many arguments"); return out; }

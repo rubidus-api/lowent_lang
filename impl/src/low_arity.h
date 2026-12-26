@@ -110,7 +110,7 @@
     X(lane_any, IRW_MANY, 1)    X(lane_all, IRW_MALL, 1)                     \
     /* ★★★ **cstr → str** (RFC-0068 S4) — 널종단 C 문자열을 스캔해 `str`(slice u8)로. 길이를    \
        몰라 O(n)(strlen) — 이름이 비용을 말한다. **FFI 경계 전용**(VM 은 못 함) · `effects unsafe`  \
-       (생 포인터를 읽는다 — cstr 를 얻으려면 이미 `cap c` 를 거쳤다). 리프 규칙: ① 세상에 닿음   \
+       (생 포인터를 읽는다 — cstr 를 얻으려면 이미 `cap c_abi` 를 거쳤다). 리프 규칙: ① 세상에 닿음   \
        (FFI 경계) ② 언어에 없는 표현(포인터 스캔). */                                             \
     X(str_from_cstr, IRW_CSTR2STR, 1)                                          \
     /* ★★★ **str_buf → cstr** (RFC-0068 S4 · C4) — 널종단 바이트 버퍼의 base 포인터를 cstr 로       \

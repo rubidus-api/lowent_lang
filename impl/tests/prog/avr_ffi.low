@@ -7,7 +7,7 @@ rem   `slice u16`(C 에서는 `const uint16_t *` + 원소 수)이 16 비트 `int
 module avr_ffi .
 
 unsafe extern proc c_mix do
-  input k cap c .
+  input k cap c_abi .
   input a u8 .
   input b u16 .
   input x u32 .
@@ -18,17 +18,17 @@ unsafe extern proc c_mix do
 end .
 
 unsafe extern proc c_sum16 do
-  input k cap c .
+  input k cap c_abi .
   input s slice u16 .
   output u32 .
   effects unsafe .
   link avr_c_sum16 .
 end .
 
-export unsafe proc f_mix input k cap c . input a u8 . input b u16 . input x u32 . input y u64 . output u64 . effects unsafe . do
+export unsafe proc f_mix input k cap c_abi . input a u8 . input b u16 . input x u32 . input y u64 . output u64 . effects unsafe . do
   return c_mix k. a. b. x. y. . .
 end .
 
-export unsafe proc f_sum16 input k cap c . input s slice u16 . output u32 . effects unsafe . do
+export unsafe proc f_sum16 input k cap c_abi . input s slice u16 . output u32 . effects unsafe . do
   return c_sum16 k. s. . .
 end .

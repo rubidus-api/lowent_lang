@@ -557,7 +557,7 @@ end .
 module ex_extern_block .
 
 unsafe extern proc c_abs do
-  input k cap c .
+  input k cap c_abi .
   input a i64 .
   output i64 .
   effects unsafe .
@@ -568,7 +568,7 @@ end .
 ```lowent-거부: do 없이 절을 늘어놓고 end 로 닫는다 · E-STMT-NODO
 module ex_extern_nodo .
 
-unsafe extern proc c_abs input k cap c . input a i64 . output i64 .
+unsafe extern proc c_abs input k cap c_abi . input a i64 . output i64 .
   effects unsafe .
   link "llabs" .
 end
@@ -605,12 +605,12 @@ end .
 > #table(columns: (auto, auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
 > [*갖출 것*], [*없으면*], [*왜*],
 > [`unsafe` 표시], [`E-FFI-NOUNSAFE`], [그 함수 안에서는 이 언어가 지키는 모든 것이 깨질 수 있고 처리기는 그것을 보지 못한다. 검사할 수 없는 것은 **적어도 표시되어야** 한다],
-> [`input k cap c .`], [`E-FFI-NOCAP`], [씨로 들어가는 것은 **건네받는 권리**다 — 무더기(⟦§8.4⟧)·장치·기계 명령(⟦§6.9.1⟧)과 같다. 주변에 떠도는 문은 문이 아니다],
+> [`input k cap c_abi .`], [`E-FFI-NOCAP`], [씨로 들어가는 것은 **건네받는 권리**다 — 무더기(⟦§8.4⟧)·장치·기계 명령(⟦§6.9.1⟧)과 같다. 주변에 떠도는 문은 문이 아니다],
 > [효과 줄(적어도 `unsafe`)], [`E-FFI-NOEFFECT`], [효과 줄은 **부르는 쪽이 무엇을 떠안는지 배우는 길**이다. 깨끗한 시그니처 뒤에 숨은 씨는 이 언어가 없애려는 바로 그 숨은 비용이다],
 > [`link "<심볼>" .`], [`E-FFI-LINK`], [씨 이름은 **다른 언어에 하는 약속**이며 약속은 저자의 것이다. op 이름에서 지어내면 op 을 고쳐 부르는 순간 다른 함수를 부르게 되고 그 사실이 소스 어디에도 없다],
 > )
 
-(3a) 권리는 **종류로** 따진다. `cap c` 가 아닌 다른 권리(할당기·파일 계통 …)를 받는
+(3a) 권리는 **종류로** 따진다. `cap c_abi` 가 아닌 다른 권리(할당기·파일 계통 …)를 받는
       것으로는 이 자리가 열리지 아니한다(`E-FFI-CAPKIND`). 있음이 아니라 **무엇인가**가
       권한을 만든다.
 
@@ -679,7 +679,7 @@ end .
 
 > [!산문]
 > 이 절이 하는 일은 씨를 편하게 부르게 하는 것이 아니라, **씨를 부르는 자리를 좁고
-> 보이게** 만드는 것이다. 표시(`unsafe`)·권리(`cap c`)·효과 줄 셋은 각각 사람에게, 처리기에게,
+> 보이게** 만드는 것이다. 표시(`unsafe`)·권리(`cap c_abi`)·효과 줄 셋은 각각 사람에게, 처리기에게,
 > 부르는 쪽에게 같은 사실을 말한다. 셋 중 하나만 있어도 「부를 수는 있다」 — 그러나
 > 그때 이 언어는 자기가 무엇을 잃었는지 말하지 못하게 된다.
 

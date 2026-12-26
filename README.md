@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Lowent v1.53.1** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [Release notes](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.53.1) · [PDF manual(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-en.pdf) · [PDF manual(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-ko.pdf) · [PDF spec(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-spec-v0.0.32-ko.pdf)
+[한국어](README.ko.md) | **English** — **Lowent v1.54.0** — [Pages](https://rubidus-api.github.io/lowent_lang/) — [Release notes](https://github.com/rubidus-api/lowent_lang/releases/tag/v1.54.0) · [PDF manual(en)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf) · [PDF manual(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-ko.pdf) · [PDF spec(ko)](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-spec-v0.0.32-ko.pdf)
 
 # Lowent
 
@@ -8,8 +8,8 @@
 > **Lowent is under active development, and the language design is still changing.**
 > Syntax, the standard library, diagnostic codes and command-line flags can change without notice. There is no compatibility promise yet, and it is not ready for production use.
 
-**Manual:** [read on the web](https://rubidus-api.github.io/lowent_lang/en/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-en.pdf) · [한국어판 웹](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [한국어판 PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-ko.pdf)  
-**Specification** (Korean, normative): [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-spec-v0.0.32-ko.pdf) — **English edition** (a translation; the Korean text prevails): [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-spec-v0.0.32-en.pdf)
+**Manual:** [read on the web](https://rubidus-api.github.io/lowent_lang/en/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf) · [한국어판 웹](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [한국어판 PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-ko.pdf)  
+**Specification** (Korean, normative): [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-spec-v0.0.32-ko.pdf) — **English edition** (a translation; the Korean text prevails): [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-spec-v0.0.32-en.pdf)
 
 ```lowent
 module stats .
@@ -468,7 +468,7 @@ Lowent makes some deliberate trade-offs. You should know them before you pick it
 
 ## Status
 
-Lowent is not just a design document. It grows together with a working compiler (compiler 1.53.1, language revision 1.42).
+Lowent is not just a design document. It grows together with a working compiler (compiler 1.54.0, language revision 1.43).
 
 - **The compiler, `lowentc`,** is written in C23. Its only external dependency is one vendored library (`proven_c_lib`, MIT). Native code goes out as C and is built by your system's C compiler. Targets: `x86_64`, `arm64`, `riscv64`, `mips_be`, `cortex_m`, `cortex_m0`, the AVR chips `atmega328p` and `atmega2560` (built with avr-gcc and run under QEMU), `atmega32u4` and `atmega4809` (built only), and, built but not run, `win64` and `cheriot`. `lowentc --targets` prints them as a tree.
 - **Caught at compile time:** effect and capability violations, borrow and lifetime errors, use-after-move, unfinished resources, integer conversions that could lose a value, and contradictory or dead contracts.
@@ -496,9 +496,9 @@ Safety is stated in grades, never oversold: what is proven, what the compiler st
 
 | Where | What |
 |---|---|
-| [`docs/manual/`](docs/manual/README.md) | **The Lowent manual**, a book in English and Korean: the language, the standard library (one page per module) and what has been proven, with its limits. Read it on the [web](https://rubidus-api.github.io/lowent_lang/en/manual/) or as a [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-en.pdf) (Korean: [web](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-ko.pdf)); every example is run on both back ends |
-| [`docs/spec/canon/`](docs/spec/canon/) | The normative specification (in Korean), also as [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) and [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-spec-v0.0.32-ko.pdf). When the manual and the specification disagree, the specification wins |
-| [`docs/spec/canon-en/`](docs/spec/canon-en/) | The English edition of the specification, clause for clause — [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-spec-v0.0.32-en.pdf). It is a translation: where it and the Korean text differ, the Korean text is right |
+| [`docs/manual/`](docs/manual/README.md) | **The Lowent manual**, a book in English and Korean: the language, the standard library (one page per module) and what has been proven, with its limits. Read it on the [web](https://rubidus-api.github.io/lowent_lang/en/manual/) or as a [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf) (Korean: [web](https://rubidus-api.github.io/lowent_lang/ko/manual/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-ko.pdf)); every example is run on both back ends |
+| [`docs/spec/canon/`](docs/spec/canon/) | The normative specification (in Korean), also as [web](https://rubidus-api.github.io/lowent_lang/ko/spec/) and [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-spec-v0.0.32-ko.pdf). When the manual and the specification disagree, the specification wins |
+| [`docs/spec/canon-en/`](docs/spec/canon-en/) | The English edition of the specification, clause for clause — [web](https://rubidus-api.github.io/lowent_lang/en/spec/) · [PDF](https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-spec-v0.0.32-en.pdf). It is a translation: where it and the Korean text differ, the Korean text is right |
 | [`docs/example/`](docs/example/) | Complete examples |
 | [`impl/`](impl/README.md) | The compiler, `lowentc` (C23) |
 | [`lib/`](lib/) | The standard library, written in Lowent |
@@ -520,6 +520,15 @@ cc -O2 -o hello hello.c -lm -lpthread && ./hello main
 ```
 
 For a project, put a `pkg.low` manifest at the root and use `lowentc run` and `lowentc build`. Neither will run or build a program that fails the checks.
+
+On x86-64 Linux `lowentc build` can also build without a C compiler, through the vendored [lowend](impl/vendor/VENDORED-lowend.md) back end (it needs `as`, `ld` and a C library):
+
+```sh
+make -C impl lowend                              # → build/lowend/lowend
+build/lowentc build hello.low --backend lowend   # → ./hello
+```
+
+This back end covers less of the language than the C one: `main` must give an integer or a `result`, its capability inputs work for command-line arguments (`cap args`), standard output and error (`cap io`), the fixed allocation window (`cap allocator`) and C calls (`cap c_abi`, integer and integer-slice arguments, integer results), and every op it reaches must be one the back end can lower. Otherwise it says why and builds nothing. The exit status is the same as with the C back end.
 
 ## Copyright and license
 

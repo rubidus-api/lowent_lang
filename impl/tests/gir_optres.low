@@ -1,0 +1,193 @@
+rem ★ 증인 — `option` · `result` 를 돌려주는 op 이 G-IR 로 내려가 VM · C · lowend 의 답이 같다(B3-5).
+rem   결과는 (태그, 알맹이) 두 값이다. 넘침 · 0 나눗셈 · 입구의 타입 범위도 함께 돈다.
+module gir_optres .
+
+enum perr do zero . big . odd . end .
+
+fn half input a u64 . output result u64 perr .
+  errors zero eq a. 0 . .
+  errors big gt a. 100 . .
+do
+  if eq a. 0 . do return error zero . . end .
+  if gt a. 100 . do return error big . . end .
+  return ok div a. 2 . . .
+end .
+
+fn find input a u64 . output option u64 . do
+  if eq bit_and a. 1 . 0 . do return some a. . . end .
+  return none .
+end .
+
+rem 부호 있는 좁은 알맹이 · bool 알맹이
+fn small input a i8 . output option i8 . do
+  if lt a. 0 . do return none . end .
+  return some a. . .
+end .
+
+fn flag input a u64 . output option bool . do
+  if eq a. 0 . do return none . end .
+  return some gt a. 5 . . .
+end .
+
+fn matched input a u64 . output u64 . do
+  let r result u64 perr half a. . .
+  match r. do
+    case ok v do return add v. 1 . . end .
+    case error zero do return 1000 . end .
+    case error e do return 2000 . end .
+  end .
+end .
+
+fn optmatched input a u64 . output u64 . do
+  let o option u64 find a. . .
+  match o. do
+    case some v do return v. . end .
+    case none do return 7 . end .
+  end .
+end .
+
+rem try — 오류면 여기서 돌려준다
+fn twice input a u64 . output result u64 perr .
+  errors zero eq a. 0 . .
+  errors big gt a. 100 . .
+do
+  let b u64 try half a. . . .
+  let c u64 try half a. . . .
+  return ok add b. c. . . .
+end .
+
+rem 루프 안의 try — 되풀이 가운데서 돌려준다
+fn loop_try input n u64 . output result u64 perr .
+  errors zero eq n. 0 . .
+  errors big gt n. 100 . .
+do
+  guard gt n. 0 . else return error zero . . .
+  var i u64 n. .
+  var s u64 0 .
+  while gt i. 0 . do
+    let v u64 try half i. . . .
+    set s. add s. v. . .
+    set i. sub i. 1 . .
+  end .
+  return ok s. . .
+end .
+
+fn maybe input a u64 . output option u64 . do
+  return try half a. . else_none . .
+end .
+
+fn named input a u64 . output result u64 perr .
+  errors odd ne bit_and a. 1 . 0 . .
+do
+  return try find a. . else_error odd . .
+end .
+
+fn or_zero input a u64 . output u64 . do
+  return value_or half a. . 99 . .
+end .
+
+fn or_opt input a u64 . output u64 . do
+  return value_or find a. . a. . .
+end .
+
+fn held input a u64 . input b u64 . output option u64 . do
+  var o option u64 find a. . .
+  if gt b. 3 . do set o. find b. . . end .
+  var i u64 0 .
+  while lt i. 3 . do
+    set i. add i. 1 . .
+  end .
+  return o. .
+end .
+
+fn flags input a u64 . output u64 . do
+  let o option u64 find a. . .
+  let r result u64 perr half a. . .
+  var s u64 0 .
+  if is_some o. . do set s. add s. 1 . . end .
+  if is_ok r. . do set s. add s. 10 . . end .
+  if is_error r. . do set s. add s. 100 . . end .
+  return s. .
+end .
+
+rem 잘못 꺼내면 멈춘다
+fn get input a u64 . output u64 . do
+  return some_value find a. . . .
+end .
+
+fn get_ok input a u64 . output u64 . do
+  return ok_value half a. . . .
+end .
+
+fn get_err input a u64 . output u64 . do
+  let r result u64 perr half a. . .
+  let e perr error_value r. . .
+  return 5 .
+end .
+
+rem 재귀 — 부름 틀의 한도와 함께
+fn down input a u64 . output option u64 . do
+  if eq a. 0 . do return some 0 . . end .
+  return down sub a. 1 . . .
+end .
+
+rem 슬라이스 · 구조체 인자
+fn first_big input xs slice u16 . input m u16 . output option u16 . do
+  var i usize 0 .
+  while lt i. len xs. . . do
+    if gt idx xs. i. . m. . do return some idx xs. i. . . . end .
+    set i. add i. 1 . .
+  end .
+  return none .
+end .
+
+fn use_first input xs slice u16 . output u16 . do
+  return value_or first_big xs. 2 . 9 . .
+end .
+
+struct pair do
+  lo u32 .
+  hi u32 .
+end .
+
+fn wider input p pair . output result u64 perr .
+  errors odd .
+do
+  if gt field p. lo . field p. hi . . do return error odd . . end .
+  return ok cast u64 field p. hi . . . .
+end .
+
+rem 정상 출구가 없는 루프 — 안에서 돌려주기만 한다
+fn first_over input a u8 . output option u64 . do
+  var i u64 0 .
+  while eq 0 0 . do
+    if gt i. cast u64 a. . . do return some i. . . end .
+    set i. add i. 1 . .
+  end .
+  return none .
+end .
+
+rem 남의 `result` 를 그대로 넘긴다 — 오류면 출구 검사를 하지 않는다(W-20261225-1154)
+fn forward input a u64 . output result u64 perr .
+  errors zero eq a. 0 . .
+  errors big gt a. 100 . .
+do
+  return half a. . .
+end .
+
+rem 값 안의 `try` 가 일찍 돌아간다
+fn inside input a u64 . output result u64 perr .
+  errors zero eq a. 0 . .
+  errors big gt a. 100 . .
+do
+  return ok add try half a. . . 1 . . .
+end .
+
+rem 절이 거짓말한다 — a == 3 은 성공하는데 오류라고 적었다. 그대로 넘기든 `ok` 든 멈춰야 한다.
+fn lying input a u64 . output result u64 perr .
+  errors zero eq a. 3 . .
+  errors big gt a. 100 . .
+do
+  if eq a. 0 . do return error zero . . end .
+  return half a. . .
+end .

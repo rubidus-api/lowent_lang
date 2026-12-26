@@ -555,7 +555,7 @@ end .
 module ex_extern_block .
 
 unsafe extern proc c_abs do
-  input k cap c .
+  input k cap c_abi .
   input a i64 .
   output i64 .
   effects unsafe .
@@ -566,7 +566,7 @@ end .
 ```lowent-거부: clauses listed without do and closed with end · E-STMT-NODO
 module ex_extern_nodo .
 
-unsafe extern proc c_abs input k cap c . input a i64 . output i64 .
+unsafe extern proc c_abs input k cap c_abi . input a i64 . output i64 .
   effects unsafe .
   link "llabs" .
 end
@@ -603,12 +603,12 @@ end .
 > #table(columns: (auto, auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
 > [*To have*], [*If missing*], [*Why*],
 > [the `unsafe` mark], [`E-FFI-NOUNSAFE`], [inside that function everything this language keeps can be broken, and the processor cannot see it. What cannot be checked **shall at least be marked**],
-> [`input k cap c .`], [`E-FFI-NOCAP`], [entering C is **a right that is handed over** — the same as the heap (⟦§8.4⟧) · devices · machine instructions (⟦§6.9.1⟧). A door floating around is not a door],
+> [`input k cap c_abi .`], [`E-FFI-NOCAP`], [entering C is **a right that is handed over** — the same as the heap (⟦§8.4⟧) · devices · machine instructions (⟦§6.9.1⟧). A door floating around is not a door],
 > [an effects line (at least `unsafe`)], [`E-FFI-NOEFFECT`], [the effects line is **how the caller learns what it takes on**. C hidden behind a clean signature is exactly the hidden cost this language sets out to remove],
 > [`link "<symbol>" .`], [`E-FFI-LINK`], [a C name is **a promise made to another language**, and the promise is the author's. If it were made up from the op name, the moment the op is renamed it would call another function, and that fact would be nowhere in the source],
 > )
 
-(3a) The right is judged **by kind**. Receiving a right other than `cap c` (allocators · file systems …) does not open this place
+(3a) The right is judged **by kind**. Receiving a right other than `cap c_abi` (allocators · file systems …) does not open this place
       (`E-FFI-CAPKIND`). Not having one but **what it is** makes the authority.
 
 (4) The types that cross the boundary are limited to **what C's ABI can express**. Anything else
@@ -676,7 +676,7 @@ end .
 
 > [!산문]
 > What this clause does is not make C convenient to call, but make **the places that call C narrow and
-> visible**. The mark (`unsafe`) · the right (`cap c`) · the effects line each tell the same fact to people, to the processor and
+> visible**. The mark (`unsafe`) · the right (`cap c_abi`) · the effects line each tell the same fact to people, to the processor and
 > to the caller. With only one of the three it «can still be called» — but
 > then this language can no longer say what it has lost.
 

@@ -1,0 +1,19 @@
+module ledger_heads .
+rem 원장에 머리 절 여섯이 줄로 남는가 (RFC-0182 §8-6).
+
+proc two input a slice u8 . input b slice u8 . output u64 . effects none . disjoint a b . do return 0 . end .
+
+proc pick input a slice u8 . input b slice u8 . output slice u8 . effects none . origin a b . do if eq len a. . 0 . do return b. . end . return a. . end .
+
+proc drop_it input b mut slice u8 . output u64 . effects none . invalidates b . do return 0 . end .
+
+proc scale input o mut slice u64 . input a slice u64 . output u64 . effects none . inplace o a . do
+  set idx o. 0 . mul idx a. 0 . 2 . .
+  return 1 .
+end .
+
+proc f input w mut slice u64 . output u64 . effects none . do
+  return scale subslice w. 0 4 . subslice w. 0 4 . . .
+end .
+
+proc tick vector 5 . priority 2 . output void . effects device . do return . end .

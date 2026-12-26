@@ -1,7 +1,7 @@
 rem ★★ **배열 칸을 가진 구조체를 한 op 안의 값으로** (2026-11-01 · W-20261101-1828) — 빠른 경로가 그 바이트를 레코드 안에 가진다.
 rem   VM 의 레코드는 배열 칸의 바이트를 제 버퍼에 가지고, `make` 가 베끼고, `field` 는 그 바이트를 보는 슬라이스를 주고, `set field` 는
 rem   제자리에 베낀다. 아래 op 들이 그 네 가지를 한 번씩 밟는다 — 베낀 뒤 원본에 쓰기 · 칸 슬라이스를 받아 쓰는 도우미 · 되풀이 안의 레코드 ·
-rem   부동 · 부호 · bool 원소 · 칸 통째 쓰기 · 다른 레코드의 칸에서 베끼기 · 다시 묶기(`set b.` — 앞서 낸 칸 슬라이스는 옛 바이트를 본다).
+rem   부동 · 부호 · bool 원소 · 칸 통째 쓰기 · 다른 레코드의 칸에서 베끼기 · 다시 묶기(`set b.`).
 rem   차등 스윕이 VM 과 네이티브에 같은 인자로 돌려 견준다.
 
 module vm_arrrec .
@@ -81,12 +81,13 @@ export fn whole input a u32 . output u64 . do
   return add mul x. 1000 . widen u64 idx field b. body . 0 . . . .
 end .
 
-rem 다시 묶기 — 앞서 낸 칸 슬라이스는 옛 레코드의 바이트를 본다(이 op 은 태그 경로에 남는다 — 같은 지역에 두 번 담긴다)
+rem 다시 묶기 — 같은 지역에 두 번 담는다(이 op 은 태그 경로에 남는다). 앞 레코드의 값은 먼저 꺼내 둔다: 칸 조각을 살려 둔 채 통째로
+rem   다시 담는 것은 `E-EXCL` 이다(정본 §8.12 (8f))
 export fn rebound input a u32 . output u64 . do
   var b lit bd do id 1 . body lit array 4 u32 1 2 3 a. . . end . .
-  let s slice u32 field b. body . .
+  let old u32 idx field b. body . 3 . .
   set b. lit bd do id 2 . body lit array 4 u32 9 9 9 9 . . end . .
-  return add mul widen u64 idx s. 3 . . 1000 . widen u64 idx field b. body . 3 . . . .
+  return add mul widen u64 old. . 1000 . widen u64 idx field b. body . 3 . . . .
 end .
 
 rem 경계를 건넌다 — 태그 경로에 남는 op(같은 지역에 두 번 담는다)이 빠른 op 을 부른다: 레코드를 받아 바꾸는 것(되쓰기) · 읽는 것 ·

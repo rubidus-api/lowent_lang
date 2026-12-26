@@ -834,6 +834,47 @@ do
 end .
 ```
 
+(8f) (8a) · (8b) 의 **출처**는 배타에도 선다. 조각(타입에 `slice` 가 든 값)을 이름에 묶으면, 그 출처가 닿는 저장소를 그 이름이
+      **빌린다** — `mut` 이면 쓰기, 아니면 읽기 빌림이다. 부름이 돌려준 조각(결과로 흘러드는 입력이 출처다), 구조체의 칸에 담은 조각(그 구조체
+      이름이 빌린다), `subslice` 로 자른 조각, 조각에서 낸 조각이 모두 그렇다. 그 빌림이 사는 동안 (1) 이 그대로 선다: 원본에 쓰는 것(원소 · 칸 ·
+      통째 · `mut` 자리에 넘기기)은 거부된다(`E-EXCL`). 그 이름이나 그 이름에서 낸 조각을 거친 쓰기는 그 빌림의 쓰기다. 한 부름의 앞 인자로 만든
+      읽기 조각의 원본에 뒤 인자 속 부름이 쓰는 것도 거부된다(`E-EXCL`).
+      겹치는지 번역 때 말할 수 없으면 받아들이고 경고한다(`W-EXCL-RANGE`): 잘라 낸 끝이 상수가 아닌 조각, 상수 구간의 조각에 상수가 아닌 첨자로 쓰기,
+      부름이 돌려준 조각 둘이 같은 저장소에서 온 것. 상수 구간 둘이 겹치지 않으면 경고도 없다.
+      **구조체 뷰**(`view T`)는 여기서 빌림으로 세지 아니한다 — 같은 바이트를 보는 쓰기 창 둘은 ⟦§6.2.13⟧ 이 허락한다. 다만 구조체 뷰를 거친
+      쓰기는 원본에 대한 쓰기이고, 구조체 뷰의 칸에서 낸 조각은 원본을 빌린다.
+      이 검사는 한 op 의 몸 안을 본다. `match` 갈래에서 묶은 이름과 op 경계를 넘어 저장한 조각은 따라가지 아니한다.
+
+```lowent-거부: 돌려받은 조각이 사는 동안 원본에 쓴다 · E-EXCL
+module ex_view_returned .
+
+fn same input a slice u8 . output slice u8 . do
+  return a. .
+end .
+
+proc f output u8 . effects none . do
+  var t lit array 4 u8 _ . .
+  let h slice u8 same t. . .
+  set idx t. 0 . 7 .
+  return idx h. 0 . .
+end .
+```
+
+```lowent 예제: 겹치지 않는 두 구간과, 다 쓴 조각 뒤의 쓰기 · 결과: f() = 10
+module ex_view_apart .
+
+proc f output u8 . effects none . do
+  var t lit array 8 u8 _ . .
+  var lo mut slice u8 subslice t. 0 4 . .
+  var hi mut slice u8 subslice t. 4 8 . .
+  set idx lo. 0 . 1 .
+  set idx hi. 0 . 2 .
+  let sum u8 add idx lo. 0 . idx hi. 0 . . .
+  set idx t. 0 . 7 .
+  return add sum. idx t. 0 . . .
+end .
+```
+
 > [!산문]
 > 이 규칙이 지키는 것은 ⟦§8.8⟧ 과 같다 — **읽는 쪽의 믿음**이다. 다만 §8.8 이 「쓸 수
 > 있는가」를 타입으로 가른다면, 여기는 「지금 이 자리에 누가 함께 있는가」를 가린다.

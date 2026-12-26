@@ -81,7 +81,7 @@ static void ck_name_decl(low_check_result_t *out, const low_cst_t *na,
         if (proven_u8str_view_eq(params[i], nm)) {
             emit(out, "E-NAME-SHADOW",
                  "a local binding takes the name of a PARAMETER of the same op. The namespace is "
-                 "FLAT (SPEC-002 2.10: no shadowing) — from here on the same letters mean the new "
+                 "FLAT (no shadowing) — from here on the same letters mean the new "
                  "binding, and a reader who saw the signature will read the wrong value. "
                  "Rename the local",
                  na->tok.line);
@@ -92,13 +92,13 @@ static void ck_name_decl(low_check_result_t *out, const low_cst_t *na,
             if (b[i - 1].depth == depth)
                 emit(out, "E-NAME-SHADOW",
                      "the same name is bound TWICE in the same block. One name means exactly one "
-                     "thing in one scope (SPEC-002 2.10) — a second binding does not replace the "
+                     "thing in one scope — a second binding does not replace the "
                      "first, it makes the letters ambiguous to the reader. Rename one of them",
                      na->tok.line);
             else
                 emit(out, "E-NAME-SHADOW",
                      "an inner block binds a name that is already bound OUTSIDE it. The namespace "
-                     "is FLAT (SPEC-002 2.10: no shadowing) — the outer value is still alive and "
+                     "is FLAT (no shadowing) — the outer value is still alive and "
                      "the same letters now point at a different one. Rename the inner binding",
                      na->tok.line);
             return;
@@ -2105,14 +2105,18 @@ void ck_entry(low_check_result_t *out, const low_parse_result_t *pr) {
                           //   ★ 재현 가능한 rng(`rng_seed`/`rng_next`)는 **권한이 없다** —
                           //     시드를 호출자가 주므로 순수 계산이다. 권한이 필요한 것은
                           //     **OS 에게 엔트로피를 달라고 하는 자리** 하나뿐이다.
-                          veq(kd, "random");
+                          veq(kd, "random") ||
+                          // ★★ **씨로 들어가는 문 — cap c_abi** (2026-12-26, 소유자 결정 W-20261226-1534).
+                          //   전엔 줄 수 없었고, 그래서 `main` 에서 시작하는 어떤 프로그램도 `extern` 을 부를 수 없었다.
+                          veq(kd, "c_abi");
             }
             if (!givable)
                 emit(out, "E-ENTRY-CAP",
                      "the entry asked for a capability the runtime cannot hand it yet — only "
-                     "`cap args`, `cap env`, `cap io`, `cap allocator`, `cap heap`, `cap file_system`, `cap net`, `cap process`, `cap tty`, `cap atomic`, `cap random` and `cap clock` are provided "
+                     "`cap args`, `cap env`, `cap io`, `cap allocator`, `cap heap`, `cap file_system`, `cap net`, `cap process`, `cap tty`, `cap atomic`, `cap random`, `cap clock` and `cap c_abi` are provided "
                      "(RFC-0030 D2\u2032). Declaring a right "
-                     "nobody can grant would be decoration, and decoration is a lie",
+                     "nobody can grant would be decoration, and decoration is a lie. (The right to call C was "
+                     "spelled `c` before language 1.43; it is `c_abi` now)",
                      f->kids[1]->tok.line);
         }
 

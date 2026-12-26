@@ -322,7 +322,7 @@ void ck_option(low_check_result_t *out, const low_parse_result_t *pr) {
 //       **C 안은 못 보지만, C 가 넘나드는 문은 우리 것이다.**
 //
 //   그리고 못 보는 것은 **가둔다**(인라인 asm 과 **같은 규율**):
-//     unsafe(표시) · `cap c`(건네받는 권리) · effects(호출자가 안다).
+//     unsafe(표시) · `cap c_abi`(건네받는 권리) · effects(호출자가 안다).
 // ★★ **내보낸 op 의 서명에 감춘 타입을 쓸 수 없다** (결함 노트 #55, 2026-09-16).
 //   `export fn make_secret output secret .` 에서 `secret` 이 `export` 가 아니면, 들여온 쪽은
 //   `k4.secret` 을 적는 순간 `E-VISIBILITY` 라 **결과를 받을 이름을 지을 수가 없다** — 쓸 수 없는
@@ -570,15 +570,15 @@ void ck_ffi(low_check_result_t *out, const low_parse_result_t *pr) {
                  "enforces can be broken, and the tool cannot see it. What cannot be checked must "
                  "at least be MARKED (RFC-0063 D1)", ln);
 
-        // ★★★ RFC-0083 L3 (RFC-0077 §P1-2) — FFI 는 cap 이 **있는지**가 아니라 **종류가 `c` 인지**를
-        //   본다. `cap allocator` 가 C 를 인가하면 안 된다(무관한 권위). 격자 판정 `cap ⊑c c`:
-        //   `cap` 다음 낱말이 kind 다(`input k cap c .`). c-권위를 정확히 요구한다.
+        // ★★★ RFC-0083 L3 (RFC-0077 §P1-2) — FFI 는 cap 이 **있는지**가 아니라 **종류가 `c_abi` 인지**를
+        //   본다. `cap allocator` 가 C 를 인가하면 안 된다(무관한 권위). 격자 판정 `cap ⊑ c_abi`:
+        //   `cap` 다음 낱말이 kind 다(`input k cap c_abi .`). c-권위를 정확히 요구한다.
         bool has_cap = false, has_cap_c = false, has_eff = false, bad_ty = false;
         for (proven_size_t q = 0; q < h.np; q++)
             for (proven_size_t z = h.p[q].ts; z < h.p[q].te; z++)
                 if (ck_atom(f->kids[z]) && veq(f->kids[z]->tok.lex, "cap")) {
                     has_cap = true;
-                    if (z + 1 < h.p[q].te && ck_atom(f->kids[z + 1]) && veq(f->kids[z + 1]->tok.lex, "c"))
+                    if (z + 1 < h.p[q].te && ck_atom(f->kids[z + 1]) && veq(f->kids[z + 1]->tok.lex, "c_abi"))
                         has_cap_c = true;
                 }
         for (proven_size_t j = h.eff_s; j < h.eff_e; j++)
@@ -601,16 +601,16 @@ void ck_ffi(low_check_result_t *out, const low_parse_result_t *pr) {
         if (!has_cap)
             emit(out, "E-FFI-NOCAP",
                  "this op calls C but receives NO right to do so. Calling into C is a capability you "
-                 "are HANDED — `input k cap c .` — exactly like the heap (RFC-0043), the device bus "
+                 "are HANDED — `input k cap c_abi .` — exactly like the heap (RFC-0043), the device bus "
                  "(RFC-0042) and raw machine instructions (RFC-0041). An ambient door into C is one "
                  "every caller silently inherits", ln);
         else if (!has_cap_c)
             emit(out, "E-FFI-CAPKIND",
-                 "this op calls C but the capability it receives is NOT `cap c` — an UNRELATED "
+                 "this op calls C but the capability it receives is NOT `cap c_abi` — an UNRELATED "
                  "capability (allocator, file_system, …) does NOT authorize the C boundary. Authority "
-                 "is by KIND, not by mere presence: the FFI right is exactly `input k cap c .` "
+                 "is by KIND, not by mere presence: the FFI right is exactly `input k cap c_abi .` "
                  "(RFC-0083 L3 · RFC-0077 §P1-2). A cap of another kind opening C would be ambient "
-                 "authority in disguise", ln);
+                 "authority in disguise. (This right was spelled `c` before language 1.43: write `c_abi`)", ln);
         if (!has_eff)
             emit(out, "E-FFI-NOEFFECT",
                  "this op calls C and declares no effect. The effect row is how a CALLER learns what "
@@ -1240,7 +1240,7 @@ void ck_alloc_cap(low_check_result_t *out, const low_parse_result_t *pr) {
         //     `--target cortex_m --check` 에서 **초록**이었고, 방출된 C 는 `printf` 를 부르는데
         //     프리스탠딩 헤더엔 `<stdio.h>` 가 없다 ⇒ 실기 툴체인에서 **컴파일 불가**.
         //     즉 검사기가 통과시킨 프로그램을 백엔드가 지을 수 없었다. **둘 중 하나는 거짓말이다.**
-        //   ⇒ 남기는 것: `cap machine`·`cap device`(하드웨어는 거기 있다) · `cap c`(C 호출은
+        //   ⇒ 남기는 것: `cap machine`·`cap device`(하드웨어는 거기 있다) · `cap c_abi`(C 호출은
         //     베어메탈에서도 뜻이 있다) · `cap allocator`(alloc 효과는 위에서 이미 막힌다).
         if (low_ir_target()->no_heap) {
             static const char *hostcaps[] = { "io", "file_system", "net", "process", "tty", "args", "env", "clock", "random" };
@@ -1257,7 +1257,7 @@ void ck_alloc_cap(low_check_result_t *out, const low_parse_result_t *pr) {
                                  "and no environment there: the capability is not merely unavailable, "
                                  "it does not exist. Sibling of E-HEAP-NOHOST and E-FLOAT-NOFLOAT. "
                                  "On bare metal you get the hardware instead — `cap device` (MMIO), "
-                                 "`cap machine` (instructions), `cap c` (call into C). RFC-0038 · RFC-0030 D4",
+                                 "`cap machine` (instructions), `cap c_abi` (call into C). RFC-0038 · RFC-0030 D4",
                                  f->kids[1]->tok.line);
                 }
         }

@@ -172,7 +172,12 @@ typedef struct {
     proven_i64  a;
     proven_u32  line;     // 소스 줄 (0 = 모름)
     proven_u16  fileid;   // low_ir_t.files 의 색인 (0 = 모름)
+    proven_u8   st;       // `static` 등급: IR_ST_* (아래)
+    proven_u8   gct;      // RFC-0187 M2 — 일반 식 계약 절을 셈하는 명령(그 검사는 지우지 않고, 여기서 멈추면 «계약을 셈하다» 고 말한다)
 } low_ir_ins_t;
+enum { IR_ST_NONE = 0, IR_ST_OK = 1, IR_ST_BAD = 2, IR_ST_RET = 3 };   // RET = 증명할 `ensures` 의 자리(아직 안 봄)
+// `requires static` · `ensures static` 한 절: `cmp <p | len p> <n | q>`. p·q 는 매개변수 자리(`ensures` 의 p 는 0 = 결과).
+typedef struct { proven_u16 cmp; proven_i16 p, q; bool len; proven_i64 n; } low_ir_stat_t;
 
 // ★ asm 피연산자 — **레지스터에 묶인 Lowent 값**. `{name}` 이 템플릿에서 이것을 부른다.
 typedef struct {
@@ -245,6 +250,10 @@ typedef struct {
 //   (퍼저가 곧 분석의 건전성 검증기가 된다 — RFC-0053 §7).
 //   C 백엔드는 이 자리에서 검사 없는 원시 산술을 방출한다(성능 회수).
 #define IR_POL_PROVEN 0x100000
+// ★ 2026-12-24 (W-20261224-2059) — **입구 계약이 셈하는 자리**(`requires` 의 `add` 사슬 · `mul`). 분석은 이 자리의 검사를 지우지 않는다:
+//   분석이 쓰는 사실이 바로 그 `requires` 라 순환이었다 — `ge (len s) (mul w h)` 를 사실로 `w·h` 가 안 넘친다고 증명했고, `w = 2^63` 이면
+//   곱이 0 이 되어 빈 슬라이스가 계약을 지나 몸이 밖을 읽었다(생성된 C 가 segfault).
+#define IR_ENTRY_CHECK 0x4000000
 // ★★★ RFC-0149 §6.12 (2026-10-13) — **원천의 부호**. 값은 64 비트 부호 있는 칸에 실리므로 `u64` 의 위쪽 절반(2^63 이상)은 음수로
 //   보인다. 변환이 원천의 부호를 모르면 `narrow_sat u32 <u64 2^64-1>` 이 0 을, `cast i64 <u64 2^64-1>` 이 -1 을, `cast u64 <i64 -1>` 이
 //   2^64-1 을 냈다(두 뒤끝이 같이 틀렸다). 하강층의 타입 그림자가 원천을 알 때 한 비트로 싣는다 — 모르면 전과 같다.
@@ -475,6 +484,7 @@ typedef struct {
              proven_i64 n; } ewhen[8];
     proven_u8           newhen;  // when 이 달린 오류 수
     proven_u8           nerrv;   // errors 절이 이름 붙인 오류 **변형 수**
+    proven_u16          nctcall; // RFC-0187 M2 — 함수를 부르는 계약 절의 수(`--review` 가 따로 센다)
     low_ir_prng_t       eret;      // ★ RFC-0053 §6.6 dual: `ensures` 가 주는 **결과 범위**.
                                    //   requires 는 계약을 callee 안으로 나르고,
                                    //   ensures 는 그것을 **호출자에게 되돌려 준다.**
@@ -502,6 +512,8 @@ typedef struct {
     // ★ f64 파라미터는 **CLI 로 줄 수가 없었다** — 정수만 읽었으니까. 그래서 float op 들은
     //   IEEE 바이트를 슬라이스로 밀어 넣어 우회했다. 그것은 실행이 아니라 회피다(교훈 4).
     proven_u32          param_flt;     // bitmask: param i is float-typed
+    proven_u32          param_bool;    // bitmask: param i is bool — 입구가 0 · 1 을 잰다
+    proven_u32          param_boolel;  // bitmask: param i is a slice of bool (줄의 배열 포함) — 바이트마다 잰다
     // ★★★ **`f32` 는 `f64` 가 아니다** (결함 노트 #83, 2026-09-16). `--run` 이 준 인자를 f64 그대로
     //   실으면 `f32` 파라미터가 **32 비트로 반올림되지 않은 값**을 받는다 — 같은 타입의 값이
     //   어디서 왔느냐에 따라 다른 수가 된다. 어느 파라미터가 32 비트인지 여기서 말한다.
@@ -588,6 +600,7 @@ typedef struct {
     //   아니면 0). C 방출기가 그 지역에 드는 값이 모두 그 폭에 맞음을 보이면 `long long` 칸 대신 그 폭의 C 타입으로 낸다
     //   — gcc 가 누산기를 합으로 알아보고 벡터화하는 조건이다. 칸 수는 IR_MAXLOCALS 와 같다(low_ir_stmt.c 가 맞댄다).
     proven_u16          loc_meta[64];
+    proven_u64          mutref_locals;  // B3-2 — `mut_ref` 로 선언한 지역(비트 q = 지역 q). 그 지역에 담는 것은 가리키는 값을 바꾼다(low_live)
     proven_u64          loc_w128;      // ★ W-20261105-2304 — 선언 타입이 128 비트 정수인 지역(비트 q = 지역 q) — C 뒤끝의 빠른 경로가 읽는다
     low_ir_ins_t       *code;
     proven_size_t       ncode;
@@ -679,6 +692,10 @@ typedef struct {
     proven_u16          nxpairs;
     struct low_ir_xsite *xsites;
     proven_u32          nxsites;
+    low_ir_stat_t       sreq[4], sens[4];
+    proven_u8           nsreq, nsens;
+    bool                sreq_other, sens_other;   // 증명기가 못 읽는 모양의 `static` 절이 있다
+    bool                iv_seen;                  // 구간 분석이 이 def 를 돌았다
 } low_ir_def_t;
 
 // 입구 검사 짝 하나: 매개변수 i · j(칸 번호 = 인자 자리), 갈래(IR_XCHK_*), 그 XCHK 의 자리. skipped = 지워졌다(C 입구가 견준다).
@@ -869,6 +886,10 @@ typedef struct {
 typedef struct { proven_u16 off; proven_u8 size; bool be; bool isbool; proven_u16 elo, ehi; } low_ir_cfield_t;
 proven_size_t low_ir_struct_cfields(const low_ir_t *ir, proven_size_t si, low_ir_cfield_t *out, proven_size_t cap);
 bool low_ir_cfield_ok(const low_ir_t *ir, const low_ir_cfield_t *cf, const unsigned char *p);   // 그 바이트가 맞는 값인가
+// 프로그램 입구에서 `bool` 이어야 할 바이트가 모두 0 · 1 인가 — 매개변수 q 의 바이트 p[0..n) (나열 · 구조체 · 구조체의 나열).
+// 별칭(`type` · `newtype`)의 바탕 타입 낱말 — 별칭이 아니면 그대로.
+proven_u8str_view_t ir_base_word(const low_parse_result_t *pr, proven_u8str_view_t w);
+bool low_ir_param_bools_ok(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t q, const unsigned char *p, proven_size_t n);
 bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si);                        // 폭을 적은 열거 칸이 (안쪽까지) 있는가
 bool low_ir_set_target(const char *name);
 void low_ir_set_limb_bits(unsigned bits);    // RFC-0152 — `--limb-bits` (0 = 대상 표의 값)
@@ -903,6 +924,7 @@ bool          low_ir_set_build_mode(proven_u8str_view_t m);   // 알 수 없는 
 // ★ 2026-11-13 (W-20261113-1253 · RFC-0157 §8-16 · 정본 §6.4.7 (2)) — 계약이 깨졌을 때 **어느 op 의 어느 절 · 소스 자리** 를 알리는 모드인가
 //   (`debug` · `test` · `audit`). `release_safe` 는 짧은 고정 문구만 낸다(§6.4.7 (3)).
 bool          low_ir_mode_names_contracts(void);
+bool          low_ir_mode_places_traps(void);   // RFC-0187 M3 — `debug` · `test`: 트랩이 난 op 과 줄을 네이티브도 말한다
 
 // ★★★ **구성(configuration)** (RFC-0036 D5) — Kconfig 의 자리.
 //   `build option smp bool default on .` 이 **손잡이**를 선언하고, `lowent.config`(생성물)가
@@ -971,7 +993,7 @@ void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap);
 // ★ 증명 운반 검사(RFC-0086): 지운 검사마다 **규칙 id + 쓴 수**를 낸다.
 int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out);
 // ★ 검사 원장(RFC-0162 §8-6 · RFC-0182): lowledger 2 — 검사 자리 + 저자 선언·검사기 밖 자리.
-int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);   // low_gir.c — `--emit-gir`
+int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out, bool program);   // low_gir.c — `--emit-gir[-program]`; program: -1 = no buildable `main`
 int low_ir_emit_ledger(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);
 // ★ 검토 요약(RFC-0182): 같은 수집기를 읽어 사람이 읽는 다섯 칸으로 묶는다.
 int low_ir_emit_review(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out);
@@ -1052,6 +1074,9 @@ typedef struct {
     // ★ RFC-0015 §6.3 (2026-10-31) — 슬라이스를 **줄의 배열**로 건넨다(IRW_VARRAY 의 줄 메타 · 0 = 바이트 그대로). 줄 입력은 진입에서 감싸지
     //   않으므로(부르는 쪽이 줄 보기를 건넨다) 번역 때 도는 `fn` 의 결과 자리가 이것을 쓴다.
     proven_i64    vmeta;
+    // ★ 2026-12-24 (W-20261224-2059) — 명령줄에서 **수로 적은** 목록 원소의 꼴. 원소는 바이트 하나라 범위는 적은 수로만 잰다:
+    //   1 = 음수(-128..-1) 가 있다 · 2 = 128..255 가 있다 · 4 = -128..255 밖이 있다. 0 = 재지 않는다(`@파일` · 안에서 지은 슬라이스).
+    proven_u8     brk;
 } low_ir_arg_t;
 
 // ★ 2026-10-26 (RFC-0151 §8-8) — 위의 평평한 매핑에 명령줄이 읽은 **적힌 수**를 곁들인다(`written[i]` 는 `args[i]` 의 낱말).

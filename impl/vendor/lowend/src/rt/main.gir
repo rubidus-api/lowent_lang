@@ -1,0 +1,870 @@
+; main.gir - the main of `lowend build FILE @F` when no runtime object brings one.
+;
+;   EXE [ARG]...
+;
+; Reads one ARG for each argument of the function, as __lw_entry_sig describes them (src/g_entry.h),
+; calls it through __lw_entry and prints each result on its own line. Both spellings are those of
+; `lowend run`, byte for byte: src/g_text.c says them, and this says them again, for the program
+; does not carry lowend (tests/rt_test.sh holds the two together). A ptr result is its address, 0x
+; and 16 digits. The exit status is 0, or 2 for a wrong count of arguments or one it cannot read.
+gir 1 ptrbits=64
+
+extern @write(i32, ptr, i64, st) -> (i64, st)
+extern @fflush(i64, st) -> (i32, st)   ; of a null pointer, everything: 0 goes where that would
+extern @exit(i32, st) -> (st)
+extern @strlen(ptr, st) -> (i64, st)
+extern @__lw_entry(ptr, ptr, st) -> (st)
+extern @__lw_entry_sig(st) -> (st)     ; bytes, not a function: only its address is taken
+
+data @lowend x"6c6f77656e643a20617267756d656e7420" align=1          ; "lowend: argument "
+data @quote x"2027" align=1                                           ; " '"
+data @isnot x"27206973206e6f7420616e2000" align=1                     ; "' is not an "
+data @value x"2076616c75650a" align=1                                 ; " value\n"
+data @takes x"6c6f77656e643a207468652066756e6374696f6e2074616b657320" align=1 ; "lowend: the function takes "
+data @given x"20617267756d656e742873292c20" align=1                   ; " argument(s), "
+data @givenend x"20676976656e0a" align=1                              ; " given\n"
+data @inf x"696e66" align=1
+data @nan x"6e616e" align=1
+data @nanhex x"3a3078" align=1                                        ; ":0x"
+data @zero x"307830702b30" align=1
+
+; ---- writing: each takes the end of the text so far and gives the new end ---------------------
+
+func @put(%o: ptr, %c: i32, $s) -> (ptr, st) {
+  %b: i8 = trunc %c
+  $a = store %o, %b, $s align=1
+  %one: i64 = const 1
+  %p: ptr = ptradd %o, %one
+  return %p, $a
+}
+
+func @copy(%o: ptr, %from: ptr, %n: i64, $s) -> (ptr, st) {
+  $a = memcpy %o, %from, %n, $s
+  %p: ptr = ptradd %o, %n
+  return %p, $a
+}
+
+ ; v below 10^10, in decimal.
+func @dec(%o: ptr, %v: i64, $s) -> (ptr, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %ten: i64 = const 10
+  %top: i64 = const 1000000000
+  %ascii: i64 = const 48
+  %no: i1 = const 0
+  %end: ptr, $end = loop (%p: ptr = %o, %r: i64 = %v, %d: i64 = %top, %on: i1 = %no, $a = $s) {
+    %q: i64 = div.u.nt %r, %d
+    %some: i1 = icmp.ne %q, %zero
+    %last: i1 = icmp.eq %d, %one
+    %w1: i1 = or %on, %some
+    %w: i1 = or %w1, %last
+    %p2: ptr, $b = if %w {
+      %c: i64 = add %q, %ascii
+      %c32: i32 = trunc %c
+      %pp: ptr, $x = call @put(%p, %c32, $a)
+      yield %pp, $x
+    } else {
+      yield %p, $a
+    }
+    if %last {
+      exit 1, %p2, $b
+    } else {
+      yield
+    }
+    %m: i64 = mul %q, %d
+    %r2: i64 = sub %r, %m
+    %d2: i64 = div.u.nt %d, %ten
+    next %p2, %r2, %d2, %w, $b
+  }
+  return %end, $end
+}
+
+ ; The low n hex digits of v.
+func @hex(%o: ptr, %v: i128, %n: i64, $s) -> (ptr, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %fifteen: i32 = const 15
+  %ten: i32 = const 10
+  %digit: i32 = const 48
+  %letter: i32 = const 87
+  %end: ptr, $end = loop (%p: ptr = %o, %k: i64 = %n, $a = $s) {
+    %none: i1 = icmp.eq %k, %zero
+    if %none {
+      exit 1, %p, $a
+    } else {
+      yield
+    }
+    %j: i64 = sub %k, %one
+    %by: i64 = shl %j, %two
+    %by128: i128 = zext %by
+    %down: i128 = shr.u %v, %by128
+    %low: i32 = trunc %down
+    %d: i32 = and %low, %fifteen
+    %small: i1 = icmp.ult %d, %ten
+    %base: i32 = select %small, %digit, %letter
+    %c: i32 = add %base, %d
+    %p2: ptr, $b = call @put(%p, %c, $a)
+    next %p2, %j, $b
+  }
+  return %end, $end
+}
+
+func @zerox(%o: ptr, $s) -> (ptr, st) {
+  %c0: i32 = const 48
+  %cx: i32 = const 120
+  %p: ptr, $a = call @put(%o, %c0, $s)
+  %q: ptr, $b = call @put(%p, %cx, $a)
+  return %q, $b
+}
+
+ ; All ones in the low `bits` bits, 1 to 128.
+func @mask(%bits: i64, $s) -> (i128, st) {
+  %ones: i128 = const -1
+  %w: i64 = const 128
+  %off: i64 = sub %w, %bits
+  %off128: i128 = zext %off
+  %m: i128 = shr.u %ones, %off128
+  return %m, $s
+}
+
+ ; Decimal below 65536, negative decimal down to -65536, else 0x and a digit for each four bits.
+func @say_int(%o: ptr, %v: i128, %bits: i64, $s) -> (ptr, st) {
+  %lim: i128 = const 65536
+  %zero: i128 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %minus: i32 = const 45
+  %small: i1 = icmp.ult %v, %lim
+  %end: ptr, $end = if %small {
+    %v64: i64 = trunc %v
+    %p: ptr, $a = call @dec(%o, %v64, $s)
+    yield %p, $a
+  } else {
+    %m: i128, $m = call @mask(%bits, $s)
+    %neg: i128 = sub %zero, %v
+    %mag: i128 = and %neg, %m
+    %near: i1 = icmp.ule %mag, %lim
+    %p_2: ptr, $a_2 = if %near {
+      %mag64: i64 = trunc %mag
+      %p1: ptr, $b = call @put(%o, %minus, $m)
+      %p2: ptr, $c = call @dec(%p1, %mag64, $b)
+      yield %p2, $c
+    } else {
+      %n: i64 = shr.u %bits, %two
+      %p1_2: ptr, $b_2 = call @zerox(%o, $m)
+      %p2_2: ptr, $c_2 = call @hex(%p1_2, %v, %n, $b_2)
+      yield %p2_2, $c_2
+    }
+    yield %p_2, $a_2
+  }
+  return %end, $end
+}
+
+ ; The parts of a float of `bits` bits: the width of its fraction and the bias of its exponent.
+func @format(%bits: i64, $s) -> (i64, i64, st) {
+  %w32: i64 = const 32
+  %f32: i64 = const 23
+  %f64: i64 = const 52
+  %b32: i64 = const 127
+  %b64: i64 = const 1023
+  %is32: i1 = icmp.eq %bits, %w32
+  %f: i64 = select %is32, %f32, %f64
+  %b: i64 = select %is32, %b32, %b64
+  return %f, %b, $s
+}
+
+ ; inf, nan, nan:0x<payload>, 0x0p+0, 0x1.<frac>p<exp>, 0x0.<frac>p<least exp>.
+func @say_float(%o: ptr, %v: i64, %bits: i64, $s) -> (ptr, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %three: i64 = const 3
+  %c63: i64 = const 63
+  %c67: i64 = const 67
+  %six: i64 = const 6
+  %minus: i32 = const 45
+  %plus: i32 = const 43
+  %dot: i32 = const 46
+  %cp: i32 = const 112
+  %ascii: i64 = const 48
+  %fw: i64, %bias: i64, $w = call @format(%bits, $s)
+  %sb: i64 = sub %bits, %one
+  %sign: i64 = shr.u %v, %sb
+  %neg: i1 = icmp.ne %sign, %zero
+  %p: ptr, $a = if %neg {
+    %x: ptr, $x = call @put(%o, %minus, $w)
+    yield %x, $x
+  } else {
+    yield %o, $w
+  }
+  %hid: i64 = shl %one, %fw
+  %fm: i64 = sub %hid, %one
+  %frac: i64 = and %v, %fm
+  %b2: i64 = shl %bias, %one
+  %emax: i64 = add %b2, %one
+  %up: i64 = shr.u %v, %fw
+  %e: i64 = and %up, %emax
+  %f0: i1 = icmp.eq %frac, %zero
+  %special: i1 = icmp.eq %e, %emax
+  %end: ptr, $end = if %special {
+    %r: ptr, $r = if %f0 {
+      %t: ptr = symaddr @inf
+      %x_2: ptr, $x_2 = call @copy(%p, %t, %three, $a)
+      yield %x_2, $x_2
+    } else {
+      %t_2: ptr = symaddr @nan
+      %x_3: ptr, $x_3 = call @copy(%p, %t_2, %three, $a)
+      %quiet: i64 = shr.u %hid, %one
+      %plain: i1 = icmp.eq %frac, %quiet
+      %y: ptr, $y = if %plain {
+        yield %x_3, $x_3
+      } else {
+        %h: ptr = symaddr @nanhex
+        %z1: ptr, $z1 = call @copy(%x_3, %h, %three, $x_3)
+        %lead: i64 = clz %frac
+        %len: i64 = sub %c67, %lead
+        %n: i64 = shr.u %len, %two
+        %f128: i128 = zext %frac
+        %z2: ptr, $z2 = call @hex(%z1, %f128, %n, $z1)
+        yield %z2, $z2
+      }
+      yield %y, $y
+    }
+    yield %r, $r
+  } else {
+    %e0: i1 = icmp.eq %e, %zero
+    %isz: i1 = and %e0, %f0
+    %r_2: ptr, $r_2 = if %isz {
+      %t_3: ptr = symaddr @zero
+      %z1z: ptr, $z1z = call @copy(%p, %t_3, %six, $a)
+      yield %z1z, $z1z
+    } else {
+      %q1: ptr, $q1 = call @zerox(%p, $a)
+      %lead_2: i64 = select %e0, %zero, %one
+      %lc: i64 = add %lead_2, %ascii
+      %lc32: i32 = trunc %lc
+      %q2: ptr, $q2 = call @put(%q1, %lc32, $q1)
+      %q3: ptr, $q3 = if %f0 {
+        yield %q2, $q2
+      } else { ; the fraction from its first bit on, in whole digits, without the zeros at its end
+        %fw3: i64 = add %fw, %three
+        %digits: i64 = shr.u %fw3, %two
+        %full: i64 = shl %digits, %two
+        %pad: i64 = sub %full, %fw
+        %fd: i64 = shl %frac, %pad
+        %tz: i64 = ctz %fd
+        %drop: i64 = shr.u %tz, %two
+        %dropb: i64 = shl %drop, %two
+        %kept: i64 = shr.u %fd, %dropb
+        %n_2: i64 = sub %digits, %drop
+        %k128: i128 = zext %kept
+        %d1: ptr, $d1 = call @put(%q2, %dot, $q2)
+        %d2: ptr, $d2 = call @hex(%d1, %k128, %n_2, $d1)
+        yield %d2, $d2
+      }
+      %q4: ptr, $q4 = call @put(%q3, %cp, $q3)
+      %e1: i64 = select %e0, %one, %e
+      %x_4: i64 = sub %e1, %bias
+      %xneg: i1 = icmp.slt %x_4, %zero
+      %xn: i64 = sub %zero, %x_4
+      %xa: i64 = select %xneg, %xn, %x_4
+      %sc: i32 = select %xneg, %minus, %plus
+      %q5: ptr, $q5 = call @put(%q4, %sc, $q4)
+      %q6: ptr, $q6 = call @dec(%q5, %xa, $q5)
+      yield %q6, $q6
+    }
+    yield %r_2, $r_2
+  }
+  return %end, $end
+}
+
+; ---- reading ----------------------------------------------------------------------------------
+
+func @at(%p: ptr, %k: i64, $s) -> (i32, st) {
+  %q: ptr = ptradd %p, %k
+  %b: i8, $a = load %q, $s align=1
+  %c: i32 = zext %b
+  return %c, $a
+}
+
+ ; The digits (0-9, and a-f in base 16) from p on, after the number m: how many, the number with them,
+ ; and whether it stayed below 2^128. Stops at the first that is none.
+func @digits(%p: ptr, %base: i32, %m0: i128, $s) -> (i64, i128, i1, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %yes: i1 = const 1
+  %no: i1 = const 0
+  %ascii: i32 = const 48
+  %ten: i32 = const 10
+  %six: i32 = const 6
+  %a: i32 = const 97
+  %is16: i1 = icmp.ne %base, %ten
+  %lim10: i128 = const 0x19999999999999999999999999999999
+  %lim16: i128 = const 0x0fffffffffffffffffffffffffffffff
+  %lim: i128 = select %is16, %lim16, %lim10
+  %b128: i128 = zext %base
+  %n: i64, %m: i128, %ok: i1, $end = loop (%k: i64 = %zero, %v: i128 = %m0, $t = $s) {
+    %c: i32, $u = call @at(%p, %k, $t)
+    %d: i32 = sub %c, %ascii
+    %dec: i1 = icmp.ult %d, %ten
+    %l: i32 = sub %c, %a
+    %l6: i1 = icmp.ult %l, %six
+    %let: i1 = and %l6, %is16
+    %l10: i32 = add %l, %ten
+    %val: i32 = select %dec, %d, %l10
+    %any: i1 = or %dec, %let
+    if %any {
+      yield
+    } else {
+      exit 1, %k, %v, %yes, $u
+    }
+    %val128: i128 = zext %val
+    %big: i1 = icmp.ugt %v, %lim
+    %v1: i128 = mul %v, %b128
+    %v2: i128 = add %v1, %val128
+    %round: i1 = icmp.ult %v2, %v1
+    %over: i1 = or %big, %round
+    if %over {
+      exit 1, %k, %v, %no, $u
+    } else {
+      yield
+    }
+    %k2: i64 = add %k, %one
+    next %k2, %v2, $u
+  }
+  return %n, %m, %ok, $end
+}
+
+ ; Whether a text starts with '-', and where the rest of it starts.
+func @sign(%p: ptr, $s) -> (i1, ptr, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %minus: i32 = const 45
+  %c: i32, $a = call @at(%p, %zero, $s)
+  %neg: i1 = icmp.eq %c, %minus
+  %k: i64 = select %neg, %one, %zero
+  %q: ptr = ptradd %p, %k
+  return %neg, %q, $a
+}
+
+func @is_hex(%p: ptr, $s) -> (i1, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %c0: i32 = const 48
+  %cx: i32 = const 120
+  %a: i32, $a = call @at(%p, %zero, $s)
+  %is0: i1 = icmp.eq %a, %c0
+  %h: i1, $h = if %is0 {
+    %b: i32, $b = call @at(%p, %one, $a)
+    %isx: i1 = icmp.eq %b, %cx
+    yield %isx, $b
+  } else {
+    yield %is0, $a
+  }
+  return %h, $h
+}
+
+ ; An integer of `bits` bits: decimal without zeros in front, from -2^(bits-1) to 2^bits - 1, or 0x and
+ ; as many hex digits as fit.
+func @read_int(%p: ptr, %bits: i64, $s) -> (i1, i128, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %three: i64 = const 3
+  %yes: i1 = const 1
+  %c0: i32 = const 48
+  %nul: i32 = const 0
+  %ten: i32 = const 10
+  %sixteen: i32 = const 16
+  %z128: i128 = const 0
+  %one128: i128 = const 1
+  %max: i128, $w = call @mask(%bits, $s)
+  %neg: i1, %b: ptr, $a = call @sign(%p, $w)
+  %pos: i1 = xor %neg, %yes
+  %h: i1, $h = call @is_hex(%b, $a)
+  %ok: i1, %v: i128, $end = if %h {
+    %q: ptr = ptradd %b, %two
+    %n: i64, %m: i128, %fits: i1, $d = call @digits(%q, %sixteen, %z128, $h)
+    %last: i32, $e = call @at(%q, %n, $d)
+    %b3: i64 = add %bits, %three
+    %most: i64 = shr.u %b3, %two
+    %g1: i1 = icmp.ne %n, %zero
+    %g2: i1 = icmp.ule %n, %most
+    %g3: i1 = icmp.eq %last, %nul
+    %g4: i1 = icmp.ule %m, %max
+    %t1: i1 = and %g1, %g2
+    %t2: i1 = and %g3, %g4
+    %t3: i1 = and %t1, %t2
+    %t4: i1 = and %t3, %pos
+    %t5: i1 = and %t4, %fits
+    yield %t5, %m, $e
+  } else {
+    %n_2: i64, %m_2: i128, %fits_2: i1, $d_2 = call @digits(%b, %ten, %z128, $h)
+    %last_2: i32, $e_2 = call @at(%b, %n_2, $d_2)
+    %first: i32, $f = call @at(%b, %zero, $e_2)
+    %lead: i1 = icmp.ne %first, %c0
+    %short: i1 = icmp.eq %n_2, %one
+    %g0: i1 = or %lead, %short
+    %g1_2: i1 = icmp.ne %n_2, %zero
+    %g3_2: i1 = icmp.eq %last_2, %nul
+    %wide: i1 = icmp.ne %bits, %one
+    %sb: i64 = sub %bits, %one
+    %sb128: i128 = zext %sb
+    %least: i128 = shl %one128, %sb128
+    %lim: i128 = select %neg, %least, %max
+    %in: i1 = icmp.ule %m_2, %lim
+    %can: i1 = or %pos, %wide
+    %minus: i128 = sub %z128, %m_2
+    %cut: i128 = and %minus, %max
+    %r: i128 = select %neg, %cut, %m_2
+    %t1_2: i1 = and %g0, %g1_2
+    %t2_2: i1 = and %g3_2, %in
+    %t3_2: i1 = and %t1_2, %t2_2
+    %t4_2: i1 = and %can, %fits_2
+    %t5_2: i1 = and %t3_2, %t4_2
+    yield %t5_2, %r, $f
+  }
+  return %ok, %v, $end
+}
+
+ ; Whether the n bytes at p are those at q.
+func @same(%p: ptr, %q: ptr, %n: i64, $s) -> (i1, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %yes: i1 = const 1
+  %no: i1 = const 0
+  %r: i1, $end = loop (%k: i64 = %zero, $a = $s) {
+    %all: i1 = icmp.eq %k, %n
+    if %all {
+      exit 1, %yes, $a
+    } else {
+      yield
+    }
+    %x: i32, $b = call @at(%p, %k, $a)
+    %y: i32, $c = call @at(%q, %k, $b)
+    %differ: i1 = icmp.ne %x, %y
+    if %differ {
+      exit 1, %no, $c
+    } else {
+      yield
+    }
+    %j: i64 = add %k, %one
+    next %j, $c
+  }
+  return %r, $end
+}
+
+ ; The number after a p: a sign, then 1 to 6 digits, to the end of the text.
+func @read_exp(%p: ptr, $s) -> (i1, i64, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %six: i64 = const 6
+  %no: i1 = const 0
+  %plus: i32 = const 43
+  %minus: i32 = const 45
+  %ten: i32 = const 10
+  %nul: i32 = const 0
+  %z128: i128 = const 0
+  %c: i32, $a = call @at(%p, %zero, $s)
+  %isp: i1 = icmp.eq %c, %plus
+  %ism: i1 = icmp.eq %c, %minus
+  %any: i1 = or %isp, %ism
+  %ok: i1, %x: i64, $end = if %any {
+    %q: ptr = ptradd %p, %one
+    %n: i64, %m: i128, %fits: i1, $b = call @digits(%q, %ten, %z128, $a)
+    %last: i32, $c = call @at(%q, %n, $b)
+    %g1: i1 = icmp.ne %n, %zero
+    %g2: i1 = icmp.ule %n, %six
+    %g3: i1 = icmp.eq %last, %nul
+    %t1: i1 = and %g1, %g2
+    %t2: i1 = and %t1, %g3
+    %v: i64 = trunc %m
+    %w: i64 = sub %zero, %v
+    %r: i64 = select %ism, %w, %v
+    yield %t2, %r, $c
+  } else {
+    yield %no, %zero, $a
+  }
+  return %ok, %x, $end
+}
+
+ ; m * 2^e as the bits of a float without its sign, when the format holds it exactly.
+func @scale(%m0: i128, %e0: i64, %bits: i64, $s) -> (i1, i64, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %yes: i1 = const 1
+  %no: i1 = const 0
+  %z128: i128 = const 0
+  %w: i64 = const 127
+  %fw: i64, %bias: i64, $w = call @format(%bits, $s)
+  %isz: i1 = icmp.eq %m0, %z128
+  %ok: i1, %v: i64 = if %isz {
+    yield %yes, %zero
+  } else {
+    %tz: i128 = ctz %m0
+    %m: i128 = shr.u %m0, %tz
+    %tz64: i64 = trunc %tz
+    %e: i64 = add %e0, %tz64
+    %lz: i128 = clz %m
+    %lz64: i64 = trunc %lz
+    %top: i64 = sub %w, %lz64 ; m is 2^top and less
+    %h: i64 = add %e, %top
+    %fits: i1 = icmp.ule %top, %fw
+    %low: i1 = icmp.sle %h, %bias
+    %can: i1 = and %fits, %low
+    %least: i64 = sub %one, %bias
+    %normal: i1 = icmp.sge %h, %least
+    %k: i1, %r: i64 = if %can {
+      %m64: i64 = trunc %m
+      %k1: i1, %r1: i64 = if %normal {
+        %up: i64 = sub %fw, %top
+        %f1: i64 = shl %m64, %up
+        %hid: i64 = shl %one, %fw
+        %f: i64 = sub %f1, %hid
+        %be: i64 = add %h, %bias
+        %bf: i64 = shl %be, %fw
+        %x: i64 = or %bf, %f
+        yield %yes, %x
+      } else {
+        %last: i64 = sub %least, %fw ; the exponent of the lowest bit there is
+        %by: i64 = sub %e, %last
+        %in: i1 = icmp.sge %by, %zero
+        %x_2: i64 = shl %m64, %by
+        yield %in, %x_2
+      }
+      yield %k1, %r1
+    } else {
+      yield %no, %zero
+    }
+    yield %k, %r
+  }
+  return %ok, %v, $w
+}
+
+ ; A float of `bits` bits: inf, nan, nan:0x<payload>, or a hex float or an integer, decimal or hex,
+ ; that names one of its values exactly; each with an optional - in front.
+func @read_float(%p: ptr, %bits: i64, $s) -> (i1, i64, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %three: i64 = const 3
+  %six: i64 = const 6
+  %sixteen64: i64 = const 16
+  %yes: i1 = const 1
+  %no: i1 = const 0
+  %nul: i32 = const 0
+  %c0: i32 = const 48
+  %ten: i32 = const 10
+  %sixteen: i32 = const 16
+  %dot: i32 = const 46
+  %cp: i32 = const 112
+  %z128: i128 = const 0
+  %fw: i64, %bias: i64, $w = call @format(%bits, $s)
+  %hid: i64 = shl %one, %fw
+  %b2: i64 = shl %bias, %one
+  %emax: i64 = add %b2, %one
+  %infb: i64 = shl %emax, %fw
+  %quiet: i64 = shr.u %hid, %one
+  %neg: i1, %b: ptr, $a = call @sign(%p, $w)
+  %len: i64, $l = call @strlen(%b, $a)
+  %ok: i1, %v: i64, $end = block {
+    %len3: i1 = icmp.eq %len, %three
+    %tinf: ptr = symaddr @inf
+    %tnan: ptr = symaddr @nan
+    %long: i1 = icmp.uge %len, %three
+    %n1: i1, $n1 = if %long {
+      %i: i1, $i = call @same(%b, %tinf, %three, $l)
+      %inf: i1 = and %i, %len3
+      if %inf {
+        exit 2, %yes, %infb, $i
+      } else {
+        yield
+      }
+      %n: i1, $n = call @same(%b, %tnan, %three, $i)
+      %nan: i1 = and %n, %len3
+      if %nan {
+        %x: i64 = or %infb, %quiet
+        exit 2, %yes, %x, $n
+      } else {
+        yield
+      }
+      yield %n, $n
+    } else {
+      yield %no, $l
+    }
+    %more: i1 = icmp.ugt %len, %six
+    %pay: i1 = and %n1, %more
+    $m = if %pay { ; nan:0x and a payload that is not 0, nor the one plain nan has, without zeros in front
+      %q: ptr = ptradd %b, %three
+      %th: ptr = symaddr @nanhex
+      %h: i1, $h = call @same(%q, %th, %three, $n1)
+      %d: ptr = ptradd %b, %six
+      %f: i32, $f = call @at(%d, %zero, $h)
+      %k: i64, %m: i128, %fits: i1, $k = call @digits(%d, %sixteen, %z128, $f)
+      %last: i32, $e = call @at(%d, %k, $k)
+      %g1: i1 = icmp.ne %f, %c0
+      %g2: i1 = icmp.ne %k, %zero
+      %g3: i1 = icmp.eq %last, %nul
+      %g4: i1 = icmp.ule %k, %sixteen64
+      %m64: i64 = trunc %m
+      %g5: i1 = icmp.ult %m64, %hid
+      %g6: i1 = icmp.ne %m64, %quiet
+      %t1: i1 = and %h, %g1
+      %t2: i1 = and %g2, %g3
+      %t3: i1 = and %g4, %g5
+      %t4: i1 = and %t1, %t2
+      %t5: i1 = and %t3, %g6
+      %t6: i1 = and %t4, %t5
+      %x_2: i64 = or %infb, %m64
+      exit 1, %t6, %x_2, $e
+    } else {
+      yield $n1
+    }
+    %hex: i1, $hx = call @is_hex(%b, $m)
+    %r: i1, %rv: i64, $r = if %hex {
+      %q_2: ptr = ptradd %b, %two
+      %n_2: i64, %m_2: i128, %f1: i1, $n_2 = call @digits(%q_2, %sixteen, %z128, $hx)
+      %c: i32, $c = call @at(%q_2, %n_2, $n_2)
+      %q2: ptr = ptradd %q_2, %n_2
+      %isdot: i1 = icmp.eq %c, %dot
+      %nf: i64, %mf: i128, %f2: i1, %q3: ptr, $d = if %isdot {
+        %qd: ptr = ptradd %q2, %one
+        %k_2: i64, %m2: i128, %f3: i1, $k_2 = call @digits(%qd, %sixteen, %m_2, $c)
+        %qe: ptr = ptradd %qd, %k_2
+        yield %k_2, %m2, %f3, %qe, $k_2
+      } else {
+        yield %zero, %m_2, %yes, %q2, $c
+      }
+      %all: i64 = add %n_2, %nf
+      %some: i1 = icmp.ne %all, %zero
+      %e4: i64 = shl %nf, %two
+      %c2: i32, $c2 = call @at(%q3, %zero, $d)
+      %isp: i1 = icmp.eq %c2, %cp
+      %ends: i1 = icmp.eq %c2, %nul
+      %xk: i1, %x_3: i64, $x = if %isp {
+        %qx: ptr = ptradd %q3, %one
+        %k_3: i1, %e: i64, $k_3 = call @read_exp(%qx, $c2)
+        yield %k_3, %e, $k_3
+      } else {
+        yield %ends, %zero, $c2
+      }
+      %e_2: i64 = sub %x_3, %e4
+      %sk: i1, %sv: i64, $sv = call @scale(%mf, %e_2, %bits, $x)
+      %t1_2: i1 = and %f1, %f2
+      %t2_2: i1 = and %some, %xk
+      %t3_2: i1 = and %t1_2, %t2_2
+      %t4_2: i1 = and %t3_2, %sk
+      yield %t4_2, %sv, $sv
+    } else {
+      %n_3: i64, %m_3: i128, %f1_2: i1, $n_3 = call @digits(%b, %ten, %z128, $hx)
+      %c_2: i32, $c_2 = call @at(%b, %n_3, $n_3)
+      %ends_2: i1 = icmp.eq %c_2, %nul
+      %some_2: i1 = icmp.ne %n_3, %zero
+      %sk_2: i1, %sv_2: i64, $sv_2 = call @scale(%m_3, %zero, %bits, $c_2)
+      %t1_3: i1 = and %f1_2, %ends_2
+      %t2_3: i1 = and %some_2, %sk_2
+      %t3_3: i1 = and %t1_3, %t2_3
+      yield %t3_3, %sv_2, $sv_2
+    }
+    yield %r, %rv, $r
+  }
+  %sb: i64 = sub %bits, %one
+  %n64: i64 = zext %neg
+  %sg: i64 = shl %n64, %sb
+  %out: i64 = or %v, %sg
+  return %ok, %out, $end
+}
+
+; ---- main -------------------------------------------------------------------------------------
+
+; Writes the text from p to end, after what stdio still holds.
+func @flush(%fd: i32, %p: ptr, %n: i64, $s) -> (st) {
+  %zero: i64 = const 0
+  %f: i32, $f = call @fflush(%zero, $s)
+  $end = loop (%q: ptr = %p, %left: i64 = %n, $a = $f) {
+    %none: i1 = icmp.sle %left, %zero
+    if %none {
+      exit 1, $a
+    } else {
+      yield
+    }
+    %k: i64, $b = call @write(%fd, %q, %left, $a)
+    %bad: i1 = icmp.sle %k, %zero
+    if %bad {
+      exit 1, $b
+    } else {
+      yield
+    }
+    %r: ptr = ptradd %q, %k
+    %m: i64 = sub %left, %k
+    next %r, %m, $b
+  }
+  return $end
+}
+
+ ; Ends a message on stderr and the program, with 2.
+func @refuse(%text: ptr, $s) -> (st) {
+  %two: i32 = const 2
+  %n: i64, $a = call @strlen(%text, $s)
+  $b = call @flush(%two, %text, %n, $a)
+  $c = call @exit(%two, $b)
+  return $c
+}
+
+ ; `lowend: argument K 'ARG' is not an TYPE value`; a long ARG by pieces.
+func @bad_arg(%k: i64, %arg: ptr, %kind: i32, %bits: i64, $s) -> (st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %seven: i64 = const 7
+  %c12: i64 = const 12
+  %c17: i64 = const 17
+  %err: i32 = const 2
+  %nul: i32 = const 0
+  %isint: i1 = icmp.eq %kind, %nul
+  %ci: i32 = const 105
+  %cf: i32 = const 102
+  %b: ptr, $a = slot $s size=64 align=1
+  %t1: ptr = symaddr @lowend
+  %p1: ptr, $b = call @copy(%b, %t1, %c17, $a)
+  %p2: ptr, $c = call @dec(%p1, %k, $b)
+  %t2: ptr = symaddr @quote
+  %p3: ptr, $d = call @copy(%p2, %t2, %two, $c)
+  %n1: i64, $e = call @strlen(%b, $d)
+  $f = call @flush(%err, %b, %n1, $e)
+  %n2: i64, $g = call @strlen(%arg, $f)
+  $h = call @flush(%err, %arg, %n2, $g)
+  %r: ptr, $i = slot $h size=64 align=1
+  %t3: ptr = symaddr @isnot
+  %q1: ptr, $j = call @copy(%r, %t3, %c12, $i)
+  %c: i32 = select %isint, %ci, %cf
+  %q2: ptr, $k = call @put(%q1, %c, $j)
+  %q3: ptr, $l = call @dec(%q2, %bits, $k)
+  %t4: ptr = symaddr @value
+  %q4: ptr, $m = call @copy(%q3, %t4, %seven, $l)
+  $n = call @refuse(%r, $m)
+  return $n
+}
+
+func @main(%argc: i32, %argv: ptr, $s) -> (i32, st) export {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %three: i64 = const 3
+  %four: i64 = const 4
+  %seven: i64 = const 7
+  %c14: i64 = const 14
+  %c16: i64 = const 16
+  %c27: i64 = const 27
+  %w128: i64 = const 128
+  %done: i32 = const 0
+  %out32: i32 = const 1
+  %float: i32 = const 1
+  %pointer: i32 = const 2
+  %newline: i32 = const 10
+  %sig: ptr = symaddr @__lw_entry_sig
+  %na32: i32, $a = call @at(%sig, %zero, $s)
+  %nr32: i32, $b = call @at(%sig, %one, $a)
+  %na: i64 = zext %na32
+  %nr: i64 = zext %nr32
+  %count: i64 = sext %argc
+  %had: i64 = sub %count, %one
+  %wrong: i1 = icmp.ne %had, %na
+  $c = if %wrong {
+    %t: ptr, $t = slot $b size=128 align=1
+    %x1: ptr = symaddr @takes
+    %p1: ptr, $p1 = call @copy(%t, %x1, %c27, $t)
+    %p2: ptr, $p2 = call @dec(%p1, %na, $p1)
+    %x2: ptr = symaddr @given
+    %p3: ptr, $p3 = call @copy(%p2, %x2, %c14, $p2)
+    %p4: ptr, $p4 = call @dec(%p3, %had, $p3)
+    %x3: ptr = symaddr @givenend
+    %p5: ptr, $p5 = call @copy(%p4, %x3, %seven, $p4)
+    $r = call @refuse(%t, $p5)
+    yield $r
+  } else {
+    yield $b
+  }
+  %in: ptr, $d = slot $c size=1024 align=16
+  %res: ptr, $e = slot $d size=1024 align=16
+  %text: ptr, $f = slot $e size=4096 align=16
+  $g = loop (%k: i64 = %zero, $l = $f) {
+    %all: i1 = icmp.eq %k, %na
+    if %all {
+      exit 1, $l
+    } else {
+      yield
+    }
+    %k1: i64 = add %k, %one
+    %off: i64 = shl %k1, %three
+    %pp: ptr = ptradd %argv, %off
+    %arg: ptr, $m = load %pp, $l align=8
+    %so: i64 = shl %k1, %one
+    %so1: i64 = add %so, %one
+    %kind: i32, $n = call @at(%sig, %so, $m)
+    %b32: i32, $o = call @at(%sig, %so1, $n)
+    %bits: i64 = zext %b32
+    %isf: i1 = icmp.eq %kind, %float
+    %ok: i1, %v: i128, $p = if %isf {
+      %fk: i1, %fv: i64, $x = call @read_float(%arg, %bits, $o)
+      %f128: i128 = zext %fv
+      yield %fk, %f128, $x
+    } else {
+      %ik: i1, %iv: i128, $x_2 = call @read_int(%arg, %bits, $o)
+      yield %ik, %iv, $x_2
+    }
+    $q = if %ok {
+      yield $p
+    } else {
+      $x_3 = call @bad_arg(%k1, %arg, %kind, %bits, $p)
+      yield $x_3
+    }
+    %to: i64 = shl %k, %four
+    %tp: ptr = ptradd %in, %to
+    $r_2 = store %tp, %v, $q align=16
+    next %k1, $r_2
+  }
+  $h = call @__lw_entry(%in, %res, $g)
+  $i = loop (%k_2: i64 = %zero, %o: ptr = %text, $l_2 = $h) {
+    %all_2: i1 = icmp.eq %k_2, %nr
+    if %all_2 {
+      exit 1, $l_2
+    } else {
+      yield
+    }
+    %j: i64 = add %k_2, %na
+    %j1: i64 = add %j, %one
+    %so_2: i64 = shl %j1, %one
+    %so1_2: i64 = add %so_2, %one
+    %kind_2: i32, $m_2 = call @at(%sig, %so_2, $l_2)
+    %b32_2: i32, $n_2 = call @at(%sig, %so1_2, $m_2)
+    %bits_2: i64 = zext %b32_2
+    %from: i64 = shl %k_2, %four
+    %fp: ptr = ptradd %res, %from
+    %v_2: i128, $p_2 = load %fp, $n_2 align=16
+    %v64: i64 = trunc %v_2
+    %isf_2: i1 = icmp.eq %kind_2, %float
+    %isp: i1 = icmp.eq %kind_2, %pointer
+    %o1: ptr, $q_2 = if %isf_2 {
+      %x: ptr, $x_4 = call @say_float(%o, %v64, %bits_2, $p_2)
+      yield %x, $x_4
+    } else {
+      %y: ptr, $y = if %isp {
+        %z1: ptr, $z1 = call @zerox(%o, $p_2)
+        %z2: ptr, $z2 = call @hex(%z1, %v_2, %c16, $z1)
+        yield %z2, $z2
+      } else {
+        %x_2: ptr, $x_5 = call @say_int(%o, %v_2, %bits_2, $p_2)
+        yield %x_2, $x_5
+      }
+      yield %y, $y
+    }
+    %o2: ptr, $r_3 = call @put(%o1, %newline, $q_2)
+    %k1_2: i64 = add %k_2, %one
+    next %k1_2, %o2, $r_3
+  }
+  %len: i64, $j = call @strlen(%text, $i)
+  $k = call @flush(%out32, %text, %len, $j)
+  return %done, $k
+}

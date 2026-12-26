@@ -58,7 +58,7 @@
 mean2(10, 20) = 15
 $ lowentc --run mean2 average.low 4294967295 1
 == ir diagnostics (1) ==
-0:0 E-VM-OVERFLOW: integer overflow at the declared width (use wrap_*/sat_*, or prove the range)
+average.low:8:0 E-VM-OVERFLOW: integer overflow at the declared width (use wrap_*/sat_*, or prove the range) — in op `mean2`
 $ lowentc --test average.low
   [PASS] small_numbers
 == tests: 1 run, 1 passed, 0 FAILED ==
@@ -93,4 +93,4 @@ $ lowentc --ir average_fixed.low
                      그 검사를 지우면 증명이 깨진다</code></pre><div class="dev recap"><p class="dev-label">복습 정리</p><div class="dev-body">시험은 틀리는 입력이 <strong>있음</strong>을 보이고, 증명은 모든 입력에서 틀리지 <strong>않음</strong>을 보인다. Lowent 는 증명·전수 검사·대조를 겹쳐 쓰고, “증명됨”· “전수 검사됨”·“스케치” 를 섞지 않는다. 31 개 Coq 파일에 <code>Admitted</code>·<code>Axiom</code> 이 없다. 증명은 불변식 보존·순서 구조 환원·전수 검사로 이루어지며, 컴파일러가 무엇을 거절해야 하는지를 정한다. 증명은 언어의 규칙에 대한 것이지 당신의 프로그램이 옳다는 보증이 아니다.</div></div>
 <div class="nav"><a href="ch37.html">← 이전</a><span class="sp"></span><a href="index.html">목차로</a><span class="sp"></span><a href="ch39.html">다음 →</a></div>
 </div></main>
-<script type="application/json" id="doc-data">{"lang": "ko", "other": "../../en/manual/ch38.html", "ver": "v1.53.1", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.53.1/lowent-manual-v1.53.1-ko.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "이 책의 GitHub 저장소", "t_home": "rubidus-api.github.io --- 공개된 모든 프로젝트", "t_repos": "github.com/rubidus-api --- 모든 저장소", "links": [], "colors": true, "search_none": "찾은 것이 없다"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>
+<script type="application/json" id="doc-data">{"lang": "ko", "other": "../../en/manual/ch38.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-ko.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "이 책의 GitHub 저장소", "t_home": "rubidus-api.github.io --- 공개된 모든 프로젝트", "t_repos": "github.com/rubidus-api --- 모든 저장소", "links": [], "colors": true, "search_none": "찾은 것이 없다"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

@@ -1,0 +1,10 @@
+module gir_call_m .
+rem gir_call.low 의 짝 — 같은 이름 `twice` 를 다른 뜻으로 낸다(모듈이 다르면 기호가 갈려야 한다).
+
+export fn twice input a u64 . output u64 . do
+  return wrap_mul a. 3 . .
+end .
+
+export fn via_m input a u64 . output u64 . do
+  return twice a. . .
+end .

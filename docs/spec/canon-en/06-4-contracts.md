@@ -510,6 +510,9 @@ end .
       then when that condition is false the processor would believe it is right **while having removed checks it should not have removed**.
       That is, to use a contract as a fact **it shall be enforced**, and what is not enforced is not a fact.
 
+(5) A `requires` marked `static` is proved **at the call site**, an `ensures` marked `static` **at the return**. A clause that is not proved is
+      `E-CONTRACT-STATIC`. A condition in a shape the processor cannot read is not proved. A proof does not remove the run-time check at entry or exit.
+
 > [!표] The same condition, different dispositions
 > #table(columns: (auto, auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
 > [*Written*], [*At entry*], [*Following checks*],
@@ -659,15 +662,48 @@ end .
 > the signature, the caller writes code to handle it, and that code never
 > runs. Code that does not run is not tested, and untested code is wrong someday.
 
-(4b) A contract clause the processor **cannot enforce** reports that fact (`W-CONTRACT-IGNORED`).
-      The entry check (`requires`) and the exit check (`ensures`) each know certain shapes; other shapes are
-      stopped by nobody during execution, and interval analysis does not learn from them either. Such a clause stands only in documentation.
+(4b) The condition of an entry check (`requires`) or exit check (`ensures`) is **an expression that answers `bool`**.
+      The processor checks every written condition during execution, including the `requires` of a named contract (⟦§6.4.5⟧).
+      - The expression uses only **operations that read and compute** and calls of pure `fn`. Writes, allocation, capabilities,
+        `proc` calls, `extern` calls, `send` and `try` are refused (`E-CONTRACT-EXPR`). `requires` cannot name `ret` (`E-REQ-UNDEF`).
+      - If evaluating the expression overflows or goes out of range, execution **stops there**. The condition is not taken as true.
+      - The contracts of the called `fn` are checked too. If following the `fn`s a contract calls leads back to the op itself,
+        it is refused (`E-CONTRACT-CYCLE`).
+(4c) Interval analysis **learns as fact** only clauses of the fixed shapes (comparisons of names and numbers, lengths,
+      addition chains and the like). Any other expression is checked but does not become a fact, and the processor does not remove its check.
+
+```lowent-거부: a contract does not call a `proc` · E-CONTRACT-EXPR
+module ex_ctexpr .
+
+proc touched input n u64 . output bool . effects none .
+do
+  return true .
+end .
+
+fn f input n u64 . output u64 . requires touched n. . .
+do
+  return n. .
+end .
+```
+
+```lowent-거부: the `fn` a contract calls leads back to the op · E-CONTRACT-CYCLE
+module ex_ctcycle .
+
+fn good input n u64 . output bool .
+do
+  return eq f n. . 0 . .
+end .
+
+fn f input n u64 . output u64 . requires good n. . .
+do
+  return n. .
+end .
+```
 
 > [!산문]
-> (4b) pairs with (2). (2) refuses **what cannot be brought**, and (4b) reports **shapes that can be brought
-> but cannot be set up**. Both keep the same one thing — a promise that is not checked is not left looking as if it were
-> checked. On the `ensures` side this report did not exist until 2026-09-16, so such clauses were
-> **silently discarded** (defect note #11).
+> (4b) pairs with (2): a promise that is not checked is not left looking as if it were checked. Until 2026-12-26 a clause
+> outside the fixed shapes only drew a warning and was not checked. Now it is checked — and that check costs
+> run time (`--review` counts the contracts that call a function).
 
 (5) If the type passed to a translation-time parameter **does not provide what that place requires**,
       it is refused (`E-BOUND-UNSAT`, ⟦§6.11.2⟧).

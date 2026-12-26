@@ -20,6 +20,8 @@
 #include "low_blake3.h"
 #include "low_smt.h"
 #include "low_rvsdg.h"
+#include "low_cfg.h"
+#include "low_struct.h"
 
 // ★ RFC-0141 §12-4 (2026-11-19) — 이 시험들의 원문은 **파서가 읽는 꼴**이다: `be` 없는 바인딩(`var v u64 1 .`) · 머리의 점 없이
 //   (`if c do`) · 네 머리말(`repeat i u64 n do`). 표면 패스(RFC-0142 의 이름·점, `low_closer`)는 거치지 않는다 — 그 패스가 내 주는
@@ -745,6 +747,60 @@ static long dp_compare(long cases, long *ndiff, long *nbound) {
     #undef DP_R
     *ndiff = bad; *nbound = bound;
     return cases;
+}
+
+/* B3-1 — 컴파일러가 내지 않는 모양(입구가 둘인 루프 · 틀린 목표)은 손으로 지은 명령으로 잰다. */
+static void test_cfg(void) {
+    low_cfgraph_t g;
+    /* 들머리가 고리의 두 자리(2 와 4)로 따로 들어간다 — 어느 쪽도 다른 쪽을 지배하지 않는다 */
+    static const low_ir_ins_t irr[] = { { .w = IRW_LOAD }, { .w = IRW_BRZ, .a = 4 }, { .w = IRW_CONST }, { .w = IRW_BR, .a = 4 },
+                                        { .w = IRW_LOAD }, { .w = IRW_BRZ, .a = 2 }, { .w = IRW_RET } };
+    check(low_cfg_build(irr, 7, &g) && !g.reducible, "cfg: a loop with two entries is not reducible");
+    low_cfg_free(&g);
+    /* 루프 하나 + 닿지 않는 꼬리 */
+    static const low_ir_ins_t loop[] = { { .w = IRW_CONST }, { .w = IRW_BRZ, .a = 3 }, { .w = IRW_BR, .a = 0 }, { .w = IRW_RET },
+                                         { .w = IRW_CONST }, { .w = IRW_RET } };
+    check(low_cfg_build(loop, 6, &g) && g.reducible && g.nloops == 1 && g.blocks[0].loop_head && g.unreachable == 2 &&
+          g.nblocks == 3 && g.blocks[2].idom == 0, "cfg: one loop, its header, and the unreachable tail dropped");
+    low_cfg_free(&g);
+    /* switch 1: 칸 둘이 블록 둘 */
+    static const low_ir_ins_t sw[] = { { .w = IRW_LOAD }, { .w = IRW_SWITCH, .a = 1 }, { .w = IRW_BR, .a = 4 }, { .w = IRW_BR, .a = 5 },
+                                       { .w = IRW_RET }, { .w = IRW_RET } };
+    check(low_cfg_build(sw, 6, &g) && g.nblocks == 5 && g.blocks[0].nsucc == 2 && g.succ[0] == 1 && g.succ[1] == 2,
+          "cfg: every switch table entry is a block, in table order");
+    low_cfg_free(&g);
+    static const low_ir_ins_t far[] = { { .w = IRW_BR, .a = 9 }, { .w = IRW_RET } };
+    check(!low_cfg_build(far, 2, &g) && g.error, "cfg: a target outside the code is refused");
+    low_cfg_free(&g);
+    static const low_ir_ins_t bad[] = { { .w = IRW_SWITCH, .a = 1 }, { .w = IRW_BR, .a = 2 }, { .w = IRW_RET } };
+    check(!low_cfg_build(bad, 3, &g) && g.error, "cfg: a switch table entry that is not br is refused");
+    low_cfg_free(&g);
+}
+
+/* 소스가 만들지 못하는 모양 — 칸 0개 switch · 두 갈래가 같은 곳인 brz — 와 비가약 거절 */
+static void test_struct(void) {
+    low_cfgraph_t g;
+    low_struct_t s;
+    static const low_ir_ins_t only[] = { { .w = IRW_LOAD }, { .w = IRW_SWITCH, .a = 0 }, { .w = IRW_BR, .a = 3 }, { .w = IRW_RET } };
+    static const uint8_t want[] = { LOW_S_CODE, LOW_S_SWITCH, LOW_S_DEFAULT, LOW_S_YIELD, LOW_S_END, LOW_S_END,
+                                    LOW_S_CODE, LOW_S_CODE, LOW_S_RETURN };
+    bool ok = low_cfg_build(only, 4, &g) && low_struct_build(only, &g, &s) && s.n == sizeof want;
+    for (uint32_t i = 0; ok && i < s.n; i++) ok = s.tok[i].kind == want[i];
+    check(ok, "struct: a switch with a default only");
+    low_struct_free(&s);
+    low_cfg_free(&g);
+    static const low_ir_ins_t same[] = { { .w = IRW_LOAD }, { .w = IRW_BRZ, .a = 2 }, { .w = IRW_RET } };
+    ok = low_cfg_build(same, 3, &g) && low_struct_build(same, &g, &s);
+    uint32_t codes = 0, blocks = 0;
+    for (uint32_t i = 0; ok && i < s.n; i++) { codes += s.tok[i].kind == LOW_S_CODE; blocks += s.tok[i].kind == LOW_S_BLOCK; }
+    check(ok && codes == 2 && blocks == 1, "struct: brz with both ways to one block writes it once");
+    low_struct_free(&s);
+    low_cfg_free(&g);
+    static const low_ir_ins_t irr[] = { { .w = IRW_LOAD }, { .w = IRW_BRZ, .a = 4 }, { .w = IRW_CONST }, { .w = IRW_BR, .a = 4 },
+                                        { .w = IRW_LOAD }, { .w = IRW_BRZ, .a = 2 }, { .w = IRW_RET } };
+    check(low_cfg_build(irr, 7, &g) && !low_struct_build(irr, &g, &s) && s.error, "struct: an irreducible graph is refused");
+    low_struct_free(&s);
+    low_cfg_free(&g);
 }
 
 int main(void) {
@@ -4395,6 +4451,9 @@ int main(void) {
         check(!r5.oom && r5.applied == 0 && !r5.out,
               "low_fix_apply: cross-file edit is filtered out");
     }
+
+    test_cfg();
+    test_struct();
 
     printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASS", g_fail);
     return g_fail ? 1 : 0;

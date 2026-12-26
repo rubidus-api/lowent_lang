@@ -166,7 +166,7 @@ static unsigned builtin_effect(proven_u8str_view_t v) {
     if (veq(v, "panic"))                                  return EFF_PANIC;
     if (veq(v, "raw") || veq(v, "addr") || veq(v, "mmio")) return EFF_UNSAFE;
     // ★★★ **cstr → str 는 생 포인터를 읽는다** (RFC-0068 S4) — 세상에 닿지는 않지만(syscall 아님)
-    //   C 가 준 포인터를 역참조하므로 unsafe 다. cstr 를 얻으려면 이미 `cap c` 를 거쳤고(extern),
+    //   C 가 준 포인터를 역참조하므로 unsafe 다. cstr 를 얻으려면 이미 `cap c_abi` 를 거쳤고(extern),
     //   스캔 자체는 그 위의 O(n) 비용이다 — 그래서 마킹(unsafe)이 정직한 최소다(mmio 와 같은 규율).
     if (veq(v, "str_from_cstr"))                          return EFF_UNSAFE;
     // ★★★ **str_buf → cstr 도 unsafe** (RFC-0068 S4 · C4 · D4) — 널종단을 **호출자가 보증**한다.
@@ -1203,7 +1203,7 @@ static const struct { const char *word; const char *why; } CK_REMOVED[] = {
     { "as",   "`as` carried no weight anywhere it appeared: `use M as N` was never enforced, and a "
               "block label `do as <name>` was parsed and THROWN AWAY. Write `use <module> .`" },
     { "give", "`give` was an exact SYNONYM of `return` — both returned the same value — and "
-              "SPEC-002 §2.5 forbids synonyms. (The spec meant it as a block's tail VALUE, but "
+              "Lowent forbids synonyms. (The spec meant it as a block's tail VALUE, but "
               "blocks are not values yet. When expression-oriented blocks land, it comes back.) "
               "Write `return`" },
     { "fail", "`fail` is not in the spec's vocabulary AT ALL — it only survived inside the old "
@@ -1221,7 +1221,7 @@ static const struct { const char *word; const char *why; } CK_REMOVED[] = {
               "`do` marks the body, so `in` carried nothing. As access, `b in a` was a reverse spelling "
               "of `field a b`: write `field a b` / `idx a i` (the glued dot `a.b` is refused too, "
               "`E-FIELD-GLUED`)" },
-    { "loop", "`loop` was an exact SYNONYM of `while true .` — SPEC-002 §2.5 forbids synonyms. "
+    { "loop", "`loop` was an exact SYNONYM of `while true .` — Lowent forbids synonyms. "
               "Write `while true do … end`" },
     { "when", "`when` is gone. The `errors` clause now takes ONE error per clause — "
               "`errors <variant> [<condition>] .` — so its arity is FIXED (1 or 2) and no marker is "
@@ -1380,7 +1380,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   **1비트가 아무것도 뜻하지 않는다** — 순수/절차를 항상 명시하라는 규칙이 장식이 된다.
         if (is_calc && found && de != EFF_NONE)
             emit_r(&out, "E-EFFECT-CALC",
-                 "a fn is an ENFORCED purity contract (SPEC-003 §27) — it cannot declare an "
+                 "a fn is an ENFORCED purity contract — it cannot declare an "
                  "effect. `fn + effects io` is structurally rejected (§33): the pure/procedural "
                  "bit is what callers depend on. Declare it a `proc` instead",
                  "R-CALC-TO-PROC",   // the fix is unambiguous: this op declares effects → it is a proc
@@ -1402,7 +1402,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             emit_r(&out, "E-EFFECT-REDUNDANT",
                  "a `fn` is pure by contract, so `effects none .` says nothing that the `fn` "
                  "did not already say — DROP the clause. One meaning must have one spelling "
-                 "(SPEC-002 §2.5). (Keep writing `effects` on `proc`: there it NARROWS, and "
+                 "(one way to say a thing). (Keep writing `effects` on `proc`: there it NARROWS, and "
                  "omitting it means unrestricted.)",
                  "R-DROP-EFFECT",
                  f->line);
@@ -1921,10 +1921,10 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   다만 `--check` 는 테스트를 **돌리지 않는다.** 그 사실은 말해 준다:
         //   초록불이 "테스트가 통과했다" 는 뜻이 아니다.
         if (veq(h, "test")) {
-            warn(&out, "W-TEST-NOT-RUN",
+            ck_warn_at(&out, "W-TEST-NOT-RUN",
                  "this unit has `test` blocks, and `--check` does NOT run them — a green check "
                  "means the code type-checks, NOT that the tests pass. Run `--test`",
-                 f->kids[0]->tok.line);
+                 f->kids[0]);
             // ★ 같은 이름의 시험 둘 · 시험과 op 의 같은 이름은 위의 E-NAME-DUP 한 곳이 잡는다(X-0071 · X-0072).
         }
         else if (veq(h, "actor")) {
@@ -2108,7 +2108,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             //     그래서 `atomic` 은 위에서 통과시킨다. **되는 것과 안 되는 것을 가른다.**
             emit(&out, "E-LOCK-NOTYET",
                  "`lock t` / `rwlock t` / `shared_read t` are level-3 shared-state types that "
-                 "SPEC-008 §74 names but this compiler DOES NOT IMPLEMENT: no lock is taken, no "
+                 "the language names but this compiler DOES NOT IMPLEMENT: no lock is taken, no "
                  "release happens. Writing one tells every reader the state is lock-protected while "
                  "NOTHING checks that — an unchecked safety claim is the lie PRINCIPLES.md §0 is about. "
                  "★ And today there is nothing for a lock to protect against: execution is "
@@ -2237,7 +2237,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 emit(&out, "E-EFFECT-PURITY",
                      "a `fn` message handler WRITES the actor's STATE — and that write is "
                      "visible to the NEXT message. A fn is an enforced purity contract "
-                     "(SPEC-003 §27): callers may memoise, reorder or elide it. Declare it a "
+                     ": callers may memoise, reorder or elide it. Declare it a "
                      "`proc` (and say `effects state`). "
                      "★ Nobody used to look here: handlers were declared with `on`, which said "
                      "NOTHING about pure-vs-procedural, and the IR read that as PURE. RFC-0046 "
@@ -2287,7 +2287,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                     !ck_writes_name(h.body, h.p[q].name)) continue;
                 emit(&out, "E-EFFECT-PURITY",
                      "a `fn` WRITES through a `mut` parameter — that write is visible to the "
-                     "CALLER. A fn is an enforced purity contract (SPEC-003 §27): callers may "
+                     "CALLER. A fn is an enforced purity contract: callers may "
                      "memoise it, reorder it, or elide it. An op that changes caller-owned storage "
                      "can do none of those. Declare it a `proc`. (Local mutation stays pure: "
                      "storage confined to the op is not observable — a machine write is not an "

@@ -1,0 +1,83 @@
+module gir_struct .
+
+rem 구조체를 값으로 받아 읽고 넘기는 op — G-IR 로 내려간다 (W-20261225-0102) .
+
+struct pt do
+  x u8 .
+  y i8 .
+  w u16 .
+  z i32 .
+  n u64 .
+  flag bool .
+end .
+
+struct wire do
+  layout packed .
+  tag u8 .
+  len u16 big .
+  val i32 big .
+  huge u64 big .
+end .
+
+struct box do
+  head pt .
+  tail pt .
+end .
+
+fn get_x input p pt . output u8 . do return field p. x . . end .
+fn get_y input p pt . output i8 . do return field p. y . . end .
+fn get_w input p pt . output u16 . do return field p. w . . end .
+fn get_z input p pt . output i32 . do return field p. z . . end .
+fn get_n input p pt . output u64 . do return field p. n . . end .
+fn get_on input p pt . output bool . do return field p. flag . . end .
+
+fn wire_tag input p wire . output u8 . do return field p. tag . . end .
+fn wire_len input p wire . output u16 . do return field p. len . . end .
+fn wire_val input p wire . output i32 . do return field p. val . . end .
+fn wire_big input p wire . output u64 . do return field p. huge . . end .
+
+fn head_w input b box . output u16 . do return field field b. head . w . . end .
+fn tail_z input b box . output i32 . do return field field b. tail . z . . end .
+fn pass_head input b box . output u16 . do return get_w field b. head . . . end .
+fn pass_tail input b box . output i8 . do return get_y field b. tail . . . end .
+
+fn sum input p pt . input k u8 . output u64 .
+do
+  var t u64 0 .
+  var i u8 0 .
+  while lt i. k. . do
+    set t. add t. widen u64 field p. x . . . .
+    set i. add i. 1 . .
+  end .
+  return add t. field p. n . . .
+end .
+
+fn pick input p pt . input q pt . input c bool . output u8 .
+do
+  var r u8 0 .
+  if c. do
+    set r. get_x p. . .
+  end .
+  if not c. . do
+    set r. get_x q. . .
+  end .
+  return r. .
+end .
+
+rem 겹침 검사 — 쓰는 조각이 읽는 조각과 겹치면 멈춘다(§8.12(7)) .
+proc add_into input d mut slice u16 . input s slice u16 . output usize .
+  effects none .
+do
+  var i usize 0 .
+  while and lt i. len d. . . lt i. len s. . . . do
+    set idx d. i. . wrap_add idx d. i. . idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return i. .
+end .
+
+proc overlap input d mut slice u16 . input a usize . input b usize . input n usize . output usize .
+  effects none .
+do
+  return add_into subslice d. a. add a. n. . . subslice d. b. add b. n. . . . .
+end .

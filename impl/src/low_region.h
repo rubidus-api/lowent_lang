@@ -23,4 +23,10 @@ void low_region_set_emit_events(bool on);
 
 [[nodiscard]] low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t *pr);
 
+// 이름에 묶은 조각의 출처 검사(`low_region_view.c` · RFC-0187 M1). `low_region()` 이 부른다: 한 번 열고, op 마다, 닫는다.
+bool low_region_view_begin(proven_allocator_t work, const low_parse_result_t *pr);
+void low_region_view_op(const low_parse_result_t *pr, const low_cst_t *form, proven_array_t *diags, bool *ok,
+                        bool report, bool emit, proven_size_t bor_base);
+void low_region_view_end(void);
+
 #endif // LOW_REGION_H

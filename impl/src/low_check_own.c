@@ -64,21 +64,23 @@ static bool ck_is_fieldplace(const low_cst_t *k, proven_u8str_view_t name, prove
            k->kids[1]->kind == LOW_CST_ATOM && proven_u8str_view_eq(k->kids[1]->tok.lex, name) &&
            k->kids[2]->kind == LOW_CST_ATOM && proven_u8str_view_eq(k->kids[2]->tok.lex, fld);
 }
+static const low_cst_t *g_own_at;    // ★ RFC-0187 M5 — 마지막으로 잰 «첫 언급» 의 노드(칸 · 파일)
+static proven_u32 g_own_mline;       //   그 이름을 옮겨 간 문장의 언급 줄(모르면 0)
 static void ck_own_mentions(const low_cst_t *nd, proven_u8str_view_t name, proven_u8str_view_t fld,
                             proven_size_t *n, proven_u32 *line) {
     if (!nd || nd->kind == LOW_CST_ATOM) return;
-    if (fld.size && ck_is_fieldplace(nd, name, fld)) { if (!*n) *line = nd->kids[0]->tok.line; (*n)++; return; }
+    if (fld.size && ck_is_fieldplace(nd, name, fld)) { if (!*n) { *line = nd->kids[0]->tok.line; g_own_at = nd->kids[0]; } (*n)++; return; }
     for (proven_size_t i = 0; i < nd->nkids; i++) {
         const low_cst_t *k = nd->kids[i];
         if (fld.size) {   // ★ 필드 모드 — 기반 이름이 아니라 **그 필드 장소**만 센다
-            if (ck_is_fieldplace(k, name, fld)) { if (!*n) *line = k->kids[0]->tok.line; (*n)++; }
+            if (ck_is_fieldplace(k, name, fld)) { if (!*n) { *line = k->kids[0]->tok.line; g_own_at = k->kids[0]; } (*n)++; }
             else if (k->kind != LOW_CST_ATOM) ck_own_mentions(k, name, fld, n, line);
             continue;
         }
         if (k->kind != LOW_CST_ATOM) { ck_own_mentions(k, name, fld, n, line); continue; }
         // `ref h` / `mut_ref h` — 빌림. 이 문법은 괄호를 안 쓴다: `ref` 와 `h` 는 **형제**다.
         if (veq(k->tok.lex, "ref") || veq(k->tok.lex, "mut_ref")) { i++; continue; }
-        if (proven_u8str_view_eq(k->tok.lex, name)) { if (!*n) *line = k->tok.line; (*n)++; }
+        if (proven_u8str_view_eq(k->tok.lex, name)) { if (!*n) { *line = k->tok.line; g_own_at = k; } (*n)++; }
     }
 }
 
@@ -674,7 +676,7 @@ void ck_region_walk(low_check_result_t *out, const low_cst_t *nd, ck_rgctx_t *rc
                 if (ck_carries_taint(nd->kids[j], taint, *ntaint)) {
                     emit(out, "E-REGION-ESCAPE",
                          "this value was allocated inside a `region` block and is being carried "
-                         "OUT of it. The block RECLAIMS its memory at `end` (SPEC-004 §4.5: the "
+                         "OUT of it. The block RECLAIMS its memory at `end` (the "
                          "lifetime IS the scope — that is why there is no `free`), so the value "
                          "would point at bytes the next allocation hands to somebody else. "
                          "Copy what you need into memory that outlives the block, or move the "
@@ -945,15 +947,24 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
         bool node_compound_ = g_own_node && s->kind == LOW_CST_FORM && s->nkids && ck_atom(s->kids[0]) &&
                               (s->kids[0]->tok.kw == LOW_KW_IF || s->kids[0]->tok.kw == LOW_KW_MATCH || s->kids[0]->tok.kw == LOW_KW_WHILE ||
                                s->kids[0]->tok.kw == LOW_KW_LOOP || s->kids[0]->tok.kw == LOW_KW_FOR);
-        if (st == OWN_CONSUMED && m && !reinit && !node_compound_)
-            emit(out, "E-OWN-MOVED",
+        if (st == OWN_CONSUMED && m && !reinit && !node_compound_) {
+            const proven_size_t n0 = out->diags.len;
+            ck_emit_at(out, "E-OWN-MOVED",
                  "this `owned` value was already MOVED (consumed) — using it again is "
-                 "use-after-move, which SPEC-004 §4.8 has always called a compile error and "
-                 "which nothing enforced. To keep using it, either CONSUME AND PUT IT BACK "
+                 "use-after-move, a compile error. To keep using it, either CONSUME AND PUT IT BACK "
                  "(`set <name> <new value>` re-initialises the place — that is how a handle "
                  "threads through a loop), or borrow it LOCALLY with `ref h`. ☞ borrowing across "
                  "an OP BOUNDARY is not lowered yet (E-IR-UNSUP says so at the call site), so "
-                 "`f (ref h)` is not a way out today", l);
+                 "`f (ref h)` is not a way out today", g_own_at);
+            if (g_own_mline && out->diags.len > n0) {
+                low_diag_t *d = (low_diag_t *)out->diags.data + n0;
+                low_bfmt(d->detail, sizeof d->detail, "`{}` was moved on line {} and is used again here — use-after-move. Put a new value "
+                         "back first (`set {} <new value> .`), or borrow it locally with `ref`",
+                         low_sv((const char *)name.ptr, (int)name.size), PROVEN_ARG((unsigned)g_own_mline),
+                         low_sv((const char *)name.ptr, (int)name.size));
+                d->msg = NULL;
+            }
+        }
         low_kw_t kw = (s->kind == LOW_CST_FORM && s->nkids && s->kids[0]->kind == LOW_CST_ATOM)
                         ? s->kids[0]->tok.kw : LOW_KW_NONE;
         bool head_panic = (s->kind == LOW_CST_FORM && s->nkids && s->kids[0]->kind == LOW_CST_ATOM &&
@@ -1055,7 +1066,7 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
             continue;
         } else {
             if (kw != LOW_KW_BREAK && kw != LOW_KW_CONTINUE) ck_own_note_leave(s, st);   // 실패 절의 `… else break .` — 이 문장 **앞**의 상태로 떠난다
-            if (st == OWN_LIVE && ck_own_consumes(s, name, fld, tab, nt, false)) st = OWN_CONSUMED;
+            if (st == OWN_LIVE && ck_own_consumes(s, name, fld, tab, nt, false)) { st = OWN_CONSUMED; g_own_mline = m ? l : s->line; }
             // ★ W-20261115-1055 (BTS programs `overwrite-without-completion` · 정본 §8.5 (5)) — **살아 있는 값을 덮어쓰면 옛 값은 버려진다.**
             //   해제만 하면 되는 타입이면 그 버림은 조용한 해제다(스코프 끝과 같다). 그러나 끝내기가 실패할 수 있다고 이 프로그램이 선언한
             //   타입이면, 스코프 끝에서 거절하는 것과 같은 까닭으로 여기서도 거절한다 — 전엔 `set f. open . .` 이 첫 파일을 닫지 않고 지났다.
@@ -1214,6 +1225,7 @@ static ck_own_state_t ck_own_linear_r(low_check_result_t *out, const low_parse_r
     bool diverges = false;
     g_own_ld = 0;
     proven_u8str_view_t save_ty = g_own_ty; g_own_ty = report ? ty : (proven_u8str_view_t){ 0 };
+    g_own_mline = 0;
     ck_own_state_t st = ck_own_flow(out, pr, (const low_cst_t **)(body->kids + from), body->nkids - from,
                                     name, fld, tab, nt, OWN_LIVE, decl_line, &diverges);
     g_own_ty = save_ty;
@@ -1306,6 +1318,7 @@ static void ck_node_place(low_check_result_t *out, const low_parse_result_t *pr,
     g_own_node = true; g_node_kind = kind; g_node_ref_told = false;
     if (kind == 1 || kind == 2) {
         g_own_ld = 0;
+        g_own_mline = 0;
         ck_own_state_t st = ck_own_flow(out, pr, kids, nk, name, nofld, tab, nt, OWN_LIVE, line, &dv);
         if (st == OWN_LIVE && !dv)
             emit(out, "E-OWN-INCOMPLETE",
@@ -1318,6 +1331,7 @@ static void ck_node_place(low_check_result_t *out, const low_parse_result_t *pr,
         proven_size_t nf = ck_node_fields(pr, S, fn, 8);
         for (proven_size_t q = 0; q < nf; q++) {
             g_own_ld = 0; g_node_ref_told = false;
+            g_own_mline = 0;
             ck_own_state_t st = ck_own_flow(out, pr, kids, nk, name, fn[q], tab, nt, OWN_LIVE, line, &dv);
             if (kind == 4 && st == OWN_CONSUMED && !dv)
                 emit(out, "E-OWN-NODE-REF",
@@ -1506,7 +1520,7 @@ static void ck_immutable_block(low_check_result_t *out, const low_cst_t *blk) {
                     emit(out, "E-IMMUTABLE",
                          "this binding was made with `let`, which is IMMUTABLE — `set` cannot "
                          "reassign it. Until now `let` and `var` meant exactly the same thing "
-                         "(two spellings, one meaning — and SPEC-002 §2.5 forbids synonyms). "
+                         "(two spellings, one meaning — and Lowent forbids synonyms). "
                          "Use `var` if you mean to reassign it",
                          st->kids[0]->tok.line);
         }
@@ -1604,7 +1618,7 @@ static void ck_guard_block(low_check_result_t *out, const low_cst_t *blk) {
                  "this `guard`'s `else` FALLS THROUGH — it must LEAVE (`return` / `break` / "
                  "`continue` / `panic`). If it falls through, the code AFTER the guard wrongly "
                  "believes the condition holds. Leaving is the WHOLE point of `guard`: it is what "
-                 "lets the rest of the op assume the condition. (SPEC-002 D6 always said so and "
+                 "lets the rest of the op assume the condition. (The language always said so and "
                  "nothing enforced it — which made `guard` an exact synonym of `if not`.) "
                  "If you do not mean to leave, write `if`",
                  st->kids[0]->tok.line);

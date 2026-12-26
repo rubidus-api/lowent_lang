@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>19 Ownership — one party responsible for disposal — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/ch19.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 19</span></span><span class="bar-nav"><a class="nb prev" href="ch18.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch20.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s19-1"><span class="tf-no">19.1</span>owned and drop</a><a class="lv3" href="#s19-2"><span class="tf-no">19.2</span>Where branches meet</a><a class="lv3" href="#s19-3"><span class="tf-no">19.3</span>Release and completion</a><a class="lv4" href="#s19-3-1"><span class="tf-no">19.3.1</span>Self-owning nodes — drop … use</a><a class="lv3" href="#s19-4"><span class="tf-no">19.4</span>Not counting on the operating system to clean up</a><a class="lv3" href="#s19-5"><span class="tf-no">19.5</span>At what strength is memory safety guaranteed?</a><a class="lv3" href="#s19-6"><span class="tf-no">19.6</span>Common mistakes</a><a class="lv3" href="#s19-7"><span class="tf-no">19.7</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>19 Ownership — one party responsible for disposal</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 12, Borrowing · many readers or one writer</div><div>chapter 18, Regions · a region is reclaimed all at once when it ends</div><div>chapter 17, Designing failure · someone has to receive a failure</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>The regions of chapter 18 reclaim values all at once. Can resources that are disposed of <strong>one at a time</strong>, and whose closing <strong>may fail</strong> — file handles, say — be handled with regions alone?</p><div class="qa-a"><p><span class="dev-label">A.</span> A region only rewinds bytes all at once; it cannot close files or flush buffers. And if closing fails, there is no place at a region’s <code>end</code> to receive that failure. Such resources need <strong>ownership</strong>, where each value has a party responsible for disposing of it. That is this chapter.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">The old names of memory defects are <strong>double free</strong> and <strong>missed free</strong>, and the newer one is <strong>use after move</strong>. All three arise when “who is responsible for disposing of this value now?” has more than one answer. Lowent checks at translation that there is always exactly one answer. It adds one more thing — if disposing <strong>can fail</strong>, it is not done silently. Regions (chapter 18) handled values that die together; this chapter handles values that die one by one.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn what <code>owned t</code> is and what <code>drop</code> does. You will pick up why reusing a moved value or disposing twice is rejected, and why differing ownership states across branches are rejected. You will see that disposal comes in two kinds, <strong>release</strong> (cannot fail) and <strong>completion</strong> (can fail), and why silently discarding a value that needs completion is rejected. You will also sort out at what strength this language’s memory safety is guaranteed.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>What happens when a value without ownership is passed?</li></ol></div></div><div></div><h3 id="s19-1">19.1 <code>owned</code> and <code>drop</code><a class="plink" href="#s19-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-46"></span><p><code>owned t</code> is a value that carries ownership. A value with ownership must be disposed of <strong>exactly once</strong>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/sink.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> sink .
+<em><span class="tok-c">rem run: use_once 5</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> consume <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> use_once <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer v. .
+  <strong><span class="tok-k">return</span></strong> consume h. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run use_once sink.low 5
+use_once(5) = 0
+</code></pre></div></div><p><code>consume</code> takes an <code>owned buffer</code> and disposes of it with <code>drop h. .</code>. <code>use_once</code> makes an owned value with <code>var h owned buffer v. .</code> and passes it to <code>consume</code>. At that moment ownership <strong>moves</strong>. Now <code>consume</code> is responsible for disposing of <code>h</code>, and <code>use_once</code> can no longer use <code>h</code>.</p><pre><code data-lang="text">  use_once                              consume
+  ┌──────────────────┐   pass (move)    ┌──────────────────┐
+  │ h ──▶ [ buffer ] │ ───────────────▶ │ h ──▶ [ buffer ] │ ── drop h .  → gone
+  └──────────────────┘                  └──────────────────┘
+  h is now an empty name                 the one place responsible
+  (using it again: E-OWN-MOVED)</code></pre><p>Think of a locker with a single key. Once you hand the key over, you no longer hold it, and only the one person holding the key can empty (dispose of) the locker. So “two people empty it” (double free), “nobody empties it” (leak) and “open it again with the key you gave away” (use after move) cannot happen.</p><p>Using a moved value again is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/moved.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> moved .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> consume <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> reuse <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u8</span></strong> consume h. . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u8</span></strong> consume h. . .
+  <strong><span class="tok-k">return</span></strong> add a. b. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check moved.low
+moved.low:15:20 E-OWN-MOVED: `h` was moved on line 14 and is used again here — use-after-move. Put a new value back first (`set h &lt;new value> .`), or borrow it locally with `ref`
+</code></pre></div></div><p>Disposing twice is rejected too.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/twice.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> twice_drop .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> twice <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check twice.low
+twice.low:9:8 E-OWN-MOVED: `h` was moved on line 8 and is used again here — use-after-move. Put a new value back first (`set h &lt;new value> .`), or borrow it locally with `ref`
+</code></pre></div></div><p>The diagnostic notes that the specification always called this an error and that for a while nothing enforced it. Today translation stops it.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> What happens when a value without ownership is passed?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> It is copied. Values like <code>u64</code> or <code>point</code> are copied when passed, and the original name stays usable. Only owned values move. Large values whose copying cost worries you are passed by borrowing with <code>ref</code> (chapter 12). And when the place where a value-producing expression will land is empty, the expression cannot fail on the way, and the place belongs to that value alone, the value is built directly in place — no intermediate temporary and no moving copy. These three conditions can be counted from the source alone.</p></div></div><h3 id="s19-2">19.2 Where branches meet<a class="plink" href="#s19-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Where an <code>if</code> splits and rejoins, the ownership state must be the same on every path.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/join.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> join .
+<em><span class="tok-c">rem expect: E-OWN-JOIN</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> maybe <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">input</span></strong> c <strong><span class="tok-t">bool</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> c. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check join.low
+join.low:8:0 E-OWN-JOIN: this `owned` value is CONSUMED on one path of this branch but still LIVE on another where they merge — Lowent requires the ownership state to be STATICALLY consistent at a join (RFC-0044 §9.3): no hidden drop-flag decides it at runtime. Consume it on EVERY path, or make it conditionally owned (`?owned`)
+</code></pre></div></div><p>On the path where <code>c</code> is true, <code>h</code> was disposed of; on the false path it is still alive. After the paths meet, nobody can say whether <code>h</code> is alive. Some languages keep a hidden “already dropped” flag here, but Lowent requires the ownership state to be <strong>statically</strong> one thing. Dispose of it on both paths, or pass it on both paths.</p><pre><code data-lang="text">              if c
+          ┌─────┴─────┐
+       drop h       (leave it)
+       h: gone        h: alive
+          └─────┬─────┘
+       where the paths meet --- is h alive or not?  → no single answer, so it is refused</code></pre><p>By the same principle, moving one <code>owned</code> field of an aggregate and then moving the whole aggregate again is rejected (<code>E-OWN-PARTIAL</code>). The receiver thinks it got a whole aggregate, but one field inside already belongs to someone else.</p><p>Paths leaving a loop follow the same rule. <code>break</code> meets the other paths after the loop, so moving a value on only one side is rejected (<code>E-OWN-JOIN</code>). A numbered <code>break</code> meets after that many enclosing loops. A <code>while</code> whose condition is <code>true</code> exits only through <code>break</code>, so there is no join path; moving a value and then running <code>continue</code> reaches the next round with a moved value and is rejected (<code>E-OWN-MOVED</code>).</p><h3 id="s19-3">19.3 Release and completion<a class="plink" href="#s19-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Disposal comes in two kinds.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Kind</strong></th><th><strong>Examples</strong></th><th><strong>How it is handled</strong></th></tr><tr><td>Release</td><td>Giving memory back</td><td>Cannot fail, so it may happen silently where the lifetime ends</td></tr><tr><td>Completion</td><td>Closing a file, flushing a buffer, committing a transaction</td><td>Can fail, so the author must write the call</td></tr></table></div><p class="float-caption">Table 19.1 — The two kinds of disposal</p></figure><p>Release has no failure to swallow. Completion, done silently, has nowhere to hand its failure. The criterion is one: <strong>can finishing fail?</strong></p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>kind of value</strong></th><th><strong>when passed</strong></th><th><strong>when it ends</strong></th></tr><tr><td>no ownership (<code>u64</code> · <code>point</code> …)</td><td>copied; the original name stays usable</td><td>nothing to do</td></tr><tr><td><code>owned</code>, needs release only</td><td>moved; the original name is emptied</td><td>released silently where its lifetime ends</td></tr><tr><td><code>owned</code>, needs completion</td><td>moved; the original name is emptied</td><td>the author must write the completing call (otherwise <code>E-OWN-INCOMPLETE</code>)</td></tr></table></div><p class="float-caption">Table 19.2 — when a value is passed and when it ends — at a glance</p></figure><span id="idx-entry-47"></span><p>Which types require completion is declared by the program itself. If there is an op that takes the type as <code>owned</code> and returns a <code>result</code>, that is the declaration “finishing this can fail”. No new word is involved.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/complete.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> complete .
+<em><span class="tok-c">rem run: session 3</span></em>
+
+<strong><span class="tok-k">type</span></strong> journal <strong><span class="tok-t">u64</span></strong> .
+
+<strong><span class="tok-k">enum</span></strong> flush_error <strong><span class="tok-k">do</span></strong>
+  disk_full .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> finish <strong><span class="tok-k">input</span></strong> j <strong><span class="tok-k">owned</span></strong> journal . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u8</span></strong> flush_error .
+  <strong><span class="tok-k">errors</span></strong> disk_full eq j. <span class="tok-n">0</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem an empty journal means there was no room to write --- so this arm really does happen</span></em>
+  <strong><span class="tok-k">guard</span></strong> ne j. <span class="tok-n">0</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">drop</span></strong> j. .
+    <strong><span class="tok-k">return</span></strong> error disk_full . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">drop</span></strong> j. .
+  <strong><span class="tok-k">return</span></strong> ok <span class="tok-n">0</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> session <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u8</span></strong> flush_error .
+  <strong><span class="tok-k">errors</span></strong> disk_full .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> j <strong><span class="tok-k">owned</span></strong> journal n. .
+  <strong><span class="tok-k">return</span></strong> finish j. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run session complete.low 3
+session(3) = ok 0
+</code></pre></div></div><p>Because <code>finish</code> takes an <code>owned journal</code> and returns a <code>result</code>, <code>journal</code> becomes a type needing completion. <code>session</code> finishes it by calling <code>finish j</code> and returns that (possibly failing) result as its own. Letting it go out of scope without calling the completion is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/incomplete.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> incomplete .
+<em><span class="tok-c">rem expect: E-OWN-INCOMPLETE</span></em>
+
+<strong><span class="tok-k">type</span></strong> journal <strong><span class="tok-t">u64</span></strong> .
+
+<strong><span class="tok-k">enum</span></strong> flush_error <strong><span class="tok-k">do</span></strong>
+  disk_full .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> finish <strong><span class="tok-k">input</span></strong> j <strong><span class="tok-k">owned</span></strong> journal . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u8</span></strong> flush_error .
+  <strong><span class="tok-k">errors</span></strong> disk_full .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> j. .
+  <strong><span class="tok-k">return</span></strong> ok <span class="tok-n">0</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> forget <strong><span class="tok-k">input</span></strong> j <strong><span class="tok-k">owned</span></strong> journal . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check incomplete.low
+incomplete.low:11:0 W-ERRORS-UNRAISED: this `errors` clause names a failure the body never returns. The clause is read as a promise about what this op can do, and the callers write their handling from it — a branch that can never be taken is dead code the reader cannot tell from live code. Return it (`return error &lt;variant>`), forward one (`try`), or remove the clause
+17:0 E-OWN-INCOMPLETE: this value is dropped automatically at the end of scope — but the program itself declares an op that takes this type `owned` BY VALUE and returns a `result`: finishing it CAN FAIL. An automatic drop is a RELEASE (total, non-suspending), and it has nowhere to hand you that failure — it would SWALLOW it. A fallible finish (flush/commit/close) is a COMPLETION and must be EXPLICIT: call it and handle the `result`. If you really mean to discard the value and its failure, say so with `drop`. RFC-0058
+</code></pre></div></div><p>As the diagnostic says, automatic disposal is a release, and a release has nowhere to return a failure, so it would <strong>swallow</strong> the failure. Finishing that can fail — flush, commit, close — must be written and called by the author. A binding for a value that needs completion must write <code>owned</code>; leaving it out is rejected with <code>E-OWN-BARE</code>.</p><h4 id="s19-3-1">19.3.1 Self-owning nodes — <code>drop … use</code><a class="plink" href="#s19-3-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>A struct with a field of type <code>option (owned &lt;self>)</code> is a <strong>self-owning node</strong>. That field holds the address of another node built in allocator bytes rather than an inline value, so the size stays finite. Nodes are built in allocator bytes through <code>use &lt;allocator></code> on the binding and are treated like values needing completion (dropping silently is <code>E-OWN-INCOMPLETE</code>). Return a node only with <code>drop &lt;name>. use &lt;allocator>. .</code> — calling <code>drop</code> without an allocator or putting <code>use</code> on a non-node is <code>E-DROP-USE</code>. Returning a node that still holds child nodes is refused at translation with <code>E-OWN-NODE-KIDS</code> (and at run time with <code>E-VM-NODE-KIDS</code>). You cannot take a child out of a node borrowed with <code>ref</code>, and a child taken from a <code>mut_ref</code> node must be put back before the op ends (<code>E-OWN-NODE-REF</code>).</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>It is convenient for a destructor to close the file automatically</strong></p><div class="dev-body">A C++ destructor or Rust <code>Drop</code> closes a resource when it goes out of scope. What if closing fails? A destructor cannot return a value, so it ignores the failure or stops the program. That is where the fact that a full disk kept the last buffer from being written silently disappears. Lowent allows this convenience only for release and makes completion explicit. If you really mean to discard both the value and its failure, you <strong>say you are discarding it</strong> with <code>drop</code> — the diagnostic points that way too. Something vanishing silently and an author writing that it is discarded are different things.</div></div><h3 id="s19-4">19.4 Not counting on the operating system to clean up<a class="plink" href="#s19-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Many programs lean on “the operating system cleans up when the process ends anyway”. Lowent does not. Because a forgotten disposal is caught at translation, the same code holds in environments without an operating system — firmware whose process never ends.</p><h3 id="s19-5">19.5 At what strength is memory safety guaranteed?<a class="plink" href="#s19-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>The words “memory safe” mean something only when they say what is safe and how. This language separates the strengths.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Rule</strong></th><th><strong>Strength</strong></th><th><strong>Meaning</strong></th></tr><tr><td>Borrow exclusivity · no reference escape</td><td>static + proven</td><td>Stopped by translation; the rules’ soundness is proven in Coq (sequential model)</td></tr><tr><td>Dispose exactly once · no region escape</td><td>static</td><td>Stopped by translation</td></tr><tr><td>Slice bounds · contracts</td><td>dynamic</td><td>Checked at run time; the check disappears when proven</td></tr><tr><td>Dangling generational handles</td><td>dynamic</td><td>Generations compared at run time (chapter 34)</td></tr></table></div><p class="float-caption">Table 19.3 — Memory rules and their strength</p></figure><p>So calling this language “fully statically safe” would be wrong. It is a design that mixes what is stopped statically, what is stopped at run time, and what is proven. What is proven, and what gap lies between the proofs and the compiler, is covered in chapters 42 and 50.</p><h3 id="s19-6">19.6 Common mistakes<a class="plink" href="#s19-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Passing an owned value inside a loop</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/mistake_loopmove.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_loopmove .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> consume <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> three_times <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer v. .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. <span class="tok-n">3</span> . <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ the second round passes `h` again after the first round moved it away</span></em>
+    <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u8</span></strong> consume h. . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_loopmove.low
+mistake_loopmove.low:16:0 E-OWN-MOVED: this `owned` value is CONSUMED inside a LOOP and never put back — the SECOND iteration would be a use-after-move. A loop body must end the way it began: consume it and REASSIGN the place (`set &lt;name> …`, which re-initialises it), or move the consumption out of the loop
+</code></pre></div></div><p>Once <code>consume h</code> takes ownership in the first round, <code>h</code> in the second round already belongs to someone else. Translation does not need to follow the rounds one by one; it sees that “the loop body ends in a different shape than it began” and rejects it with <code>E-OWN-MOVED</code>. There are two fixes: move the consuming call out of the loop, or refill the moved place with a new value using <code>set</code>, so each round ends in the same shape.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/loopmove_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> loopmove_fixed .
+<em><span class="tok-c">rem run: three_times 5</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> consume <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> three_times <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer v. .
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">u8</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. <span class="tok-n">3</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> n. add n. consume h. . . .
+    <em><span class="tok-c">rem refill the moved place with a new value --- the round ends in the same shape it began</span></em>
+    <strong><span class="tok-k">set</span></strong> h. v. .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run three_times loopmove_fixed.low 5
+three_times(5) = 3
+</code></pre></div></div></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Moving a value while thinking you only read it</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/mistake_readmove.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_readmove .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> peek <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ taking the value into a name is a move too --- the `drop h` after it destroys a moved value</span></em>
+  <strong><span class="tok-k">let</span></strong> v <strong><span class="tok-t">u8</span></strong> h. .
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> v. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_readmove.low
+mistake_readmove.low:10:8 E-OWN-MOVED: `h` was moved on line 9 and is used again here — use-after-move. Put a new value back first (`set h &lt;new value> .`), or borrow it locally with `ref`
+</code></pre></div></div><p><code>let v u8 h. .</code> does not look at <code>h</code>; it <strong>moves</strong> it into <code>v</code>. A value with ownership moves the moment it is stored under a name, so the later <code>drop h</code> tries to destroy a moved value. To only look, borrow it with <code>ref h .</code> inside the same op. As the diagnostic notes, borrows across an op boundary are not lowered yet in this edition.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Believing a second name makes a copy</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/mistake_twonames.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_twonames .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> consume <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> both <strong><span class="tok-k">input</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ believed a second name makes a copy --- ownership moved to `h2`</span></em>
+  <strong><span class="tok-k">var</span></strong> h2 <strong><span class="tok-k">owned</span></strong> buffer h. .
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u8</span></strong> consume h2. . .
+  <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u8</span></strong> consume h. . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_twonames.low
+mistake_twonames.low:17:20 E-OWN-MOVED: `h` was moved on line 15 and is used again here — use-after-move. Put a new value back first (`set h &lt;new value> .`), or borrow it locally with `ref`
+</code></pre></div></div><p>A value like <code>u64</code> is copied when stored under another name. A value with ownership is not copied; it moves. With two copies nobody could say who destroys it, and destroying both would destroy it twice. After <code>var h2 owned buffer h. .</code>, <code>h2</code> is the only owner.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Leaving out <code>drop</code> leaks the value</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch19/implicit_release.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> implicit_release .
+<em><span class="tok-c">rem run: keep_or_drop 5 1</span></em>
+<em><span class="tok-c">rem run: keep_or_drop 5 0</span></em>
+
+<strong><span class="tok-k">type</span></strong> buffer <strong><span class="tok-t">u8</span></strong> .
+
+<em><span class="tok-c">rem the path where `c` is false leaves without `drop` --- release cannot fail, so it happens quietly where the lifetime ends</span></em>
+<strong><span class="tok-k">fn</span></strong> keep_or_drop <strong><span class="tok-k">input</span></strong> v <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> c <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> buffer v. .
+  <strong><span class="tok-k">guard</span></strong> eq c. <span class="tok-n">1</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">drop</span></strong> h. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run keep_or_drop implicit_release.low 5 1
+keep_or_drop(5, 1) = 1
+$ lowentc --run keep_or_drop implicit_release.low 5 0
+keep_or_drop(5, 0) = 0
+</code></pre></div></div><p>The path where <code>c</code> is 0 leaves without <code>drop</code>, yet it is neither rejected nor leaked. <strong>Release</strong>, which gives memory back, cannot fail, so it happens quietly where the lifetime ends. Only <strong>completion</strong>, which can fail, must be written by the author (<code>incomplete.low</code>). Where branches <strong>meet again</strong>, though, the ownership state must match (<code>join.low</code>). A path that leaves never meets the other, so that rule does not apply.</p></div></div><h3 id="s19-7">19.7 This chapter’s syntax at a glance<a class="plink" href="#s19-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>input h owned buffer .</code> · <code>var h owned buffer v. .</code></td><td>a value with ownership</td><td>one name is responsible for destroying it</td></tr><tr><td><code>consume h</code></td><td>passing moves ownership</td><td>no use after the move — <code>E-OWN-MOVED</code></td></tr><tr><td><code>drop h. .</code></td><td>say it is destroyed now</td><td>destroying twice is rejected</td></tr><tr><td><code>set h. v. .</code> (after a move)</td><td>refill the moved place</td><td>a loop body ends in the same shape</td></tr><tr><td>different ownership states per branch after <code>if</code></td><td>rejected (<code>E-OWN-JOIN</code>)</td><td>no hidden “was it dropped” flag</td></tr><tr><td><code>fn finish input j owned journal . output result …</code></td><td>declares that finishing this type can fail</td><td>completion declared without a new word</td></tr><tr><td>leaving scope without calling completion</td><td>rejected (<code>E-OWN-INCOMPLETE</code>)</td><td>a failing finish is never swallowed</td></tr><tr><td>binding a value that needs completion without <code>owned</code></td><td>rejected (<code>E-OWN-BARE</code>)</td><td>the binding and the type say the same thing</td></tr><tr><td><code>drop n. use al. .</code></td><td>returns a self-owning node to its allocator</td><td><code>drop</code> without an allocator is <code>E-DROP-USE</code>; leftover children are <code>E-OWN-NODE-KIDS</code></td></tr><tr><td>leaving without a word, when no completion is needed</td><td>released quietly</td><td>release cannot fail</td></tr></table></div><p class="float-caption">Table 19.4 — Ownership syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body"><code>owned t</code> must be disposed of exactly once and moves when passed. Reusing a moved value, disposing twice, and differing ownership state across branches are rejected. Disposal splits into release, which cannot fail, and completion, which can; a type needing completion is declared by an op that takes it <code>owned</code> and returns a <code>result</code>. Silently discarding a value that needs completion is rejected. Understand memory rules by strength: static, dynamic and proven.</div></div>
+<div class="nav"><a href="ch18.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch20.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch19.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hash_legacy — old hashes (MD5 · SHA-1) — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › hash_legacy</span></span><span class="bar-nav"><a class="nb prev" href="sec76.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="sec78.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden></div>
+<main id="content"><div class="wrap">
+<h2 id="mod-hash_legacy"><code>hash_legacy</code> — old hashes (MD5 · SHA-1)</h2><div></div><dl class="metalist"><dt>Source</dt><dd><code>lib/hash_legacy.low</code></dd><dt>Layer</dt><dd>L0 — pure computation</dd><dt>Capabilities</dt><dd>none</dd></dl><p>Produces MD5 and SHA-1. Neither may be used for <strong>security</strong>. Where security is not the point — checksums, naming things by their content, reading old files — they are still widely used.</p><div class="dev device"><p class="dev-label">Not for security</p><div class="dev-body">For both hashes, different inputs with the same digest can be built — real collisions appeared in 2004 for MD5 and in 2017 for SHA-1. They must not be used for signatures, certificates, passwords or tamper detection. That is the job of <code>sha256</code> (SHA-256), <code>sha384</code> and <code>sha512</code> in <a href="sec76.html#mod-hash"><code>hash</code></a>. This module fits where nobody is trying to deceive: a checksum that tells whether a download arrived intact, a storage format that names things by their content, a cache key, and reading old files that were already written with MD5 or SHA-1.</div></div><pre><code data-lang="lowent"><strong><span class="tok-k">use</span></strong> hash_legacy .
+
+<strong><span class="tok-k">proc</span></strong> sum <strong><span class="tok-k">input</span></strong> data <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> work <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> hash_legacy.md5 data. work. out. . .
+<strong><span class="tok-k">end</span></strong> .</code></pre><p><strong>Why a separate module.</strong> The name is the warning. Written <code>hash.md5</code>, it would read with the same weight as <code>hash.sha256</code>. <code>hash_legacy.md5</code> makes the reader stop once. It does not mean the module is going away — it is kept apart so that it is not mixed with the hashes meant for security.</p><p><strong>Why not a builtin.</strong> It is written entirely in this language. SHA-2 is a leaf of the compiler because of cost, and checksums and reading old files are not that hot a path. It is slower, but it leans on nothing in the compiler.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>op</strong></th><th><strong>Shape</strong></th><th><strong>Use</strong></th></tr><tr><td><code>md5</code></td><td><code>(data slice u8, work mut slice u64, out mut slice u8) → u64</code></td><td>MD5 (RFC 1321) — bytes written (16)</td></tr><tr><td><code>sha1</code></td><td><code>(data slice u8, work mut slice u64, out mut slice u8) → u64</code></td><td>SHA-1 (FIPS 180) — bytes written (20)</td></tr></table></div><p class="float-caption">Table 50.1 — The ops of <code>hash_legacy</code></p></figure><p><code>work</code> is working space given by the caller — <code>md5</code> needs 16 words and <code>sha1</code> needs 80. The library does not allocate behind your back. If <code>out</code> or <code>work</code> is too short the answer is 0 and <strong>nothing is written</strong> — a digest that was quietly cut short looks right.</p><p>The tests compare with the answers the standards give: the test suite of RFC 1321 Appendix A.5 for MD5 and the examples of FIPS 180 for SHA-1, and separately the boundaries where the padding takes one more block (lengths 55, 56, 63 and 64). The VM and the native build give the same answers.</p><p><strong>Not built</strong> — streaming (feeding in pieces), HMAC-MD5 and HMAC-SHA1, even older hashes such as MD4.</p>
+<div class="nav"><a href="sec76.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="sec78.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

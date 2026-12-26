@@ -1,0 +1,28 @@
+module config_match .
+rem run: sched_mode
+rem run: traced
+
+build option smp bool default true .
+build option hz choice 100 250 1000 default 250 depends smp .
+build option trace bool default false depends smp .
+
+fn sched_mode output u64 .
+do
+  if config smp . do
+    match config hz . do
+      case 100 do return 1 . end .
+      case 250 do return 2 . end .
+      case 1000 do return 3 . end .
+      case _ do return 0 . end .
+    end .
+  end .
+  return 0 .
+end .
+
+fn traced output u64 .
+do
+  if config trace . do
+    return 1 .
+  end .
+  return 0 .
+end .

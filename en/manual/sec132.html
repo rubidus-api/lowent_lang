@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>trust — finding a trusted root in the trust store — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › trust</span></span><span class="bar-nav"><a class="nb prev" href="sec131.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="sec133.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#sx1"><span class="tf-no"></span>It never holds the whole bundle</a><a class="lv3" href="#sx2"><span class="tf-no"></span>ops</a></div></div>
+<main id="content"><div class="wrap">
+<h2 id="mod-trust"><code>trust</code> — finding a trusted root in the trust store</h2><div></div><dl class="metalist"><dt>Source</dt><dd><code>lib/trust.low</code></dd><dt>Layer</dt><dd>L2 — host</dd><dt>Capabilities</dt><dd><code>cap file_system</code></dd></dl><p>The last question of chain checking is “was this intermediate signed by a certificate we <strong>decided in advance to trust</strong>”. Those certificates live in the <strong>trust store</strong> — on Linux, a bundle file of PEM certificates joined together. This module finds the one certificate in that bundle whose <strong>subject name is this one</strong>.</p><div class="dev device"><p class="dev-label">Here “trust” means “trust this file”</p><div class="dev-body">Who writes that file is not this module’s question; it belongs to whoever handed over the right to open it (<code>cap file_system</code>). To keep that visible the path is an <strong>argument</strong> (not built in).</div></div><h3 id="sx1">It never holds the whole bundle<a class="plink" href="#sx1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A system bundle is over 200 KB (measured: 224,449 bytes · 150 certificates). This language’s heap arena is 64 KiB. So it <strong>streams</strong> — it slides one window along, unwraps PEM blocks one at a time, compares only the name, and drops them. Only the one it finds is kept.</p><pre><code data-lang="text"> file:      [ cert 1 ][ cert 2 ][ cert 3 ][ cert 4 ] …
+ window 1:  [ cert 1 ][ cert 2 ][ front of cert 3 ]
+                                 └─ a block that is not complete is not unwrapped in this window
+ window 2:            [ front of cert 3 ][ rest ][ cert 4 ] …
+                      └─ the leftover tail is pulled to the front, and the rest is filled by the next read</code></pre><p>Without pulling the tail forward, a certificate that straddles a window edge silently becomes “not there” — and that one may be exactly the root being looked for.</p><h3 id="sx2">ops<a class="plink" href="#sx2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>op</strong></th><th><strong>what it does</strong></th></tr><tr><td><code>find_anchor</code></td><td>finds the certificate whose subject name is <code>want</code> (at offset <code>wo</code>) in the bundle file <code>path</code>, puts its DER in <code>out</code> and returns the length. <code>effects io</code> — it reads a file</td></tr></table></div><p class="float-caption">Table 50.1 — ops of <code>trust</code></p></figure><p><code>find_anchor</code> has four answers.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>answer</strong></th><th><strong>meaning</strong></th></tr><tr><td><code>ok n. .</code> (n > 0)</td><td>found — the first <code>n</code> bytes of <code>out</code> are that certificate</td></tr><tr><td><code>ok 0 .</code></td><td>read to the end, and it is not there — the only thing said <strong>after measuring</strong></td></tr><tr><td><code>error short_workspace .</code></td><td>the window (<code>win</code>, over 16 KiB) or the unwrap space was too small — it <strong>could not read to the end</strong> (a block larger than the window, or the step limit)</td></tr><tr><td><code>error unreadable .</code></td><td>the bundle file could not be opened, or a read failed — check the path first</td></tr></table></div><p class="float-caption">Table 50.2 — “not found” and “could not measure” are different</p></figure><p>The last two rows once did not exist. A window too narrow to read everything gave 0, and a file that would not even open gave <code>ok 0 .</code> (fixed 2026-09-25). So the tool said “there is no trusted root” — which was not <strong>absent</strong> but <strong>unmeasured</strong>.</p><pre><code data-lang="text"> a read failed ──────────────────────▶ error unreadable
+ block larger than window / step cap ▶ error short_workspace
+ read to the end ─┬─ there ──────────▶ ok n
+                  └─ not there ──────▶ ok 0      &lt;- the only "not there"</code></pre><p>Linking the last step with the found root is <a href="sec102.html#mod-verify"><code>verify</code></a>’s <code>link_ok</code>. Modules it uses: <a href="sec127.html#mod-files"><code>files</code></a> · <a href="sec100.html#mod-pem"><code>pem</code></a> · <a href="sec101.html#mod-x509"><code>x509</code></a> · <code>verify</code>.</p>
+<div class="nav"><a href="sec131.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="sec133.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

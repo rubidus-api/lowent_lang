@@ -1,0 +1,45 @@
+module bulk_demo .
+rem run: sq_sum [1,2,3,4]
+rem run: even_squares [1,2,3,4,5,6] [0,0,0,0]
+rem run: bump_middle [10,20,30,40,50,60]
+
+fn is_even input x u8 . output bool . do
+  return eq mod x. 2 . 0 . .
+end .
+
+fn sq input x u8 . output u8 . do
+  return wrap_mul x. x. . .
+end .
+
+fn inc input x u8 . output u8 . do
+  return wrap_add x. 1 . .
+end .
+
+rem ko: 순차 `bulk` --- 효과가 없어 `fn` 안에서 쓴다 /// en: sequential `bulk` --- no effect, so it works inside an `fn`
+export fn sq_sum input xs slice u8 . output u8 . do
+  return bulk xs. do
+    map sq .
+    reduce 0 add .
+  end . .
+end .
+
+rem ko: 거른 뒤에는 `compact into` --- 살아남은 것을 차례대로 담고 그 수를 낸다 /// en: after a filter, `compact into` --- stores the survivors in order and returns how many
+export proc even_squares input xs slice u8 . input out mut slice u8 .
+  output u64 . effects concurrent .
+do
+  return parallel bulk xs. do
+    filter is_even .
+    map sq .
+    compact into out. .
+  end . .
+end .
+
+rem ko: 제자리 갱신 --- 앞 하나를 건너뛰고 넷만 고친다 /// en: in-place update --- skips the first and changes four
+export proc bump_middle input xs mut slice u8 . output u64 . effects concurrent . do
+  return parallel bulk xs. do
+    skip 1 .
+    take 4 .
+    map inc .
+    collect inplace .
+  end . .
+end .

@@ -1,0 +1,13 @@
+module mistake_bulk_collect .
+rem expect: E-BULK-COLLECT-FILTER
+
+fn over10 input x u64 . output bool . do
+  return gt x. 10 . .
+end .
+
+export proc big input xs slice u64 . input out mut slice u64 . output u64 . effects none . do
+  return bulk xs. do
+    filter over10 .
+    collect into out. .
+  end . .
+end .

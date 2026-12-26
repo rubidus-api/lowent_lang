@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>26 Tasks and channels — exchange between bound flows — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/ch26.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 26</span></span><span class="bar-nav"><a class="nb prev" href="ch25.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch27.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s26-1"><span class="tf-no">26.1</span>Flows are bound to blocks</a><a class="lv4" href="#s26-1-1"><span class="tf-no">26.1.1</span>An empty handle — 0</a><a class="lv3" href="#s26-2"><span class="tf-no">26.2</span>Channels — containers with an order</a><a class="lv3" href="#s26-3"><span class="tf-no">26.3</span>Deadlocks you can see from what is written</a><a class="lv3" href="#s26-4"><span class="tf-no">26.4</span>Flows and memory</a><a class="lv3" href="#s26-5"><span class="tf-no">26.5</span>What does not exist yet</a><a class="lv3" href="#s26-6"><span class="tf-no">26.6</span>Common mistakes</a><a class="lv3" href="#s26-7"><span class="tf-no">26.7</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>26 Tasks and channels — exchange between bound flows</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 15, Effects · <code>concurrent</code> brings <code>wait</code> with it</div><div>chapter 25, Actors · state locked inside, messages handled one at a time</div><div>chapter 2, A first program · <code>test</code> blocks run under <code>--test</code></div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>How were <code>concurrent</code> and <code>wait</code> told apart in chapter 15?</p><div class="qa-a"><p><span class="dev-label">A.</span> <code>wait</code> is waiting that ends eventually without anyone’s help (the kernel or a device wakes it), and <code>concurrent</code> is waiting that ends only when <strong>another flow of the same program makes progress</strong>. That is why writing <code>concurrent</code> counts as writing <code>wait</code> too. This chapter covers making those “other flows” and exchanging values between them.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Actors (chapter 25) were the shape that locks state inside. But splitting work over several flows and gathering results, or producers and consumers handing values over, are awkward to write with actors alone. Flow defects come in three common kinds: flows made and forgotten, flows waiting forever for a partner that does not exist, and flows waiting on each other in deadlock. Lowent ties flow lifetimes to blocks to remove the first by grammar, and rejects at translation the second and third when they can be seen from what is written. It also provides a tool that tests <strong>every ordering</strong> of several flows.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn to make flows with <code>spawn &lt;op></code> inside a <code>task_group</code> and receive results with <code>await</code>. You will see the rule that a flow cannot outlive the block that made it. You will exchange values with <code>channel</code>, <code>chsend</code> and <code>chrecv</code> and understand why channel operations are the <code>concurrent</code> effect. You will also see waiting without a partner and deadlocks with no sender rejected at translation, and <code>schedule explore_interleavings</code> tests that run every possible ordering.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>What does <code>task_group cancel_on_error</code> do?</li></ol></div></div><div></div><h3 id="s26-1">26.1 Flows are bound to blocks<a class="plink" href="#s26-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/await.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> awaiting .
+<em><span class="tok-c">rem run: drive</span></em>
+<em><span class="tok-c">rem test</span></em>
+
+<strong><span class="tok-k">fn</span></strong> square <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul n. n. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> drive <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> r <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> h1 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">5</span> . .
+    <strong><span class="tok-k">let</span></strong> h2 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">6</span> . .
+    <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h1. . .
+    <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h2. . .
+    <strong><span class="tok-k">set</span></strong> r. add a. b. . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> r. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">test</span></strong> join_any_order <strong><span class="tok-k">schedule</span></strong> explore_interleavings .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> r <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">var</span></strong> h1 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">5</span> . .
+    <strong><span class="tok-k">var</span></strong> h2 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">6</span> . .
+    <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h1. . .
+    <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h2. . .
+    <strong><span class="tok-k">set</span></strong> r. add a. b. . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">expect</span></strong> eq r. <span class="tok-n">61</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run drive await.low
+drive() = 61
+$ lowentc --test await.low
+  [PASS] join_any_order  (schedule: 2 interleavings agree, exhaustive)
+== tests: 1 run, 1 passed, 0 FAILED ==
+</code></pre></div></div><span id="idx-entry-61"></span><ul><li><code>task_group do … end .</code> binds the flows made inside it into one. Where the block ends, all bound flows end, and none leave with any still running.</li><li><code>spawn square 5</code> makes a flow running <code>square 5</code> and gives that flow’s <strong>handle</strong>. The handle’s type is <code>task u64</code> — the type of the value the flow will give (<code>square</code>’s output) is part of the type, and <code>await</code> gives a value of that type.</li><li><code>await h1. .</code> waits until that flow ends and gives its result. While waiting, other flows progress.</li></ul><p>Drawn on a time axis, the lifetimes look like this.</p><pre><code data-lang="text">drive       ──┬── task_group do                                   end ──┬──▶ continues
+              │                                                         │
+flow h1       │   spawn ├─── square 5 runs ─┤ done                      │
+flow h2       │       spawn ├─── square 6 runs ───────┤ done            │
+              │                     await h1 ▲    await h2 ▲            │
+              └─ where the block opened                where it closed ─┘
+                  flows live only between these two lines --- none is left when end is passed</code></pre><p>A flow <strong>cannot outlive the block that made it</strong>. So making a flow outside a binding place is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/scope.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> scope .
+<em><span class="tok-c">rem expect: E-SPAWN-SCOPE</span></em>
+
+<strong><span class="tok-k">fn</span></strong> square <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul n. n. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> loose <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> h task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">5</span> . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">await</span></strong> h. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check scope.low
+scope.low:12:0 E-SPAWN-SCOPE: spawning a task (`spawn &lt;op>`) is only allowed inside a `task_group` (RFC-0009 D3-b SC1: no task may outlive its group). Wrap it in `task_group do … end`, or if you meant an actor instance write `spawn actor &lt;T>`
+</code></pre></div></div><p>A flow made and forgotten survives after the program ends, touches things already gone, or produces failures nobody reads. When a block holds the lifetime, those three vanish by grammar — there is no place to forget.</p><p><code>test join_any_order schedule explore_interleavings</code> in the same file runs <strong>every ordering</strong> of the two flows and checks that the answers agree. “2 interleavings agree, exhaustive” in the result line says so.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> What does <code>task_group cancel_on_error</code> do?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> When one bound flow ends with an error, siblings that have not started or are waiting are treated as ended with that error. But cancellation <strong>does not unwind</strong>. The effects of flows that already did work are not rolled back; it only stops future work. Which siblings were cancelled depends on the ordering, which the specification does not fix. The error itself shows up through <code>await</code>.</p></div></div><h4 id="s26-1-1">26.1.1 An empty handle — 0<a class="plink" href="#s26-1-1" aria-label="Link to this section" title="Link to this section">#</a></h4><div></div><p>A handle may start at 0: that is how a place is left empty before it is given a flow. No other number can be a handle — a number does not point at a flow (<code>var h task u64 7 .</code> is refused).</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/handle_zero.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> handle_zero .
+<em><span class="tok-c">rem run: both</span></em>
+<em><span class="tok-c">rem trap: forgot</span></em>
+
+<strong><span class="tok-k">fn</span></strong> square <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> mul n. n. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem a handle may start empty, at 0 --- wait on it after it is given a flow</span></em>
+<strong><span class="tok-k">proc</span></strong> both <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a task <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> b task <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> a. <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">5</span> . .
+    <strong><span class="tok-k">set</span></strong> b. <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">6</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> add <strong><span class="tok-k">await</span></strong> a. . <strong><span class="tok-k">await</span></strong> b. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem ✘ waits on a handle left empty --- it stops instead of picking another flow</span></em>
+<strong><span class="tok-k">proc</span></strong> forgot <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a task <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> b task <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> b. <strong><span class="tok-k">spawn</span></strong> square <span class="tok-n">6</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">await</span></strong> a. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run both handle_zero.low
+both() = 61
+$ lowentc --run forgot handle_zero.low
+== ir diagnostics (1) ==
+handle_zero.low:31:0 E-VM-HANDLE-ZERO: `await` on handle 0 — this `task` was never given a flow (0 is the handle that points at nothing; assign `spawn &lt;op>` to it first) — in op `forgot`
+</code></pre></div></div><ul><li><code>both</code> leaves two handles empty at 0, gives them flows inside the block, then waits: 25 plus 36 is 61.</li><li><code>forgot</code> waits on <code>a</code> without ever giving it a flow. The run stops right there (<code>E-VM-HANDLE-ZERO</code>). A channel (<code>chan T</code>) is the same — putting into or taking from a channel that is 0 stops.</li></ul><p>Actors are the same (chapter 25). <code>var s sink 0 .</code> is an actor not spawned yet, and sending it a message with <code>send</code> or <code>spawn send</code> stops. Spawn it first with <code>set s. spawn actor sink . .</code>. No other number goes into an actor place either.</p><p>0 plays the part of the null pointer in other languages. Being able to leave a place empty is convenient, but using the empty thing must stop on the spot rather than pick up something else. So the handles <code>spawn</code> and <code>channel</code> give count from 1, and every place that uses a handle checks for 0.</p><h3 id="s26-2">26.2 Channels — containers with an order<a class="plink" href="#s26-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-62"></span><p>A channel is a container for putting and taking values between flows. Values come out in the order put in, and the number it can hold is fixed.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/chan.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> chan .
+<em><span class="tok-c">rem run: drive</span></em>
+<em><span class="tok-c">rem test</span></em>
+
+<strong><span class="tok-k">actor</span></strong> sink <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">do</span></strong>
+    v <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">proc</span></strong> put <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+    <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> v. wrap_add v. n. . .
+    <strong><span class="tok-k">return</span></strong> v. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">fn</span></strong> get <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> v. .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> producer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> chsend ch. n. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> consumer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> s sink . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> x <strong><span class="tok-t">u64</span></strong> chrecv ch. . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> s. put min x. <span class="tok-n">1000</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> drive <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">var</span></strong> s sink <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> sink . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. s. .
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. s. .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">10</span> .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">32</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> s. get . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">test</span></strong> every_interleaving <strong><span class="tok-k">schedule</span></strong> explore_interleavings .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">var</span></strong> s sink <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> sink . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. s. .
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. s. .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">10</span> .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">32</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">expect</span></strong> eq <strong><span class="tok-k">send</span></strong> s. get . <span class="tok-n">42</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run drive chan.low
+drive() = 42
+$ lowentc --test chan.low
+  [PASS] every_interleaving  (schedule: 58 interleavings agree, exhaustive)
+== tests: 1 run, 1 passed, 0 FAILED ==
+</code></pre></div></div><ul><li><code>channel u64</code> makes a channel — its type is <code>chan u64</code> (the type of the values it holds is part of the type). <code>chsend ch. n. .</code> puts in (<code>n</code> must be a <code>u64</code>) and <code>chrecv ch. .</code> takes out (it gives a <code>u64</code>).</li><li>A flow taking from an empty channel stops, and so does a flow putting into a full one. A stopped flow continues when its counterpart comes.</li><li>Two consumers and two producers are bound in one group. Whatever the ordering, both 10 and 32 go into <code>sink</code> and the result is 42.</li></ul><p>“58 interleavings agree, exhaustive” in the test line means <strong>all</strong> 58 orderings in which the four flows stop and continue were run, and every one answered 42. Concurrency defects usually show only in rare orderings, so tests that run a few times do not catch them. For a small group, running every ordering is the sure way.</p><p>Channel operations are the <code>concurrent</code> effect, because their completion <strong>depends on another flow’s progress</strong>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/pure_chan.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> pure_chan .
+<em><span class="tok-c">rem expect: E-EFFECT</span></em>
+
+<strong><span class="tok-k">proc</span></strong> producer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <span class="tok-n">none</span> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> chsend ch. <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check pure_chan.low
+pure_chan.low:5:1 E-EFFECT: this op performs `concurrent`, `wait`, which its `effects` clause does not declare — add it to `effects …`, or stop calling what needs it
+</code></pre></div></div><p>A producer written as <code>effects none</code> calls <code>chsend</code> and is rejected for not declaring <code>concurrent</code> and <code>wait</code>. With this effect in the head, the fact that the op cannot be used on a machine without an operating system — which has no executor to run partner flows — shows at translation time.</p><h3 id="s26-3">26.3 Deadlocks you can see from what is written<a class="plink" href="#s26-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A binding place that makes only one flow, where that flow waits for a partner, is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/alone.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> alone .
+<em><span class="tok-c">rem expect: E-CONC-ALONE</span></em>
+
+<strong><span class="tok-k">proc</span></strong> consumer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> chrecv ch. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> lonely <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check alone.low
+alone.low:12:0 E-CONC-ALONE: this `task_group` spawns exactly ONE task, and that task needs a PEER to finish (`concurrent` — a `chrecv` on an empty channel, or a `chsend` on a full one). There is no peer: the parent is waiting on the group. This is not "might be slow" — NO interleaving completes, so it is a provable deadlock, and the compiler can see it here instead of letting it die at runtime. Spawn the other side in the same group, or use `wait` I/O, which the KERNEL wakes and which needs no peer (RFC-0022 D-A)
+</code></pre></div></div><p>Waiting without a partner cannot end in any ordering. It is reported at translation rather than waiting for a hang.</p><p>If every bound flow only receives and none sends, it is rejected too.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/deadlock.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> deadlock .
+<em><span class="tok-c">rem expect: E-CONC-DEADLOCK</span></em>
+
+<strong><span class="tok-k">proc</span></strong> consumer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> chrecv ch. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> stuck <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. .
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check deadlock.low
+deadlock.low:12:0 E-CONC-DEADLOCK: this `task_group`'s tasks wait to RECEIVE (`chrecv`) but NOTHING sends. There is no `chsend` anywhere in this self-contained module (no `use` imports), and the channels are created locally — the enclosing op takes no parameters, so no caller can feed them either. Every task blocks on an empty channel while the parent waits on the group: NO interleaving completes, so it is a PROVABLE deadlock the compiler names here instead of letting it die at runtime (E-VM-DEADLOCK). Add a producer (`chsend`), or a task that sends, in the same group (RFC-0022 D-A — the multi-member sibling of E-CONC-ALONE)
+</code></pre></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>With the deadlock check, deadlocks cannot happen in this language</strong></p><div class="dev-body">The check catches only deadlocks <strong>visible from what is written</strong>. Two flows waiting crosswise on different channels, or deadlocks that happen only under some condition, are not caught by translation. For those, the processor reports <code>E-VM-DEADLOCK</code> at run time when every flow stops, and small cases are found by <code>explore_interleavings</code> tests running every ordering. That some deadlocks are not caught makes clear what this rule promises.</div></div><h3 id="s26-4">26.4 Flows and memory<a class="plink" href="#s26-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Tasks run side by side. So two rules apply when a task uses a root from chapter 18 or an allocator from chapter 20.</p><p>First, an op that carves from a root cannot be spawned as a task.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/mistake_taskregion.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_taskregion .
+<em><span class="tok-c">rem expect: E-ALLOC-TASK</span></em>
+
+<strong><span class="tok-k">proc</span></strong> worker <strong><span class="tok-k">input</span></strong> k <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">region</span></strong> r arena <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes r. capacity <span class="tok-n">1000</span> . .
+    <strong><span class="tok-k">if</span></strong> is_some g. . <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">set</span></strong> n. k. .
+    <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> two_workers <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ spawning, as a task, an op that carves from a root</span></em>
+    <strong><span class="tok-k">spawn</span></strong> worker <span class="tok-n">1</span> .
+    <strong><span class="tok-k">spawn</span></strong> worker <span class="tok-n">2</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_taskregion.low
+20:0 E-ALLOC-TASK: this spawns a TASK whose op takes memory from a ROOT (its effects include `alloc` or `heap`). A root has one cursor, and regions rewind it in order — two tasks interleaving would rewind each other's bytes (measured on the VM's green threads: `region reset needs its own mark`; native tasks are real threads). Give the task an allocator over borrowed bytes instead (RFC-0112 D11)
+21:0 E-ALLOC-TASK: this spawns a TASK whose op takes memory from a ROOT (its effects include `alloc` or `heap`). A root has one cursor, and regions rewind it in order — two tasks interleaving would rewind each other's bytes (measured on the VM's green threads: `region reset needs its own mark`; native tasks are real threads). Give the task an allocator over borrowed bytes instead (RFC-0112 D11)
+</code></pre></div></div><p>Each root has one cursor, and regions are rewound <strong>in order</strong>. If two tasks open regions in turn, one side’s <code>end</code> rewinds bytes the other side still uses. A lock cannot fix it, because rewinding relies on order, not on locking. So spawning as a task an op whose effects include <code>alloc</code> or <code>heap</code> is refused with <code>E-ALLOC-TASK</code>.</p><p>Second, an allocator whose cursor does not move atomically cannot be handed to a task.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/mistake_taskshared.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_taskshared .
+<em><span class="tok-c">rem expect: E-ALLOC-SHARED</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<strong><span class="tok-k">proc</span></strong> user <strong><span class="tok-k">input</span></strong> a allocs.bump_bytes . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> a. reserve <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">if</span></strong> is_some g. . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> share <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> b allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> z <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> b. init buf. . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ handing an allocator whose cursor is not moved atomically to two tasks</span></em>
+    <strong><span class="tok-k">spawn</span></strong> user b. .
+    <strong><span class="tok-k">spawn</span></strong> user b. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_taskshared.low
+21:0 E-ALLOC-SHARED: the same ALLOCATOR is in play in two places at once here, and its `reserve` does not move its cursor atomically (no `atomic` effect): it is handed to more than one task, or handed to a task and still used beside it. Two of them reserving race on one cursor. Give each task its OWN allocator over its own bytes — two `spawn actor` instances, each `init`ed on a disjoint slice — or use one whose `reserve` is atomic (RFC-0112 D11)
+</code></pre></div></div><p>Two tasks reserving from the same <code>b</code> race over one cursor. If the allocator’s <code>reserve</code> does not declare <code>atomic</code>, it is <code>E-ALLOC-SHARED</code>. What is refused is the <strong>sharing</strong> — handing one allocator to two tasks, or handing it to a task and still using it beside them. Spawning a separate allocator for each task works. Another way is to hand over <strong>bytes</strong> and create the allocator inside the task, which is what follows.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/taskshared_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> taskshared_fixed .
+<em><span class="tok-c">rem run: share [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]</span></em>
+
+<strong><span class="tok-k">use</span></strong> allocs .
+
+<em><span class="tok-c">rem the task receives bytes, not an allocator; the allocator is created inside the task</span></em>
+<strong><span class="tok-k">proc</span></strong> user <strong><span class="tok-k">input</span></strong> piece <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a allocs.bump_bytes <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> allocs.bump_bytes . .
+  <strong><span class="tok-k">let</span></strong> room <strong><span class="tok-t">usize</span></strong> <strong><span class="tok-k">send</span></strong> a. init piece. . .
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <strong><span class="tok-k">send</span></strong> a. reserve <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">if</span></strong> is_some g. . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> a. used . . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> share <strong><span class="tok-k">input</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem split the buffer into two pieces that do not overlap and give one to each task</span></em>
+  <strong><span class="tok-k">var</span></strong> r <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> h1 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> user subslice buf. <span class="tok-n">0</span> <span class="tok-n">8</span> . . .
+    <strong><span class="tok-k">let</span></strong> h2 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> user subslice buf. <span class="tok-n">8</span> <span class="tok-n">16</span> . . .
+    <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h1. . .
+    <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h2. . .
+    <strong><span class="tok-k">set</span></strong> r. add a. b. . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> r. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run share taskshared_fixed.low [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+share([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]) = 8
+  arg0 (written) = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+</code></pre></div></div><p><code>share</code> splits the buffer into two pieces that do not overlap and gives one to each task. Each task spawns an allocator on its own piece and uses 4 bytes; adding the two answers gives 8. Because the pieces do not overlap, there is no cursor to race over and no bytes to be rewound.</p><h3 id="s26-5">26.5 What does not exist yet<a class="plink" href="#s26-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Channels without an end (<code>channel … unbounded</code>) are not accepted (<code>E-CHAN-UNBOUNDED</code>). This is decided, not pending — how much memory such a channel uses cannot be read from the source. A bounded channel makes the sender wait when it is full, and that wait is visible in the text.</p><p>Lock state shared by several flows (<code>lock</code>, <code>rwlock</code>) is not accepted yet (<code>E-LOCK-NOTYET</code>). One could accept what does not exist and build it later, but then programs written meanwhile would find that what seemed to work does not. It is more honest to say it does not exist. Handling the same memory atomically from several flows is covered in chapter 27.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/lock.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> lock .
+<em><span class="tok-c">rem expect: E-LOCK-NOTYET</span></em>
+
+<em><span class="tok-c">rem ✘ lock state shared between flows; the name is in the canon but it is not accepted yet</span></em>
+<strong><span class="tok-k">fn</span></strong> read_count <strong><span class="tok-k">input</span></strong> c lock <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check lock.low
+lock.low:5:0 E-LOCK-NOTYET: `lock t` / `rwlock t` / `shared_read t` are level-3 shared-state types that the language names but this compiler DOES NOT IMPLEMENT: no lock is taken, no release happens. Writing one tells every reader the state is lock-protected while NOTHING checks that — an unchecked safety claim is the lie PRINCIPLES.md §0 is about. ★ And today there is nothing for a lock to protect against: execution is cooperative on ONE OS thread and actor delivery is SEQUENTIAL, so such a lock could never even be exercised. This is refused for the same reason as `mailbox unbounded` and `bounded 0`. Use an `actor` (sequential delivery IS the mutual exclusion) or the `atomic_*` ops, whose memory ordering IS real (RFC-0018 §6.1). These types come back when real OS threads do
+lock.low:5:0 W-NOT-YET: this type NAME is accepted but carries NO MEANING yet: lowering cannot read it, so every op in its signature falls to the interpreter (~80x). The answer stays right, so no oracle will ever see this. Declare it (`type id u64 .`) or write the underlying type
+</code></pre></div></div><p><code>lock u64</code> is a type named in the canon, so the tool does not call it “a type that does not exist”. Instead <code>E-LOCK-NOTYET</code> says “not built yet”. Until then, when a count must be shared, use atomic operations (chapter 27) or an actor (chapter 25).</p><h3 id="s26-6">26.6 Common mistakes<a class="plink" href="#s26-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Two flows that both start by receiving from each other</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/mistake_crossed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_crossed .
+<em><span class="tok-c">rem trap: crossed</span></em>
+
+<strong><span class="tok-k">proc</span></strong> relay <strong><span class="tok-k">input</span></strong> inbox chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> outbox chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> x <strong><span class="tok-t">u64</span></strong> chrecv inbox. . .
+  <strong><span class="tok-k">return</span></strong> chsend outbox. x. . .
+<strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">proc</span></strong> crossed <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> a chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">var</span></strong> b chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ both start by receiving --- no flow puts in the first value</span></em>
+    <strong><span class="tok-k">spawn</span></strong> relay a. b. .
+    <strong><span class="tok-k">spawn</span></strong> relay b. a. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run crossed mistake_crossed.low
+== ir diagnostics (1) ==
+mistake_crossed.low:13:0 E-VM-DEADLOCK: the scheduler is stuck — every remaining task is blocked on a channel (a `chrecv` on an empty channel or `chsend` on a full one) and none can wake another. This is a real deadlock, not a tool limit: no interleaving completes — in op `crossed`
+</code></pre></div></div><p><code>relay a b</code> receives from <code>a</code> and passes to <code>b</code>; <code>relay b a</code> does the opposite. Both start by receiving, so neither can put in the first value. With two flows and crossed channels, the source alone does not show a deadlock, so translation accepts it. At run time the processor sees every flow blocked and reports <code>E-VM-DEADLOCK</code>. To avoid crossed waits, decide for each flow “who sends first”, and where possible let values flow in one direction only.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Lending the same variable for writing to two flows</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/mistake_sharedvar.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_sharedvar .
+<em><span class="tok-c">rem expect: E-EXCL</span></em>
+
+<strong><span class="tok-k">proc</span></strong> bump <strong><span class="tok-k">input</span></strong> p <strong><span class="tok-k">mut_ref</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <span class="tok-n">void</span> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">set</span></strong> p. add deref p. . <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">proc</span></strong> race <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem ✘ the same variable is lent for writing to two flows</span></em>
+    <strong><span class="tok-k">spawn</span></strong> bump <strong><span class="tok-k">mut_ref</span></strong> n . .
+    <strong><span class="tok-k">spawn</span></strong> bump <strong><span class="tok-k">mut_ref</span></strong> n . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_sharedvar.low
+14:0 E-EXCL: exclusivity violation: overlapping borrow/owner access (readers-XOR-writer)
+</code></pre></div></div><p>Two flows incrementing the same <code>n</code> at once is a data race. The rule that there is only one write borrow (chapter 12) holds between flows too, so it is rejected with <code>E-EXCL</code>. The <code>W-EFFECT-OVER</code> on the first line is an unrelated defect of this edition (a write through <code>mut_ref</code> is not counted as <code>state</code>). Let each flow <strong>return</strong> its share, and have the grouping side combine them after <code>await</code>.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/sharedvar_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> sharedvar_fixed .
+<em><span class="tok-c">rem run: count2</span></em>
+
+<em><span class="tok-c">rem each flow returns its share, and the grouping side combines them after `await`</span></em>
+<strong><span class="tok-k">fn</span></strong> one <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> count2 <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> n <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> h1 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> one . .
+    <strong><span class="tok-k">let</span></strong> h2 task <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">spawn</span></strong> one . .
+    <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h1. . .
+    <strong><span class="tok-k">let</span></strong> b <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">await</span></strong> h2. . .
+    <strong><span class="tok-k">set</span></strong> n. add a. b. . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run count2 sharedvar_fixed.low
+count2() = 2
+</code></pre></div></div></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Concurrent code that gave the right answer once is correct</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch26/order_dependent.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> order_dependent .
+<em><span class="tok-c">rem run: drive</span></em>
+<em><span class="tok-c">rem test-fail</span></em>
+
+<strong><span class="tok-k">actor</span></strong> first_seen <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">state</span></strong> <strong><span class="tok-k">do</span></strong>
+    v <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">proc</span></strong> put <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+    <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">do</span></strong>
+    <em><span class="tok-c">rem keeps only the first value received --- the answer depends on arrival order</span></em>
+    <strong><span class="tok-k">if</span></strong> eq v. <span class="tok-n">0</span> . <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">set</span></strong> v. n. . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">return</span></strong> v. .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">fn</span></strong> get <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> v. .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">proc</span></strong> producer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> chsend ch. n. . .
+<strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">proc</span></strong> consumer <strong><span class="tok-k">input</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> s first_seen . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> concurrent .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> x <strong><span class="tok-t">u64</span></strong> chrecv ch. . .
+  <strong><span class="tok-k">let</span></strong> y <strong><span class="tok-t">u64</span></strong> chrecv ch. . .
+  <strong><span class="tok-k">let</span></strong> a <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">send</span></strong> s. put min x. <span class="tok-n">1000</span> . . .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> s. put min y. <span class="tok-n">1000</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">proc</span></strong> drive <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">effects</span></strong> <strong><span class="tok-k">state</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">var</span></strong> s first_seen <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> first_seen . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. s. .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">10</span> .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">32</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> <strong><span class="tok-k">send</span></strong> s. get . .
+<strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">test</span></strong> first_is_ten <strong><span class="tok-k">schedule</span></strong> explore_interleavings .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> ch chan <strong><span class="tok-t">u64</span></strong> channel <strong><span class="tok-t">u64</span></strong> . .
+  <strong><span class="tok-k">var</span></strong> s first_seen <strong><span class="tok-k">spawn</span></strong> <strong><span class="tok-k">actor</span></strong> first_seen . .
+  <strong><span class="tok-k">task_group</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">spawn</span></strong> consumer ch. s. .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">10</span> .
+    <strong><span class="tok-k">spawn</span></strong> producer ch. <span class="tok-n">32</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">expect</span></strong> eq <strong><span class="tok-k">send</span></strong> s. get . <span class="tok-n">10</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run drive order_dependent.low
+drive() = 32
+$ lowentc --test order_dependent.low
+  [FAIL] first_is_ten
+         E-SCHED-NONDET: this test PASSES under some message-delivery orders and FAILS under others (diverged at interleaving 1 of 8 explored) — its result DEPENDS on the order the scheduler delivers messages. A deterministic actor program must give the SAME result under EVERY interleaving (RFC-0009 D6 — the actor analogue of a data race). Fix the handler so order does not matter, or serialize with `drain`
+== tests: 1 run, 0 passed, 1 FAILED ==
+</code></pre></div></div><p><code>first_seen</code> keeps only the first value it receives. Running <code>drive</code> gives 32; another order would give 10. One run gives the answer for one order only. The <code>schedule explore_interleavings</code> test runs all eight orders and reports with <code>E-SCHED-NONDET</code> that the answer depends on the order. A deterministic program must give the same answer in every order. Write handlers whose result does not depend on order, like the <code>sink</code> of <code>chan.low</code>, which adds up every value it receives.</p></div></div><h3 id="s26-7">26.7 This chapter’s syntax at a glance<a class="plink" href="#s26-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>task_group do … end .</code></td><td>bind flows to a block — all finish at its end</td><td>forgotten flows vanish by grammar</td></tr><tr><td><code>var h1 task u64 spawn square 5 . .</code></td><td>start a flow and receive its handle</td><td>outside a group: <code>E-SPAWN-SCOPE</code></td></tr><tr><td><code>await h1. .</code></td><td>wait for that flow’s result</td><td>other flows progress meanwhile</td></tr><tr><td><code>var h task u64 0 .</code></td><td>an empty handle — using it stops (<code>E-VM-HANDLE-ZERO</code>)</td><td>like a null pointer — it never picks up another flow</td></tr><tr><td><code>task_group cancel_on_error do … end .</code></td><td>cancel siblings on the first error</td><td>cancellation does not roll back</td></tr><tr><td><code>var ch chan u64 channel u64 . .</code></td><td>a bounded, ordered container</td><td>unbounded channels are refused — <code>E-CHAN-UNBOUNDED</code></td></tr><tr><td><code>chsend ch. n. .</code> · <code>chrecv ch. .</code></td><td>put · take — blocks when full or empty</td><td><code>concurrent</code> effect — completion depends on others</td></tr><tr><td>a lone wait · receives with no sender</td><td>rejected at translation (<code>E-CONC-ALONE</code> · <code>E-CONC-DEADLOCK</code>)</td><td>deadlocks visible from the source</td></tr><tr><td><code>test … schedule explore_interleavings . do … end .</code></td><td>run every possible order and compare answers</td><td>tests find bugs of rare orders</td></tr><tr><td><code>alloc</code> or <code>heap</code> in a task op’s effects</td><td><code>E-ALLOC-TASK</code></td><td>a root’s rewind relies on order — a lock cannot protect it</td></tr><tr><td>a non-atomic allocator as a <code>spawn</code> argument</td><td><code>E-ALLOC-SHARED</code></td><td>hand over byte pieces and create the allocator inside the task</td></tr><tr><td><code>lock t</code> · <code>rwlock t</code> · <code>shared_read t</code></td><td><code>E-LOCK-NOTYET</code></td><td>the name is in the canon — what is not built is not accepted</td></tr></table></div><p class="float-caption">Table 26.1 — Task and channel syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">Inside a <code>task_group</code>, <code>spawn &lt;op></code> makes a flow and gives a handle, and <code>await</code> receives the result. A flow cannot outlive the block that made it, so <code>spawn</code> outside a binding place is rejected. <code>channel</code>, <code>chsend</code> and <code>chrecv</code> form an ordered container of fixed size, and channel operations are the <code>concurrent</code> effect. Waiting without a partner and deadlocks with no sender are rejected at translation, and <code>schedule explore_interleavings</code> tests run every ordering and compare answers.</div></div>
+<div class="nav"><a href="ch25.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch27.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch26.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

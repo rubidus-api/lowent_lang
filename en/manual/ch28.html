@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>28 Input, output and files — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/ch28.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 28</span></span><span class="bar-nav"><a class="nb prev" href="ch27.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch29.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s28-1"><span class="tf-no">28.1</span>Standard output</a><a class="lv3" href="#s28-2"><span class="tf-no">28.2</span>Reading a whole file</a><a class="lv3" href="#s28-3"><span class="tf-no">28.3</span>What is opened is closed</a><a class="lv3" href="#s28-4"><span class="tf-no">28.4</span>End and failure are different answers</a><a class="lv3" href="#s28-5"><span class="tf-no">28.5</span>Triggering failure on purpose</a><a class="lv3" href="#s28-6"><span class="tf-no">28.6</span>Common mistakes</a><a class="lv3" href="#s28-7"><span class="tf-no">28.7</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>28 Input, output and files</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 16, Capabilities · <code>cap io</code>, <code>cap file_system</code> and <code>effects io</code></div><div>chapter 19, Ownership · values needing completion are finished explicitly</div><div>chapter 17, Designing failure · at the boundary, report with <code>result</code></div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>In chapter 19, what decided that a type “needs completion”?</p><div class="qa-a"><p><span class="dev-label">A.</span> The existence of an op that takes the type as <code>owned</code> and returns a <code>result</code>. Letting such a value go out of scope without finishing it was rejected with <code>E-OWN-INCOMPLETE</code>. This chapter shows where that rule is most useful — files that must be closed once opened.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Part VIII is about the places a program meets the outside world, and the first is input/output. It is where failure is common — files are missing, disks fill up, reads get cut off. And the most common defects are mixing failure with <strong>the end</strong> and forgetting to close. Lowent uses capabilities to decide who may do input/output, ownership to make closing unforgettable, and the shape of answers to separate end from failure. Tools built up over the previous four parts come together here.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn to write to standard output with <code>stdio.write</code>, and to open, close, read and write files with the standard library’s <code>files</code>. You will confirm that a file handle is an owned value needing completion, so forgetting to close it is refused at translation. You will also see why a read’s answer splits three ways, “read · end · failure”, and how to trigger failures on purpose to test them.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>How do you read a file larger than the buffer?</li></ol></div></div><div></div><h3 id="s28-1">28.1 Standard output<a class="plink" href="#s28-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>The only channel to standard output is <code>stdio.write &lt;cap io> &lt;fd> &lt;bytes></code>. File descriptor 1 is standard output and 2 is standard error. It returns the number of bytes written. It has already appeared in several chapters, so there is nothing new, but one point is worth making. That this op takes the capability as its <strong>first operand</strong> means <code>cap io</code> shows in the head of every op that emits even one byte to standard output. There is no debug print slipped in secretly.</p><h3 id="s28-2">28.2 Reading a whole file<a class="plink" href="#s28-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/lines.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> lines .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+<strong><span class="tok-k">use</span></strong> stdio .
+
+<strong><span class="tok-k">fn</span></strong> is_newline <strong><span class="tok-k">input</span></strong> c <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">bool</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> eq c. <span class="tok-n">10</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">4096</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> r <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">usize</span></strong> files.file_error files.slurp fs. <span class="tok-s">"</span><span class="tok-s">notes.txt</span><span class="tok-s">"</span> buf. . .
+  <strong><span class="tok-k">guard</span></strong> not is_error r. . . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> e <strong><span class="tok-t">usize</span></strong> stdio.write out. <span class="tok-n">1</span> <span class="tok-s">"</span><span class="tok-s">cannot read notes.txt</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">let</span></strong> body <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> subslice buf. <span class="tok-n">0</span> ok_value r. . . .
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-t">u64</span></strong> <strong><span class="tok-k">pipe</span></strong> body. <strong><span class="tok-k">do</span></strong>
+    filter is_newline .
+    count .
+  <strong><span class="tok-k">end</span></strong> . .
+  <strong><span class="tok-k">let</span></strong> w <strong><span class="tok-t">usize</span></strong> stdio.write out. <span class="tok-n">1</span> body. . .
+  <strong><span class="tok-k">return</span></strong> narrow <strong><span class="tok-t">u8</span></strong> n. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main lines.low
+first line
+second line
+third line
+main() = 3
+</code></pre></div></div><ul><li><code>main</code> receives three capabilities: output (<code>cap io</code>), files (<code>cap file_system</code>) and allocation for the buffer (<code>cap allocator</code>). From the head alone you know this program does not touch the network.</li><li><code>files.slurp fs. "notes.txt" buf. .</code> reads the whole file into <code>buf</code> and gives the number of bytes read as a <code>result u64 files.file_error</code>. If the file is missing or larger than the buffer, it is an error. It does not truncate.</li><li>On error it writes a message and returns exit code 2 — the shape of handling failure at the boundary (chapter 17).</li><li>It cuts off the part read with <code>subslice</code>, counts line breaks with <code>pipe</code> (chapter 24), and writes the contents to standard output as is.</li></ul><p>The example reads <code>notes.txt</code> from its own folder. It has three lines, so the exit code is 3.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> How do you read a file larger than the buffer?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> Open it with <code>files.open</code> and repeat <code>files.read</code>. <code>read</code> reads only as much as the buffer, so a file of any size can be read in pieces. A short read is not a failure; giving less than asked is normal, and the caller must keep reading. <code>slurp</code> does exactly that inside.</p></div></div><p>Reading the 34-byte <code>notes.txt</code> both ways gives this (measured on this edition with different buffer sizes).</p><pre><code data-lang="text"> files.slurp  buf 64  ──▶  ok 34
+ files.slurp  buf 34  ──▶  ok 34
+ files.slurp  buf 33  ──▶  error buffer_too_small
+ files.read   buf 16  ──▶  ok (some 16) · ok (some 16) · ok (some 2) · ok none</code></pre><p><code>slurp</code> answers <code>buffer_too_small</code> when the buffer is even one byte smaller than the file; an exact fit is fine. <code>read</code> hands out pieces whatever the buffer size, and joining them is the caller’s job.</p><h3 id="s28-3">28.3 What is opened is closed<a class="plink" href="#s28-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/copy.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> copy .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+<strong><span class="tok-k">use</span></strong> stdio .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> o <strong><span class="tok-k">result</span></strong> files.handle files.file_error files.open fs. <span class="tok-s">"</span><span class="tok-s">../../build/ch28-copy.txt</span><span class="tok-s">"</span> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok o. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> files.handle ok_value o. . .
+  <strong><span class="tok-k">let</span></strong> w <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">usize</span></strong> files.file_error files.write fs. h. <span class="tok-s">"</span><span class="tok-s">hello, file</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> files.file_error files.close fs. h. . .
+  <strong><span class="tok-k">guard</span></strong> is_ok w. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok c. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">let</span></strong> m <strong><span class="tok-t">usize</span></strong> stdio.write out. <span class="tok-n">1</span> <span class="tok-s">"</span><span class="tok-s">wrote and closed</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main copy.low
+wrote and closed
+main() = 0
+</code></pre></div></div><ul><li><code>files.open fs &lt;path> 1</code> opens for writing. Modes are 0 read, 1 write (truncate and create), 2 append.</li><li>On success, <code>ok_value o. .</code> is put into an <code>owned files.handle</code>.</li><li>It writes with <code>files.write</code> and closes with <code>files.close fs. h. .</code>. <code>close</code> takes an <code>owned handle</code> and returns a <code>result</code>. Closing really can fail — on network file systems or full disks, failing to flush the last buffer shows up at close.</li></ul><p>Because <code>close</code> has that shape, <code>handle</code> is a type needing completion. Leaving it unclosed is rejected.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/forgot.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> forgot .
+<em><span class="tok-c">rem expect: E-OWN-INCOMPLETE</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+
+<strong><span class="tok-k">proc</span></strong> leak <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> o <strong><span class="tok-k">result</span></strong> files.handle files.file_error files.open fs. <span class="tok-s">"</span><span class="tok-s">notes.txt</span><span class="tok-s">"</span> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok o. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> files.handle ok_value o. . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check forgot.low
+10:0 E-OWN-INCOMPLETE: this value is dropped automatically at the end of scope — but the program itself declares an op that takes this type `owned` BY VALUE and returns a `result`: finishing it CAN FAIL. An automatic drop is a RELEASE (total, non-suspending), and it has nowhere to hand you that failure — it would SWALLOW it. A fallible finish (flush/commit/close) is a COMPLETION and must be EXPLICIT: call it and handle the `result`. If you really mean to discard the value and its failure, say so with `drop`. RFC-0058
+</code></pre></div></div><p>A program that forgets to close does not translate. It does not count on the operating system closing file descriptors when the process ends. If you really mean to discard without closing, write <code>drop h. .</code> to say so.</p><p>The life of one handle, on one page:</p><pre><code data-lang="text"> files.open ──▶ ok_value o ──▶ var h owned files.handle
+                                    │
+     files.write fs h "…"  ◀────────┤  passing h keeps ownership in h
+                                    │
+     files.close fs h      ◀────────┘  ownership moves into close
+            │
+            ▼
+     result void file_error            closing can fail too
+
+ E-OWN-INCOMPLETE   h left the scope without close
+ E-OWN-MOVED        h was used again after close
+ drop h .           discard it on purpose, unclosed</code></pre><p>Translation rejects the first two. The third is how the intent to discard is left in the source.</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Carrying a file handle as a plain integer is lighter</strong></p><div class="dev-body">Holding the integer the kernel gave has the same run-time cost; <code>files.handle</code> is a struct holding one integer. The difference is what translation can know. An integer can be copied, forgotten or closed twice without anyone noticing. An owned value moves, is rejected when forgotten, and is rejected when closed twice. Rules are put onto the same bytes.</div></div><h3 id="s28-4">28.4 End and failure are different answers<a class="plink" href="#s28-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>files.read</code> answers in three positions.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Answer</strong></th><th><strong>Meaning</strong></th></tr><tr><td><code>ok some n. . .</code></td><td><code>n</code> bytes were read</td></tr><tr><td><code>ok none .</code></td><td>The <strong>end</strong> of the file. Not a failure</td></tr><tr><td><code>error e .</code></td><td>A failure. <code>e</code> says which operation failed</td></tr></table></div><p class="float-caption">Table 28.1 — The answers of <code>read</code></p></figure><p>Reading a 34-byte file again and again with a 16-byte buffer gives these answers (measured on this edition).</p><pre><code data-lang="text"> notes.txt  34 bytes            buf  16 bytes
+
+ read 1   ok (some 16)    bytes  0 .. 15
+ read 2   ok (some 16)    bytes 16 .. 31
+ read 3   ok (some 2)     bytes 32 .. 33
+ read 4   ok none         the end — stop here
+ read 5   ok none         reading past the end is still the end</code></pre><p>A last piece (2 bytes) smaller than the buffer does not announce the end. The end is announced separately, by <code>ok none .</code>.</p><p>At one time this module’s <code>slurp</code> just stopped its loop when a read failed. A failed read was then reported as “read the whole file”, and a line-counting program built on the module reported a read failure as the success “0 lines”. The lesson was that one value must not carry two meanings (end and failure), and so the answer became three positions.</p><p>Nor were three positions mechanically put on every op. Opening has no “end”, so <code>open</code> is two positions, <code>result handle file_error</code>. The reader in the <code>io</code> module, which reads slices in memory, has nowhere to fail, so it uses only <code>option</code>. The honest shape differs per op.</p><h3 id="s28-5">28.5 Triggering failure on purpose<a class="plink" href="#s28-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>File failures rarely happen normally, so code that handles them tends to stay untested. The standard library’s host operations have a fault injector, switched on with an environment variable.</p><pre><code data-lang="text">LOW_HOST_FAULT="open:err"        every open fails
+LOW_HOST_FAULT="read:err@2"      the second read fails
+LOW_HOST_FAULT="read:short@1=4"  the first read is cut to 4 bytes
+LOW_HOST_FAULT="close:err"       closing fails</code></pre><p>The VM and native code use the same injector, so the two back ends must agree. Running <code>LOW_HOST_FAULT="open:err" lowentc --run main lines.low</code> sends <code>lines.low</code> down its error branch, writes the message and returns 2. It is off by default.</p><p>The 16-byte reads from the previous section, run again under the injector, change like this (measured on this edition).</p><pre><code data-lang="text"> (no fault)          ok 16 · ok 16 · ok 2  · ok none
+ read:short@1=4      ok 4  · ok 16 · ok 14 · ok none
+ read:err@2          ok 16 · error read_failed</code></pre><p>A short read still adds up to 34, and the end is still announced by <code>ok none .</code>. <code>eof_fixed.low</code> returns 34 on both the first and the second row. On the third row the failure arrives as an answer different from the end, so only code that tells the two apart takes this path correctly.</p><div class="dev realcase"><p class="dev-label">In practice. A defect found by a line-counting program</p><div class="dev-body">The injector made the “0 lines” defect above visible. Failing the first read with <code>LOW_HOST_FAULT="read:err@1"</code> made the line count finish successfully. Had the failure path never run, this defect would have stayed hidden until a real disk error. If capabilities and ownership stop “forgetting to close” at translation, the injector reveals “handling failure wrongly” at run time.</div></div><h3 id="s28-6">28.6 Common mistakes<a class="plink" href="#s28-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Opening in read mode and writing — without checking the byte count</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/mistake_readmode.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_readmode .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem ✘ mode 0 is read --- yet it writes</span></em>
+  <strong><span class="tok-k">let</span></strong> o <strong><span class="tok-k">result</span></strong> files.handle files.file_error files.open fs. <span class="tok-s">"</span><span class="tok-s">notes.txt</span><span class="tok-s">"</span> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok o. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> files.handle ok_value o. . .
+  <strong><span class="tok-k">let</span></strong> w <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">usize</span></strong> files.file_error files.write fs. h. <span class="tok-s">"</span><span class="tok-s">extra line</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> files.file_error files.close fs. h. . .
+  <strong><span class="tok-k">drop</span></strong> c. .
+  <strong><span class="tok-k">guard</span></strong> is_ok w. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <em><span class="tok-c">rem the write failed, so it leaves with 2 here --- a short write is checked too</span></em>
+  <strong><span class="tok-k">guard</span></strong> eq ok_value w. . <span class="tok-n">11</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main mistake_readmode.low
+main() = 2
+</code></pre></div></div><p><code>files.open fs. "notes.txt" 0 .</code> is read mode. Writing there makes <code>files.write</code> return a failure — a short write with the stream’s error flag set is a failure, not a value — and this example leaves with exit code 2. The same spot used to answer <code>ok 0 .</code> (“0 bytes written”), so code that asked only <code>is_ok w. .</code> passed it as a success. Check the mode (0 read · 1 write · 2 append), and look at <strong>the number of bytes written</strong> as well as success. A short write means the remaining bytes must be written again.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing with a handle that was already closed</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/mistake_afterclose.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_afterclose .
+<em><span class="tok-c">rem expect: E-OWN-MOVED</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> o <strong><span class="tok-k">result</span></strong> files.handle files.file_error files.open fs. <span class="tok-s">"</span><span class="tok-s">../../build/ch28-after.txt</span><span class="tok-s">"</span> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok o. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> files.handle ok_value o. . .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> files.file_error files.close fs. h. . .
+  <strong><span class="tok-k">drop</span></strong> c. .
+  <em><span class="tok-c">rem ✘ writes again with the closed handle --- `close` took ownership</span></em>
+  <strong><span class="tok-k">let</span></strong> w <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">usize</span></strong> files.file_error files.write fs. h. <span class="tok-s">"</span><span class="tok-s">late</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">drop</span></strong> w. .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_afterclose.low
+mistake_afterclose.low:14:55 E-OWN-MOVED: `h` was moved on line 11 and is used again here — use-after-move. Put a new value back first (`set h &lt;new value> .`), or borrow it locally with `ref`
+</code></pre></div></div><p><code>files.close</code> takes an <code>owned handle</code>, so ownership passes the moment it is called. Afterwards <code>h</code> is a handle that no longer exists, so this is <code>E-OWN-MOVED</code>. In C, <code>fwrite</code> after <code>fclose</code> is undefined behaviour, and if the same number was reused by a newly opened file, the bytes land in the wrong file. Ownership stops that at translation time.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Asking only about failure in the answer of a read</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/mistake_eof.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_eof .
+<em><span class="tok-c">rem trap: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">64</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> o <strong><span class="tok-k">result</span></strong> files.handle files.file_error files.open fs. <span class="tok-s">"</span><span class="tok-s">notes.txt</span><span class="tok-s">"</span> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok o. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> files.handle ok_value o. . .
+  <strong><span class="tok-k">var</span></strong> total <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> i <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> lt i. <span class="tok-n">3</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> r <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong>) files.file_error files.read fs. h. buf. . .
+    <strong><span class="tok-k">guard</span></strong> is_ok r. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+    <em><span class="tok-c">rem ✘ only failure is checked --- `some_value` stops at the end-of-file `ok none`</span></em>
+    <strong><span class="tok-k">set</span></strong> total. add total. cast <strong><span class="tok-t">u64</span></strong> some_value ok_value r. . . . . .
+    <strong><span class="tok-k">set</span></strong> i. add i. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> files.file_error files.close fs. h. . .
+  <strong><span class="tok-k">drop</span></strong> c. .
+  <strong><span class="tok-k">return</span></strong> narrow <strong><span class="tok-t">u8</span></strong> total. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main mistake_eof.low
+== ir diagnostics (1) ==
+mistake_eof.low:22:0 E-VM-NONE: some_value of none (panic) — in op `main`
+</code></pre></div></div><p>The answer of <code>files.read</code> has three places. <code>is_ok r. .</code> only says “not a failure”. The end-of-file <code>ok none .</code> is not a failure either, so it passes, and taking <code>some_value</code> out of it stops the program. Split all three places.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/eof_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> eof_fixed .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">16</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> o <strong><span class="tok-k">result</span></strong> files.handle files.file_error files.open fs. <span class="tok-s">"</span><span class="tok-s">notes.txt</span><span class="tok-s">"</span> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_ok o. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">var</span></strong> h <strong><span class="tok-k">owned</span></strong> files.handle ok_value o. . .
+  <strong><span class="tok-k">var</span></strong> total <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">var</span></strong> more <strong><span class="tok-t">bool</span></strong> <span class="tok-n">true</span> .
+  <strong><span class="tok-k">var</span></strong> rounds <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">while</span></strong> and more. lt rounds. <span class="tok-n">100</span> . . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">let</span></strong> r <strong><span class="tok-k">result</span></strong> (<strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong>) files.file_error files.read fs. h. buf. . .
+    <strong><span class="tok-k">guard</span></strong> is_ok r. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">let</span></strong> c1 <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> files.file_error files.close fs. h. . .
+      <strong><span class="tok-k">drop</span></strong> c1. .
+      <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> .
+    <strong><span class="tok-k">end</span></strong> .
+    <em><span class="tok-c">rem split all three places --- read · end · failure</span></em>
+    <strong><span class="tok-k">let</span></strong> got <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> ok_value r. . .
+    <strong><span class="tok-k">if</span></strong> is_some got. . <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">set</span></strong> total. add total. cast <strong><span class="tok-t">u64</span></strong> some_value got. . . . .
+    <strong><span class="tok-k">end</span></strong> <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">do</span></strong>
+      <strong><span class="tok-k">set</span></strong> more. <span class="tok-n">false</span> .
+    <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">set</span></strong> rounds. add rounds. <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">result</span></strong> <span class="tok-n">void</span> files.file_error files.close fs. h. . .
+  <strong><span class="tok-k">guard</span></strong> is_ok c. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">return</span></strong> narrow <strong><span class="tok-t">u8</span></strong> total. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main eof_fixed.low
+main() = 34
+</code></pre></div></div><p>It reads the 34-byte file in three pieces with a 16-byte buffer and stops at the <code>ok none .</code> of the fourth read. On failure it closes and returns 3; if closing fails, it returns 4. The bound on <code>rounds</code> makes the loop end even for a source that never reports its end.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong><code>slurp</code> of a file larger than the buffer reads just the beginning</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch28/slurp_small.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> slurp_small .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> files .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> fs <strong><span class="tok-k">cap</span></strong> file_system . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator .
+  <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <em><span class="tok-c">rem an 8-byte buffer for a 34-byte file</span></em>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">8</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> r <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">usize</span></strong> files.file_error files.slurp fs. <span class="tok-s">"</span><span class="tok-s">notes.txt</span><span class="tok-s">"</span> buf. . .
+  <em><span class="tok-c">rem it does not come back cut to the first 8 bytes --- it is an error</span></em>
+  <strong><span class="tok-k">guard</span></strong> not is_error r. . . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">return</span></strong> cast <strong><span class="tok-t">u8</span></strong> ok_value r. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main slurp_small.low
+main() = 2
+</code></pre></div></div><p><code>slurp</code> of a 34-byte file into an 8-byte buffer returns an error, not the first 8 bytes. This prevents the bug of trusting truncated content as the whole file — the tail of a configuration file silently disappearing. If a file may be larger than the buffer, read it in pieces with <code>files.open</code> and <code>files.read</code>.</p></div></div><h3 id="s28-7">28.7 This chapter’s syntax at a glance<a class="plink" href="#s28-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>stdio.write out 1 "…"</code></td><td>write to standard output (1) · standard error (2) — returns the count</td><td>the capability comes first — no hidden printing</td></tr><tr><td><code>use files .</code> + <code>input fs cap file_system .</code></td><td>the file module and its capability</td><td>the head shows whether files are reached</td></tr><tr><td><code>files.open fs. "notes.txt" 0 .</code></td><td>open — 0 read · 1 write · 2 append · <code>result handle file_error</code></td><td>opening has no “end” — two places</td></tr><tr><td><code>var h owned files.handle ok_value o. . .</code></td><td>hold the handle as owned</td><td>forgetting it: <code>E-OWN-INCOMPLETE</code> · writing after close: <code>E-OWN-MOVED</code></td></tr><tr><td><code>files.read fs. h. buf. .</code></td><td><code>ok some n. . .</code> read · <code>ok none .</code> end · <code>error e .</code> failure</td><td>one value never carries two meanings</td></tr><tr><td><code>files.write fs. h. bytes. .</code></td><td>returns the count as a <code>result</code></td><td>writes can be short — check the count</td></tr><tr><td><code>files.close fs. h. .</code></td><td>takes <code>owned</code>, returns <code>result</code> — completion</td><td>closing can fail too</td></tr><tr><td><code>files.slurp fs. path. buf. .</code></td><td>read it whole — an error if larger than the buffer</td><td>never truncates</td></tr><tr><td><code>LOW_HOST_FAULT="read:err@2"</code></td><td>inject failures on purpose (environment variable)</td><td>exercise the failure paths</td></tr></table></div><p class="float-caption">Table 28.2 — I/O and file syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body">Standard output is <code>stdio.write &lt;cap io> &lt;fd> &lt;bytes></code>, with the capability as first operand. The <code>files</code> module takes <code>cap file_system</code> to open, close, read and write files. A file handle needs completion because <code>close</code> takes it <code>owned</code> and returns a <code>result</code>, so forgetting to close is refused at translation. <code>read</code> answers in three positions — read, end, failure — and failure paths are exercised on purpose with the <code>LOW_HOST_FAULT</code> injector.</div></div>
+<div class="nav"><a href="ch27.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch29.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch28.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

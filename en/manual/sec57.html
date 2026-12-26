@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appendix D — Grammar summary — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › app. D</span></span><span class="bar-nav"><a class="nb prev" href="sec56.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="sec58.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#sx1"><span class="tf-no"></span>Clause order of an op head</a><a class="lv3" href="#sx2"><span class="tf-no"></span>Declarations</a><a class="lv3" href="#sx3"><span class="tf-no"></span>Statements</a><a class="lv3" href="#sx4"><span class="tf-no"></span>Patterns</a><a class="lv3" href="#sx5"><span class="tf-no"></span>Expressions</a><a class="lv3" href="#sx6"><span class="tf-no"></span>Opening names and closers</a></div></div>
+<main id="content"><div class="wrap">
+<h2>Appendix D — Grammar summary</h2><div></div><p>The normative text is the specification; this appendix is a reference gathering frequently sought shapes. The complete formal grammar is in Annex A (A.10) of the specification.</p><h3 id="sx1">Clause order of an op head<a class="plink" href="#sx1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><pre><code data-lang="text">[export] [unsafe] [extern] fn|proc &lt;name>
+  satisfies · lowdoc                       ① what it is
+  vector · priority                        ② character of the whole op
+  input &lt;name> comptime …                  ③ translation-time inputs
+  input &lt;name> cap … · region …            ④ capability and region inputs
+  use &lt;name> &lt;type> .                    ⑤ allocator drawn from
+  input &lt;name> &lt;type> .                    ⑥ data inputs
+  output &lt;type> .                          ⑦
+  effects &lt;atoms…> [via &lt;type>] .          ⑧
+  link "&lt;name>" · variadic · asm &lt;machine> ⑨ joining the outside
+  access · inplace &lt;written> &lt;read> · invalidates &lt;input> · parallel &lt;name> split · reduce  ⑩ how it touches memory · runs split
+  requires [static|debug|assume] &lt;cond> .  ⑪ input conditions
+  ensures &lt;cond> .                         ⑫ output promises (ret)
+  errors &lt;variant> [&lt;cond>] .              ⑬ failure
+  tests … · schedule …                     ⑭
+do
+  &lt;statements>
+end .</code></pre><p>An <code>extern</code> op whose body is in C holds the same clauses, in the same order, <strong>inside</strong> <code>do … end</code> — <code>unsafe extern proc &lt;name> do &lt;clause>* end .</code>. Only clauses go in that block.</p><h3 id="sx2">Declarations<a class="plink" href="#sx2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><pre><code data-lang="text">module &lt;name> .
+use &lt;module> [from "&lt;place>"] .
+type &lt;name> &lt;type> .
+newtype &lt;name> &lt;type> .
+struct &lt;name> do [satisfies &lt;trait> .] [layout packed .] [mmio &lt;address> .] &lt;field> &lt;type> [big|little] [rw|ro|wo] . … end .
+enum &lt;name> do &lt;variant> [&lt;field> &lt;type>]… . … end .
+trait &lt;name> do &lt;op name> &lt;clauses…> . … end .
+contract &lt;name> do requires &lt;cond> . … end .
+actor &lt;name> do [satisfies …] state do &lt;field> &lt;type> . … end [failure restart max &lt;n> .] [mailbox bounded &lt;n> .] &lt;op>… end .
+build profile &lt;name> .        build tier t0|t1|t2|t3 .        build &lt;mode> .
+build option &lt;name> bool|int|choice … default &lt;value>
+test &lt;name> [schedule explore_interleavings [limit &lt;n>] .] do expect &lt;cond> . … end .</code></pre><h3 id="sx3">Statements<a class="plink" href="#sx3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>Below, <code>&lt;expr></code>, <code>&lt;value></code> and <code>&lt;cond></code> stand for a value <strong>with its own stop</strong> — <code>a.</code> for a variable, <code>add a. 1 .</code> for a call, <code>7</code> for a literal. The<span style="white-space: pre-wrap">&#x20;</span><code> .</code> at the end of a line is the stop that closes that statement.</p><pre><code data-lang="text">let &lt;name> [use &lt;allocator>. | keep &lt;allocator>.] &lt;type> &lt;expr> [else &lt;leaving statement>] .
+var &lt;name> &lt;type> &lt;expr> .
+let &lt;name> &lt;type> &lt;expr> else do … end .
+let &lt;name> &lt;type> &lt;expr> else error &lt;name> do … end .
+set &lt;place> &lt;expr> .                      (place = &lt;name>. · field … . · idx … .)
+if &lt;cond> do … end [else if &lt;cond> do … end]… [else do … end] .
+while &lt;cond> do … end .
+for &lt;name> [mut] &lt;slice> [if &lt;cond>] do … end .
+repeat &lt;name> &lt;type> &lt;count> [if &lt;cond>] do … end .
+range &lt;name> &lt;type> &lt;from> &lt;to> [step &lt;stride>] [if &lt;cond>] do … end .
+cycle &lt;name> &lt;type> &lt;first> while &lt;cond> next &lt;next value> [if &lt;cond>] do … end .
+guard &lt;cond> else &lt;leaving statement> .
+match &lt;value> do case &lt;pattern> [when &lt;cond>] do … end . … end .
+return [&lt;expr>] .    break .    continue .    panic "&lt;text>" .
+drop &lt;name>. .
+region &lt;name> stack|frame|arena|static|heap|mmap|disk|device do … end .
+task_group [cancel_on_error] do … end .
+pipe &lt;source> do &lt;stage> . … &lt;terminal> . end .
+spawn send &lt;actor> &lt;message> &lt;value>… . .    drain &lt;actor> .    schedule .</code></pre><h3 id="sx4">Patterns<a class="plink" href="#sx4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A name in a pattern takes no stop — it is a place where a name is <strong>made</strong>, not used. The body of a branch is always <code>do … end .</code>.</p><pre><code data-lang="text">case _                      everything else
+case &lt;integer>    case &lt;low> to &lt;high>
+case &lt;variant> [&lt;name>…]    case &lt;pattern> or &lt;pattern>
+case some &lt;name>    case none    case ok &lt;pattern>    case error
+case &lt;name> when &lt;cond></code></pre><h3 id="sx5">Expressions<a class="plink" href="#sx5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><pre><code data-lang="text">&lt;op> &lt;args>… .                          prefix --- a name opens, a stop closes. No precedence
+&lt;variable>.                             a variable follows the same rule (name + stop). Literals, true, false, none take no stop
+( &lt;expr> )                              parentheses are decoration --- the expression inside closes with its own stop
+expr &lt;a> + &lt;b> * &lt;c> .                  infix island --- * / above + -, comparisons below, and above or
+lit &lt;type> do &lt;field> &lt;expr> . … end .  &lt;enum>.&lt;variant> &lt;values>… .
+lit array &lt;len> &lt;type> &lt;value>… [_] .   lit slice &lt;type> &lt;value>… .
+field &lt;value> &lt;steps>… .   idx &lt;slice> &lt;n> .   method &lt;value> &lt;steps>… &lt;name>. &lt;args>… .
+some &lt;value> .   ok &lt;value> .   error &lt;variant> .   none
+try &lt;expr> [else_none | else_error &lt;variant>] .
+comptime &lt;expr> .   size_of &lt;type> .   config &lt;name> .
+spawn actor &lt;type> .   send &lt;actor> &lt;message> &lt;values>… .   spawn &lt;op> &lt;args>… .   await &lt;handle> .
+alloc_bytes &lt;root> capacity &lt;n> .
+payload &lt;value> &lt;variant> &lt;field> .</code></pre><h3 id="sx6">Opening names and closers<a class="plink" href="#sx6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A form is opened by one name and closed by one closer. The closer is the full stop <code>.</code>, and one stop closes <strong>the innermost form that is still open</strong>. A variable is a form too — <code>a.</code>. Literals, <code>true</code>, <code>false</code>, <code>none</code>, and names in <strong>defining</strong> positions (<code>let x</code>, <code>input n</code>, type names, names in patterns) take no stop. <code>do … end</code> is a pair of braces, so <code>end</code> closes only its own <code>do</code>, and a form that owns a block is closed with <code>end .</code>. A chain joined by <code>else</code> is one form, with one stop at the end. A newline is not a closer but whitespace. Parentheses are decoration and cannot cross block boundaries.</p>
+<div class="nav"><a href="sec56.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="sec58.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

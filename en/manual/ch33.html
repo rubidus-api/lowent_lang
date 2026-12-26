@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>33 Text and encodings — strings, fmt, utf8, codec, hash — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/ch33.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 33</span></span><span class="bar-nav"><a class="nb prev" href="ch32.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch34.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s33-1"><span class="tf-no">33.1</span>Cut, find, assemble</a><a class="lv3" href="#s33-2"><span class="tf-no">33.2</span>UTF-8 — no replacement characters</a><a class="lv3" href="#s33-3"><span class="tf-no">33.3</span>Hex and base64</a><a class="lv3" href="#s33-4"><span class="tf-no">33.4</span>Hashes — three questions, three answers</a><a class="lv3" href="#s33-5"><span class="tf-no">33.5</span>Regular expressions — no backtracking</a><a class="lv3" href="#s33-6"><span class="tf-no">33.6</span>Common mistakes</a><a class="lv3" href="#s33-7"><span class="tf-no">33.7</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>33 Text and encodings — <code>strings</code>, <code>fmt</code>, <code>utf8</code>, <code>codec</code>, <code>hash</code></h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 9, Sequences · a string is not a type but <code>slice u8</code></div><div>chapter 32, A map of the standard library · the caller’s buffer, failure as a value, all or nothing</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>How did chapter 9 answer the question “is there no separate string type”?</p><div class="qa-a"><p><span class="dev-label">A.</span> A string literal is <code>slice u8</code>, and how many characters it has or whether it is valid UTF-8 is answered by library ops, not by the type. It is a choice to avoid the defects that arise the moment bytes and characters are treated as the same. This chapter tours that library.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Almost every program cuts, searches and joins strings, turns numbers into text, and moves bytes into hex or base64. In C, null-terminated strings and overflowing buffers follow all of these. Lowent’s text modules do not allocate, return results as views or into the caller’s buffer, and report failure as values. The shared conventions of chapter 32 show up here most often, so this is the first group of modules in the tour.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn to handle strings as views with <code>strings</code> and to assemble text into the caller’s buffer with <code>fmt</code>. You will see that <code>utf8</code> reports invalid bytes as <code>none</code> without replacement characters, and what <code>codec</code>’s hex and base64 and <code>hash</code>’s three kinds of hash (choosing slots, detecting damage, SHA-256) are each for. You will also see where the other text modules (<code>strbuf</code>, <code>utf16</code>, <code>unicode</code>, <code>regex</code>) fit.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li>Isn’t writing <code>guard is_some</code> every time you call <code>fmt.put_str</code> tedious?</li></ol></div></div><div></div><h3 id="s33-1">33.1 Cut, find, assemble<a class="plink" href="#s33-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/request.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> request .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> strings .
+<strong><span class="tok-k">use</span></strong> fmt .
+<strong><span class="tok-k">use</span></strong> stdio .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> line <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> <span class="tok-s">"</span><span class="tok-s">GET /users/42 HTTP/1.1</span><span class="tok-s">"</span> .
+  <strong><span class="tok-k">guard</span></strong> strings.starts_with line. <span class="tok-s">"</span><span class="tok-s">GET </span><span class="tok-s">"</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> rest <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> strings.remove_prefix line. <span class="tok-s">"</span><span class="tok-s">GET </span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">let</span></strong> sp <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> strings.find rest. <span class="tok-s">"</span><span class="tok-s"> </span><span class="tok-s">"</span> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some sp. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">let</span></strong> path <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> subslice rest. <span class="tok-n">0</span> some_value sp. . . .
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">64</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">let</span></strong> buf <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> p1 <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> fmt.put_str buf. <span class="tok-n">0</span> <span class="tok-s">"</span><span class="tok-s">path=</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p1. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">let</span></strong> p2 <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> fmt.put_str buf. some_value p1. . path. . .
+  <strong><span class="tok-k">guard</span></strong> is_some p2. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">let</span></strong> p3 <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> fmt.put_str buf. some_value p2. . <span class="tok-s">"</span><span class="tok-s"> len=</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some p3. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">let</span></strong> p4 <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> fmt.put_u64 buf. some_value p3. . cast <strong><span class="tok-t">u64</span></strong> len path. . . . .
+  <strong><span class="tok-k">guard</span></strong> is_some p4. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">let</span></strong> p5 <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> fmt.put_nl buf. some_value p4. . . .
+  <strong><span class="tok-k">guard</span></strong> is_some p5. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">4</span> . .
+  <strong><span class="tok-k">let</span></strong> w <strong><span class="tok-t">usize</span></strong> stdio.write out. <span class="tok-n">1</span> subslice buf. <span class="tok-n">0</span> some_value p5. . . . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main request.low
+path=/users/42 len=9
+main() = 0
+</code></pre></div></div><ul><li><code>strings.starts_with</code>, <code>strings.remove_prefix</code> and <code>strings.find</code> all take <code>slice u8</code>. What <code>remove_prefix</code> and <code>subslice</code> return is not a new buffer but a <strong>view</strong> pointing at the original bytes. There is no copy.</li><li><code>fmt.put_str buf. pos. s. .</code> and <code>fmt.put_u64 buf. pos. n. .</code> write into the caller’s buffer <code>buf</code> from position <code>pos</code>, and give <strong>the next position to write</strong> as an <code>option</code>. If there is not enough room, not one character is written and it is <code>none</code>.</li><li>When assembly is done, <code>subslice buf 0 end</code> is written to standard output.</li></ul><p>The buffer was obtained with <code>cap allocator</code>, so <code>alloc</code> shows in the head. <code>strings</code> and <code>fmt</code> themselves do not allocate. Where the buffer comes from is the caller’s business.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> Isn’t writing <code>guard is_some</code> every time you call <code>fmt.put_str</code> tedious?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> It is. In exchange, the moment room runs out it stops right there, and half-written output never goes out. To take a generous buffer and reduce repetition, use <code>strbuf</code>. <code>strbuf.append</code> appends to an owned buffer and gives failure as a <code>result</code>. If <code>strings</code> is reading (views), <code>strbuf</code> is writing.</p></div></div><h3 id="s33-2">33.2 UTF-8 — no replacement characters<a class="plink" href="#s33-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/chars.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> chars .
+<em><span class="tok-c">rem run: characters [236,149,136,235,133,149]</span></em>
+<em><span class="tok-c">rem run: characters [97,98,99]</span></em>
+<em><span class="tok-c">rem run: characters [236,149]</span></em>
+<em><span class="tok-c">rem run: first_char [236,149,136,235,133,149]</span></em>
+
+<strong><span class="tok-k">use</span></strong> utf8 .
+
+<strong><span class="tok-k">fn</span></strong> characters <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> utf8.count_chars s. . .
+  <strong><span class="tok-k">guard</span></strong> is_some n. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">999</span> . .
+  <strong><span class="tok-k">return</span></strong> some_value n. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> first_char <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">u64</span></strong> utf8.decode s. <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some c. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">return</span></strong> some_value c. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run characters chars.low [236,149,136,235,133,149]
+characters([236,149,136,235,133,149]) = 2
+  arg0 (written) = [236,149,136,235,133,149]
+$ lowentc --run characters chars.low [97,98,99]
+characters([97,98,99]) = 3
+  arg0 (written) = [97,98,99]
+$ lowentc --run characters chars.low [236,149]
+characters([236,149]) = 999
+  arg0 (written) = [236,149]
+$ lowentc --run first_char chars.low [236,149,136,235,133,149]
+first_char([236,149,136,235,133,149]) = 50504
+  arg0 (written) = [236,149,136,235,133,149]
+</code></pre></div></div><ul><li><code>utf8.count_chars</code> counts characters. The Korean “안녕” is 6 bytes and 2 characters.</li><li>The truncated <code>[236,149]</code> is not valid UTF-8, so it is <code>none</code>, and the example returns 999.</li><li><code>utf8.decode s. 0 .</code> gives the one character at position 0 as a code point. 50504 is U+C548, “안”.</li></ul><p>Many libraries insert a replacement character (U+FFFD) when they meet invalid bytes and carry on. Then the fact that the input was broken is buried in the output. <code>utf8</code> reports <code>none</code>. How to handle broken input is decided by the caller.</p><p>When exchanging values with the UTF-16 world (Windows APIs, Java, JavaScript), <code>utf16</code> joins and splits surrogate pairs over <code>slice u16</code>. Unmatched pairs are <code>none</code> too. Tables asking whether something is a letter, digit, space or zero-width are in the <code>unicode</code> module. Those tables were extracted mechanically from Unicode data, because hand-picked judgements silently give <code>false</code> instead of an error in ranges they missed.</p><h3 id="s33-3">33.3 Hex and base64<a class="plink" href="#s33-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/hexout.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> hexout .
+<em><span class="tok-c">rem run: main</span></em>
+
+<strong><span class="tok-k">use</span></strong> codec .
+<strong><span class="tok-k">use</span></strong> stdio .
+
+<strong><span class="tok-k">proc</span></strong> main <strong><span class="tok-k">input</span></strong> out <strong><span class="tok-k">cap</span></strong> io . <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">effects</span></strong> io alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">16</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> dst <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> codec.hex_enc <span class="tok-s">"</span><span class="tok-s">Lowent</span><span class="tok-s">"</span> dst. . .
+  <strong><span class="tok-k">guard</span></strong> is_some n. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">let</span></strong> w <strong><span class="tok-t">usize</span></strong> stdio.write out. <span class="tok-n">1</span> subslice dst. <span class="tok-n">0</span> some_value n. . . . .
+  <strong><span class="tok-k">let</span></strong> nl <strong><span class="tok-t">usize</span></strong> stdio.write out. <span class="tok-n">1</span> <span class="tok-s">"</span><span class="tok-n">\n</span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">let</span></strong> small <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> codec.hex_enc <span class="tok-s">"</span><span class="tok-s">too long for eight</span><span class="tok-s">"</span> subslice dst. <span class="tok-n">0</span> <span class="tok-n">8</span> . . .
+  <strong><span class="tok-k">guard</span></strong> is_none small. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">3</span> . .
+  <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run main hexout.low
+4c6f77656e74
+main() = 0
+</code></pre></div></div><p><code>codec.hex_enc src. dst. .</code> writes <code>src</code> as hex characters into <code>dst</code> and gives <strong>the number of bytes actually written</strong>. The result is the first <code>n</code> bytes, not all of <code>dst</code>. The six characters “Lowent” become the twelve characters <code>4c6f77656e74</code>. Trying to encode 18 characters into 8 bytes of room gives <code>none</code> and writes nothing — all or nothing. <code>hex_dec</code>, <code>b64_enc</code> and <code>b64_dec</code> have the same shape.</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>Encoding is a kind of encryption</strong></p><div class="dev-body">Hex and base64 are only ways of <strong>transcribing</strong> bytes as text; they keep no secrets. Anyone can reverse them. When secrecy is needed, use <code>aead</code>, which seals (chapter 36). <code>codec</code> and <code>aead</code> are different modules for the same reason as the charter’s “separate computation from authority” — different jobs do not get one name.</div></div><h3 id="s33-4">33.4 Hashes — three questions, three answers<a class="plink" href="#s33-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/codes.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> codes .
+<em><span class="tok-c">rem run: checksum [104,101,108,108,111]</span></em>
+<em><span class="tok-c">rem run: slot [104,101,108,108,111] 16</span></em>
+
+<strong><span class="tok-k">use</span></strong> hash .
+
+<strong><span class="tok-k">fn</span></strong> checksum <strong><span class="tok-k">input</span></strong> data <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> hash.crc data. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> slot <strong><span class="tok-k">input</span></strong> key <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> nslots <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> gt nslots. <span class="tok-n">0</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> hash.bucket_of key. nslots. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run checksum codes.low [104,101,108,108,111]
+checksum([104,101,108,108,111]) = 907060870
+  arg0 (written) = [104,101,108,108,111]
+$ lowentc --run slot codes.low [104,101,108,108,111] 16
+slot([104,101,108,108,111], 16) = 11
+  arg0 (written) = [104,101,108,108,111]
+</code></pre></div></div><p>The <code>hash</code> module gives different hashes to different questions.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Question</strong></th><th><strong>op</strong></th><th><strong>Hash used</strong></th></tr><tr><td>Which slot of a hash map does it go in</td><td><code>of</code> · <code>bucket_of</code> · <code>bucket_mask</code></td><td>FNV-1a — fast and even</td></tr><tr><td>Was it damaged in storage or transit</td><td><code>crc</code> · <code>crc_ok</code></td><td>CRC-32 — catches accidental bit errors</td></tr><tr><td>Did someone change it on purpose</td><td><code>sha256</code> · <code>sha256_ok</code></td><td>SHA-256 — collisions are hard to find</td></tr></table></div><p class="float-caption">Table 33.1 — Questions the <code>hash</code> module answers</p></figure><p><code>slot</code> puts the key “hello” into slot 11 of 16. <code>bucket_of</code> picks the slot with the remainder <code>mod</code>, so the result is always smaller than the slot count (chapter 4), and so the index bounds check of the hash table is removed. Using a slot-choosing hash to prevent tampering, or a cryptographic hash to choose hash map slots, are both the wrong tool. The names separate the questions.</p><h3 id="s33-5">33.5 Regular expressions — no backtracking<a class="plink" href="#s33-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p><code>regex</code> compiles a pattern once into a program (<code>slice u64</code>) and matches many inputs with the same program. The compiled result and the workspace are both the caller’s slices, so there is no allocation.</p><p>Common regex engines <strong>backtrack</strong> — at a fork they go down one path to the end and come back when stuck — so for some patterns and inputs time grows exponentially in input length (ReDoS). <code>regex</code> uses the Pike VM approach, advancing all forks together one step at a time, so time is proportional to input length. In exchange, features that require backtracking, such as backreferences, are absent. What it does not do is written at the top of the module document.</p><h3 id="s33-6">33.6 Common mistakes<a class="plink" href="#s33-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Trusting the result of removing a prefix without asking whether it was there</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/mistake_removeprefix.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_removeprefix .
+<em><span class="tok-c">rem run: path_len [71,69,84,32,47,97]</span></em>
+<em><span class="tok-c">rem run: path_len [80,79,83,84,32,47,97]</span></em>
+
+<strong><span class="tok-k">use</span></strong> strings .
+
+<em><span class="tok-c">rem ✘ trusts the result of removing without asking whether the prefix was there --- if absent, the original comes back</span></em>
+<strong><span class="tok-k">fn</span></strong> path_len <strong><span class="tok-k">input</span></strong> line <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> rest <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> strings.remove_prefix line. <span class="tok-s">"</span><span class="tok-s">GET </span><span class="tok-s">"</span> . .
+  <strong><span class="tok-k">return</span></strong> len rest. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run path_len mistake_removeprefix.low [71,69,84,32,47,97]
+path_len([71,69,84,32,47,97]) = 2
+  arg0 (written) = [71,69,84,32,47,97]
+$ lowentc --run path_len mistake_removeprefix.low [80,79,83,84,32,47,97]
+path_len([80,79,83,84,32,47,97]) = 7
+  arg0 (written) = [80,79,83,84,32,47,97]
+</code></pre></div></div><p><code>strings.remove_prefix</code> returns <strong>the original unchanged</strong> when the prefix is absent. The design gives up reporting failure so that the result is always a usable view. So given <code>POST /a</code>, seven bytes come back as if “GET “ had been removed. Where the prefix must be present for the meaning to hold, ask with <code>starts_with</code> first.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/removeprefix_fixed.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> removeprefix_fixed .
+<em><span class="tok-c">rem run: path_len [71,69,84,32,47,97]</span></em>
+<em><span class="tok-c">rem run: path_len [80,79,83,84,32,47,97]</span></em>
+
+<strong><span class="tok-k">use</span></strong> strings .
+
+<em><span class="tok-c">rem ask first, and answer separately when it is absent</span></em>
+<strong><span class="tok-k">fn</span></strong> path_len <strong><span class="tok-k">input</span></strong> line <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">guard</span></strong> strings.starts_with line. <span class="tok-s">"</span><span class="tok-s">GET </span><span class="tok-s">"</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">return</span></strong> len strings.remove_prefix line. <span class="tok-s">"</span><span class="tok-s">GET </span><span class="tok-s">"</span> . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run path_len removeprefix_fixed.low [71,69,84,32,47,97]
+path_len([71,69,84,32,47,97]) = 2
+  arg0 (written) = [71,69,84,32,47,97]
+$ lowentc --run path_len removeprefix_fixed.low [80,79,83,84,32,47,97]
+path_len([80,79,83,84,32,47,97]) = 0
+  arg0 (written) = [80,79,83,84,32,47,97]
+</code></pre></div></div></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Treating the whole output buffer as the result of encoding</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/mistake_wholedst.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_wholedst .
+<em><span class="tok-c">rem run: sizes 0</span></em>
+
+<strong><span class="tok-k">use</span></strong> codec .
+
+<strong><span class="tok-k">proc</span></strong> sizes <strong><span class="tok-k">input</span></strong> al <strong><span class="tok-k">cap</span></strong> allocator . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">effects</span></strong> alloc .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> g <strong><span class="tok-k">option</span></strong> <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> alloc_bytes al. capacity <span class="tok-n">16</span> . .
+  <strong><span class="tok-k">guard</span></strong> is_some g. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">1</span> . .
+  <strong><span class="tok-k">let</span></strong> dst <strong><span class="tok-k">mut</span></strong> <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> some_value g. . .
+  <strong><span class="tok-k">let</span></strong> n <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> codec.hex_enc <span class="tok-s">"</span><span class="tok-s">Lowent</span><span class="tok-s">"</span> dst. . .
+  <strong><span class="tok-k">guard</span></strong> is_some n. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">2</span> . .
+  <em><span class="tok-c">rem ✘ treating all of `dst` as the result adds four unwritten bytes --- 12 were written, the buffer is 16</span></em>
+  <strong><span class="tok-k">return</span></strong> add mul len dst. . <span class="tok-n">100</span> . some_value n. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run sizes mistake_wholedst.low 0
+sizes(0) = 1612
+</code></pre></div></div><p><code>codec.hex_enc</code> writes 12 bytes into the 16-byte buffer and returns 12 (the result 1612 puts the buffer size 16 and the count 12 side by side). Using all of <code>dst</code> as the result tacks four unwritten bytes onto the end. It is the same mistake as discarding the return value of C’s <code>sprintf</code> and sending the whole buffer. The result is always <code>subslice dst. 0 n. .</code>.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong><code>len</code> is the number of characters, and a byte position is a character position</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch33/bytes_not_chars.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> bytes_not_chars .
+<em><span class="tok-c">rem run: lengths [236,149,136,235,133,149]</span></em>
+<em><span class="tok-c">rem run: decode_at [236,149,136,235,133,149] 1</span></em>
+<em><span class="tok-c">rem run: decode_at [236,149,136,235,133,149] 3</span></em>
+
+<strong><span class="tok-k">use</span></strong> utf8 .
+
+<em><span class="tok-c">rem `len` counts bytes --- "안녕" is 6 bytes, 2 characters</span></em>
+<strong><span class="tok-k">fn</span></strong> lengths <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">usize</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> chars <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">usize</span></strong> utf8.count_chars s. . .
+  <strong><span class="tok-k">guard</span></strong> is_some chars. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">return</span></strong> add mul len s. . <span class="tok-n">10</span> . some_value chars. . . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem no character starts at byte 1 --- the second character starts at byte 3</span></em>
+<strong><span class="tok-k">fn</span></strong> decode_at <strong><span class="tok-k">input</span></strong> s <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> at <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> c <strong><span class="tok-k">option</span></strong> <strong><span class="tok-t">u64</span></strong> utf8.decode s. at. . .
+  <strong><span class="tok-k">guard</span></strong> is_some c. . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">return</span></strong> some_value c. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run lengths bytes_not_chars.low [236,149,136,235,133,149]
+lengths([236,149,136,235,133,149]) = 62
+  arg0 (written) = [236,149,136,235,133,149]
+$ lowentc --run decode_at bytes_not_chars.low [236,149,136,235,133,149] 1
+decode_at([236,149,136,235,133,149], 1) = 0
+  arg0 (written) = [236,149,136,235,133,149]
+$ lowentc --run decode_at bytes_not_chars.low [236,149,136,235,133,149] 3
+decode_at([236,149,136,235,133,149], 3) = 45397
+  arg0 (written) = [236,149,136,235,133,149]
+</code></pre></div></div><p><code>len</code> counts bytes. “안녕” is 6 bytes and 2 characters, so <code>lengths</code> returns 62. Byte 1 lies in the middle of the first character, so <code>utf8.decode</code> returns <code>none</code> (0 here), and the second character “녕” (U+B155, 45397) starts at byte 3. To count or step through characters, use the ops of <code>utf8</code>; the number of columns a character takes on screen is yet another matter (chapter 37).</p></div></div><h3 id="s33-7">33.7 This chapter’s syntax at a glance<a class="plink" href="#s33-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>strings.starts_with s. p. .</code> · <code>strings.find hay. needle. from. .</code></td><td>ask · search (<code>option u64</code>)</td><td>on views — no copying</td></tr><tr><td><code>strings.remove_prefix s. p. .</code></td><td>a view without the prefix — the original if absent</td><td>always a usable view, no failure</td></tr><tr><td><code>fmt.put_str buf. pos. s. .</code> · <code>fmt.put_u64 buf. pos. n. .</code></td><td>assemble into the caller’s buffer — next position as <code>option</code></td><td>all or nothing</td></tr><tr><td><code>utf8.count_chars s. .</code> · <code>utf8.decode s. at. .</code></td><td>character count · code point at that position</td><td>invalid input gives <code>none</code>, not a replacement character</td></tr><tr><td><code>codec.hex_enc src. dst. .</code> · <code>b64_enc</code></td><td>transcribe and return the count</td><td>the result is <code>subslice dst. 0 n. .</code> — not encryption</td></tr><tr><td><code>hash.bucket_of key. n. .</code> · <code>hash.crc data. .</code> · <code>hash.sha256</code></td><td>choosing a slot · detecting damage · detecting tampering</td><td>a different hash per question</td></tr><tr><td><code>regex</code></td><td>compile once, match many inputs</td><td>no backtracking — time proportional to input length</td></tr></table></div><p class="float-caption">Table 33.2 — Shapes of the text modules — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body"><code>strings</code> gives copy-free views, <code>fmt</code> assembles into the caller’s buffer and returns the next position as an <code>option</code>, and <code>strbuf</code> appends to an owned buffer. <code>utf8</code> and <code>utf16</code> report invalid input as <code>none</code> without replacement characters, and <code>unicode</code>’s tables were extracted mechanically. <code>codec</code> transcribes hex and base64 all or nothing. <code>hash</code> gives different hashes for slot choice, damage detection and tamper detection, and <code>regex</code> does not backtrack.</div></div>
+<div class="nav"><a href="ch32.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch34.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch33.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

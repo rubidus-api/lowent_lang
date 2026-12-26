@@ -1,0 +1,6 @@
+module mistake_origin .
+rem expect: E-REG-ORIGIN
+
+fn pick_first input a view slice u8 . input b view slice u8 . output view slice u8 . origin b . do
+  return a. .
+end .

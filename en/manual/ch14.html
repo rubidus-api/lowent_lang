@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14 Contracts — write them, have them checked, lose the checks — Lowent Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/ch14.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='pcb-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Lowent Manual</a></strong><span class="cur"> › ch. 14</span></span><span class="bar-nav"><a class="nb prev" href="ch13.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="ch15.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>Contents of this chapter</strong></div><div class="here-body"><a class="lv3" href="#s14-1"><span class="tf-no">14.1</span>A contract is a checked promise</a><a class="lv3" href="#s14-2"><span class="tf-no">14.2</span>Whose fault is it?</a><a class="lv3" href="#s14-3"><span class="tf-no">14.3</span>Contracts remove checks</a><a class="lv3" href="#s14-4"><span class="tf-no">14.4</span>Conditions over every element</a><a class="lv3" href="#s14-5"><span class="tf-no">14.5</span>Naming a contract</a><a class="lv3" href="#s14-6"><span class="tf-no">14.6</span>Decide now what can be decided now</a><a class="lv3" href="#s14-7"><span class="tf-no">14.7</span>Contract grades</a><a class="lv3" href="#s14-8"><span class="tf-no">14.8</span>Build modes decide the remaining checks</a><a class="lv3" href="#s14-9"><span class="tf-no">14.9</span>Clauses alongside contracts</a><a class="lv3" href="#s14-10"><span class="tf-no">14.10</span>Common mistakes</a><a class="lv3" href="#s14-11"><span class="tf-no">14.11</span>This chapter’s syntax at a glance</a></div></div>
+<main id="content"><div class="wrap">
+<h2>14 Contracts — write them, have them checked, lose the checks</h2><div></div><div class="dev open prereq"><p class="dev-label">What to know first</p><div class="open-body"><div>chapter 2, A first program · a contract stops on entry</div><div>chapter 9, Sequences · writing the length condition as a contract removes bounds checks</div><div>chapter 11, Types that hold answers · an <code>errors</code> clause is a contract on the way out</div></div></div><div class="dev open deepqa"><p class="dev-label">Looking back</p><div class="open-body"><p>What did the single line <code>requires le n. len a. . . .</code> do in chapter 9′s <code>sum_first</code>? And why must an index itself not use <code>le</code>?</p><div class="qa-a"><p><span class="dev-label">A.</span> It gathered the check into one check on entry and let the bounds check on <code>idx a. i. .</code> inside the loop be removed. With <code>le</code> on an index, <code>i = len a</code> would be allowed, and that is one past the end, so indices use <code>lt</code>. This chapter covers all of it: what that contract is, who keeps it, and when it is checked and when it disappears.</p></div></div></div><div class="dev open why"><p class="dev-label">The need for this chapter, and its context</p><div class="open-body">Part IV is where this language earns its name. The goal of knowing what an op does from its head alone (chapter 1) is carried by three things: contracts, effects and capabilities. The first of them, contracts, has already appeared in pieces — stopping on entry, removing bounds checks, promising errors. This chapter gathers those pieces into one system. If effects (chapter 15) and capabilities (chapter 16) are about “what it does”, contracts are about “what it takes and what it gives back”.</div></div><div class="dev open organizer"><p class="dev-label">By the end of this chapter</p><div class="open-body">You will learn whose responsibility <code>requires</code>, <code>ensures</code> and <code>errors</code> each are, when they are checked, and how diagnostics assign blame when they break. You will pick up the principle by which contracts remove checks, conditions over every element of a slice (<code>elem_le</code> and so on), and naming contracts with <code>contract</code> and <code>satisfies</code>. You will also see violations decided at translation time, declarations of errors that can never happen, contract grades (<code>static</code>, <code>debug</code>, <code>assume</code>) and how build modes treat the checks that remain.</div></div><div class="dev open questions"><p class="dev-label">The questions this chapter answers</p><div class="open-body"><ol class="qlist"><li><code>ensures</code> is the op checking itself — how does that differ from a test?</li></ol></div></div><div></div><h3 id="s14-1">14.1 A contract is a checked promise<a class="plink" href="#s14-1" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-36"></span><p>A <strong>contract</strong> is the promise an op makes about its own inputs and outputs. Unlike a comment, it is checked.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/pair.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> pair .
+<em><span class="tok-c">rem run: read_pair [1,2,3]</span></em>
+
+<strong><span class="tok-k">fn</span></strong> read_pair <strong><span class="tok-k">input</span></strong> data <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u32</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> ge len data. . <span class="tok-n">2</span> . .
+  <strong><span class="tok-k">ensures</span></strong> le ret. <span class="tok-n">65535</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">let</span></strong> hi <strong><span class="tok-t">u32</span></strong> widen <strong><span class="tok-t">u32</span></strong> idx data. <span class="tok-n">0</span> . . .
+  <strong><span class="tok-k">let</span></strong> lo <strong><span class="tok-t">u32</span></strong> widen <strong><span class="tok-t">u32</span></strong> idx data. <span class="tok-n">1</span> . . .
+  <strong><span class="tok-k">return</span></strong> add mul hi. <span class="tok-n">256</span> . lo. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run read_pair pair.low [1,2,3]
+read_pair([1,2,3]) = 258
+  arg0 (written) = [1,2,3]
+</code></pre></div></div><span id="idx-entry-37"></span><p>Read aloud, the head says: “this op must be given a byte sequence of length at least 2 (<code>requires</code>), promises that the value it returns is at most 65535 (<code>ensures</code>), and is pure (<code>fn</code>).” You know that much without opening the body. In <code>ensures</code>, <code>ret</code> stands for the returned value.</p><p>A contract is used in three places. The processor uses it <strong>as a fact</strong> to remove checks. A contract the processor could not prove is checked <strong>at run time</strong> and stops when broken. And it tells the reader what must be kept to call this op.</p><h3 id="s14-2">14.2 Whose fault is it?<a class="plink" href="#s14-2" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>There are two places a contract breaks, and the diagnostic assigns blame.</p><span id="idx-entry-38"></span><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Clause</strong></th><th><strong>When checked</strong></th><th><strong>Whose fault when broken</strong></th></tr><tr><td><code>requires</code></td><td>on entry</td><td><strong>the caller</strong> — did not keep the condition</td></tr><tr><td><code>ensures</code></td><td>on exit</td><td><strong>this op</strong> — broke its own promise</td></tr><tr><td><code>errors … &lt;condition></code></td><td>on exit</td><td><strong>this op</strong> — the condition held but it did not produce the error</td></tr></table></div><p class="float-caption">Table 14.1 — When a contract breaks</p></figure><p>Draw a contract as an op’s <strong>two doors</strong> and the blame is decided by which door caught it.</p><pre><code data-lang="text">        caller                         op
+                         ┌─────────────────────────────────────┐
+  percent_of 250 200 ───▶│ way in:  requires                   │  caught here  → the caller's fault
+                         │                                     │
+                         │   … body …                          │
+                         │                                     │
+            result ◀─────│ way out: ensures · errors … cond    │  caught here  → this op's fault
+                         └─────────────────────────────────────┘</code></pre><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/blame.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> blame .
+<em><span class="tok-c">rem run: percent_of 50 200</span></em>
+<em><span class="tok-c">rem trap: percent_of 250 200</span></em>
+<em><span class="tok-c">rem run: clamp_to_100 400</span></em>
+<em><span class="tok-c">rem trap: clamp_to_100 120</span></em>
+
+<strong><span class="tok-k">fn</span></strong> percent_of <strong><span class="tok-k">input</span></strong> part <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">input</span></strong> whole <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le part. whole. . .
+  <strong><span class="tok-k">requires</span></strong> gt whole. <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">requires</span></strong> le whole. <span class="tok-n">1000000</span> . .
+  <strong><span class="tok-k">ensures</span></strong> le ret. <span class="tok-n">100</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> div mul part. <span class="tok-n">100</span> . whole. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem clamps only values above 150 and forgets 101 … 150</span></em>
+<strong><span class="tok-k">fn</span></strong> clamp_to_100 <strong><span class="tok-k">input</span></strong> n <strong><span class="tok-t">u64</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le n. <span class="tok-n">1000</span> . .
+  <strong><span class="tok-k">ensures</span></strong> le ret. <span class="tok-n">100</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">if</span></strong> gt n. <span class="tok-n">150</span> . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> n. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run percent_of blame.low 50 200
+percent_of(50, 200) = 25
+$ lowentc --run clamp_to_100 blame.low 400
+clamp_to_100(400) = 100
+$ lowentc --run percent_of blame.low 250 200
+== ir diagnostics (1) ==
+8:0 E-VM-CONTRACT: `requires` violated at entry — the caller broke the contract — in op `percent_of`, line 8
+$ lowentc --run clamp_to_100 blame.low 120
+== ir diagnostics (1) ==
+24:0 E-VM-CONTRACT: `ensures` violated at exit — THIS op broke its own promise (the caller was told a lie) — in op `clamp_to_100`, line 24
+</code></pre></div></div><p><code>percent_of 250 200</code> has a part larger than the whole, so it is the caller’s fault, and the VM says “the caller broke the contract”. <code>clamp_to_100 120</code> is the fault of an op that forgot to clamp values from 101 to 150, and the VM says “THIS op broke its own promise”. When a program stops, the diagnostic answers at once “did I call it wrong, or is that op built wrong?”.</p><div class="qa-box"><div class="dev qa-q"><p><span class="dev-label">Q.</span> <code>ensures</code> is the op checking itself — how does that differ from a test?</p></div><div class="dev qa-a"><p><span class="dev-label">A.</span> A test checks that the answer is right for a few inputs. <code>ensures</code> checks that the promise holds <strong>on every call</strong>. Even if the promise breaks outside the inputs a test chose, <code>ensures</code> stops on that call. And callers may use <code>ensures</code> as a fact: a caller of <code>clamp_to_100</code> may trust that the result is at most 100 and have the check in <code>narrow u8</code> removed. It is also why the development repository’s tooling can test ops from their contracts alone, without expected outputs (chapter 31).</p></div></div><h3 id="s14-3">14.3 Contracts remove checks<a class="plink" href="#s14-3" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>The processor uses contracts as facts to narrow the ranges values can take. When those ranges show safety, it removes overflow (including <code>neg</code> and <code>abs</code>), division by zero, narrowing, shift count (<code>shc</code>) and slice bounds (<code>idx</code>) checks. So in this language <strong>writing honestly makes code faster</strong>.</p><pre><code data-lang="lowent"><strong><span class="tok-k">fn</span></strong> bare <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">1</span> . .          <em><span class="tok-c">rem the overflow check remains</span></em>
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> proven <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">200</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">1</span> . .          <em><span class="tok-c">rem no check --- it cannot exceed 201</span></em>
+<strong><span class="tok-k">end</span></strong> .</code></pre><p>The two ops have the same body. The only difference is one line of contract, and that line removes a run-time check. What the processor thinks is this short:</p><pre><code data-lang="text"> requires le a 200 .     →  a is 0 … 200
+ add a 1                 →  the result is 1 … 201
+ does it fit u8?         →  201 ≤ 255  ⇒ cannot overflow  ⇒ drop the overflow check</code></pre><p>The check did not vanish but was <strong>moved</strong> to one check on entry. If the caller calls with a constant, or proves the range with its own contract, even the entry check disappears. Uneliminated checks are reported per op by <code>--ir</code> with each site and kind (<code>ovf</code>, <code>div</code>, <code>nar</code>, <code>shc</code>, <code>idx</code>).</p><p>The canon (§6.4.6) also fixes the floor of facts the processor must use: constant ranges and alignment from <code>requires</code>, comparisons established by <code>guard</code>, a callee’s <code>ensures</code>, bitwise masks and constant right shifts, <code>widen</code>, and <code>len</code>/<code>repeat</code> bounds. Rebinding a name discards prior facts for that name and keeps only facts about the new value.</p><p>There is one important rule. <strong>A contract that is not enforced is not used as a fact.</strong> Trusting without checking and removing checks is not being faster but being wrong. This rule returns below with grades and build modes.</p><h3 id="s14-4">14.4 Conditions over every element<a class="plink" href="#s14-4" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>A contract’s condition is a pure expression. Loops are statements, so “every element is at most 9” cannot be written as a loop. There are words that say it instead.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/elems.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> elems .
+<em><span class="tok-c">rem run: digit_sum [1,2,3,9]</span></em>
+<em><span class="tok-c">rem trap: digit_sum [1,20]</span></em>
+
+<strong><span class="tok-k">fn</span></strong> digit_sum <strong><span class="tok-k">input</span></strong> ds <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u64</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> elem_le ds. <span class="tok-n">9</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">var</span></strong> s <strong><span class="tok-t">u64</span></strong> <span class="tok-n">0</span> .
+  <strong><span class="tok-k">for</span></strong> d ds. <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">set</span></strong> s. add s. widen <strong><span class="tok-t">u64</span></strong> d. . . .
+  <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">return</span></strong> s. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run digit_sum elems.low [1,2,3,9]
+digit_sum([1,2,3,9]) = 15
+  arg0 (written) = [1,2,3,9]
+$ lowentc --run digit_sum elems.low [1,20]
+== ir diagnostics (1) ==
+6:0 E-VM-CONTRACT: `requires` violated at entry — the caller broke the contract — in op `digit_sum`, line 6
+</code></pre></div></div><p><code>elem_le ds. 9 .</code> means every element is at most 9. There are also <code>elem_lt</code>, <code>elem_gt</code> and <code>elem_ge</code>. The condition is checked once on entry, and the arithmetic in the body uses the fact that the elements are at most 9.</p><h3 id="s14-5">14.5 Naming a contract<a class="plink" href="#s14-5" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>When several ops require the same condition, give the condition a name.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/named.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> named .
+<em><span class="tok-c">rem run: half 10</span></em>
+<em><span class="tok-c">rem run: third 10</span></em>
+
+<strong><span class="tok-k">contract</span></strong> positive <strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">requires</span></strong> ge a. <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> half <strong><span class="tok-k">satisfies</span></strong> positive . <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> div a. <span class="tok-n">2</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> third <strong><span class="tok-k">satisfies</span></strong> positive . <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> div a. <span class="tok-n">3</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run half named.low 10
+half(10) = 5
+$ lowentc --run third named.low 10
+third(10) = 3
+</code></pre></div></div><p><code>contract positive do … end .</code> is a named contract, and an op adopts it with <code>satisfies positive .</code> at the very front of its head. Repeating the same condition by hand in several places means fixing one and forgetting another; a name leaves one place to fix. <code>satisfies</code> comes <strong>first</strong> in the head because it says what the op is first (chapter 3).</p><h3 id="s14-6">14.6 Decide now what can be decided now<a class="plink" href="#s14-6" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>When a call breaks the callee’s <code>requires</code> and both sides are constants, translation rejects it without waiting to run.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/impossible.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> impossible .
+<em><span class="tok-c">rem expect: E-CONTRACT-IMPOSSIBLE</span></em>
+
+<strong><span class="tok-k">fn</span></strong> small <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> lt a. <span class="tok-n">10</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> a. .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> caller <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> small <span class="tok-n">200</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check impossible.low
+impossible.low:12:0 E-CONTRACT-IMPOSSIBLE: this call breaks the callee's `requires`, and BOTH SIDES ARE CONSTANTS — so it can be decided here, now. It used to compile green and trap at run time (E-VM-CONTRACT): a bit budget that does not fit (`slot + shard + generation > word`) shipped as a runnable program. A contract that can be decided at compile time IS decided at compile time (RFC-0104 §8-3)
+</code></pre></div></div><p>As the diagnostic’s story says, this once translated green and only stopped at run time. A program carrying a bit budget that did not fit shipped in runnable form. A contract whose answer is available now is decided now.</p><p>The mistake in the other direction is rejected too. Declaring an error for a condition that <code>requires</code> already excludes means that error can never happen.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/dead.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> dead .
+<em><span class="tok-c">rem expect: E-CONTRACT-DEAD</span></em>
+
+<strong><span class="tok-k">enum</span></strong> div_error <strong><span class="tok-k">do</span></strong>
+  by_zero .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> safe_div <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">input</span></strong> b <strong><span class="tok-t">u32</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u32</span></strong> div_error .
+  <strong><span class="tok-k">requires</span></strong> ne b. <span class="tok-n">0</span> . .
+  <strong><span class="tok-k">errors</span></strong> by_zero eq b. <span class="tok-n">0</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">guard</span></strong> ne b. <span class="tok-n">0</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> error by_zero . . .
+  <strong><span class="tok-k">return</span></strong> ok div a. b. . . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check dead.low
+dead.low:10:0 E-CONTRACT-DEAD: this declared error can never occur: `requires` already excludes the condition, and the condition's inputs cannot change during the op (remove the `requires`, or remove the error — not both)
+</code></pre></div></div><p>With <code>requires ne b. 0 . .</code>, <code>errors by_zero eq b 0 .</code> can never be true. If the declaration stays, callers write code to handle <code>by_zero</code>, and that code never runs. Code that never runs is never tested, and untested code is wrong someday. The diagnostic says to remove one of the two — either make it the caller’s responsibility (<code>requires</code>) or have the op handle it itself (<code>errors</code>).</p><div class="dev misconception"><p class="dev-label">A common misconception. <strong>The more contracts you write, the safer</strong></p><div class="dev-body">Contracts that overlap or promise impossible cases draw a wrong picture. Contracts must be <strong>facts</strong>. A <code>requires</code> and an <code>errors</code> fighting over the same condition blur who is responsible, which is why it is rejected. Good contracts are short and put responsibility in one place.</div></div><h3 id="s14-7">14.7 Contract grades<a class="plink" href="#s14-7" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-39"></span><p>A grade on a single contract clause decides when and how its condition is treated. The shape is <code>requires &lt;grade> &lt;condition> .</code>.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Grade</strong></th><th><strong>When looked at</strong></th><th><strong>Meaning</strong></th></tr><tr><td>(none)</td><td>whenever possible</td><td>Prove it if possible; otherwise leave it as the build mode says</td></tr><tr><td><code>static</code></td><td>at translation</td><td>The processor must prove it; if it cannot, translation fails</td></tr><tr><td><code>debug</code></td><td>at run time</td><td>Checked only while the build mode keeps checks</td></tr><tr><td><code>assume</code></td><td>never</td><td>Only written down. Not used as a fact</td></tr></table></div><p class="float-caption">Table 14.2 — Contract grades</p></figure><p>A <code>requires</code> marked <code>static</code> is proved at every call site, an <code>ensures</code> marked <code>static</code> at the return. It passes when the range of the value is visible, as with a literal, a <code>guard</code> before the call, or the caller’s own <code>requires</code>; otherwise the program is refused with <code>E-CONTRACT-STATIC</code>. The processor reads the shape <code>comparison &lt;name | len name> &lt;number | name></code>; any other shape is not proved. The run-time check on entry remains.</p><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/grades.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> grades .
+<em><span class="tok-c">rem run: bump_checked 10</span></em>
+<em><span class="tok-c">rem trap: bump_checked 250</span></em>
+<em><span class="tok-c">rem run: bump_assumed 10</span></em>
+<em><span class="tok-c">rem trap: bump_assumed 255</span></em>
+
+<strong><span class="tok-k">fn</span></strong> bump_checked <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">200</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> bump_assumed <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> assume le a. <span class="tok-n">200</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run bump_checked grades.low 10
+bump_checked(10) = 11
+$ lowentc --run bump_assumed grades.low 10
+bump_assumed(10) = 11
+$ lowentc --run bump_checked grades.low 250
+== ir diagnostics (1) ==
+8:0 E-VM-CONTRACT: `requires` violated at entry — the caller broke the contract — in op `bump_checked`, line 8
+$ lowentc --run bump_assumed grades.low 255
+== ir diagnostics (1) ==
+grades.low:16:0 E-VM-OVERFLOW: integer overflow at the declared width (use wrap_*/sat_*, or prove the range) — in op `bump_assumed`
+</code></pre></div></div><p>The same condition is written two ways. <code>bump_checked</code> rejects 250 on entry and then removes the overflow check in <code>add a. 1 .</code>. <code>bump_assumed</code> does not check on entry. In exchange it does not use the condition as a fact either, so the overflow check <strong>remains</strong>. That is why giving it 255 stops with overflow (<code>E-VM-OVERFLOW</code>), not with a contract violation.</p><p><code>assume</code> is a place to write down what the processor cannot yet prove but a person knows. Written down, readers know it, and when the processor grows it can be raised to <code>static</code>. Treating an unenforced condition as a fact would mean removing checks that should not have been removed, and believing that was right when the condition turns out false. So <code>assume</code> is not a fact.</p><h3 id="s14-8">14.8 Build modes decide the remaining checks<a class="plink" href="#s14-8" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><span id="idx-entry-40"></span><p>Proven contracts leave no check in any mode. What a build mode decides is the treatment of contracts that <strong>could not be proven</strong>. The mode is written in the source as <code>build &lt;mode> .</code>.</p><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Mode</strong></th><th><strong>Remaining contract checks</strong></th></tr><tr><td><code>debug</code></td><td>Kept; stop and say what broke (which clause of which op, and its source line)</td></tr><tr><td><code>test</code></td><td>Kept like <code>debug</code> (reporting op, clause and line on failure). Tests run in any mode when requested with <code>lowentc --test</code>; normal execution in <code>test</code> mode does not run them</td></tr><tr><td><code>release_safe</code></td><td>Kept; stop with a short fixed message (the contract’s text is not in the program). <code>debug</code>-grade <code>requires</code> checks are removed</td></tr><tr><td><code>release_fast</code></td><td>Unproven <code>requires</code> checks (including from <code>satisfies</code>) are <strong>removed</strong>. Execution may continue with a broken contract — <code>ensures</code> exit checks and the checks on each operation stay</td></tr></table></div><p class="float-caption">Table 14.3 — The four build modes</p></figure><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/fast.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> fast .
+<em><span class="tok-c">rem run: bump 10</span></em>
+<em><span class="tok-c">rem run: bump 250</span></em>
+
+build release_fast .
+
+<strong><span class="tok-k">fn</span></strong> bump <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">200</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> add a. <span class="tok-n">1</span> . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run bump fast.low 10
+bump(10) = 11
+$ lowentc --run bump fast.low 250
+bump(250) = 251
+</code></pre></div></div><p>Under <code>build release_fast .</code>, <code>bump 250</code> does not stop and gives 251. The same source stops under <code>debug</code>. <code>release_fast</code> opens one more trust boundary, where <strong>a person promises</strong> the contracts are true. It is one reason the claim that this language has no undefined behaviour is limited to “the safe subset”. Removing checks for speed is a choice you may make, but the fact of choosing must stay in the source. That is why the mode is a <code>build</code> statement and not a command-line flag.</p><p>No mode removes <code>ensures</code> exit checks. What a mode removes is unproven <code>requires</code> checks only; the checks the processor puts on each operation — overflow, division by zero, index, shift count — stay in every mode. And a contract the mode removed is no grounds for removing another check: call <code>bump</code>, which says <code>requires le a. 254 .</code>, with 255 and it stops on the overflow of <code>add</code> even under <code>release_fast</code> — a wrong promise makes the program run as if the contract were never written, nothing more. (Before 2026-11-08 that contract also removed the overflow check, and a <code>u8</code> op returned 256 natively.)</p><div class="dev realcase"><p class="dev-label">In practice. Contracts written as expressions</p><div class="dev-body">The condition of <code>requires</code> and <code>ensures</code> is any expression that answers <code>bool</code>. Calling a pure <code>fn</code>, as in <code>ensures even ret. . .</code>, or computing, as in <code>requires le mul n. 2 . 100 . .</code>, is checked at run time. If the computation overflows, execution stops there. Writes, <code>proc</code> calls and allocation are refused (<code>E-CONTRACT-EXPR</code>). What the processor <strong>learns as fact</strong> and uses to remove other checks is only the fixed shapes (comparisons of names and numbers, lengths and the like); any other expression is checked and nothing is removed. (Before 2026-12-26 such a clause only drew a warning and was not checked.)</div></div><h3 id="s14-9">14.9 Clauses alongside contracts<a class="plink" href="#s14-9" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><p>An op head has several clauses that sit beside <code>requires</code>, <code>ensures</code> and <code>errors</code>. Canon §6.4.1 and §6.4.3 define their closed rules:</p><ul><li><strong>Named results</strong> (<code>output &lt;name> &lt;type> .</code>): naming the output opens it as a local <strong>initialised to zero</strong> (<code>0</code> / <code>0.0</code> for numbers, <code>false</code> for <code>bool</code>, <code>none</code> for <code>option</code>, fieldwise zero for structs), returned with <code>return &lt;name> .</code>. Types without a defined zero (<code>slice</code>, <code>result</code>, <code>owned</code>, enums, newtypes, type parameters) are rejected (<code>E-RESULT-NOZERO</code>), and bodyless <code>extern</code> / trait ops cannot name results (<code>E-RESULT-NAMED</code>). Inside <code>ensures</code>, the result is still named <code>ret</code>.</li><li><strong>Entry-value rule for <code>errors</code></strong>: <code>errors</code> conditions are evaluated on the values passed <strong>on entry</strong>. Names the body can mutate (actor state fields, module <code>var</code>, <code>mut</code> parameters) are rejected (<code>E-ERRORS-STATE</code>). Declaring an error the body never raises warns (<code>W-ERRORS-UNRAISED</code>).</li><li><strong><code>access</code>, <code>tests</code> and <code>lowdoc</code></strong>: <code>access &lt;name> &lt;mode> .</code> takes a closed set of seven modes. <code>shared_read</code> (no writes) and <code>write_only</code> (no reads) are enforced (<code>E-ACCESS-MODE</code>); the other five hints (<code>sequential</code>, <code>random</code>, <code>streaming</code>, <code>tiled</code>, <code>read_mostly</code>) warn that they are not yet used (<code>W-NOT-YET</code>); any other word is rejected (<code>E-CONTRACT-MODE</code>). <code>tests &lt;op>…</code> links existing test ops (<code>E-CONTRACT-UNDEF</code>), and <code>lowdoc</code> attaches documentation read by <code>--doc</code>.</li></ul><h3 id="s14-10">14.10 Common mistakes<a class="plink" href="#s14-10" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Calling the returned value <code>result</code> in <code>ensures</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/mistake_result.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_result .
+<em><span class="tok-c">rem expect: E-ENS-UNDEF</span></em>
+
+<strong><span class="tok-k">fn</span></strong> clamp <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <em><span class="tok-c">rem ✘ the returned value is named `ret`, not `result`</span></em>
+  <strong><span class="tok-k">ensures</span></strong> le <strong><span class="tok-k">result</span></strong>. <span class="tok-n">100</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">guard</span></strong> le a. <span class="tok-n">100</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">100</span> . .
+  <strong><span class="tok-k">return</span></strong> a. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_result.low
+mistake_result.low:6:0 E-ENS-UNDEF: ensures references an undefined name — an ensures that names nothing checks nothing, and the interval analysis DERIVES the result range from it (`ret` is the result)
+</code></pre></div></div><p>The returned value is named <code>ret</code>. <code>result</code> is already a type name (<code>result u8 e</code>), so it is not reused as a value name. An <code>ensures</code> that names something undefined checks nothing, yet the analysis might derive a result range from it, so this is an error (<code>E-ENS-UNDEF</code>), not a warning.</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing an index precondition with <code>le</code></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/mistake_leindex.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_leindex .
+<em><span class="tok-c">rem run: at [1,2,3] 2</span></em>
+<em><span class="tok-c">rem trap: at [1,2,3] 3</span></em>
+
+<strong><span class="tok-k">fn</span></strong> at <strong><span class="tok-k">input</span></strong> xs <strong><span class="tok-k">slice</span></strong> <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">input</span></strong> i <strong><span class="tok-t">usize</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <em><span class="tok-c">rem ✘ `le` allows `i = len xs` --- that slot is one past the end</span></em>
+  <strong><span class="tok-k">requires</span></strong> le i. len xs. . . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> idx xs. i. . .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run at mistake_leindex.low [1,2,3] 2
+at([1,2,3], 2) = 3
+  arg0 (written) = [1,2,3]
+$ lowentc --run at mistake_leindex.low [1,2,3] 3
+== ir diagnostics (1) ==
+mistake_leindex.low:9:0 E-VM-BOUNDS: slice index out of bounds (panic): index 3, length 3 — in op `at`
+</code></pre></div></div><p>The slots of a slice of length 3 are 0, 1 and 2. <code>requires le i. len xs. . .</code> also allows <code>i = 3</code>, so the contract passes and the following <code>idx</code> stops with <code>E-VM-BOUNDS</code> trying to read one slot past the end. When a contract is wrong, the stop moves from the contract into the body, and the diagnostic says “out of bounds” instead of “the caller’s fault”. Use <code>lt</code> for indexes; <code>le</code> is right for counts (“read <code>n</code> items”).</p></div></div><div class="dev antipattern"><p class="dev-label">Counter-example. Writing preconditions that cannot hold together</p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/mistake_contradict.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> mistake_contradict .
+<em><span class="tok-c">rem expect: E-CONTRACT-UNSAT</span></em>
+
+<em><span class="tok-c">rem ✘ no value satisfies both conditions --- every call stops</span></em>
+<strong><span class="tok-k">fn</span></strong> pick <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">100</span> . .
+  <strong><span class="tok-k">requires</span></strong> ge a. <span class="tok-n">200</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> a. .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --check mistake_contradict.low
+mistake_contradict.low:7:0 E-CONTRACT-UNSAT: two preconditions on the same input cannot both hold, so EVERY call stops at the door and the body never runs. A contract that no argument satisfies is not a strong contract, it is a dead op — usually one line left behind when the other was edited. Keep the one you meant
+</code></pre></div></div><p>No <code>u8</code> is both at most 100 and at least 200, so this op stops at entry however it is called. Usually one <code>le</code> or <code>ge</code> was written backwards, or an old line was not removed during an edit. It sits beside an error declaration that can never happen (<code>E-CONTRACT-DEAD</code>) and is rejected with <code>E-CONTRACT-UNSAT</code>: a contract no argument satisfies is not a strong contract but a dead op.</p></div></div><div class="dev misconception"><p class="dev-label">A common misconception. <strong><code>requires</code> is a tool for validating user input</strong></p><div class="dev-body"><div class="demo demo-src"><p class="demo-head"><code>examples/ch14/contract_input.low</code></p><div class="demo-body"><pre><code data-lang="lowent"><strong><span class="tok-k">module</span></strong> contract_input .
+<em><span class="tok-c">rem run: check_age 30</span></em>
+<em><span class="tok-c">rem trap: age_strict 200</span></em>
+<em><span class="tok-c">rem run: age_checked 200</span></em>
+
+<strong><span class="tok-k">enum</span></strong> age_error <strong><span class="tok-k">do</span></strong>
+  too_old .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem contract: accept only values the caller has already checked --- breaking it stops the program</span></em>
+<strong><span class="tok-k">fn</span></strong> age_strict <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+  <strong><span class="tok-k">requires</span></strong> le a. <span class="tok-n">150</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">return</span></strong> a. .
+<strong><span class="tok-k">end</span></strong> .
+
+<em><span class="tok-c">rem values from outside may be wrong --- report it as a value</span></em>
+<strong><span class="tok-k">fn</span></strong> age_checked <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-k">result</span></strong> <strong><span class="tok-t">u8</span></strong> age_error .
+  <strong><span class="tok-k">errors</span></strong> too_old gt a. <span class="tok-n">150</span> . .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">guard</span></strong> le a. <span class="tok-n">150</span> . <strong><span class="tok-k">else</span></strong> <strong><span class="tok-k">return</span></strong> error too_old . . .
+  <strong><span class="tok-k">return</span></strong> ok a. . .
+<strong><span class="tok-k">end</span></strong> .
+
+<strong><span class="tok-k">fn</span></strong> check_age <strong><span class="tok-k">input</span></strong> a <strong><span class="tok-t">u8</span></strong> . <strong><span class="tok-k">output</span></strong> <strong><span class="tok-t">u8</span></strong> .
+<strong><span class="tok-k">do</span></strong>
+  <strong><span class="tok-k">match</span></strong> age_checked a. . <strong><span class="tok-k">do</span></strong>
+    <strong><span class="tok-k">case</span></strong> ok v <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> age_strict v. . . <strong><span class="tok-k">end</span></strong> .
+    <strong><span class="tok-k">case</span></strong> error e <strong><span class="tok-k">do</span></strong> <strong><span class="tok-k">return</span></strong> <span class="tok-n">0</span> . <strong><span class="tok-k">end</span></strong> .
+  <strong><span class="tok-k">end</span></strong> .
+<strong><span class="tok-k">end</span></strong> .
+</code></pre></div></div><div class="demo demo-out"><p class="demo-head">Output</p><div class="demo-body"><pre><code>$ lowentc --run check_age contract_input.low 30
+check_age(30) = 30
+$ lowentc --run age_checked contract_input.low 200
+age_checked(200) = err too_old
+$ lowentc --run age_strict contract_input.low 200
+== ir diagnostics (1) ==
+12:0 E-VM-CONTRACT: `requires` violated at entry — the caller broke the contract — in op `age_strict`, line 12
+</code></pre></div></div><p>When a contract breaks, <strong>the program stops</strong>. A contract promises “the caller has already checked”, so a broken one means there is a bug in the code. A user typing an age of 200 is not a bug; it happens all the time. Check values from outside as <code>age_checked</code> does and report the problem as a <code>result</code>; pass only checked values to an op with a contract such as <code>age_strict</code>. Because the call comes after the check, the analysis removes the contract check inside <code>check_age</code>.</p></div></div><h3 id="s14-11">14.11 This chapter’s syntax at a glance<a class="plink" href="#s14-11" aria-label="Link to this section" title="Link to this section">#</a></h3><div></div><figure class="tbl"><div class="tblwrap"><table><tr><th><strong>Shape</strong></th><th><strong>Meaning</strong></th><th><strong>Why</strong></th></tr><tr><td><code>requires le a. 200 . .</code></td><td>condition on entry — the caller’s responsibility</td><td>gathers checks into one at entry and removes checks in the body</td></tr><tr><td><code>ensures le ret. 100 . .</code></td><td>promise on exit — this op’s responsibility</td><td><code>ret</code> is the returned value — callers use it as a fact</td></tr><tr><td><code>errors too_big gt a 200 .</code></td><td>promise to return this error under this condition</td><td>a contract on the way out — errors are promised too</td></tr><tr><td><code>requires elem_le ds. 9 . .</code></td><td>a condition on every element</td><td>contracts are expressions, so no loops</td></tr><tr><td><code>contract positive do … end .</code></td><td>give a contract a name</td><td>one place to change a shared condition</td></tr><tr><td><code>fn half satisfies positive . …</code></td><td>adopt a named contract (first in the head)</td><td>say what the op is first</td></tr><tr><td><code>requires static …</code> · <code>debug</code> · <code>assume</code></td><td>contract grades</td><td>decide per clause when and how it is checked — <code>assume</code> is not a fact</td></tr><tr><td><code>build release_fast .</code></td><td>remove unproven <code>requires</code> checks</td><td><code>ensures</code> and op checks stay; the choice of speed stays in the source</td></tr><tr><td><code>output s span .</code></td><td>named result (initialised to zero)</td><td><code>ensures</code> still refers to it as <code>ret</code></td></tr><tr><td><code>access xs shared_read .</code></td><td>access mode declaration (closed seven)</td><td><code>shared_read</code> / <code>write_only</code> enforced; five hints emit <code>W-NOT-YET</code></td></tr><tr><td><code>tests t1 .</code> · <code>lowdoc "…" .</code></td><td>link test ops · attach doc text</td><td>keeps documentation and test links in the head</td></tr></table></div><p class="float-caption">Table 14.4 — Contract syntax — shape · meaning · why it looks this way</p></figure><div class="dev recap"><p class="dev-label">Recap</p><div class="dev-body"><code>requires</code> is the caller’s responsibility, <code>ensures</code> and <code>errors</code> the op’s, and the diagnostic says whose fault it was. Enforced contracts become facts and remove overflow, bounds and division-by-zero checks. <code>elem_*</code> expresses conditions over every element, and <code>contract</code> with <code>satisfies</code> names contracts. Violations between constants are rejected at translation, and so are declarations of impossible errors. <code>assume</code> is not a fact; build modes decide the treatment of unproven contracts, and <code>release_fast</code> removes those checks.</div></div>
+<div class="nav"><a href="ch13.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="ch15.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/ch14.html", "ver": "v1.54.0", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/lowent_lang/releases/download/v1.54.0/lowent-manual-v1.54.0-en.pdf", "repo": "https://github.com/rubidus-api/lowent_lang", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "This book on GitHub", "t_home": "rubidus-api.github.io --- every published project", "t_repos": "github.com/rubidus-api --- every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

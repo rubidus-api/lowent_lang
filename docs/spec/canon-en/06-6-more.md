@@ -704,7 +704,7 @@ end .
 > shall be written in the source.
 
 > [!주의]
-> Among the library leaves that reach the host, some today go down **only to POSIX**. Trying to build such
+> Among the library leaves that reach the host, some today go down **only to POSIX** (`r_read` · `r_write` · `reactor_new`, which wait for several io at once). Trying to build such
 > a leaf for a machine without it is refused (`E-TARGET-LEAF`) — what is not there is not sent down
 > pretending it is.
 

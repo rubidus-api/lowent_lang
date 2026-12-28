@@ -58,7 +58,7 @@ static const char LW_HOSTIO_C[] =
 "static int lw_io_retry(int fd, int out) { (void)fd; (void)out; return errno == EINTR; }\n"
 "static int lw_io_sysopen(const char *path, int mode) {\n"
 "    wchar_t w[4096];\n"
-"    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w, 4096)) { errno = ENOENT; return -1; }\n"
+"    if (!lw_w_path((const unsigned char *)path, strlen(path), w, 4096)) { errno = ENOENT; return -1; }   /* 앞머리(LW_HDR_WIN)에 있다 */\n"
 "    const int fl = _O_BINARY | _O_NOINHERIT |\n"
 "                   (mode == 0 ? _O_RDONLY : mode == 1 ? _O_WRONLY | _O_CREAT | _O_TRUNC\n"
 "                    : mode == 2 ? _O_WRONLY | _O_CREAT | _O_APPEND : _O_WRONLY | _O_CREAT | _O_EXCL);\n"

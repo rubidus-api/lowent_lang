@@ -1,0 +1,111 @@
+module win_paths .
+rem ★ RFC-0069 §6.6 · §6.7 ③ — 폴더 · 파일 · 이름의 왕복 · 시계 · 난수가 두 운영체제에서 같은 답(100)을 낸다.
+rem   이름 넷: 빈칸이 든 것 · 한글 · 두 코드 유닛 글자 · **짝 없는 서로게이트**(WTF-8). 폴더가 돌려준 이름의 바이트로 다시 지운다 —
+rem   이름이 한 바이트라도 바뀌면 못 지운다. 끝나면 만든 것을 모두 지운다.
+use files from "../../lib/file.low" .
+use clock from "../../lib/clock.low" .
+use random from "../../lib/random.low" .
+use strings from "../../lib/str.low" .
+
+proc put input out mut slice u8 . input at usize . input s slice u8 . output usize . effects none . requires le add at. len s. . . len out. . . . do
+  copy subslice out. at. add at. len s. . . . s. .
+  return add at. len s. . . .
+end .
+
+fn bit_of input name slice u8 . output u64 . do
+  let k0 slice u8 "a b.txt" .
+  let k1 slice u8 "한글" .
+  var k2 lit array 4 u8 240 159 152 128 . .
+  var k3 lit array 4 u8 237 160 189 120 . .
+  if strings.eq_str name. k0. . do return 1 . end .
+  if strings.eq_str name. k1. . do return 2 . end .
+  if strings.eq_str name. k2. . do return 4 . end .
+  if strings.eq_str name. k3. . do return 8 . end .
+  return 128 .
+end .
+
+proc mk_file input fs cap file_system . input name slice u8 . output bool . effects io . requires le len name. . 100 . . do
+  var pb lit array 128 u8 _ . .
+  let a usize put pb. 0 "lw-win-paths.d/" . .
+  let b usize put pb. a. name. . .
+  let r result (owned files.handle) files.file_error files.open fs. subslice pb. 0 b. . 1 . .
+  guard is_ok r. . else return false . .
+  var h owned files.handle ok_value r. . .
+  let w result usize files.file_error files.write fs. h. "abc" . .
+  let c result bool files.file_error files.close fs. h. . .
+  return and is_ok w. . is_ok c. . . .
+end .
+
+proc main
+  input fs cap file_system .
+  input ck cap clock .
+  input rn cap random .
+  output u8 .
+  effects io wait .
+do
+  let dir slice u8 "lw-win-paths.d" .
+  var k2 lit array 4 u8 240 159 152 128 . .
+  var k3 lit array 4 u8 237 160 189 120 . .
+  guard files.make_dir fs. dir. . else return 1 . .
+  if files.make_dir fs. dir. . do return 2 . end .
+  guard files.is_dir fs. dir. . else return 3 . .
+  guard mk_file fs. "a b.txt" . else return 4 . .
+  guard mk_file fs. "한글" . else return 5 . .
+  guard mk_file fs. k2. . else return 6 . .
+  rem wine 은 이 이름을 못 만든다(밑의 파일 시스템이 UTF-8 이다) — 그때만 답이 107 이다. Windows 와 리눅스에서는 100 이어야 한다.
+  let lone bool mk_file fs. k3. . .
+  rem 이름을 돌려받아 견주고, 받은 바이트로 지운다.
+  let di result (owned files.dir_handle) files.file_error files.open_dir fs. dir. . .
+  guard is_ok di. . else return 8 . .
+  var dh owned files.dir_handle ok_value di. . .
+  var nb lit array 100 u8 _ . .
+  var seen u64 0 .
+  var bad u64 0 .
+  var going bool true .
+  while going. do
+    let n result (option usize) files.file_error files.read_dir fs. dh. nb. . .
+    set going. false .
+    if is_ok n. . do
+      let e option usize ok_value n. . .
+      if is_some e. . do
+        set going. true .
+        let name slice u8 subslice nb. 0 some_value e. . . .
+        if not or strings.eq_str name. "." . strings.eq_str name. ".." . . . do
+          set seen. add seen. bit_of name. . . .
+          guard le len name. . 100 . else return 9 . .
+          var pb lit array 128 u8 _ . .
+          let a usize put pb. 0 "lw-win-paths.d/" . .
+          let b usize put pb. a. name. . .
+          if not files.is_file fs. subslice pb. 0 b. . . . do set bad. add bad. 1 . . end .
+          if files.is_symlink fs. subslice pb. 0 b. . . do set bad. add bad. 1 . . end .
+          if ne bit_of name. . 1 . do
+            if not files.remove fs. subslice pb. 0 b. . . . do set bad. add bad. 10 . . end .
+          end .
+        end .
+      end .
+    end .
+  end .
+  let c result void files.file_error files.close_dir fs. dh. . .
+  guard is_ok c. . else return 10 . .
+  if ne bad. 0 . do return 11 . end .
+  rem 이름은 폴더를 다 읽은 뒤에 바꾼다 — 읽는 도중에 바꾸면 새 이름이 다시 나올 수 있다.
+  guard files.rename fs. "lw-win-paths.d/a b.txt" "lw-win-paths.d/r" . else return 21 . .
+  if files.remove fs. dir. . do return 12 . end .
+  guard files.remove fs. "lw-win-paths.d/r" . else return 13 . .
+  guard files.remove fs. dir. . else return 14 . .
+  if files.is_dir fs. dir. . do return 15 . end .
+  rem 시계는 앞으로만 가고 잔 만큼은 지난다. 해는 2026 부터다.
+  let t0 u64 clock.now_ns ck. . .
+  let sl u64 clock.sleep_ms ck. 20 . .
+  if lt clock.since_ns ck. t0. . 15000000 . do return 16 . end .
+  let y u64 clock.year_of clock.local_packed ck. . . .
+  guard and ge y. 2026 . lt y. 2200 . . else return 17 . .
+  rem 난수 서른두 바이트 두 벌이 서로 다르다.
+  var r1 lit array 32 u8 _ . .
+  var r2 lit array 32 u8 _ . .
+  guard and eq random.bytes rn. r1. . 32 . eq random.bytes rn. r2. . 32 . . else return 18 . .
+  if strings.eq_str r1. r2. . do return 19 . end .
+  if and eq seen. 7 . not lone. . . do return 107 . end .
+  guard eq seen. 15 . else return 20 . .
+  return 100 .
+end .

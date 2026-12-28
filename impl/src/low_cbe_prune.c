@@ -9,35 +9,15 @@
  *   글이 예상한 모양이 아니면(괄호가 안 맞는다) 걷어 내지 않고 그대로 낸다.
  */
 #include "low_cbe_priv.h"
+#include "low_cbe_prune.h"
 #include "low_mem.h"
 #include <string.h>
 
-enum { PI_CODE, PI_DEFINE, PI_KEEP, PI_COND, PI_ELSE, PI_ENDIF, PI_EXTERN };
-typedef struct {
-    proven_size_t s, e;         // 글의 구간
-    proven_u32 d0, d1;          // 정의하는 이름 [d0, d1) — defs[]
-    proven_u32 r0, r1;          // 쓰는 이름 [r0, r1) — refs[]
-    proven_i32 up;              // 감싸는 `#if` 항목(-1 = 없음)
-    proven_i32 head;            // `#else` · `#endif` 가 닫는 `#if`
-    proven_u8 kind;
-    bool live;
-} pr_item_t;
-typedef struct { const char *p; proven_u32 n, first; bool is_static; } pr_name_t;   // first = 이 이름을 정의하는 항목의 사슬(link[] · 0 = 끝)
-typedef struct { proven_u32 item, next; } pr_link_t;
-typedef struct {
-    const char *b; proven_size_t n;
-    pr_item_t *it; proven_size_t nit, cit;
-    pr_name_t *nm; proven_size_t nnm, cnm;
-    proven_u32 *hash; proven_size_t nhash;
-    proven_u32 *defs; proven_size_t ndefs, cdefs;
-    proven_u32 *refs; proven_size_t nrefs, crefs;
-} pr_t;
-
-static bool pr_id0(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-static bool pr_id(char c) { return pr_id0(c) || (c >= '0' && c <= '9'); }
+bool pr_id0(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+bool pr_id(char c) { return pr_id0(c) || (c >= '0' && c <= '9'); }
 static bool pr_eq(const char *p, proven_size_t n, const char *w) { return strlen(w) == n && memcmp(p, w, n) == 0; }
 
-static proven_u32 pr_intern(pr_t *t, const char *p, proven_size_t n) {
+proven_u32 pr_intern(pr_t *t, const char *p, proven_size_t n) {
     proven_u64 h = 1469598103934665603ull;
     for (proven_size_t i = 0; i < n; i++) h = (h ^ (unsigned char)p[i]) * 1099511628211ull;
     if (t->nnm * 2 >= t->nhash) {
@@ -69,7 +49,7 @@ static void pr_ref(pr_t *t, const char *p, proven_size_t n) { const proven_u32 k
 static void pr_def(pr_t *t, const char *p, proven_size_t n) { const proven_u32 k = pr_intern(t, p, n); LOW_FIT(t->defs, t->cdefs, t->ndefs + 1); t->defs[t->ndefs++] = k; }
 
 // 주석 · 문자열 · 문자 리터럴이면 그 끝으로 건너뛴다(아니면 i 그대로).
-static proven_size_t pr_skip(const pr_t *t, proven_size_t i) {
+proven_size_t pr_skip(const pr_t *t, proven_size_t i) {
     const char *b = t->b; const proven_size_t n = t->n;
     if (b[i] == '/' && i + 1 < n && b[i + 1] == '*') { i += 2; while (i + 1 < n && !(b[i] == '*' && b[i + 1] == '/')) i++; return i + 2 < n ? i + 2 : n; }
     if (b[i] == '/' && i + 1 < n && b[i + 1] == '/') { while (i < n && b[i] != '\n') i++; return i; }
@@ -87,7 +67,7 @@ static proven_size_t pr_line_end(const pr_t *t, proven_size_t i) {
     }
     return t->n;
 }
-static void pr_refs_in(pr_t *t, proven_size_t s, proven_size_t e) {
+void pr_refs_in(pr_t *t, proven_size_t s, proven_size_t e) {
     for (proven_size_t i = s; i < e;) {
         const proven_size_t j = pr_skip(t, i);
         if (j != i) { i = j; continue; }
@@ -152,7 +132,7 @@ static proven_size_t pr_code(pr_t *t, proven_size_t s, bool *extn) {
         else if (c == ')') { if (--pa < 0) return 0; if (!pa) attr = false; }
         else if (c == '[') { if (!br && !pa && !sq && !init && lastn) pr_def(t, b + last, lastn); sq++; }
         else if (c == ']') { if (--sq < 0) return 0; }
-        else if (c == '{') { if (!br && !pa && !init && prev == ')') body = true; br++; }
+        else if (c == '{') { if (!br && !pa && !init && prev == ')' && fnn) body = true;   /* `struct __attribute__((packed)) {` 는 함수가 아니다 */ br++; }
         else if (c == '}') { if (--br < 0) return 0; if (!br && body && !nst) { i++; if (fnn) pr_def(t, b + fn, fnn); while (i < n && (b[i] == ' ' || b[i] == '\t')) i++; if (i < n && b[i] == '\n') i++; *extn = !stat; return i; } }
         else if (c == '=' && !br && !pa && !sq) { if (lastn) pr_def(t, b + last, lastn); init = true; }
         else if (c == ',' && !br && !pa && !sq) { if (!init && lastn) pr_def(t, b + last, lastn); init = false; }
@@ -169,7 +149,7 @@ static proven_size_t pr_code(pr_t *t, proven_size_t s, bool *extn) {
     return 0;
 }
 
-static bool pr_split(pr_t *t, proven_size_t prog) {
+bool pr_split(pr_t *t, proven_size_t prog) {
     const char *b = t->b; const proven_size_t n = prog;
     proven_i32 up = -1; proven_i32 st[32]; int nst = 0;
     proven_size_t s = 0, i = 0;   // s = 이 항목의 시작(앞의 주석 · 빈 줄을 품는다)
@@ -223,7 +203,8 @@ static bool pr_split(pr_t *t, proven_size_t prog) {
 }
 
 // 글 [0, n) 을 낸다. [prog, n) 은 프로그램 — 통째로 남고, 앞의 항목은 거기서 닿을 때만 남는다.
-void cbe_prune_write(const char *b, proven_size_t n, proven_size_t prog, low_out_t *out) {
+proven_size_t cbe_prune_write(const char *b, proven_size_t n, proven_size_t prog, low_out_t *out) {   // 답: 낸 글에서 프로그램이 시작하는 자리(0 = 못 갈랐다)
+    const proven_size_t o0 = low_out_count(out); proven_size_t at = 0;
     pr_t t = { .b = b, .n = n };
     pr_link_t *ln = NULL; proven_size_t nln = 1, cln = 0; proven_u32 *todo = NULL; proven_size_t ntodo = 0, ctodo = 0; bool *seen = NULL;
     if (prog && prog <= n && pr_split(&t, prog)) {
@@ -259,9 +240,11 @@ void cbe_prune_write(const char *b, proven_size_t n, proven_size_t prog, low_out
             last = b[t.it[k].e - 1];
         }
         if (last != '\n') low_putc(out, '\n');
+        at = low_out_count(out) - o0;
         low_write(out, b + prog, n - prog);
         #undef PR_NAME
         #undef PR_LIVE
     } else low_write(out, b, n);
     low_free(ln); low_free(todo); low_free(seen); low_free(t.it); low_free(t.nm); low_free(t.hash); low_free(t.defs); low_free(t.refs);
+    return at;
 }

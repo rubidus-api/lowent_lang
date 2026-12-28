@@ -1,0 +1,44 @@
+module tty_probe .
+rem ★ 터미널의 세 op 을 네이티브로 — 크기(8 바이트)를 찍고, 날 모드에서 온 바이트를 'q' 까지 16 진으로 찍는다. 터미널이 아니면 1.
+rem   라이브러리의 싸개를 거치지 않고 부른다: 그 길만 C 가 안 지어졌다(2026-12-29).
+fn hexd input v u8 . output u8 . do
+  if lt v. 10 . do return add v. 48 . . end .
+  return add v. 87 . .
+end .
+proc put_byte input out cap io . input v u8 . output bool . effects io . do
+  var h lit array 3 u8 _ . .
+  set idx h. 0 . hexd div v. 16 . . .
+  set idx h. 1 . hexd mod v. 16 . . .
+  set idx h. 2 . 32 .
+  let w i64 call_builtin io_write out. 1 h. . .
+  return eq w. 3 . .
+end .
+proc main input t cap tty . input out cap io . output u8 . effects io . do
+  let s option u64 call_builtin tty_size t. . .
+  guard is_some s. . else return 1 . .
+  var sz u64 some_value s. . .
+  var k usize 0 .
+  while lt k. 8 . do
+    guard put_byte out. narrow_wrap u8 div sz. 72057594037927936 . . . else return 2 . .
+    set sz. wrap_mul sz. 256 . .
+    set k. add k. 1 . .
+  end .
+  guard call_builtin tty_raw t. true . else return 3 . .
+  var b lit array 32 u8 _ . .
+  var going bool true .
+  while going. do
+    let n option usize call_builtin tty_read t. b. . .
+    if is_some n. . do
+      let m usize some_value n. . .
+      var i usize 0 .
+      while lt i. m. . do
+        if ge i. 32 . do break . end .
+        guard put_byte out. idx b. i. . . else return 4 . .
+        if eq idx b. i. . 113 . do set going. false . end .
+        set i. add i. 1 . .
+      end .
+    end .
+  end .
+  guard call_builtin tty_raw t. false . else return 5 . .
+  return 0 .
+end .

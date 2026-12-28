@@ -74,6 +74,9 @@ void cfg_load(void);
 int cmd_key(int n, char **a);
 int cmd_sign(int n, char **a);
 int cmd_verify(int n, char **a);
+pid_t dev_emit(const char *self, const char *pass, const char *entry, const char *file);   // main_dev.c — `build --dev`
+int build_dev(pid_t emit, const char *file, const char *bin, const char *ld);
+low_ir_test_result_t run_tests_kept(const low_ir_t *ir, proven_allocator_t heap, int argc, char **argv);   // main_test.c — `lowentc test`
 bool is_url(const char *s);
 bool cache_fetch(const char *name, const char *url, const char *pin, char out[600]);
 bool policy_sig_ok(const char *name, const char *url, const char *cp);

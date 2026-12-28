@@ -121,6 +121,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         low_fpf(out, "#ifndef LW_HEAP_ROOT\n#define LW_HEAP_ROOT {}\n#endif\n", PROVEN_ARG((int)(uses_heap ? 1 : 0)));
         low_fpf(out, "#ifndef LW_HEAP_CHUNK\n#define LW_HEAP_CHUNK {}u\n#endif\n", PROVEN_ARG((unsigned)((unsigned)LOW_HEAP_CHUNK)));
         low_fpf(out, "#ifndef LW_HEAP_CHUNK_MAX\n#define LW_HEAP_CHUNK_MAX {}u\n#endif\n", PROVEN_ARG((unsigned)((unsigned)LOW_HEAP_CHUNK_MAX)));
+        low_fpf(out, "#ifndef LW_HEAP_BIG\n#define LW_HEAP_BIG {}u\n#endif\n#define LW_HEAP_BIG_ROOM {}u\n", PROVEN_ARG((unsigned)LOW_HEAP_BIG), PROVEN_ARG((unsigned)LOW_HEAP_BIG_ROOM));
         low_fpf(out, "#ifndef LW_BOXPOOL\n#define LW_BOXPOOL {}u\n#endif\n", PROVEN_ARG((unsigned)(boxp)));
         low_fpf(out, "#ifndef LW_RECPOOL\n#define LW_RECPOOL {}\n#endif\n", PROVEN_ARG((int)(recp)));
         low_fpf(out, "#ifndef LW_STKPOOL\n#define LW_STKPOOL {}\n#endif\n", PROVEN_ARG((int)(stkp)));
@@ -154,7 +155,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     low_puts(out, freestanding ? LW_HDR_FREE
                        : (low_ir_target()->posix ? LW_HDR_HOSTED : LW_HDR_WIN));
     if (cbe_places_traps())   // RFC-0187 M3 — 패닉이 op 과 줄을 둘째 줄로 말한다(배포 모드의 생성 C 는 그대로다)
-        low_puts(out, "static _Thread_local const char *lw_where;\n#undef LW_DIE\n"
+        low_puts(out, "static _Thread_local const char *lw_where;\n#define LW_PLACES 1\n#define LW_PLACE lw_where\n#define LW_SETPLACE(at) (lw_where = (at))\n#undef LW_DIE\n"
                       "#define LW_DIE(m) do { fprintf(stderr, \"panic: %s\\n\", (m)); if (lw_where) fprintf(stderr, \"  at %s\\n\", lw_where); exit(70); } while (0)\n");
     // ★ 주입기는 **호스티드에서만**: 프리스탠딩엔 getenv 도 파일계도 없다(그쪽엔 주입할 잎이 없다).
     if (!freestanding) low_puts(out, LW_HOSTFAULT_C);
@@ -1016,7 +1017,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     //     판정이 두 벌로 갈릴 수가 없다. 여기서는 **읽기만** 한다.
     low_cbe_plan(ir);
     g_vecfn_ir = ir; cbe_vecfn_all(ir);   // ★ 벡터 판정을 호출 그래프의 고정점으로(F2)
-    cbe_mark_depth(ir);            // ★ 원장이 **필요한** def 을 먼저 가린다
+    cbe_mark_depth(ir); cbe_mark_flat(ir);   // ★ 원장이 **필요한** def 을 먼저 가린다
     // ★★★ **마스크는 본문을 보고 정한다 — 그래서 본문을 먼저 한 번 만든다.**
     //   호출 자리는 **피호출자의** 마스크를 알아야 하므로, 정의를 내리기 전에 전부 구해 둔다.
     //   이 헛도는 패스에서는 모두 LWA_ALL 이라 본문의 **자기 파라미터 사용**은 그대로 드러난다
@@ -1053,7 +1054,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             //   같은 프로그램에서 op 하나에 `inline` 을 붙이자 **78 → 40 ms** 였다(같은 답).
             //   `always_inline` 은 안 쓴다 — 같은 값을 내면서(41 ms) 코드 팽창의 위험만 진다.
             //   ☞ 이것은 **힌트**다: 무엇을 인라인할지는 C 컴파일러의 비용 모형이 정한다.
-            low_puts(out, cbe_inline_hint(i) ? "static inline " : "static ");
+            low_puts(out, cbe_fn_hint(i));
             low_puts(out, cbe_rc_ctype(i)); low_puts(out, " lw_s_"); put_sym(out, &ir->defs[i]);
             low_puts(out, "("); cbe_put_params(out, i < g_optab_n ? g_argmask[i] : LWA_ALL, cbe_depparam(i)); low_puts(out, ");\n");
             if (g_kc.qthunk[i]) { low_puts(out, "static void lw_q_"); put_sym(out, &ir->defs[i]); low_puts(out, "(unsigned char *self_, const lowv *a_) LW_HNOINL;\n"); }
@@ -1099,7 +1100,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         // ★★★ **스칼라 전용 op — 자연스러운 C 로 내린다.** 태그도 박스도 12KB 프레임도 없다.
         if (i < g_optab_n && cbe_sc_tab[i]) {
             if (cbe_pure_tab[i]) low_puts(out, "LW_PURE ");
-            low_puts(out, cbe_inline_hint(i) ? "static inline " : "static ");
+            low_puts(out, cbe_fn_hint(i));
             low_puts(out, cbe_rc_ctype(i)); low_puts(out, " lw_s_"); put_sym(out, d);
             low_puts(out, "("); cbe_put_params(out, i < g_optab_n ? g_argmask[i] : LWA_ALL, cbe_depparam(i));
             low_puts(out, ") {\n");
@@ -1472,7 +1473,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             const low_ir_ins_t *in = &d->code[j];
             cbe_line(out, ir, in, &lastln2_, &lastfid2_);
             if (target[j]) low_fpf(out, "L{}:\n", PROVEN_ARG((size_t)((size_t)j)));
-            cbe_at(out, ir, d, in);
+            cbe_at(out, ir, d, in, false);
             if (cbe_is_w128(in) && in->w != IRW_BITCAST && in->w != IRW_MK128) {   // ★ RFC-0151 — 128 비트 정수(프렐류드 lw_w_*). `bit_cast` · `IRW_MK128` 은 아래 switch 에서 처리한다(RFC-0157 §8-18)
                 static const struct { low_irw_t w; int op; } WB[] = {
                     { IRW_ADD, 0 }, { IRW_SUB, 1 }, { IRW_MUL, 2 }, { IRW_DIV, 3 }, { IRW_MOD, 4 }, { IRW_LT, 5 }, { IRW_LE, 6 }, { IRW_GT, 7 },
@@ -1928,7 +1929,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "            ssize_t r_ = read(fd_, d_ + g_, dv.n - g_);\n"
                           "            if (r_ > 0) { g_ += (size_t)r_; continue; }\n"
                           "            if (r_ == 0) { eof_ = 1; break; }\n"
-                          "            if (errno == EAGAIN || errno == EWOULDBLOCK) { lw_io_wait(fd_); continue; }\n"
+                          "            if (errno == EAGAIN || errno == EWOULDBLOCK) { lw_io_wait(fd_, 0); continue; }\n"
                           "            if (errno == EINTR) continue;\n"
                           "            err_ = 1; break;\n"
                           "          }\n"
@@ -1965,7 +1966,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "        while (p_ < sv.n) {\n"
                           "          ssize_t w_ = write(fd_, s_ + p_, sv.n - p_);\n"
                           "          if (w_ > 0) { p_ += (size_t)w_; continue; }\n"
-                          "          if (w_ < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { lw_io_wait(fd_); continue; }\n"
+                          "          if (w_ < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { lw_io_wait(fd_, 1); continue; }\n"
                           "          if (w_ < 0 && errno == EINTR) continue;\n"
                           "          err_ = 1; break;\n"
                           "        }\n"
@@ -2890,11 +2891,14 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         }
         else {
         low_puts(out, LW_DISPATCH);
+        // ★ W-20261228-2220 — Windows 의 시작 자리: 인자는 WTF-8, 표준 흐름은 바이트. 호스트 잎을 쓰는 단위에만 있다(LW_HLEAF).
+        const char *wst = low_ir_target()->posix ? "" : "#ifdef LW_HLEAF\n    lw_w_start(&argc, &argv);\n#endif\n";
         if (entry && entry->param_cap) {
             // ★ D2′ — cap 을 받는 엔트리: **argv 는 프로그램의 것**이다. 디스패처(테스트 비계)를
             //   내지 않는다 — per-op 네이티브 검증이 필요한 픽스처는 엔트리를 cap 없이 둔다.
             low_puts(out, "/* ★ RFC-0030 D2\u2032 — entry with capabilities: argv belongs to the PROGRAM. */\n"
-                  "LW_MAIN_HOT\nint main(int argc, char **argv) {\n"
+                  "LW_MAIN_HOT\nint main(int argc, char **argv) {\n");
+            low_puts(out, wst); low_puts(out, ""
                   "    lw_g_nargs = argc - 1; lw_g_args = argv + 1;\n"
                   "    lowv a[LW_MAXP]; memset(a, 0, sizeof a);   /* cap 토큰 — 권한은 정적으로 갈렸다 */\n"
                   "    lowv r = lw_op_");
@@ -2910,7 +2914,8 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                   "}\n");
         } else if (entry) {
             low_puts(out, "/* ★ RFC-0030 — the entry point. The op's OUTPUT is the EXIT STATUS. */\n"
-                  "LW_MAIN_HOT\nint main(int argc, char **argv) {\n"
+                  "LW_MAIN_HOT\nint main(int argc, char **argv) {\n");
+            low_puts(out, wst); low_puts(out, ""
                   "    if (argc >= 2) return lw_dispatch(argc, argv);\n"
                   "    lowv r = lw_op_");
             put_sym(out, entry);
@@ -2926,7 +2931,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                   "    return (int)(r.i & 0xff);\n"
                   "}\n");
         } else {
-            low_puts(out, "LW_MAIN_HOT\nint main(int argc, char **argv) { return lw_dispatch(argc, argv); }\n");
+            low_puts(out, "LW_MAIN_HOT\nint main(int argc, char **argv) {\n"); low_puts(out, wst); low_puts(out, "    return lw_dispatch(argc, argv); }\n");
         }
         }
     }

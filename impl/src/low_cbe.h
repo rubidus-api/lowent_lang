@@ -50,4 +50,7 @@ const char *low_cbe_rv_why_of(proven_size_t i);
 unsigned low_cbe_wide_of(proven_size_t i);
 const char *low_cbe_pd_why(const low_ir_t *ir, proven_size_t i);   /* RFC-0171 — 빠른 길인데 `parallel do` 를 차례대로 도는 까닭(없으면 NULL) */   /* RFC-0150 §8-10 — 빠른 길이지만 선언 폭보다 넓은 칸에 남은 지역의 수 */
 
+// `--emit-c-parts` — C 를 모듈마다 따로 지을 조각으로 낸다(RFC-0194 §4 D). 조각마다 첫 줄이 이 글로 시작한다.
+#define LOW_CBE_PART "/*~lowent part"
+extern bool g_cbe_parts;
 #endif // LOW_CBE_H

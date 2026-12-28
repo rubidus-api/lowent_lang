@@ -153,6 +153,7 @@ typedef struct {
     //   ★ 힙 청크는 **호스티드에서만** 잡힌다 — `--target` 이 no_heap 이면 검사기가 이미 거절했고,
     //     혹시 닿아도 여기서 `none` 이다(VM 이 네이티브보다 관대하면 오라클이 거짓말을 한다).
     proven_u8      *fixmem;  proven_size_t fixcap, fixn;          // 고정 창
+    proven_size_t  *hpown, hpfloor;                               // RFC-0193 C — 자기 자리를 가진 큰 조각이 쓰는 바이트(0 = 나눠 쓰는 청크) · 늘려도 되는 첫 청크
     proven_u8     **hpch;    proven_size_t *hpcap, *hpbase;       // 힙 청크 · 크기 · 논리 시작
     proven_u8      *rlast[2];                                     // 뿌리마다 마지막에 준 조각의 시작(없으면 NULL) — RFC-0193 A
     proven_size_t   hpn, hpmax, hpcur, hpoff;                    // 잡은 수 · 표 용량 · 지금 청크 · 그 안 오프셋

@@ -14,7 +14,7 @@ lowtasks [-j N] < tasks.txt
 impl/build/lowentc --emit-c apps/lowtasks/src/lowtasks.low > /tmp/lowtasks.c
 cc -O2 -o /tmp/lowtasks /tmp/lowtasks.c -lm                     # Linux
 impl/build/lowentc --target win64 --emit-c apps/lowtasks/src/lowtasks.low > lowtasks_win.c
-x86_64-w64-mingw32-gcc -O2 -o lowtasks.exe lowtasks_win.c -lm    # Windows (cross)
+x86_64-w64-mingw32-gcc -O2 -o lowtasks.exe lowtasks_win.c -lm -lws2_32    # Windows (cross)
 ```
 
 ## The task list

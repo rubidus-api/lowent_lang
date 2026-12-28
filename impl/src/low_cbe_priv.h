@@ -36,6 +36,7 @@
 #define LWA_ALL 255u
 
 #define CBE_INLINE_MAX_CODE 64
+#define CBE_FLAT_MAX_CODE 1200   /* 부르는 자리 × 낱말 (RFC-0193 §8-7) */
 
 static inline void put_view(low_out_t *o, proven_u8str_view_t v) { low_write(o, v.ptr, v.size); }
 static inline void cbe_line_end(low_out_t *o) { low_puts(o, "#line 1 \"<lowent-generated>\"\n"); }
@@ -94,7 +95,7 @@ void cbe_line(low_out_t *o, const low_ir_t *ir, const low_ir_ins_t *in,
               proven_u32 *last_ln, proven_u16 *last_fid);
 // RFC-0187 M3 — 트랩이 날 수 있는 명령 앞에 «지금 어느 op 의 몇 줄인가» 를 적어 둔다(`debug` · `test` · 호스티드만).
 bool cbe_places_traps(void);
-void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_ir_ins_t *in);
+void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_ir_ins_t *in, bool fast);
 void cbe_put_sym(low_out_t *o, const low_ir_def_t *d);
 void cbe_put_i64(low_out_t *out, proven_i64 v);
 
@@ -159,6 +160,9 @@ const char *cbe_slice_ctype(proven_u8 ebits, proven_u16 selem);
 unsigned cbe_argmask_of(const char *body);
 bool cbe_depparam(proven_size_t i);
 bool cbe_inline_hint(proven_size_t i);
+void cbe_mark_flat(const low_ir_t *ir);
+const char *cbe_fn_hint(proven_size_t i);
+extern proven_u16 *g_flat;
 void cbe_put_params(low_out_t *out, unsigned m, bool dep);
 void cbe_put_args(low_out_t *out, unsigned m, bool caller, const char *dep);
 void cbe_scalar_body(const low_ir_t *ir, const low_ir_def_t *d, low_out_t *out);
@@ -166,6 +170,8 @@ void cbe_scalar_body(const low_ir_t *ir, const low_ir_def_t *d, low_out_t *out);
 /* ── low_cbe_tagged.c ────────────────────────────────────────────────────── */
 int cbe_emit_impl(const low_ir_t *ir, low_out_t *out);
 extern proven_size_t g_prog_at;   // 나온 글에서 프로그램이 시작하는 자리(그 앞은 앞머리)
-void cbe_prune_write(const char *b, proven_size_t n, proven_size_t prog, low_out_t *out);   // low_cbe_prune.c
+void cbe_where_write(const char *b, proven_size_t n, proven_size_t prog, low_out_t *out);   // low_cbe_where.c
+proven_size_t cbe_prune_write(const char *b, proven_size_t n, proven_size_t prog, low_out_t *out);   // low_cbe_prune.c
+bool cbe_split_write(const low_ir_t *ir, const char *b, proven_size_t n, proven_size_t prog, low_out_t *out);   // low_cbe_split.c
 
 #endif /* LOW_CBE_PRIV_H */

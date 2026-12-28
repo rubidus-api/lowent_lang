@@ -603,6 +603,7 @@ static void print_usage(low_out_t *o, const char *argv0) {
         "    build [entry] [--target T --config F] [--pad-branches] [--backend c|lowend]  네이티브 실행파일 (emit-c → cc, out/<이름>;\n"
         "                           --backend lowend = C 컴파일러 없이 lowend 로 (x86-64 리눅스; 그 뒤끝이 못 내리는 main 은 까닭을 말하고 짓지 않는다);\n"
         "                           증분 = 방출된 C 의 내용해시 캐시 ~/.lowent/cache/build/;\n"
+        "                           --dev = 모듈마다 따로 짓고 바뀐 것만 다시 번역한다 (개발용: 빨리 지어지고 느리게 돈다. 답은 같다);\n"
         "                           --pad-branches = x86 에서 분기를 32 바이트 경계에서 비켜 놓는다 — Skylake 계열 Intel 의 JCC 정오표)\n"
         "    add <name> <source> [--hash H]  의존을 pkg.low 에 **해시 핀과 함께** 적는다 — <source> 는 경로나 URL.\n"
         "                           URL 은 터미널이면 받은 내용의 지문을 보여 주고 묻는다; 스크립트는 --hash 로 미리 준다\n"
@@ -618,7 +619,8 @@ static void print_usage(low_out_t *o, const char *argv0) {
         "    --run OP [args…]     VM 으로 그 op 을 돌린다 (슬라이스 인자는 [a,b,c])\n"
         "    --run-batch          한 번 번역하고 표준 입력의 줄마다(`OP args…`) 돌린다 — 줄 끝마다 표시 줄을 적는다\n"
         "    --emit-c             C 를 찍는다 — **네이티브 빌드**(volatile·인라인 asm 이 여기서 진짜가 된다)\n"
-        "    --test               `test` 블록을 돌린다\n"
+        "    --test               `test` 블록을 모두 돌린다. `lowentc test` 는 지난번에 통과한 뒤 바뀌지 않은 시험을\n"
+        "                         건너뛰고 `[same]` 이라고 적는다(파일 · 시계 · 작업에 닿는 시험은 늘 돌린다)\n"
         "    --fmt                정규형으로 찍는다 (괄호 = 렌더링 계층, RFC-0046 R5)\n"
         "    --fix [--dry-run]    확실한(certain) 수리 편집만 파일에 적용하고 다시 검사한다 (RFC-0179 · --fmt 와 별개)\n"
         "    --migrate            (물러났다) 1.6 → 1.7 을 옮기던 스위치다. 1.7 → 1.8 은 저장소의 옮김 도구가 한다 (RFC-0142)\n"
@@ -834,9 +836,10 @@ int main(int argc, char **argv) {
     low_ir_set_include_reader(inc_reader);   // ★ RFC-0015 §6.4 · §8-3 — `include_text` 는 앞단이 읽는다(폴더 · 잠금 파일)
     // ── 서브커맨드 번역 (RFC-0033 D6) — 플래그 언어는 그대로 살아 있다(스크립트·골든 호환) ──
     static char *xargv[80]; int xargc = 0;
+    bool keep_tests = false;
     if (argc >= 2 && argv[1][0] != '-') {
         const char *fl = sub_flag(argv[1]);
-        if (fl) argv[1] = (char *)fl;
+        if (fl) { keep_tests = strcmp(argv[1], "test") == 0; argv[1] = (char *)fl; }   // ★ RFC-0194 C — 짧은 이름만 지난 통과를 쓴다. `--test` 는 늘 전부 돈다
         else if (strcmp(argv[1], "build") == 0) return cmd_build(argc - 2, argv + 2);
         else if (strcmp(argv[1], "add") == 0) { cfg_load(); return cmd_add(argc - 2, argv + 2); }   // ★ RFC-0160 — URL 은 정책 · 미러를 읽는다
         else if (strcmp(argv[1], "install") == 0) return cmd_install(argc - 2, argv + 2);
@@ -1070,6 +1073,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--emit-live") == 0) { want_live = true; want_cfg = true; want_ir = true; }   // 합류 자리의 매개변수
         else if (strcmp(argv[i], "--emit-struct") == 0) { want_struct = true; want_cfg = true; want_ir = true; }   // 구조로 되살린 것
         else if (strcmp(argv[i], "--emit-c") == 0) want_emitc = true;
+        else if (strcmp(argv[i], "--emit-c-parts") == 0) { want_emitc = true; g_cbe_parts = true; }   // RFC-0194 §4 D — `build --dev` 가 부른다
         else if (strcmp(argv[i], "--run") == 0 && i + 1 < argc) run_op = argv[++i];
         // ★ `--run-batch` — **한 번 번역하고 여러 번 돌린다** (RFC-0146). 표준 입력의 한 줄이 `--run` 한 번이다
         //   (`<op> <인자>…`). 줄마다 프로세스를 갈라(fork) 돌리므로 한 줄이 남긴 것은 다음 줄에 닿지 않는다.
@@ -2186,9 +2190,14 @@ fix_retry:;
 
         // ★★ 테스트 러너 — `test N do … end` 이 **드디어 실행된다.**
         if (want_test && !run_refused) {
-            low_ir_test_result_t tr = low_ir_run_tests(&ir, heap, true);
-            low_pf("== tests: {} run, {} passed, {} FAILED ==\n",
-                   PROVEN_ARG((size_t)((size_t)tr.total)), PROVEN_ARG((size_t)((size_t)tr.passed)), PROVEN_ARG((size_t)((size_t)tr.failed)));
+            low_ir_test_result_t tr = keep_tests ? run_tests_kept(&ir, heap, argc, argv) : low_ir_run_tests(&ir, heap, true, NULL, NULL);
+            if (tr.kept)
+                low_pf("== tests: {} run, {} passed, {} FAILED, {} unchanged since they last passed ==\n"
+                       "   (`[same]` tests were not run again. `lowentc --test` runs every test)\n",
+                       PROVEN_ARG((size_t)(tr.total - tr.kept)), PROVEN_ARG((size_t)(tr.passed - tr.kept)), PROVEN_ARG((size_t)tr.failed), PROVEN_ARG((size_t)tr.kept));
+            else
+                low_pf("== tests: {} run, {} passed, {} FAILED ==\n",
+                       PROVEN_ARG((size_t)((size_t)tr.total)), PROVEN_ARG((size_t)((size_t)tr.passed)), PROVEN_ARG((size_t)((size_t)tr.failed)));
             if (tr.total == 0)
                 low_pf("   (no `test` blocks in this unit — nothing was run, and this says so)\n");
             rc = tr.failed ? 1 : 0;

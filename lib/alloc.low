@@ -476,7 +476,7 @@ export actor heap_bytes do
     return g. .
   end .
 
-  rem 마지막에 준 조각이고 뒤에 자리가 있으면 제자리에서 늘린다(RFC-0193 A). 아니면 none — 부르는 쪽이 새로 받아 옮긴다.
+  rem 마지막에 준 조각이고 뒤에 자리가 있거나, 자기 자리를 가진 큰 조각(4 MiB 부터)이면 제자리에서 늘린다(RFC-0193 A · C). 아니면 none — 부르는 쪽이 새로 받아 옮긴다.
   proc grow input old mut slice u8 . input newn usize . output option mut slice u8 . effects heap state . do
     let g option mut slice u8 call_builtin grow_bytes root. old. newn. . .
     guard is_some g. . else return none . .

@@ -943,7 +943,10 @@ end .
 (8) **The piece a root gave last can be grown in place.** `call_builtin grow_bytes <root> <piece> <new length>` answers
       `option mut slice u8`. If the piece is the one that root gave last, the new length is not shorter than the old one, and enough bytes remain
       after it, the answer is a longer piece that starts at the same place — the bytes in front are unchanged and the added bytes are 0. Otherwise it is `none` and nothing
-      changes. Nothing moves, so the old piece stays valid. The rules for naming the root are those of `alloc_bytes` (`E-ALLOC-NOROOT`), and so are the effects.
+      changes. Nothing moves, so the old piece stays valid. A piece of 4 MiB (4,194,304 bytes) or more that the heap gave has its own place and can
+      grow even after other pieces were given — up to 64 times its first length, as long as no heap region was opened or closed after it was
+      given. Its own place is a reservation of addresses: where the operating system cannot give one, or addresses are 32 bits wide, this
+      sentence does not apply and the answer is `none`. The rules for naming the root are those of `alloc_bytes` (`E-ALLOC-NOROOT`), and so are the effects.
       The piece must be a writable byte slice (`E-TYPE-MUT`).
 
 (9) **Where in the window is this piece?** `call_builtin offset_in <piece> <window>` answers, in bytes (`usize`), where the piece starts inside the window.

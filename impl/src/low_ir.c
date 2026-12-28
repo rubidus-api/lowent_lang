@@ -693,13 +693,11 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
  proven_size_t ir_emit(ir_ctx_t *c, low_irw_t w, proven_i64 a) {
     if (ir_leaf_needs_posix(w) && !low_ir_target()->posix && !low_ir_target()->no_heap)
         ir_fail(c, "E-TARGET-LEAF",
-                "this host leaf is emitted with POSIX today (dirent / sockets / termios / "
-                "clock_gettime), and the target asked for is a host WITHOUT POSIX "
-                "(`--target win64`). The C would not compile there, so it is refused HERE — "
-                "where the reason is known — instead of failing in the cross-compiler as a "
-                "missing header. What crosses to that target today is every program that does "
-                "not touch file / dir / net / tty / clock / random. RFC-0069 §6.7 is Proposed "
-                "and names exactly what would open the rest (a Win32 rewrite of these leaves)",
+                "this op waits for I/O inside the scheduler (`r_read` / `r_write` / `reactor_new`), and "
+                "that part is emitted with POSIX `poll`; the target asked for is a host WITHOUT POSIX "
+                "(`--target win64`). It is refused HERE — where the reason is known — instead of failing in "
+                "the cross-compiler as a missing header. Files, directories, sockets, the terminal, the clock "
+                "and random bytes all work on that target: use the plain reads and sends (RFC-0069 §6.6)",
                 0);
     // 타입 그림자 스택 갱신 — 이항 수치 op 에는 부호를 실어 준다(S2).
     // ★ 2026-12-28 (known-defects/type-shadow-lost) — 값을 내는데도 `ir_word_arity` 가 -1 인 낱말(시각 · 난수 · 스택 꺼내기 · C 부름)이 있다: 그 답은

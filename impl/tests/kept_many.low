@@ -1,0 +1,72 @@
+module kept_many .
+rem ★ RFC-0194 §4 C — `lowentc test` 의 간직한 통과를 시험하는 글. 시험마다 닿는 op 과 상수가 다르다: 하나를 고치면 그것에 닿는 시험만 다시 돌아야 한다.
+rem   scripts/check-test-kept.py 가 이 글과 두 라이브러리를 무작위로 바꾸어 `lowentc test` 와 `lowentc --test` 의 판정을 견준다.
+use strings from "../../lib/str.low" .
+use utf8 from "../../lib/utf8.low" .
+use sortlib from "../../lib/sort.low" .
+
+struct pair do x u32 . y u16 . end .
+enum shape do
+  dot .
+  box side u64 .
+end .
+
+fn square input n u64 . output u64 . requires lt n. 1000 . . do return mul n. n. . . end .
+fn area input s shape . output u64 . do
+  match s. do
+    case dot do return 0 . end .
+    case box side do return square mod side. 100 . . . end .
+  end .
+end .
+fn pick input i usize . output u64 . do
+  var t lit array 5 u64 3 1 4 1 5 . .
+  return idx t. mod i. 5 . . .
+end .
+fn sum_to input n u64 . output u64 . requires lt n. 1000 . . do
+  var s u64 0 .
+  var i u64 0 .
+  while lt i. n. . do set i. add i. 1 . . set s. wrap_add s. i. . . end .
+  return s. .
+end .
+fn name_of input k u64 . output slice u8 . do
+  if eq k. 0 . do return "zero" . end .
+  return "other" .
+end .
+fn swap_pair input p pair . output pair . do
+  return lit pair do x cast u32 field p. y . . . y narrow u16 bit_and field p. x . 255 . . . end . .
+end .
+fn is_even input n u64 . output bool . do
+  if eq n. 0 . do return true . end .
+  return not is_even sub n. 1 . . . .
+end .
+actor meter do
+  state do seen u64 . end .
+  proc add_to input n u64 . output u64 . effects state . do
+    set seen. wrap_add seen. n. . .
+    return seen. .
+  end .
+end .
+proc metered output u64 . effects state . do
+  var m meter spawn actor meter . .
+  let a u64 send m. add_to 5 . .
+  return send m. add_to 7 . .
+end .
+proc sorted_first output u64 . effects none . do
+  var v lit array 4 u64 9 2 7 4 . .
+  do_sort v. .
+  return add mul idx v. 0 . 10 . idx v. 3 . . .
+end .
+proc do_sort input s mut slice u64 . output void . effects none . do sortlib.sort s. . return . end .
+
+test squares do expect eq square 12 . 144 . . end .
+test areas do expect eq area shape.box 7 . . 49 . . expect eq area shape.dot. . 0 . . end .
+test picks do expect eq add pick 2 . pick 9 . . 9 . . end .
+test sums do expect eq sum_to 10 . 55 . . end .
+test names do expect strings.eq_str name_of 0 . "zero" . . expect strings.eq_str name_of 3 . "other" . . end .
+test pairs do expect eq field swap_pair lit pair do x 513 . y 7 . end . . x . 7 . . end .
+test evens do expect is_even 10 . . expect not is_even 7 . . . end .
+test meters do expect eq metered. 12 . . end .
+test sorting do expect eq sorted_first. 29 . . end .
+test finds do expect strings.has "hello world" "o w" . . expect not strings.starts_with "abc" "b" . . . end .
+test counts do expect eq some_value utf8.count_chars "a한b" . . 3 . . expect utf8.is_valid "한글" . . end .
+test trims do expect strings.eq_str strings.trim_end "ab  " " " . "ab" . . end .

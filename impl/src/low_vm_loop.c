@@ -1681,6 +1681,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if (sp >= VM_STACK) return false;
                 // ★ 표식은 **그 뿌리의 논리 위치**다(청크 시작 합 + 오프셋). 뿌리는 피연산자다.
                 stack[sp++] = vmv_int((proven_i64)vm_root_mark(vm, (int)in->a));
+                if (in->a) vm->hpfloor = vm->hpn ? vm->hpcur + 1 : 0;
                 vm->rlast[in->a != 0] = NULL;   // RFC-0193 A — 영역이 열리면 바깥 조각은 제자리에서 못 늘린다
                 break;
             case IRW_RRESET: {

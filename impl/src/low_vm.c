@@ -160,6 +160,30 @@ bool bstk_use(vmframe_t *fr, proven_u8 slot, proven_u32 tag, bool write) {
 }
 
 
+// ★★ RFC-0193 C — 큰 조각이 갖는 자기 자리(규칙은 low_ir.h 의 LOW_HEAP_BIG). 네이티브의 `lw_own_*` 과 같은 답을 내야 한다.
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/mman.h>
+#endif
+#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+static proven_u8 *vm_own_new(proven_size_t cap) {
+#if defined(MAP_ANONYMOUS) && UINTPTR_MAX > 0xffffffffu
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
+    void *p = mmap(NULL, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return p == MAP_FAILED ? NULL : (proven_u8 *)p;
+#else
+    (void)cap; return NULL;
+#endif
+}
+static void vm_hp_drop(vm_ctx_t *vm, proven_size_t i) {
+#if defined(MAP_ANONYMOUS) && UINTPTR_MAX > 0xffffffffu
+    if (vm->hpown[i]) { munmap(vm->hpch[i], vm->hpcap[i]); return; }
+#endif
+    low_free(vm->hpch[i]);
+}
 // ★★★★ **뿌리에서 n 바이트** (RFC-0112 D3). 못 주면 NULL — 부르는 쪽이 `none` 을 낸다.
 static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
     if (root == 0) {
@@ -173,13 +197,14 @@ static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
         memset(p, 0, n); return p;
     }
     if (low_ir_target()->no_heap) return NULL;   // ★ 프리스탠딩엔 자라는 뿌리가 없다
-    if (vm->hpn && n <= vm->hpcap[vm->hpcur] - vm->hpoff) {
+    const bool big = n >= LOW_HEAP_BIG && UINTPTR_MAX > 0xffffffffu;
+    if (vm->hpn && n <= (vm->hpown[vm->hpcur] ? 0 : vm->hpcap[vm->hpcur] - vm->hpoff)) {
         proven_u8 *p = vm->hpch[vm->hpcur] + vm->hpoff; vm->hpoff += n;
         memset(p, 0, n); return p;
     }
     // 되감은 뒤라면 이미 잡아 둔 다음 청크부터 다시 쓴다
-    if (vm->hpcur + 1 < vm->hpn && n <= vm->hpcap[vm->hpcur + 1]) {
-        vm->hpcur++; vm->hpoff = n;
+    if (vm->hpcur + 1 < vm->hpn && n <= vm->hpcap[vm->hpcur + 1] && (vm->hpown[vm->hpcur + 1] != 0) == big) {
+        vm->hpcur++; vm->hpoff = n; if (big) vm->hpown[vm->hpcur] = n;
         memset(vm->hpch[vm->hpcur], 0, n); return vm->hpch[vm->hpcur];
     }
     if (vm->hpn == vm->hpmax) {
@@ -193,22 +218,28 @@ static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
         proven_size_t *b2 = (proven_size_t *)low_realloc(vm->hpbase, vm->hpmax * sizeof *b2, nm * sizeof *b2);
         if (!b2) return NULL;
         vm->hpbase = b2;
+        proven_size_t *o2 = (proven_size_t *)low_realloc(vm->hpown, vm->hpmax * sizeof *o2, nm * sizeof *o2);
+        if (!o2) return NULL;
+        vm->hpown = o2;
         vm->hpmax = nm;
     }
     // ★ 되감긴 뒤의 남은 청크는 요청보다 작아서 못 쓴 것이다 — 뒤에 잇는다(순서는 논리 위치가 정한다).
     // ★ 크기 규칙은 네이티브(`lw_heap_more`)와 **글자까지 같아야** 한다 — `grow_bytes` 의 답이 청크에 자리가 있는지에 달렸다(RFC-0193 A).
     const proven_size_t cbase = vm->hpn ? vm->hpbase[vm->hpcur] + vm->hpcap[vm->hpcur] : 0;
-    proven_size_t want = LOW_HEAP_CHUNK_FOR(cbase, n);
-    proven_u8 *blk = (proven_u8 *)low_alloc(want);
+    proven_size_t want = 0, own = 0;
+    proven_u8 *blk = NULL;
+    if (big && n <= (proven_size_t)-1 / LOW_HEAP_BIG_ROOM && (blk = vm_own_new(want = n * LOW_HEAP_BIG_ROOM)) != NULL) own = n;
+    if (!blk) { want = LOW_HEAP_CHUNK_FOR(cbase, n); blk = (proven_u8 *)low_alloc(want); }
     if (!blk && want > n) { want = n; blk = (proven_u8 *)low_alloc(want ? want : 1); }
     if (!blk) return NULL;
     // 지금 청크 뒤의 (작아서 못 쓴) 청크들은 버린다 — 논리 위치가 단조로워야 되감기가 선다.
-    for (proven_size_t i = vm->hpcur + 1; i < vm->hpn; i++) low_free(vm->hpch[i]);
+    for (proven_size_t i = vm->hpcur + 1; i < vm->hpn; i++) vm_hp_drop(vm, i);
     proven_size_t i = vm->hpn ? vm->hpcur + 1 : 0;
-    vm->hpch[i] = blk; vm->hpcap[i] = want;
+    vm->hpch[i] = blk; vm->hpcap[i] = want; vm->hpown[i] = own;
     vm->hpbase[i] = i ? vm->hpbase[i - 1] + vm->hpcap[i - 1] : 0;
     vm->hpn = i + 1; vm->hpcur = i; vm->hpoff = n;
-    memset(blk, 0, n); return blk;
+    if (!own) memset(blk, 0, n);
+    return blk;
 }
 proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n) {
     proven_u8 *p = vm_root_take_(vm, root, n);
@@ -219,10 +250,19 @@ proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n) {
 //   영역을 열거나 닫으면 «마지막» 이 지워진다: 안쪽 영역에서 바깥 조각을 늘리면 그 영역의 끝이 늘어난 자리를 걷는다.
 proven_u8 *vm_root_grow(vm_ctx_t *vm, int root, const proven_u8 *p, proven_size_t oldn, proven_size_t n) {
     proven_u8 *last = vm->rlast[root != 0];
-    if (!last || last != p || n < oldn) return NULL;
+    if (n < oldn) return NULL;
+    if (root != 0 && oldn >= LOW_HEAP_BIG)
+        for (proven_size_t k = vm->hpn ? vm->hpcur + 1 : 0; k-- > vm->hpfloor; )
+            if (vm->hpown[k] && vm->hpch[k] == p) {
+                if (vm->hpown[k] != oldn || n > vm->hpcap[k]) return NULL;
+                memset(vm->hpch[k] + oldn, 0, n - oldn); vm->hpown[k] = n;
+                if (k == vm->hpcur) vm->hpoff = n;
+                return vm->hpch[k];
+            }
+    if (!last || last != p) return NULL;
     proven_u8 *base = root == 0 ? vm->fixmem : vm->hpch[vm->hpcur];
     proven_size_t *cur = root == 0 ? &vm->fixn : &vm->hpoff;
-    const proven_size_t cap = root == 0 ? vm->fixcap : vm->hpcap[vm->hpcur];
+    const proven_size_t cap = root == 0 ? vm->fixcap : vm->hpown[vm->hpcur] ? vm->hpoff : vm->hpcap[vm->hpcur];
     if ((proven_size_t)(last - base) + oldn != *cur || n - oldn > cap - *cur) return NULL;
     memset(base + *cur, 0, n - oldn); *cur += n - oldn;
     return last;
@@ -237,13 +277,13 @@ bool vm_root_reset(vm_ctx_t *vm, int root, proven_size_t to) {
     vm->rlast[root != 0] = NULL;
     if (root == 0) { vm->fixn = to; return true; }
     for (proven_size_t i = vm->hpn; i-- > 0; )
-        if (to >= vm->hpbase[i]) { vm->hpcur = i; vm->hpoff = to - vm->hpbase[i]; return true; }
-    vm->hpcur = 0; vm->hpoff = 0; return true;
+        if (to > vm->hpbase[i] || (to == vm->hpbase[i] && (!vm->hpown[i] || !i))) { vm->hpcur = i; vm->hpoff = to - vm->hpbase[i]; vm->hpfloor = i + 1; return true; }
+    vm->hpcur = 0; vm->hpoff = 0; vm->hpfloor = 0; return true;
 }
 static void vm_roots_free(vm_ctx_t *vm) {
     low_free(vm->fixmem);
-    for (proven_size_t i = 0; i < vm->hpn; i++) low_free(vm->hpch[i]);
-    low_free(vm->hpch); low_free(vm->hpcap); low_free(vm->hpbase);
+    for (proven_size_t i = 0; i < vm->hpn; i++) vm_hp_drop(vm, i);
+    low_free(vm->hpch); low_free(vm->hpcap); low_free(vm->hpbase); low_free(vm->hpown);
 }
 
 static bool vm_vec_outside(const vm_ctx_t *vm, proven_size_t base) {
@@ -1829,12 +1869,17 @@ static void vm_test_diag(const low_diag_t *g) {
     if (g->line && g->file && g->file[0]) low_pf("{}:{} ", proven_arg_cstr(g->file), PROVEN_ARG((unsigned)g->line));
     low_pf("{}: {}", proven_arg_cstr(g->code), proven_arg_cstr(low_diag_text(g)));
 }
-low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t work, bool verbose) {
+low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t work, bool verbose, const proven_u8 *skip, proven_u8 *pass) {
     low_ir_test_result_t r = { 0 };
     for (proven_size_t i = 0; i < ir->ndefs; i++) {
         const low_ir_def_t *d = &ir->defs[i];
         if (!d->is_test) continue;
         r.total++;
+        if (skip && skip[i]) {
+            r.passed++; r.kept++;
+            if (verbose) low_pf("  [same] {}\n", low_sv((const char *)d->name.ptr, (int)d->name.size));
+            continue;
+        }
 
         // ★★★ **interleaving 오라클** (RFC-0009 D6) — `schedule explore_interleavings [limit N]` 절이
         //   붙은 test 를 **스케줄 계획을 DFS 로 체계적으로 열거**하며 돌린다(B). 각 실행이 한 배달 순서다.
@@ -1875,6 +1920,7 @@ low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t wor
             g_sched_plan_len = 0;   // 기본(FIFO) 복구
             bool ok = !any_fail;
             if (ok) r.passed++; else r.failed++;
+            if (pass) pass[i] = ok;
             if (verbose || !ok) {
                 low_pf("  {} {}", proven_arg_cstr(ok ? "[PASS]" : "[FAIL]"), low_sv((const char *)d->name.ptr, (int)d->name.size));
                 if (ok && verbose)
@@ -1906,6 +1952,7 @@ low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t wor
         low_ir_run_result_t rr = low_ir_run(ir, d->name, NULL, 0, work, &diags);
         bool ok = rr.ok;
         if (ok) r.passed++; else r.failed++;
+        if (pass) pass[i] = ok;
         if (verbose || !ok) {
             low_pf("  {} {}", proven_arg_cstr(ok ? "[PASS]" : "[FAIL]"), low_sv((const char *)d->name.ptr, (int)d->name.size));
             if (!ok) {

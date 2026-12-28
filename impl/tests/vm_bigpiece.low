@@ -1,0 +1,99 @@
+module vm_bigpiece .
+rem ★ RFC-0193 C — 4 MiB 부터의 힙 조각은 자기 자리를 갖는다: 다른 조각을 받은 뒤에도 제자리에서 늘고, 옛 뷰도 계속 맞다.
+export proc two_grow input k cap heap . output u64 . effects heap . do
+  let a0 option mut slice u8 alloc_bytes k. capacity 4194304 . .
+  guard is_some a0. . else return 1 . .
+  var a mut slice u8 some_value a0. . .
+  set idx a. 4194303 . 7 .
+  let b0 option mut slice u8 alloc_bytes k. capacity 5000000 . .
+  guard is_some b0. . else return 2 . .
+  var b mut slice u8 some_value b0. . .
+  set idx b. 4999999 . 9 .
+  let s0 option mut slice u8 alloc_bytes k. capacity 32 . .
+  guard is_some s0. . else return 3 . .
+  let a1 option mut slice u8 call_builtin grow_bytes k. a. 9000000 . .
+  guard is_some a1. . else return 4 . .
+  var a2 mut slice u8 some_value a1. . .
+  guard and eq idx a2. 4194303 . 7 . eq idx a2. 4194304 . 0 . . else return 5 . .
+  set idx a2. 8999999 . 5 .
+  let b1 option mut slice u8 call_builtin grow_bytes k. b. 6000000 . .
+  guard is_some b1. . else return 6 . .
+  var b2 mut slice u8 some_value b1. . .
+  guard and eq idx b2. 4999999 . 9 . eq idx b2. 5999999 . 0 . . else return 7 . .
+  set idx a. 0 . 77 .
+  guard eq idx a2. 0 . 77 . else return 8 . .
+  let c0 option mut slice u8 call_builtin grow_bytes k. a. 9500000 . .
+  if is_some c0. . do return 9 . end .
+  let c1 option mut slice u8 call_builtin grow_bytes k. a2. 100 . .
+  if is_some c1. . do return 10 . end .
+  let c2 option mut slice u8 call_builtin grow_bytes k. a2. 268435457 . .
+  if is_some c2. . do return 11 . end .
+  let a3 option mut slice u8 call_builtin grow_bytes k. a2. 9000001 . .
+  guard is_some a3. . else return 12 . .
+  guard eq idx some_value a3. . 8999999 . 5 . else return 13 . .
+  return 100 .
+end .
+rem 영역: 바깥의 큰 조각은 안에서도 닫힌 뒤에도 안 늘고, 안의 것은 는다. 되감아 다시 받은 바이트와 늘어난 바이트는 0 이다.
+export proc in_region input k cap heap . output u64 . effects heap . do
+  let f0 option mut slice u8 alloc_bytes k. capacity 16 . .
+  let f1 option mut slice u8 alloc_bytes k. capacity 65520 . .
+  let x0 option mut slice u8 alloc_bytes k. capacity 4200000 . .
+  guard and is_some x0. . and is_some f0. . is_some f1. . . . else return 1 . .
+  var x mut slice u8 some_value x0. . .
+  set idx x. 4199999 . 3 .
+  var i u64 0 .
+  var r u64 0 .
+  while lt i. 3 . do
+    region t heap do
+      let n0 option mut slice u8 call_builtin grow_bytes k. x. 4300000 . .
+      if is_some n0. . do set r. add r. 1000 . . end .
+      let y0 option mut slice u8 alloc_bytes t. capacity 4194304 . .
+      guard is_some y0. . else return 2 . .
+      var y mut slice u8 some_value y0. . .
+      guard and eq idx y. 0 . 0 . eq idx y. 4194303 . 0 . . else return 3 . .
+      set idx y. 0 . 1 .
+      set idx y. 4194303 . 1 .
+      let z0 option mut slice u8 alloc_bytes t. capacity 40 . .
+      guard is_some z0. . else return 4 . .
+      var z mut slice u8 some_value z0. . .
+      guard eq idx z. 39 . 0 . else return 5 . .
+      set idx z. 39 . 1 .
+      let y1 option mut slice u8 call_builtin grow_bytes t. y. add 5000000 cast usize i. . . . .
+      guard is_some y1. . else return 6 . .
+      var w mut slice u8 some_value y1. . .
+      guard and eq idx w. 4194304 . 0 . eq idx w. 4999999 . 0 . . else return 7 . .
+      set idx w. 4999999 . 1 .
+      set idx w. 4194304 . 1 .
+      set r. add r. 1 . .
+    end .
+    set i. add i. 1 . .
+  end .
+  let n1 option mut slice u8 call_builtin grow_bytes k. x. 4300000 . .
+  if is_some n1. . do return 8 . end .
+  guard eq idx x. 4199999 . 3 . else return 9 . .
+  let q0 option mut slice u8 alloc_bytes k. capacity 4194304 . .
+  let q1 option mut slice u8 alloc_bytes k. capacity 24 . .
+  guard and is_some q0. . is_some q1. . . else return 10 . .
+  let q2 option mut slice u8 call_builtin grow_bytes k. some_value q0. . 5100000 . .
+  guard is_some q2. . else return 11 . .
+  guard and eq idx some_value q2. . 0 . 0 . eq idx some_value q2. . 4999999 . 0 . . else return 12 . .
+  return add 200 r. . .
+end .
+rem 앞 청크가 꽉 찬 자리에서 영역을 열고 큰 조각을 받는다 — 닫은 뒤의 작은 조각은 그 큰 자리를 차지하지 않는다.
+export proc full_edge input k cap heap . output u64 . effects heap . do
+  let f0 option mut slice u8 alloc_bytes k. capacity 16 . .
+  let f1 option mut slice u8 alloc_bytes k. capacity 65520 . .
+  guard and is_some f0. . is_some f1. . . else return 1 . .
+  region t heap do
+    let y0 option mut slice u8 alloc_bytes t. capacity 4194304 . .
+    guard is_some y0. . else return 2 . .
+    var y mut slice u8 some_value y0. . .
+    set idx y. 5 . 1 .
+  end .
+  let s0 option mut slice u8 alloc_bytes k. capacity 8 . .
+  guard is_some s0. . else return 3 . .
+  let s1 option mut slice u8 call_builtin grow_bytes k. some_value s0. . 64 . .
+  guard is_some s1. . else return 4 . .
+  guard eq idx some_value s1. . 5 . 0 . else return 5 . .
+  return 300 .
+end .

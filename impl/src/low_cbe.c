@@ -109,7 +109,7 @@ void cbe_line(low_out_t *o, const low_ir_t *ir, const low_ir_ins_t *in,
 bool cbe_places_traps(void) { return low_ir_mode_places_traps() && !low_ir_target()->no_heap; }
 // RFC-0187 M3 (§6.3 4) — 패닉은 도우미 함수 안에서도 나므로 `#line` 만으로는 `.low` 줄을 모른다. 그래서 명령 앞에 자리를 적고, 패닉이 그것을 읽는다.
 //   값도 분기도 만들지 않는 낱말은 건너뛴다. 계약 검사는 제 글에 op 과 줄을 이미 붙이므로 자리를 비운다(`expect` 는 아니다).
-void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_ir_ins_t *in) {
+void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_ir_ins_t *in, bool fast) {
     if (!cbe_places_traps()) return;
     switch (in->w) {
         case IRW_CONST: case IRW_FCONST: case IRW_LOAD: case IRW_DROP: case IRW_BR: case IRW_BRZ:
@@ -117,8 +117,8 @@ void cbe_at(low_out_t *o, const low_ir_t *ir, const low_ir_def_t *d, const low_i
         case IRW_AND: case IRW_OR: case IRW_NOT: return;
         default: break;
     }
-    if (!in->line || (in->w == IRW_ASSERT && !(in->a & 4))) low_puts(o, "    lw_where = 0;\n");
-    else low_fpf(o, "    lw_where = \"op `{}`, line {}{}\";\n", low_sv((const char *)d->name.ptr, (int)d->name.size), PROVEN_ARG((unsigned)in->line),
+    if (!in->line || (in->w == IRW_ASSERT && !(in->a & 4))) low_puts(o, fast ? "    lw_at = 0;\n" : "    lw_where = 0;\n");
+    else low_fpf(o, "    {} = \"op `{}`, line {}{}\";\n", proven_arg_cstr(fast ? "lw_at" : "lw_where"), low_sv((const char *)d->name.ptr, (int)d->name.size), PROVEN_ARG((unsigned)in->line),
                  proven_arg_cstr(in->gct ? ", while evaluating a contract" : ""));
     proven_u32 ln_ = 0; proven_u16 fid_ = 0;
     cbe_line(o, ir, in, &ln_, &fid_);   // 적은 줄만큼 밀린 `#line` 을 다시 못 박는다
@@ -387,6 +387,7 @@ unsigned *g_argmask;   // ★ W-20261209-1712 — op 마다의 표는 g_optab_n 
 //   (게다가 메모리 의존 사슬이라 호출을 직렬화한다 — 실측 fib 의 격차 대부분이 이것이었다).
 //   ⇒ **사이클에 속한 def 에만** 원장을 둔다. 판정을 못 하면(간접 호출 등) **두는 쪽**이다.
 bool *g_needdepth;
+proven_u16 *g_flat;   // 부르는 자리에 펼칠 처리기인가(cbe_mark_flat)
 // ★ `cbe_inline_hint` 가 op 의 크기를 물어보려면 IR 이 필요하다 — 계획 단계에서 받아 둔다.
 const low_ir_t *g_ir_for_inline;
 // ★★★★★ **벡터 스택은 쓰는 만큼만** (2026-08-16, 메모리 축 측정이 찾았다).
@@ -2386,13 +2387,24 @@ static int cbe_emit_whole(const low_ir_t *ir, low_out_t *out) {
 
 // ★ RFC-0194 §4 B — 먼저 메모리에 통째로 내고, 프로그램이 닿지 않는 앞머리를 걷어 낸 글을 쓴다(low_cbe_prune.c).
 proven_size_t g_prog_at;
+bool g_cbe_parts;
 int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
     low_out_t *mem = out ? low_out_mem() : NULL;
     if (!mem) return cbe_emit_whole(ir, out);
     g_prog_at = 0;
     const int r = cbe_emit_whole(ir, mem);
-    const proven_u8str_view_t v = low_out_mem_view(mem);
-    if (r >= 0) cbe_prune_write((const char *)v.ptr, v.size, g_prog_at, out);
+    proven_u8str_view_t v = low_out_mem_view(mem);
+    if (r >= 0 && g_prog_at && cbe_places_traps()) {   // 멈춘 자리를 드문 길로(low_cbe_where.c) — 앞머리의 길이는 그대로다
+        low_out_t *m2 = low_out_mem();
+        if (m2) { cbe_where_write((const char *)v.ptr, v.size, g_prog_at, m2); (void)low_out_close(mem); mem = m2; v = low_out_mem_view(mem); }
+    }
+    low_out_t *m3 = r >= 0 && g_cbe_parts ? low_out_mem() : NULL;
+    if (m3) {   // 모듈마다 따로 지을 조각으로 (`--emit-c-parts` · RFC-0194 §4 D). 못 가르면 통째로 한 조각이다
+        const proven_size_t at = cbe_prune_write((const char *)v.ptr, v.size, g_prog_at, m3);
+        const proven_u8str_view_t w = low_out_mem_view(m3);
+        if (!at || !cbe_split_write(ir, (const char *)w.ptr, w.size, at, out)) { low_puts(out, LOW_CBE_PART " whole*/\n"); low_write(out, w.ptr, w.size); }
+        (void)low_out_close(m3);
+    } else if (r >= 0) (void)cbe_prune_write((const char *)v.ptr, v.size, g_prog_at, out);
     else low_write(out, v.ptr, v.size);
     (void)low_out_close(mem);
     return r;
@@ -2405,7 +2417,7 @@ void low_optabs_fit(proven_size_t n) {
     proven_size_t nc = g_optab_n ? g_optab_n : 64;
     while (nc < n) nc *= 2;
     #define CGROW(t) do { proven_size_t c_ = g_optab_n; (t) = low_fit((t), &c_, nc, sizeof *(t)); } while (0)
-    CGROW(g_argmask); CGROW(g_needdepth); CGROW(g_why); CGROW(g_rv_why);   // ★ W-20261210-2240 — g_aderef · g_aunp 는 cbe_mark_aref 가 잡는다
+    CGROW(g_argmask); CGROW(g_needdepth); CGROW(g_flat); CGROW(g_why); CGROW(g_rv_why);   // ★ W-20261210-2240 — g_aderef · g_aunp 는 cbe_mark_aref 가 잡는다
    
     CGROW(g_abox); CGROW(g_mdel); CGROW(g_upanic); CGROW(g_scbase_); CGROW(g_wide); CGROW(cbe_pure_tab); CGROW(cbe_sc_tab);
     CGROW(g_plan); CGROW(g_plan_why); CGROW(g_vecfn);

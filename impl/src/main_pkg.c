@@ -50,9 +50,11 @@ int cmd_build(int nargs, char **args) {
     const char *arg = NULL;
     char pass[1024] = { 0 };
     bool pad = false;   // ★ RFC-0150 §8-45 ⓑ (소유자 2026-11-19) — `--pad-branches`: cc 에 분기 경계 완화를 준다(켜야 켜진다)
+    bool dev = false;          // `--dev` — 모듈마다 따로 짓고 바뀐 것만 다시(main_dev.c · RFC-0194 §4 D)
     bool use_lowend = false;   // `--backend lowend` — C 컴파일러 없이 lowend(G-IR 뒤끝)로 짓는다. 기본은 `c`.
     for (int i = 0; i < nargs; i++) {
         if (strcmp(args[i], "--pad-branches") == 0) { pad = true; continue; }
+        if (strcmp(args[i], "--dev") == 0) { dev = true; continue; }
         if (strcmp(args[i], "--backend") == 0) {
             const char *b = i + 1 < nargs ? args[++i] : "";
             if (strcmp(b, "lowend") == 0) use_lowend = true;
@@ -76,6 +78,10 @@ int cmd_build(int nargs, char **args) {
             size_t n = strlen(pass);
             low_bfmt(pass + n, sizeof pass - n, " {}", proven_arg_cstr(args[i]));
         } else if (!arg) arg = args[i];
+    }
+    if (dev && (pad || use_lowend || strstr(pass, "--target"))) {
+        low_fpf(low_stderr(), "lowentc build: `--dev` builds for this machine with its C compiler — it does not go with `--target`, `--backend lowend` or `--pad-branches`\n");
+        return 2;
     }
     low_pkg_t pkg = { 0 };
     char entry[600], err[256];
@@ -117,6 +123,9 @@ int cmd_build(int nargs, char **args) {
     //   `--emit-c` 만 불러서 `return true .`(u8 자리) 같은 프로그램도 실행 파일이 되어 돌았다(실측).
     //   ⇒ 짓기 전에 **같은 손잡이로** `--check` 를 부르고, 거절하면 그 진단을 보이고 짓지 않는다.
     //   ☞ `--emit-c` 자체는 그대로 둔다 — 오라클이 거절 픽스처의 실행을 재는 데 쓴다.
+    char dfile[736]; pid_t dpid = 0;
+    if (dev && strstr(pass, "--target")) { low_pf("   (`--dev` is for this machine; the manifest names a target, so this is a whole build)\n"); dev = false; }
+    if (dev) { low_bfmt(dfile, sizeof dfile, "{}/.{}.{}.parts", proven_arg_cstr(outdir), proven_arg_cstr(name), PROVEN_ARG((int)getpid())); dpid = dev_emit(self, pass, entry, dfile); }
     low_bfmt(cmd, sizeof cmd, "\"{}\"{} --check \"{}\" 2>&1", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry));
     FILE *cp = low_popen(cmd, "r");
     if (!cp) { low_fpf(low_stderr(), "lowentc build: could not run the checks for {}\n", proven_arg_cstr(entry)); return 1; }
@@ -136,6 +145,7 @@ int cmd_build(int nargs, char **args) {
     if (crc != 0) {
         if (clog) { clog[clen] = 0; low_puts(low_stdout(), clog); }
         low_free(clog);
+        if (dpid > 0) { (void)waitpid(dpid, NULL, 0); remove(dfile); }
         low_pf("   ^ `build` REFUSED this unit: it does not pass the same checks as `--check`. "
                "A program the language rejects must not be built — that is the whole of the promise.\n");
         return 2;
@@ -147,12 +157,16 @@ int cmd_build(int nargs, char **args) {
     }
     low_bfmt(cfile, sizeof cfile, "{}/.{}.c", proven_arg_cstr(outdir), proven_arg_cstr(name));
     low_bfmt(bin, sizeof bin, "{}/{}", proven_arg_cstr(outdir), proven_arg_cstr(name));
-    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-c \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(cfile));
-    if (low_system(cmd) != 0) { low_fpf(low_stderr(), "lowentc build: emit failed for {}\n", proven_arg_cstr(entry)); return 1; }
     low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-ld \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry));
     FILE *lp = low_popen(cmd, "r");
     if (lp) { if (!fgets(ld, sizeof ld, lp)) ld[0] = 0; pclose(lp); }
     char *nl = strchr(ld, '\n'); if (nl) *nl = 0;
+    if (dev) {
+        if (build_dev(dpid, dfile, bin, ld) == 0) return 0;
+        low_pf("   (`--dev` could not build this unit in parts, so it is built whole)\n");
+    }
+    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-c \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(cfile));
+    if (low_system(cmd) != 0) { low_fpf(low_stderr(), "lowentc build: emit failed for {}\n", proven_arg_cstr(entry)); return 1; }
     // ★★★ **증분은 내용주소다** (RFC-0031 · RFC-0012). 타임스탬프가 아니라 **방출된 C 의
     //   해시**(+링크 플래그)가 열쇠다: 소스가 바뀌어도 C 가 같으면(주석·순서만 달라졌으면)
     //   같은 산물이고, 시계가 거꾸로 가도 틀리지 않는다. make 의 mtime 이 못 하는 두 가지다.

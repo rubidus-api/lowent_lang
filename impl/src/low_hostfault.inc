@@ -19,7 +19,7 @@
  *     LOW_HOST_FAULT="<leaf>:<what>[@<nth>][=<k>][,…]"
  *
  *     leaf  = open | read | write | close | out | in     (file · 표준출력 · 표준입력)
- *           | connect | accept | send | recv               (net)
+ *           | connect | accept | send | recv | resolve     (net)
  *           | random | env                                  (그 밖의 잎)
  *     what  = err    잎이 **none 을 답한다**(트랩이 아니다 — 실패는 값이다, RFC-0043 D5)
  *           | full   자리가 없다(꽉 찬 디스크) — `io_*` 잎(RFC-0191)만
@@ -42,7 +42,7 @@
  *   ⇒ 표를 두고 **온 이름**을 맞댄다. 새 잎을 더하는 값도 그만큼 싸진다: 표에 한 줄이다.
  */
 
-#define LW_HF_NLEAF 12
+#define LW_HF_NLEAF 13
 
 static int  lw_hf_ready;
 static const char *lw_hf_spec;
@@ -51,7 +51,7 @@ static unsigned long lw_hf_calls[LW_HF_NLEAF];
 static const char *const lw_hf_leaves[LW_HF_NLEAF] = {
     "open", "read", "write", "close", "out",
     "connect", "accept", "send", "recv",
-    "random", "env", "in"
+    "random", "env", "resolve", "in"
 };
 
 static int lw_hf_leaf_index(const char *leaf) {

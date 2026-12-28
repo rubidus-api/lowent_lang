@@ -78,6 +78,11 @@ _Static_assert(IR_MAXOPS <= 0x10000, "IR_MAXOPS: an op index must fit the 16 bit
 #define LOW_HEAP_CHUNK         (64u * 1024u)
 // 새 청크의 크기: 지금까지 받은 만큼(위아래 끝 안에서). 청이 그보다 크면 네 배를 잡아 제자리에서 자랄 자리를 둔다(안 쓰는 쪽은 메모리를 먹지 않는다).
 // VM 과 생성된 C 가 같은 식을 쓴다 — `grow_bytes` 의 답이 여기에 달렸다(RFC-0193 A).
+// ★★ RFC-0193 C (W-20261228-2220) — **큰 조각은 자기 자리를 갖는다.** LOW_HEAP_BIG 바이트부터는 청크를 나눠 쓰지 않고, 그 LOW_HEAP_BIG_ROOM 배의
+//   주소를 예약해 앞쪽만 쓴다. 그래서 다른 조각을 받은 뒤에도 제자리에서 는다 — 옮기지 않으므로 옛 조각도 계속 맞고 새 소유 규칙이 없다.
+//   예약은 주소일 뿐이라 건드린 쪽만 메모리를 먹는다. 64 비트 주소에서만 하고, 예약을 못 받으면 전처럼 청크를 잇는다.
+#define LOW_HEAP_BIG           (4u * 1024u * 1024u)
+#define LOW_HEAP_BIG_ROOM      64u
 #define LOW_HEAP_CHUNK_FOR(base, n) \
     ((n) > (proven_size_t)LOW_HEAP_CHUNK_MAX ? (n) : \
      (base) >= (proven_size_t)4 * (n) && (base) >= LOW_HEAP_CHUNK ? ((base) > LOW_HEAP_CHUNK_MAX ? (proven_size_t)LOW_HEAP_CHUNK_MAX : (base)) : \
@@ -130,6 +135,7 @@ typedef enum {
 #define IR_OF_POOL        (1u << 2)  /* unconditionally allocates from a runtime pool */
 #define IR_OF_POOL_CHK    (1u << 3)  /* allocates from a runtime pool when IR_POL_CHK is set */
 #define IR_OF_PRE_VM      (1u << 4)  /* handled before main VM switch (vm_is_w128) */
+#define IR_OF_WORLD       (1u << 6)  /* host leaf: its answer comes from the world (a test that reaches it always runs) */
 #define IR_OF_PRE_FAST    (1u << 5)  /* handled before main fast-path switch (cbe_is_w128) */
 
 typedef struct {
@@ -1116,9 +1122,11 @@ typedef struct {
 // ★★ **테스트 러너** — `test N do … end` 은 **죽은 문법이었다**(파싱되고 절대 실행 안 됨).
 //   초록불이 "검사됐다" 가 아니라 **"아무도 안 돌렸다"** 였다. 그것이 이 언어가 금지하는 거짓말이다.
 //   이제 돈다: 각 test 를 op 처럼 실행하고, `expect` 가 거짓이면 **실패**다(E-TEST-FAIL).
-typedef struct { proven_size_t total, passed, failed; } low_ir_test_result_t;
+// kept = 돌리지 않고 지난 통과를 쓴 수(passed 안에 든다). skip · pass 는 def 자리마다 한 칸(NULL 이면 안 쓴다).
+typedef struct { proven_size_t total, passed, failed, kept; } low_ir_test_result_t;
+[[nodiscard]] bool low_ir_test_key(const low_ir_t *ir, proven_size_t ti, const proven_u8 seed[32], proven_u8 out[32]);
 [[nodiscard]] low_ir_test_result_t low_ir_run_tests(const low_ir_t *ir, proven_allocator_t work,
-                                                    bool verbose);
+                                                    bool verbose, const proven_u8 *skip, proven_u8 *pass);
 
 // ★★★ R2 — **쪼개어 실행하고, 순차와 비교한다** (RFC-0009 DET-1).
 //   LowentPar.v(Qed): 태스크가 서로의 읽기/쓰기 집합을 안 건드리면 **병렬 = 순차**(비트 동일).

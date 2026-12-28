@@ -62,7 +62,7 @@ lowentc --run main prog.low
 lowentc --run sum prog.low [1,2,3,4]
 
 # 3. run the `test` blocks
-lowentc --test prog.low
+lowentc --test prog.low            # every test; `lowentc test prog.low` skips tests unchanged since they passed
 
 # 4. build native — emits C on stdout, then hand it to a C compiler
 lowentc --emit-c prog.low > prog.c && cc -O2 prog.c -lm -o prog

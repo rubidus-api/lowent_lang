@@ -1,0 +1,27 @@
+module win_bytes .
+rem ★ RFC-0069 §6.6 — 표준 흐름은 바이트 그대로이고 인자는 UTF-8 이다. 받은 인자를 찍고, 줄바꿈 · 26 번 · 0 번 · 255 번이 든 바이트를 찍고,
+rem   표준 입력의 바이트를 그대로 되돌려 찍는다. 세 갈래(VM · 리눅스 · Windows)의 출력이 한 바이트도 다르지 않아야 한다.
+proc main
+  input out cap io .
+  input a cap args .
+  output u8 .
+  effects io .
+do
+  let n option slice u8 call_builtin arg a. 0 . .
+  guard is_some n. . else return 1 . .
+  let w i64 call_builtin io_write out. 1 some_value n. . . .
+  guard gt w. 0 . else return 2 . .
+  var k lit array 6 u8 10 13 26 0 255 10 . .
+  guard eq call_builtin io_write out. 1 k. . 6 . else return 3 . .
+  var b lit array 64 u8 _ . .
+  var going bool true .
+  while going. do
+    let r i64 call_builtin io_read out. 0 b. . .
+    if le r. 0 . do set going. false .
+    end else do
+      let z i64 call_builtin io_write out. 1 subslice b. 0 cast usize r. . . . .
+      guard eq z. r. . else return 4 . .
+    end .
+  end .
+  return 0 .
+end .

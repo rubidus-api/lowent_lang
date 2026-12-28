@@ -1,0 +1,44 @@
+rem ★ 받는 쪽이 느려 파이프가 차도 `r_write` 는 끝까지 쓴다 (W-20261229-0556 · known-defects/reactor-write-waits-for-input).
+rem
+rem   전에는 쓰기가 «읽을 수 있음» 을 기다렸다. 파이프의 쓰는 쪽에는 그런 때가 오지 않으므로 프로그램이 멈췄다.
+rem   ① 작업 writer 가 표준 출력으로 204,800 바이트를 쓴다(리눅스의 파이프는 65,536 이다). 받는 쪽은 아직 안 읽는다 → 막힌다.
+rem   ② 형제 marker 가 표준 오류에 MARK 를 적는다 → 받는 쪽은 그것을 보고 나서야 읽기 시작한다. 양보하지 않으면 둘 다 멈춘다.
+rem   ③ 작업 밖에서 한 번 더 204,800 바이트를 쓴다. 끝값 0, 받은 바이트는 409,600 이다.
+module rwrite_full .
+use reactor from "../../../lib/reactor.low" .
+
+proc fill input k cap io . input r u64 . input buf slice u8 . output u64 . effects io . do
+  var i u64 0 .
+  while lt i. 50 . do
+    let n option usize reactor.write k. r. 1 buf. . .
+    guard is_some n. . else return 72 . .
+    guard eq some_value n. . len buf. . . else return 73 . .
+    set i. add i. 1 . .
+  end .
+  return 0 .
+end .
+proc writer input k cap io . input buf slice u8 . input r u64 . output u64 . effects io . do
+  return fill k. r. buf. . .
+end .
+proc marker input k cap io . output usize . effects io . do
+  return call_builtin write_out k. 2 "MARK\n" . .
+end .
+proc main input k cap io . input al cap allocator . output u8 . effects alloc io state . do
+  let b0 option mut slice u8 alloc_bytes al. capacity 4096 . .
+  guard is_some b0. . else return 69 . .
+  let buf mut slice u8 some_value b0. . .
+  let b1 option mut slice u8 alloc_bytes al. capacity 64 . .
+  guard is_some b1. . else return 68 . .
+  let r option u64 reactor.new k. some_value b1. . 1 . .
+  guard is_some r. . else return 70 . .
+  let rh u64 some_value r. . .
+  var m1 task u64 0 .
+  var m2 task usize 0 .
+  task_group do
+    set m1. spawn writer k. buf. rh. . .
+    set m2. spawn marker k. . .
+  end .
+  guard eq await m1. . 0 . else return 75 . .
+  guard eq fill k. rh. buf. . 0 . else return 76 . .
+  return 0 .
+end .

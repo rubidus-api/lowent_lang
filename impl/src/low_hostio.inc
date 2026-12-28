@@ -53,7 +53,7 @@ static int lw_io_slot(long long dev) {
 static int lw_io_retry(int fd, int out) { (void)fd; (void)out; return errno == EINTR; }
 static int lw_io_sysopen(const char *path, int mode) {
     wchar_t w[4096];
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w, 4096)) { errno = ENOENT; return -1; }
+    if (!lw_w_path((const unsigned char *)path, strlen(path), w, 4096)) { errno = ENOENT; return -1; }   /* 앞머리(LW_HDR_WIN)에 있다 */
     const int fl = _O_BINARY | _O_NOINHERIT |
                    (mode == 0 ? _O_RDONLY : mode == 1 ? _O_WRONLY | _O_CREAT | _O_TRUNC
                     : mode == 2 ? _O_WRONLY | _O_CREAT | _O_APPEND : _O_WRONLY | _O_CREAT | _O_EXCL);

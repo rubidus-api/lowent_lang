@@ -211,6 +211,44 @@ bool cbe_inline_hint(proven_size_t i) {
     const proven_size_t xq = (proven_size_t)d->nxpairs * 4u;
     return d->lowered && (d->ncode > xq ? d->ncode - xq : 0) <= CBE_INLINE_MAX_CODE;
 }
+// ★★ RFC-0193 §8-7 (W-20261228-2220) — **루프에서 부르는 액터 처리기는 부르는 자리에 펼친다.** `inline` 이라고 적기만 해서는 gcc 가
+//   `class_bytes` 의 `reserve` · `release` 를 안 펼쳤다(코드가 한 바이트도 안 바뀌었다). 규칙은 넷이고 모두 IR 만 본다:
+//     ① 첫 인자가 액터의 상태다(처리기) ② 어느 op 의 루프 안에서 부른다 ③ 되부름에 안 닿는다(깊이를 안 세는 op)
+//     ④ 부르는 자리 × 몸의 낱말이 CBE_FLAT_MAX_CODE 를 안 넘는다 — 코드가 늘 수 있는 양의 위 끝이다.
+//   작은 기계(힙이 없는 타깃)에서는 코드 크기가 먼저라 하지 않는다. 답은 어느 쪽이든 같다.
+void cbe_mark_flat(const low_ir_t *ir) {
+    proven_size_t n = ir->ndefs < g_optab_n ? ir->ndefs : g_optab_n;
+    for (proven_size_t i = 0; i < n; i++) g_flat[i] = 0;
+    if (low_ir_target()->no_heap) return;
+    for (proven_size_t i = 0; i < n; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        proven_size_t loop_to = 0;               // 여기 앞의 낱말은 어느 루프 안이다(뒤로 뛰는 `br` 의 자리)
+        if (!d->lowered || d->canon_of) continue;
+        for (proven_size_t k = d->ncode; k-- > 0; ) {
+            const low_ir_ins_t *in = &d->code[k];
+            if (in->w == IRW_BR && in->a >= 0 && (proven_size_t)in->a <= k && (!loop_to || (proven_size_t)in->a < loop_to - 1)) loop_to = (proven_size_t)in->a + 1;
+            if (in->w != IRW_CALL && in->w != IRW_ASEND) continue;
+            proven_size_t c = IR_CALL_IDX(in->a);
+            if (c >= n) continue;
+            const low_ir_def_t *cd = (const low_ir_def_t *)ir->defs[c].canon_of;
+            if (cd) c = (proven_size_t)(cd - ir->defs);
+            if (c >= n) continue;
+            if (g_flat[c] < 0x3fff) g_flat[c]++;
+            if (loop_to && k + 1 >= loop_to) g_flat[c] |= 0x8000u;
+        }
+    }
+    for (proven_size_t i = 0; i < n; i++) {
+        const low_ir_def_t *d = &ir->defs[i];
+        const proven_size_t sites = g_flat[i] & 0x3fffu;
+        g_flat[i] = (g_flat[i] & 0x8000u) && cbe_sc_tab[i] && !cbe_depparam(i) && d->nparams && (d->param_struct & 1u) &&
+                    (proven_size_t)d->param_sidx[0] < ir->nstructs && ir->structs[d->param_sidx[0]].is_actor_state &&
+                    sites * d->ncode <= CBE_FLAT_MAX_CODE;
+    }
+}
+const char *cbe_fn_hint(proven_size_t i) {
+    if (i < g_optab_n && g_flat[i]) return "LW_FLAT ";
+    return cbe_inline_hint(i) ? "static inline " : "static ";
+}
 void cbe_put_params(low_out_t *out, unsigned m, bool dep) {
     int n = 0;
     if (m & LWA_AI) { low_puts(out, n++ ? ", const long long *restrict ai" : "const long long *restrict ai"); }
@@ -674,7 +712,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                          PROVEN_ARG((int)(q)), PROVEN_ARG((int)(q)), PROVEN_ARG((int)(ez)), PROVEN_ARG((int)(ez)));
         }
         if (target[j]) low_fpf(out, "L{}:\n", PROVEN_ARG((size_t)((size_t)j)));
-        cbe_at(out, ir, d, in);
+        cbe_at(out, ir, d, in, true);
         { const int w128_ = cbe_w128_step(&ks, in, out);   // ★ W-20261105-2304 — 128 비트 낱말(종류 실행과 같은 함수)
           if (w128_ == 1) continue;
           if (w128_ == 0) { low_puts(out, "    lw_panic(\"fast path: a 128-bit word the kind run did not accept\");\n"); continue; } }
@@ -1081,14 +1119,9 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_TTYRAW:
                 low_puts(out, "    st[sp-1] = lw_tty_raw(st[sp-1]);\n");
                 break;
-            case IRW_TTYREAD:
-                low_puts(out, "    { lw_sl b_ = ss[--ssp]; ssize_t g_ = read(0, (void *)(uintptr_t)b_.p, b_.n);\n"
-                      "      if (g_ < 0) { ws[wsp].v = 0; ws[wsp].tag = 2; } else { ws[wsp].v = (long long)g_; ws[wsp].tag = 1; } wsp++; }\n");
-                break;
-            case IRW_TTYSIZE:
-                low_puts(out, "    { struct winsize w_;\n"
-                      "      if (!isatty(1) || ioctl(1, TIOCGWINSZ, &w_) != 0 || w_.ws_col == 0) { ws[wsp].v = 0; ws[wsp].tag = 2; }\n"
-                      "      else { ws[wsp].v = ((long long)w_.ws_row << 32) | (long long)w_.ws_col; ws[wsp].tag = 1; } wsp++; }\n");
+            case IRW_TTYREAD: case IRW_TTYSIZE:
+                low_fpf(out, "    {{ {}\n      if (g_ < 0) {{ ws[wsp].v = 0; ws[wsp].tag = 2; }} else {{ ws[wsp].v = g_; ws[wsp].tag = 1; }} wsp++; }}\n",
+                        proven_arg_cstr(in->w == IRW_TTYSIZE ? "long long g_ = lw_h_ttysize();" : "lw_sl b_ = ss[--ssp]; long long g_ = lw_h_ttyread((unsigned char *)(uintptr_t)b_.p, b_.n);"));
                 break;
             case IRW_PSPAWN:
                 low_puts(out, "    { lw_sl a_ = ss[--ssp]; long long h_ = lw_proc_spawn(a_.p, a_.n);\n"

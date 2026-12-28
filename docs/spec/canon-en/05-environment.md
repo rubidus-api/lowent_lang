@@ -213,7 +213,7 @@ end .
 > [`mips_be`], [32], [**big-endian**], [floating-point numbers],
 > [`cortex_m`], [32], [little-endian], [**no heap · no floating-point numbers** — a machine that runs alone],
 > [`cortex_m0`], [32], [little-endian], [the same as `cortex_m` except that the multiplier width is 16 bits (⟦§5.3⟧ (4c)) — Cortex-M0 · M0+],
-> [`win64`], [64], [little-endian], [crossing only (⟦§5.6⟧ (4))],
+> [`win64`], [64], [little-endian], [only waiting reads are missing (⟦§5.6⟧ (5d))],
 > [`cheriot`], [32], [little-endian], [**pointers are capabilities** (8 bytes, ⟦§5.3⟧ (4a)) · no heap · no floating-point numbers · crossing only (⟦§5.6⟧ (6))],
 > [`atmega328p`], [16], [little-endian], [AVR (Arduino Uno · Nano) · alignment 1 byte · multiplier width 8 bits (⟦§5.3⟧ (4c)) · no heap · no floating-point numbers · emitted and run (⟦§5.6⟧ (8))],
 > [`atmega2560`], [16], [little-endian], [AVR (Arduino Mega 2560) · the same values as `atmega328p` · emitted and run (⟦§5.6⟧ (8))],
@@ -284,10 +284,10 @@ end .
 > late, on that machine, at the place hardest to fix. It is better to say **in advance** that what is missing is
 > missing — that is the opposite of what this language calls «hidden cost» in §1.3.
 
-(5d) `win64` has meaning **only as far as crossing**. C source for that machine can be emitted and built, and that is
-      as far as this document speaks; it says nothing about running on it.
-      An op that uses something only POSIX has is refused at translation — it is better to **cry first at the place where the reason is
-      known** than to blow up later because a header is missing.
+(5d) `win64`: C source for that machine is emitted, built and run. The ops for files, directories, sockets, the terminal, the clock and random
+      bytes answer from that machine. On this target the bytes of a path or a name are **WTF-8** — UTF-8 plus the three-byte form of an unpaired
+      surrogate. A name a directory gave opens again from those same bytes. Bytes that are not WTF-8, given as a path, make the op answer a failure.
+      Reads and writes that wait for I/O (`r_read` · `r_write`) and their place (`reactor_new`) are refused at translation (`E-TARGET-LEAF`).
 
 (6) `cheriot` too has meaning **only as far as crossing** — emitting C source for that machine and building it. This machine's
       pointers are capabilities (⟦§5.3⟧ (4a)), and `machine.ptr_caps` is true. The pointer of a register block is derived from the

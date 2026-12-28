@@ -85,7 +85,7 @@ PROVEN_SRC := \
 #   바이트의 통로(src/low_out.h `low_out_t`)가 proven 의 쓰기 도구다: 표준 출력 · 표준 오류 · 쓰려고 연 파일 · 메모리.
 #   `scan.c`·`algorithm.c`·`random.c`·platform `env` 는 sysio.c · fs.c 가 부른다(링크가 찾는 심볼).
 
-MAIN_SRC := src/main.c src/main_pkg.c
+MAIN_SRC := src/main.c src/main_pkg.c src/main_test.c src/main_dev.c
 LOW_SRC := $(filter-out $(MAIN_SRC),$(wildcard src/*.c))
 LOW_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(LOW_SRC))
 MAIN_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(MAIN_SRC))

@@ -713,7 +713,8 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     if (cbe_optrec_sl(ir, lk[in->a], lez[in->a], lfl[in->a]))
                         low_fpf(out, "    memcpy(wssl[wsp], wlocsl[{}], sizeof wssl[0]); ws[wsp++] = wloc[{}];\n", PROVEN_ARG((long long)((long long)in->a)), PROVEN_ARG((long long)((long long)in->a)));
                     else
-                    low_fpf(out, "    ws[wsp++] = wloc[{}];\n", PROVEN_ARG((long long)((long long)in->a)));
+                    { char f_[40]; low_bfmt(f_, sizeof f_, "wloc[{}]", PROVEN_ARG((long long)in->a));
+                      low_puts(out, "    "); cbe_put_opt_copy(out, ir, "ws[wsp]", f_, lk[in->a], lez[in->a], lfl[in->a]); low_puts(out, " wsp++;\n"); }
                 }
                 else if (lk[in->a] >= K_REC) {
                     // ★ 그 타입의 **실제 크기**만 옮긴다 — 칸이 64 라고 64 를 나를 이유가 없다.
@@ -752,7 +753,8 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 else if (kk == K_VEC) low_fpf(out, "    vloc_{} = vs[--vsp];\n", PROVEN_ARG((long long)((long long)in->a)));
                 else if (cbe_optrec_sl(ir, kk, ks.ve[ks.n], ks.fl[ks.n]))
                     low_fpf(out, "    wloc[{}] = ws[--wsp]; memcpy(wlocsl[{}], wssl[wsp], sizeof wlocsl[0]);\n", PROVEN_ARG((long long)((long long)in->a)), PROVEN_ARG((long long)((long long)in->a)));
-                else if (kk == K_OPT || kk == K_OPTSL || kk == K_OPT2) low_fpf(out, "    wloc[{}] = ws[--wsp];\n", PROVEN_ARG((long long)((long long)in->a)));
+                else if (kk == K_OPT || kk == K_OPTSL || kk == K_OPT2) { char t_[40]; low_bfmt(t_, sizeof t_, "wloc[{}]", PROVEN_ARG((long long)in->a));
+                      low_puts(out, "    --wsp; "); cbe_put_opt_copy(out, ir, t_, "ws[wsp]", kk, ks.ve[ks.n], ks.fl[ks.n]); low_puts(out, "\n"); }
                 else if (kk == K_REF) low_puts(out, "    /* ref stored: the name is static */\n");
                 else if (kk >= K_REC && cbe_struct_has_sl(ir, kk - K_REC)) low_fpf(out, "    rloc[{}] = rbuf[{}]; memcpy(rloc[{}], rs[--rsp], {});"
                                               " memcpy(rlocsl[{}], rssl[rsp], sizeof rssl[0]);\n",
@@ -1151,17 +1153,17 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_VALOR:
                 if (ks.k[ks.n-2] == K_OPTSL) {   // 바이트 슬라이스 — 기본값은 슬라이스이거나 같은 option
                     if (ks.k[ks.n-1] == K_OPTSL)
-                        low_puts(out, "    { lw_r d_ = ws[--wsp]; lw_r r_ = ws[--wsp]; ss[ssp++] = (r_.tag == 1) ? r_.s : d_.s; }\n");
+                        low_puts(out, "    { const lw_r *d_ = &ws[--wsp]; const lw_r *r_ = &ws[--wsp]; ss[ssp++] = (r_->tag == 1) ? r_->s : d_->s; }\n");
                     else
-                        low_puts(out, "    { lw_sl d_ = ss[--ssp]; lw_r r_ = ws[--wsp]; ss[ssp++] = (r_.tag == 1) ? r_.s : d_; }\n");
+                        low_puts(out, "    { lw_sl d_ = ss[--ssp]; const lw_r *r_ = &ws[--wsp]; ss[ssp++] = (r_->tag == 1) ? r_->s : d_; }\n");
                     { const unsigned char w_ = ks.vn[ks.n-2] ? ks.vn[ks.n-2] : 1, f_ = ks.fl[ks.n-2];
                       ks.n--; CBE_KSET(ks.n-1, K_SL); ks.ve[ks.n-1] = w_; ks.fl[ks.n-1] = f_; }
                     break;
                 }
                 if (ks.k[ks.n-1] == K_OPT)
-                    low_puts(out, "    { lw_r d_ = ws[--wsp]; lw_r r_ = ws[--wsp]; st[sp++] = (r_.tag == 1 || r_.tag == 3) ? r_.v : d_.v; }\n");
+                    low_puts(out, "    { const lw_r *d_ = &ws[--wsp]; const lw_r *r_ = &ws[--wsp]; st[sp++] = (r_->tag == 1 || r_->tag == 3) ? r_->v : d_->v; }\n");
                 else
-                    low_puts(out, "    { long long d_ = st[--sp]; lw_r r_ = ws[--wsp]; st[sp++] = (r_.tag == 1 || r_.tag == 3) ? r_.v : d_; }\n");
+                    low_puts(out, "    { long long d_ = st[--sp]; const lw_r *r_ = &ws[--wsp]; st[sp++] = (r_->tag == 1 || r_->tag == 3) ? r_->v : d_; }\n");
                 break;
 #undef CBE_WSOPT
 #undef CBE_KSET
@@ -1976,7 +1978,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                         continue;
                     }
                     if (cbe_f_nopt(ir, F) >= 0) {   // ★ 2026-11-03 (W-20261103-1143) — 마디를 가리키는 칸: option(마디의 뷰)이면 그 주소, none 이면 0
-                        low_fpf(out, "      {{ lw_r w_ = ws[--wsp]; const unsigned char *p_ = w_.tag == 1 ? w_.s.p : 0; memcpy(tmp_ + {}, &p_, sizeof p_); }}\n", PROVEN_ARG((unsigned)((unsigned)F->off)));
+                        low_fpf(out, "      {{ const lw_r *w_ = &ws[--wsp]; const unsigned char *p_ = w_->tag == 1 ? w_->s.p : 0; memcpy(tmp_ + {}, &p_, sizeof p_); }}\n", PROVEN_ARG((unsigned)((unsigned)F->off)));
                         continue;
                     }
                     if (cbe_aref_sidx(ir, F) >= 0) {   // ★ 2026-11-01 — 액터를 가리키는 칸: 칸에서 읽은 자리 그대로, 또는 액터 레코드의 제 자리
@@ -2208,14 +2210,14 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             } else if (ks.k[ks.n-1] == K_OPT && ks.k[ks.n-2] >= K_VIEW && ks.k[ks.n-2] < K_SVIEW) {
                 // ★★ 2026-11-02 (W-20261102-0024 O4) — 마디의 주소 칸에 쓴다: some 이면 그 마디의 주소, none 이면 0(VM 의 FSTORE 와 같다)
                 const int vsx_ = ks.k[ks.n-2] - K_VIEW, vsl_ = cbe_view_slot(ir, vsx_, in->a);
-                low_fpf(out, "    {{ lw_r w_ = ws[--wsp]; const unsigned char *p_ = w_.tag == 1 ? w_.s.p : 0; memcpy((unsigned char *)ss[--ssp].p + {}, &p_, sizeof p_); }}\n",
+                low_fpf(out, "    {{ const lw_r *w_ = &ws[--wsp]; const unsigned char *p_ = w_->tag == 1 ? w_->s.p : 0; memcpy((unsigned char *)ss[--ssp].p + {}, &p_, sizeof p_); }}\n",
                         PROVEN_ARG((unsigned)((unsigned)ir->structs[vsx_].f[vsl_].off)));
                 ks.n -= 2;
                 break;
             } else if (ks.k[ks.n-1] == K_OPT && ks.k[ks.n-2] >= K_REC && ks.k[ks.n-2] < K_VIEW) {
                 // ★★ 2026-11-03 (W-20261103-1143) — 레코드의 «마디를 가리키는 칸»에 쓴다: 지역 레코드의 바이트 자리에 주소(none = 0 — 종류 실행과 짝)
                 const int sxn_ = ks.k[ks.n-2] - K_REC, sln_ = cbe_rec_slot(ir, sxn_, in->a);
-                low_fpf(out, "    {{ lw_r w_ = ws[--wsp]; const unsigned char *p_ = w_.tag == 1 ? w_.s.p : 0; memcpy(rloc[{}] + {}, &p_, sizeof p_); rsp--; }}\n",
+                low_fpf(out, "    {{ const lw_r *w_ = &ws[--wsp]; const unsigned char *p_ = w_->tag == 1 ? w_->s.p : 0; memcpy(rloc[{}] + {}, &p_, sizeof p_); rsp--; }}\n",
                         PROVEN_ARG((int)((int)ks.o[ks.n-2])), PROVEN_ARG((unsigned)((unsigned)ir->structs[sxn_].f[sln_].off)));
                 ks.n -= 2;
                 break;
@@ -2499,14 +2501,14 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 low_fpf(out, "    ws[wsp].v = {}ll; ws[wsp].tag = 4; wsp++;\n", PROVEN_ARG((long long)((long long)in->a)));
                 break;
             case IRW_ISSOME:
-                low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                      " if (LW_UNLIKELY(w_.tag != 1 && w_.tag != 2)) lw_panic(\"is_some needs an option\");"
-                      " st[sp++] = (w_.tag == 1); }\n");
+                low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                      " if (LW_UNLIKELY(w_->tag != 1 && w_->tag != 2)) lw_panic(\"is_some needs an option\");"
+                      " st[sp++] = (w_->tag == 1); }\n");
                 break;
             case IRW_ISOK: case IRW_ISERR:
-                low_fpf(out, "    {{ lw_r w_ = ws[--wsp];"
-                             " if (LW_UNLIKELY(w_.tag != 3 && w_.tag != 4)) lw_panic(\"{} needs a result\");"
-                             " st[sp++] = (w_.tag == {}); }}\n",
+                low_fpf(out, "    {{ const lw_r *w_ = &ws[--wsp];"
+                             " if (LW_UNLIKELY(w_->tag != 3 && w_->tag != 4)) lw_panic(\"{} needs a result\");"
+                             " st[sp++] = (w_->tag == {}); }}\n",
                         proven_arg_cstr(in->w == IRW_ISOK ? "is_ok" : "is_error"), PROVEN_ARG((int)(in->w == IRW_ISOK ? 3 : 4)));
                 break;
             case IRW_SOMEVAL:
@@ -2521,34 +2523,34 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     break;
                 }
                 if (ks.k[ks.n-1] == K_OPTSL) {   // ★ WO-0222 — 바이트 슬라이스를 꺼낸다
-                    low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                          " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
-                          " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
-                          " ss[ssp++] = w_.s; }\n");
+                    low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                          " if (LW_UNLIKELY(w_->tag == 2)) lw_panic(\"some_value of none\");"
+                          " if (LW_UNLIKELY(w_->tag != 1)) lw_panic(\"some_value needs an option\");"
+                          " ss[ssp++] = w_->s; }\n");
                     break;
                 }
                 if (ks.ve[ks.n-1] && ks.fl[ks.n-1]) {   // ★ 뷰를 감쌌으면 ss[] 로 꺼낸다
                     kind_t vx = (kind_t)(K_VIEW + kc_sx_emit(ks.ve[ks.n-1] - 1));
-                    low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                          " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
-                          " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
-                          " ss[ssp++] = w_.s; }\n");
+                    low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                          " if (LW_UNLIKELY(w_->tag == 2)) lw_panic(\"some_value of none\");"
+                          " if (LW_UNLIKELY(w_->tag != 1)) lw_panic(\"some_value needs an option\");"
+                          " ss[ssp++] = w_->s; }\n");
                     (void)vx; break;
                 }
                 if (ks.ve[ks.n-1]) {   // ★ 레코드를 감쌌으면 rs[] 로 꺼낸다
                     kind_t rx = (kind_t)(K_REC + kc_sx_emit(ks.ve[ks.n-1] - 1));
-                    low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                          " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
-                          " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
-                          " rs[rsp] = rsb[rsp]; memcpy(rs[rsp], w_.r, LW_RECB); rsp++; }\n");
+                    low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                          " if (LW_UNLIKELY(w_->tag == 2)) lw_panic(\"some_value of none\");"
+                          " if (LW_UNLIKELY(w_->tag != 1)) lw_panic(\"some_value needs an option\");"
+                          " rs[rsp] = rsb[rsp]; memcpy(rs[rsp], w_->r, LW_RECB); rsp++; }\n");
                     if (cbe_optrec_sl(ir, K_OPT, ks.ve[ks.n-1], 0))   // ★ 싼 레코드의 슬라이스 칸을 벗긴 자리로(방금 꺼낸 ws 자리 = wsp)
                         low_puts(out, "    memcpy(rssl[rsp-1], wssl[wsp], sizeof rssl[0]);\n");
                     (void)rx; break;
                 }
-                low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                      " if (LW_UNLIKELY(w_.tag == 2)) lw_panic(\"some_value of none\");"
-                      " if (LW_UNLIKELY(w_.tag != 1)) lw_panic(\"some_value needs an option\");"
-                      " st[sp++] = w_.v; }\n");
+                low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                      " if (LW_UNLIKELY(w_->tag == 2)) lw_panic(\"some_value of none\");"
+                      " if (LW_UNLIKELY(w_->tag != 1)) lw_panic(\"some_value needs an option\");"
+                      " st[sp++] = w_->v; }\n");
                 break;
             case IRW_OKVAL:
                 if (ks.k[ks.n-1] == K_OPT2) {   // ★ 겹을 벗긴다 — 안 태그가 바깥이 된다
@@ -2560,32 +2562,32 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 }
                 if (ks.ve[ks.n-1] && ks.fl[ks.n-1]) {   // ★ 뷰를 감쌌으면 ss[] 로 꺼낸다
                     kind_t vx = (kind_t)(K_VIEW + kc_sx_emit(ks.ve[ks.n-1] - 1));
-                    low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                          " if (LW_UNLIKELY(w_.tag == 4)) lw_panic(\"ok_value of an error\");"
-                          " if (LW_UNLIKELY(w_.tag != 3)) lw_panic(\"ok_value needs a result\");"
-                          " ss[ssp++] = w_.s; }\n");
+                    low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                          " if (LW_UNLIKELY(w_->tag == 4)) lw_panic(\"ok_value of an error\");"
+                          " if (LW_UNLIKELY(w_->tag != 3)) lw_panic(\"ok_value needs a result\");"
+                          " ss[ssp++] = w_->s; }\n");
                     (void)vx; break;
                 }
                 if (ks.ve[ks.n-1]) {   // ★ 레코드를 감쌌으면 rs[] 로 꺼낸다
                     kind_t rx = (kind_t)(K_REC + kc_sx_emit(ks.ve[ks.n-1] - 1));
-                    low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                          " if (LW_UNLIKELY(w_.tag == 4)) lw_panic(\"ok_value of an error\");"
-                          " if (LW_UNLIKELY(w_.tag != 3)) lw_panic(\"ok_value needs a result\");"
-                          " rs[rsp] = rsb[rsp]; memcpy(rs[rsp], w_.r, LW_RECB); rsp++; }\n");
+                    low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                          " if (LW_UNLIKELY(w_->tag == 4)) lw_panic(\"ok_value of an error\");"
+                          " if (LW_UNLIKELY(w_->tag != 3)) lw_panic(\"ok_value needs a result\");"
+                          " rs[rsp] = rsb[rsp]; memcpy(rs[rsp], w_->r, LW_RECB); rsp++; }\n");
                     if (cbe_optrec_sl(ir, K_OPT, ks.ve[ks.n-1], 0))
                         low_puts(out, "    memcpy(rssl[rsp-1], wssl[wsp], sizeof rssl[0]);\n");
                     (void)rx; break;
                 }
-                low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                      " if (LW_UNLIKELY(w_.tag == 4)) lw_panic(\"ok_value of an error\");"
-                      " if (LW_UNLIKELY(w_.tag != 3)) lw_panic(\"ok_value needs a result\");"
-                      " st[sp++] = w_.v; }\n");
+                low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                      " if (LW_UNLIKELY(w_->tag == 4)) lw_panic(\"ok_value of an error\");"
+                      " if (LW_UNLIKELY(w_->tag != 3)) lw_panic(\"ok_value needs a result\");"
+                      " st[sp++] = w_->v; }\n");
                 break;
             case IRW_ERRVAL:
-                low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                      " if (LW_UNLIKELY(w_.tag == 3)) lw_panic(\"error_value of an ok\");"
-                      " if (LW_UNLIKELY(w_.tag != 4)) lw_panic(\"error_value needs a result\");"
-                      " st[sp++] = w_.v; }\n");
+                low_puts(out, "    { const lw_r *w_ = &ws[--wsp];"
+                      " if (LW_UNLIKELY(w_->tag == 3)) lw_panic(\"error_value of an ok\");"
+                      " if (LW_UNLIKELY(w_->tag != 4)) lw_panic(\"error_value needs a result\");"
+                      " st[sp++] = w_->v; }\n");
                 break;
             case IRW_ELSE_NONE:
                 low_puts(out, "    if (ws[wsp-1].tag == 4) { ws[wsp-1].tag = 2; ws[wsp-1].v = 0; }"
@@ -2600,9 +2602,13 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 //   태그 경로는 그것을 **안 했다**: 오류를 128번 넘게 전파하면 죽었다.
                 //   같은 실수를 여기서 반복하지 않는다(그리고 게이트가 지킨다).
                 if (ks.k[ks.n-1] == K_OPT) {
-                    low_puts(out, "    { lw_r w_ = ws[--wsp];"
-                          " if (w_.tag == 4) { lw_depth--; return w_; }"
-                          " st[sp++] = w_.v; }\n");
+                    low_puts(out, "    { const lw_r *w_ = &ws[--wsp]; if (w_->tag == 4) { lw_depth--; ");
+                    switch (cbe_ret_class(g_cur_di)) {
+                        case CBE_RC_OI: low_puts(out, "lw_oi q_; q_.v = w_->v; q_.tag = 4; return q_;"); break;
+                        case CBE_RC_FULL: low_puts(out, "return *w_;"); break;
+                        default: low_puts(out, "lw_panic(\"`try` in an op that does not return a result\");"); break;
+                    }
+                    low_puts(out, " } st[sp++] = w_->v; }\n");
                 }
                 break;
             case IRW_ASSERT:
@@ -2788,7 +2794,15 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 if (ks.n && cbe_optrec_sl(ir, ks.k[ks.n-1], ks.ve[ks.n-1], ks.fl[ks.n-1]))   // ★ 싼 레코드의 슬라이스 칸 → 반환 칸
                     low_puts(out, "    memcpy(lw_ret_rsl, wssl[wsp-1], sizeof lw_ret_rsl); ws[wsp-1].rs = lw_ret_rsl; lw_depth--; return ws[wsp-1];\n");
                 else if (ks.n && (ks.k[ks.n-1] == K_OPT || ks.k[ks.n-1] == K_OPTSL || ks.k[ks.n-1] == K_OPT2))
-                    low_puts(out, "    lw_depth--; return ws[wsp-1];\n");
+                    low_puts(out, cbe_ret_class(g_cur_di) == CBE_RC_OS
+                                      ? "    { lw_sl q_; if (ws[wsp-1].tag == 1) { q_.p = ws[wsp-1].s.p; q_.n = ws[wsp-1].s.n; } else { q_.p = lw_none_b; q_.n = 0; } lw_depth--; return q_; }\n"
+                                  : cbe_ret_class(g_cur_di) == CBE_RC_OI
+                                      ? "    { lw_oi q_; q_.v = ws[wsp-1].v; q_.tag = ws[wsp-1].tag; lw_depth--; return q_; }\n"
+                                      : "    lw_depth--; return ws[wsp-1];\n");
+                else if (cbe_ret_class(g_cur_di) == CBE_RC_FL && ks.n && ks.k[ks.n-1] == K_FLT)
+                    low_puts(out, "    { lw_depth--; return fs[fsp-1]; }\n");
+                else if (cbe_ret_class(g_cur_di) == CBE_RC_SL && ks.n && (ks.k[ks.n-1] == K_SL || ks.k[ks.n-1] == K_ROWS || ks.k[ks.n-1] >= K_VIEW))
+                    low_puts(out, "    { lw_depth--; return ss[ssp-1]; }\n");
                 else if (ks.n && ks.k[ks.n-1] == K_FLT)
                     low_puts(out, "    { lw_r r_; r_.v = 0; r_.f = fs[fsp-1]; r_.tag = 5; lw_depth--; return r_; }\n");
                 else if (ks.n && ks.k[ks.n-1] == K_W128)   // ★ W-20261105-2304 — 128 비트는 바이트 칸으로(tag 11 · 받는 쪽이 memcpy 로 되읽는다)
@@ -2828,6 +2842,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 else
                     if (cbe_ret_scalar(g_cur_di))
                         low_puts(out, "    { lw_depth--; return sp ? st[sp-1] : 0; }\n");
+                    else if (cbe_ret_class(g_cur_di) != CBE_RC_FULL) cbe_put_ret_zero(out, g_cur_di);
                     else
                         low_puts(out, "    { lw_r r_; r_.v = sp ? st[sp-1] : 0; r_.f = 0; r_.tag = 0; lw_depth--; return r_; }\n");
                 break;
@@ -3041,10 +3056,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     put_sym(out, ce);
                     low_fpf(out, "({}, {}, {});\n", proven_arg_cstr(cam & LWA_AI ? "ci" : "0"), proven_arg_cstr(cam & LWA_AS ? "cs" : "0"), proven_arg_cstr(cam & LWA_AF ? "cf" : "0"));
                 } else {
-                low_puts(out, cscal ? "      long long crv_ = lw_s_" : "      lw_r cr_ = lw_s_");
+                low_puts(out, "      "); cbe_put_ret_open(out, (proven_size_t)cidx, "crv_", "cr_", false);
                 put_sym(out, ce); low_puts(out, "(");
                 cbe_put_args(out, cam, true, cbe_depparam((proven_size_t)cidx) ? "lw_depth" : NULL);
-                low_puts(out, ");\n");
+                low_puts(out, ")"); cbe_put_ret_close(out, (proven_size_t)cidx, "cr_");
                 }
                 if (crwm_) low_puts(out, "      if (lw_refw == rwf_) LW_REC_REWIND(rwm_);\n");
                 if (cbe_pmut(ce))   // ★ 2026-11-01 — 칸이 가리키는 액터에 쓴 것을 그 태그 쪽 레코드로 되쓴다
@@ -3082,7 +3097,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     }
                 if (cwrapped && cidx < g_optab_n && cbe_optrec_sl(ir, K_OPT, g_kc.retopt[cidx], 0))   // ★ 돌려받은 싼 레코드의 슬라이스 칸
                     low_puts(out, "      if ((cr_.tag == 1 || cr_.tag == 3) && cr_.rs) memcpy(wssl[wsp], cr_.rs, sizeof wssl[0]); else memset(wssl[wsp], 0, sizeof wssl[0]); ws[wsp++] = cr_; }\n");
-                else if (cwrapped)   low_puts(out, "      ws[wsp++] = cr_; }\n");
+                else if (cwrapped) {
+                    low_puts(out, "      ");
+                    cbe_put_opt_copy(out, ir, "ws[wsp]", "cr_", g_kc.retnode[cidx] ? K_OPTSL : g_kc.retk[cidx], g_kc.retopt[cidx], 0);
+                    low_puts(out, " wsp++; }\n"); }
                 else if (cflt)  low_puts(out, "      fs[fsp++] = cr_.f; }\n");
                 else if (cw128) low_puts(out, "      { lw_u128 w_; memcpy(&w_, cr_.r, sizeof w_); lw_hs[lw_hsp++] = w_; } }\n");
                 else if (csl)   low_puts(out, "      ss[ssp++] = cr_.s; }\n");
@@ -3131,6 +3149,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
     }
     cbe_wb(ir, d, out);
     if (cbe_ret_scalar(g_cur_di)) low_puts(out, "    { lw_depth--; return 0; }\n");
+    else if (cbe_ret_class(g_cur_di) != CBE_RC_FULL) cbe_put_ret_zero(out, g_cur_di);
     else low_puts(out, "    { lw_r r_; r_.v = 0; r_.f = 0; r_.tag = 0; lw_depth--; return r_; }\n");
     cbe_line_end(out);
     low_free(target);

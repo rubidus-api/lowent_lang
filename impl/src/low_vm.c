@@ -1058,7 +1058,8 @@ static bool vm_exec(vm_ctx_t *vm, const low_ir_def_t *d,
 //     무관하고, 성장은 스케줄러 refill 시점(모든 그린스레드가 블록 지점에 있어 vmframe_t* 를 안
 //     쥔 때)에만 일어난다. 블록 지점(chsend/chrecv/yield/await)은 stack·chans 만 만진다.
 struct gthr_s;   // 전방(아래 헬퍼가 vm_ctx_t 정의 뒤에 오므로 태그는 이미 보인다)
-static char        **g_gt_stk;      // [g_gthr_cap] 각각 GT_STK 바이트(malloc)
+#define GT_CTX_ROOM ((sizeof(ucontext_t) + 63u) & ~(size_t)63u)
+static char        **g_gt_stk;      // [g_gthr_cap] 각각 문맥(GT_CTX_ROOM) + 스택(GT_STK) 바이트
 static vmframe_t    *g_frames;      static proven_size_t g_frames_cap;   // 프레임 수
 static struct gthr_s *g_gthr_pool;  static proven_size_t g_gthr_cap;     // 그린스레드 슬롯 수
 static proven_size_t *g_ready;      // [g_gthr_cap] 스케줄러 runnable 목록
@@ -1091,7 +1092,7 @@ static bool vm_conc_ensure(vm_ctx_t *vm, proven_size_t need_slots) {
         memset((char *)ng + g_gthr_cap   * sizeof *ng, 0, (nc - g_gthr_cap) * sizeof *ng);
         // 그린스레드 스택(GT_STK 바이트) — 자리마다 한 번 받고 돌려주지 않는다(되쓰인다) · 그래서 풀이 아니라 힙이다(풀은 돌려받는 것을 되돌릴 때 값을 한다)
         for (proven_size_t i = g_gthr_cap; i < nc; i++) { ns[i] = NULL; }
-        for (proven_size_t i = g_gthr_cap; i < nc; i++) { ns[i] = low_alloc(GT_STK); if (!ns[i]) { vm_diag(vm->diags, "E-VM-OOM", "out of memory allocating a green-thread stack"); return false; } }
+        for (proven_size_t i = g_gthr_cap; i < nc; i++) { ns[i] = low_alloc(GT_CTX_ROOM + GT_STK); if (!ns[i]) { vm_diag(vm->diags, "E-VM-OOM", "out of memory allocating a green-thread stack"); return false; } }
         g_gthr_cap = nc;
     }
     vm->frames = g_frames; vm->gthr = g_gthr_pool;   // memset 후 재연결
@@ -1351,18 +1352,18 @@ bool vm_gsched(vm_ctx_t *vm, unsigned base_depth) {
         long sch_sb_ = vm->sbytes;      // ★ RFC-0135 S0 — 그린스레드마다 제 예산 사용량(네이티브와 같다)
         if (g->state == 1) {                       // 새로 시작 — makecontext
             g->sb = vm->sbudget - LOW_SBUDGET_GT;
-            getcontext(&g->ctx);
-            g->ctx.uc_stack.ss_sp = g_gt_stk[gi];
-            g->ctx.uc_stack.ss_size = GT_STK;
-            g->ctx.uc_link = &vm->sched_ctx;
-            g->state = 3;
+            g->ctx = (ucontext_t *)(void *)g_gt_stk[gi];
+            getcontext(g->ctx);
+            g->ctx->uc_stack.ss_sp = g_gt_stk[gi] + GT_CTX_ROOM;
+            g->ctx->uc_stack.ss_size = GT_STK;
+            g->ctx->uc_link = &vm->sched_ctx;
             g_gt_vm = vm; g_gt_idx = gi;
-            makecontext(&g->ctx, gthr_trampoline, 0);
-            vm->sbytes = g->sb; swapcontext(&vm->sched_ctx, &g->ctx); g->sb = vm->sbytes;
-        } else {                                    // state==2 중단 → 재개
-            g->state = 3;
-            vm->sbytes = g->sb; swapcontext(&vm->sched_ctx, &g->ctx); g->sb = vm->sbytes;
+            makecontext(g->ctx, gthr_trampoline, 0);
         }
+        g->state = 3;                               // 새로 시작 또는 state==2 중단 → 재개
+        vm->sbytes = g->sb; swapcontext(&vm->sched_ctx, g->ctx);
+        // ★ 도는 동안 표가 늘면(vm_conc_ensure) `g` 는 돌려준 메모리다 — 번호로 다시 찾는다(2026-12-28 · 전엔 거기에 적었다).
+        vm->gthr[gi].sb = vm->sbytes;
         vm->sbytes = sch_sb_;
         if (g_gt_err) { vm->ngthr = 0; vm->in_gsched = prev; vm->cur_ceiling = prev_ceiling; return false; }
     }

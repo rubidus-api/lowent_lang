@@ -1,0 +1,51 @@
+rem ★ W-20261228-2009 — 작업이 **멈춰 있는 동안** 작업 자리가 늘어난다. 받는 작업 열이 빈 통로에서 멈춘 뒤, 다른 작업이 안에서 서른을 더 띄운다(처음 자리는 열여섯).
+rem   전엔 문맥(ucontext)이 늘어나는 표 안에 살아서, 늘고 나면 멈춰 있던 작업이 돌려준 메모리에서 부동소수점 상태를 되읽었다(known-defects/task-context-moved).
+rem   `main` 의 답이 곧 끝값이다: VM · 네이티브 · Windows(Fiber) 가 같은 수를 낸다(scripts/win-run.sh).
+module win_tasks .
+
+actor tally do
+  state do v u64 . end .
+  proc put input n u64 . output u64 . effects state . do set v. expr v. + n. . . return v. . end .
+  fn get output u64 . do return v. . end .
+end .
+
+proc waiter input ch chan u64 . input s tally . output u64 . effects state concurrent . do
+  var x u64 chrecv ch. . .
+  return send s. put x. . .
+end .
+
+proc feeder input ch chan u64 . output u64 . effects concurrent . do
+  var i u64 0 .
+  while lt i. 40 . do
+    let r u64 chsend ch. 1 . .
+    set i. add i. 1 . .
+  end .
+  return 0 .
+end .
+
+proc spawner input ch chan u64 . input s tally . output u64 . effects state . do
+  yield .
+  task_group do
+    var i u64 0 .
+    while lt i. 30 . do
+      let h task u64 spawn waiter ch. s. . .
+      set i. add i. 1 . .
+    end .
+    spawn feeder ch. .
+  end .
+  return 0 .
+end .
+
+proc main output u8 . effects state . do
+  var ch chan u64 channel u64 . .
+  var s tally spawn actor tally . .
+  task_group do
+    var i u64 0 .
+    while lt i. 10 . do
+      let h task u64 spawn waiter ch. s. . .
+      set i. add i. 1 . .
+    end .
+    spawn spawner ch. s. .
+  end .
+  return cast u8 send s. get . . .
+end .

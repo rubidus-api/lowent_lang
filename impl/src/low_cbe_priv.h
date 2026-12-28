@@ -112,6 +112,13 @@ void cbe_mark_depth(const low_ir_t *ir);
 bool cbe_sb_leaf(const low_ir_def_t *d);
 void cbe_sb_enter(low_out_t *out, const low_ir_def_t *d, const char *ind);
 bool cbe_ret_scalar(proven_size_t di);
+typedef enum { CBE_RC_FULL = 0, CBE_RC_INT, CBE_RC_FL, CBE_RC_SL, CBE_RC_OS, CBE_RC_OI } cbe_rc_t;   // 빠른 함수의 반환 꼴(low_cbe.c)
+cbe_rc_t cbe_ret_class(proven_size_t di);
+const char *cbe_rc_ctype(proven_size_t di);
+void cbe_put_ret_open(low_out_t *out, proven_size_t di, const char *iv, const char *r, bool zero);
+void cbe_put_ret_close(low_out_t *out, proven_size_t di, const char *r);
+void cbe_put_ret_zero(low_out_t *out, proven_size_t di);
+void cbe_put_opt_copy(low_out_t *out, const low_ir_t *ir, const char *to, const char *from, kind_t k, kx_t ve, unsigned char fl);
 bool cbe_aoverlap(proven_size_t i);
 int cbe_emit_rec_recon(low_out_t *out, const low_ir_t *ir, int sx, int base, int *nid);
 void cbe_ext_rec_push(low_out_t *out, const low_ir_t *ir, int sx);

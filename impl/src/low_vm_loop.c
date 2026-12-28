@@ -424,7 +424,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                         while (!vm->jobs[jid].done) {
                             proven_size_t gi = vm->cur_gthr;
                             vm->gthr[gi].state = 6; vm->gthr[gi].blk_job = (proven_i32)jid;
-                            swapcontext(&vm->gthr[gi].ctx, &vm->sched_ctx);
+                            swapcontext(vm->gthr[gi].ctx, &vm->sched_ctx);
                         }
                     } else {
                         // ★ **그룹 본문** 이다(스케줄러 밖) — 스케줄러를 돌려 대기 태스크를 quiescence 까지
@@ -448,7 +448,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if (vm->in_gsched) {
                     proven_size_t gi = vm->cur_gthr;
                     vm->gthr[gi].state = 2;   // 중단(재개 대기)
-                    swapcontext(&vm->gthr[gi].ctx, &vm->sched_ctx);
+                    swapcontext(vm->gthr[gi].ctx, &vm->sched_ctx);
                     // 재개되면 여기서 이어진다 — C 스택은 ucontext 가 보존한다.
                 }
                 if (sp >= VM_STACK) { vm_diag(vm->diags, "E-VM-STACK", "operand stack overflow"); return false; }
@@ -479,7 +479,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                         "A blocking send needs a `task_group` with a concurrent receiver"); return false; }
                     proven_size_t gi = vm->cur_gthr;
                     vm->gthr[gi].state = 5; vm->gthr[gi].blk_chan = (proven_i32)ci; vm->gthr[gi].blk_recv = 0;   // send 블록
-                    swapcontext(&vm->gthr[gi].ctx, &vm->sched_ctx);   // 재개되면 재검사
+                    swapcontext(vm->gthr[gi].ctx, &vm->sched_ctx);   // 재개되면 재검사
                 }
                 if (!vm_promote(vm, &v)) return false;
                 vm->chans[ci].buf[vm->chans[ci].tail] = v;
@@ -508,7 +508,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                         "A blocking receive needs a `task_group` with a concurrent sender"); return false; }
                     proven_size_t gi = vm->cur_gthr;
                     vm->gthr[gi].state = 5; vm->gthr[gi].blk_chan = (proven_i32)ci; vm->gthr[gi].blk_recv = 1;   // recv 블록
-                    swapcontext(&vm->gthr[gi].ctx, &vm->sched_ctx);   // 재개되면 재검사
+                    swapcontext(vm->gthr[gi].ctx, &vm->sched_ctx);   // 재개되면 재검사
                 }
                 vmv_t out = vm->chans[ci].buf[vm->chans[ci].head];
                 vm->chans[ci].head = (vm->chans[ci].head + 1) % VM_CHAN_CAP;
@@ -3276,7 +3276,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 while (sbx_ >= 0 && vm_actor_busy(vm, sbx_)) {
                     const proven_size_t gi_ = vm->cur_gthr;
                     vm->gthr[gi_].state = 7; vm->gthr[gi_].blk_box = sbx_;
-                    swapcontext(&vm->gthr[gi_].ctx, &vm->sched_ctx);   // 풀리면 여기서 이어진다(다시 묻는다 — 그사이 다른 흐름이 쥐었을 수 있다)
+                    swapcontext(vm->gthr[gi_].ctx, &vm->sched_ctx);   // 풀리면 여기서 이어진다(다시 묻는다 — 그사이 다른 흐름이 쥐었을 수 있다)
                 }
                 const proven_u32 sy0_ = sbx_ >= 0 ? vm->mb_syncg[sbx_] : 0;
                 if (sbx_ >= 0) { vm->mb_sync[sbx_]++; vm->mb_syncg[sbx_] = vm->in_gsched ? (proven_u32)vm->cur_gthr + 1 : 0; }

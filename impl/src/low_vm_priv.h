@@ -200,7 +200,8 @@ typedef struct {
     //   각 실행 단위(태스크·메시지)가 자기 ucontext(코루틴)에서 돈다 — yield 는 스케줄러로 swap 하고,
     //   재개는 다시 swap. 협조적(한 번에 하나, OS 스레드 하나)이라 경합 없음. 오라클이 yield 순서를 탐색.
     //   frame 충돌을 피하려고 각 gthread 는 base depth = gi*GT_DEPTH 에서 vm_exec 한다(얕은 태스크 전제).
-    struct gthr_s { ucontext_t ctx; proven_i32 box; proven_u16 handler; proven_u8 nargs;
+    struct gthr_s { ucontext_t *ctx;   /* 스택 덩이의 맨 앞에 산다 — ucontext 는 자기 안을 가리키므로 늘어나는 표에 두면 안 된다(2026-12-28) */
+        proven_i32 box; proven_u16 handler; proven_u8 nargs;
                     proven_u8 state;   // 0=빈 · 1=새로 · 2=중단(runnable) · 3=실행 · 4=완료 · 5=채널블록 · 6=await블록 · 7=액터 기다림
                     proven_u8 hold;    // ★ 이 그린스레드가 액터 `box` 의 메시지를 쥐고 있다(그 액터의 다음 메시지는 기다린다)
                     proven_i32 blk_chan; proven_u8 blk_recv; proven_i32 job, blk_job;   // 채널·job 블록 정보

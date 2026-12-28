@@ -232,6 +232,8 @@ const char LW_PRELUDE[] =
 "typedef struct { long long v; double f; lw_sl s; _Alignas(8) unsigned char r[LW_RECB];"
 "                 const lw_sl *rs; int tag; int t2; } lw_r;   /* t2 = 겹 option · result 의 안 태그 (K_OPT2) */\n"/* ★ 2026-10-31 — 돌려주는 레코드의 슬라이스 칸이 잠깐 머무는 자리(스레드마다 하나). 위 «부르는 쪽의 프레임» 은 틀렸다 — 가리키던 `rssl` 은
    **피호출자**의 프레임이었고 돌아오면 죽는다. 부른 쪽 · 경계 복원은 돌아온 바로 다음에 여기서 읽는다. */
+"typedef struct { long long v; int tag; } lw_oi;\n"            // 수를 싼 option · result 의 반환 꼴 (2026-12-28)
+"static const unsigned char lw_none_b[1] = {0};\n"              // 슬라이스를 싼 option 의 none — 아무도 이 자리의 슬라이스를 갖지 못한다
 "static _Thread_local lw_sl lw_ret_rsl[LW_RECF];\n"
 /* ★ 2026-12-07 (W-20261207-2128 · 받은편지함 «zero-init» ①) — 레코드를 돌려줄 때 `r` 은 곧 통째로 덮는다: 나머지 칸만 0 으로. */
 "#define LW_R_HEAD0(x) ((x).v = 0, (x).f = 0, (x).s.p = 0, (x).s.n = 0, (x).rs = 0, (x).tag = 0, (x).t2 = 0)\n"
@@ -532,6 +534,19 @@ const char LW_PRELUDE[] =
 "static inline int lw_h_argv(long long i, lw_sl *s) {\n"
 "    if (i < 0 || i >= lw_g_nargs) return 0;\n"
 "    s->p = (const unsigned char *)lw_g_args[i]; s->n = strlen(lw_g_args[i]); return 1;\n"
+"}\n"
+"#endif\n"
+// ★ 2026-12-28 (W-20261228-2009) — Windows 의 환경: 이름의 크고 작음을 가리지 않는다(그 운영체제의 규칙). 전엔 이 부름이 정의 없이 나가 C 가 안 지어졌다.
+"#if defined(LW_HOSTED) && defined(LW_NOPOSIX) && defined(LW_HLEAF)\n"
+"static inline int lw_h_envget(const unsigned char *p, size_t n, lw_sl *s) {\n"
+"#if defined(_WIN32)\n"
+"    for (char **e = _environ; e && *e; e++) { const char *q = strchr(*e, '=');\n"
+"        if (!q || (size_t)(q - *e) != n || n == 0 || _strnicmp(*e, (const char *)p, n) != 0) continue;\n"
+"        s->p = (const unsigned char *)(q + 1); s->n = strlen(q + 1); return 1; }\n"
+"#else\n"
+"    (void)p; (void)n; (void)s;\n"
+"#endif\n"
+"    return 0;\n"
 "}\n"
 "#endif\n"
 "#if defined(LW_HOSTED) && !defined(LW_NOPOSIX) && defined(LW_HLEAF)\n"
@@ -2262,8 +2277,18 @@ const char LW_CONC_T0[] =
 
 const char LW_CONC[] =
 "#define LW_HAS_GSCHED 1\n"
+// ★★ 2026-12-28 (W-20261228-2009) — **Windows 는 Fiber 로 돈다.** 문맥 바꾸기만 다르고 스케줄러 · 통로 · 우편함은 같은 글이다.
+//   그 대상에는 작업을 여러 스레드에 나누는 것(LOWENT_THREADS)과 io 대기(epoll · poll · aio)가 없다: 앞의 것은 답을 바꾸지 않고, 뒤의 것(`r_read` · `r_write` ·
+//   `reactor_new`)은 E-TARGET-LEAF 가 먼저 거절한다.
+"#if defined(_WIN32)\n"
+"#ifndef WIN32_LEAN_AND_MEAN\n#define WIN32_LEAN_AND_MEAN\n#endif\n#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n"
+"#include <windows.h>\n"
+"typedef struct { void *fib; int idle; } lw_ctx;\n"
+"#else\n"
 "#include <ucontext.h>\n"
-"#include <sys/epoll.h>\n#include <poll.h>\n#include <fcntl.h>\n#include <errno.h>\n#include <unistd.h>\n#include <aio.h>\n"   /* green thread + channel — 코루틴 스케줄러(블로킹 recv 를 진짜로 중단) */
+"typedef ucontext_t lw_ctx;\n"
+"#include <sys/epoll.h>\n#include <poll.h>\n#include <fcntl.h>\n#include <errno.h>\n#include <unistd.h>\n#include <aio.h>\n"
+"#endif\n"   /* green thread + channel — 코루틴 스케줄러(블로킹 recv 를 진짜로 중단) */
 // ★★★ **async 메일박스** (RFC-0009 — call/cast 분리). `spawn send` 가 여기 넣고 `drain` 이 FIFO 로
 //   비운다. 전역 대기열(도착 순서 = 삽입 순서). VM 과 **같은 규율**(차등 스윕이 그것을 지킨다).
 //   ★★ 2026-11-09 (W-20261109-1749) — **꺼낼 때 칸을 당기지 않는다** (VM 의 vm_mbox_* 와 같은 모양).
@@ -2403,13 +2428,17 @@ const char LW_CONC[] =
 //     태스크가 16 을 넘을 때 조용히 데드락으로 오진됐다(실측: consumer 를 절반 넘게 먼저 spawn).
 //     VM 과 네이티브가 **같은 지점에서 거절**해야 오라클이 성립한다 ⇒ 둘 다 32.
 "#define LW_GTHR 16\n"        /* 초기 용량 — 상한이 아니다(가득 차면 성장. E-Alloc P4) */
-"#define LW_GT_STK 131072\n"  /* 그린스레드 ucontext 스택 크기 */
+"#if defined(_WIN32)\n#define LW_GT_STK 0\n#define LW_GT_FIB 262144\n#else\n#define LW_GT_STK 131072\n#endif\n"  /* 그린스레드 스택 크기 — Windows 의 스택은 Fiber 가 든다 */
+// ★★★ 2026-12-28 — **문맥은 움직이지 않는 자리에 둔다.** glibc 의 ucontext 는 자기 안을 가리키는 주소(부동소수점 상태)를 품는다. 전엔 문맥이 늘어나는
+//   표(lw_gthr) 안에 있어서, 작업이 멈춰 있는 동안 표가 늘면(realloc) 그 주소가 **돌려준 메모리**를 가리켰고, 이어 갈 때 거기서 상태를 되읽었다.
+"#define LW_CTX_ROOM ((sizeof(lw_ctx) + 63) & ~(size_t)63)\n"
+"#define LW_CTX(gi) ((lw_ctx *)(void *)lw_gt_stk[gi])\n"
 // ★★★ **동적 그린스레드 — 워커별로 성장한다**(E-Alloc P4). 전엔 lw_gthr/lw_gt_stk 가 LW_GTHR
 //   고정 배열이라 동시에 16개 넘게 막히면 lw_panic 했다. 이제 포인터 + 용량으로 두고 **가득 차면
 //   realloc/malloc 으로 키운다**. 전부 _Thread_local 이라 워커끼리 안 섞이고 워커별 풀이 자연스럽다.
 //   ☞ 스택은 코루틴의 실행 스택(C 스택과 같은 범주) — pthread 가 이미 워커 OS 스택을 잡는 것과
 //     같은 종류의 할당이지, 언어가 세는 데이터 힙이 아니다(RFC-0043 위반 아님).
-"static _Thread_local struct { ucontext_t ctx; int box; lowv (*fn)(const lowv *restrict); void (*qf)(unsigned char *, const lowv *); unsigned char *self; unsigned char nargs;\n"
+"static _Thread_local struct { int box; lowv (*fn)(const lowv *restrict); void (*qf)(unsigned char *, const lowv *); unsigned char *self; unsigned char nargs;\n"
 "                lowv args[LW_MAXP]; int state; int blk_chan; int blk_recv; int job; int blk_job; int blk_fd; int blk_aio; int blk_rd; int blk_box; int peer; long sb; int rmax; int nfs; int hold; int noy; jmp_buf fs[8]; } *lw_gthr; static _Thread_local int lw_ngthr, lw_gthr_cap;\n"
 // ★★ 2026-11-09 (W-20261109-1922) — **다시 세우기의 경계는 그린스레드마다 따로다.** 경계(`lw_fault`)는 setjmp 의
 //   스택이라, 메시지가 경계 안에서 양보하고 다른 메시지가 같은 칸에 경계를 세우면 패닉이 **남의 스택으로** 뛴다.
@@ -2438,7 +2467,7 @@ const char LW_CONC[] =
 "    if (!ng || !nr || !ns) lw_panic(\"out of memory growing the green-thread pool\");\n"
 "    lw_gthr = ng; lw_ready = nr; lw_gt_stk = ns;\n"
 "    memset((char *)lw_gthr + (size_t)lw_gthr_cap * sizeof *lw_gthr, 0, (size_t)(nc - lw_gthr_cap) * sizeof *lw_gthr);\n"
-"    for (int i = lw_gthr_cap; i < nc; i++) { lw_gt_stk[i] = malloc(LW_GT_STK); if (!lw_gt_stk[i]) lw_panic(\"out of memory allocating a green-thread stack\"); }\n"
+"    for (int i = lw_gthr_cap; i < nc; i++) { lw_gt_stk[i] = malloc(LW_CTX_ROOM + LW_GT_STK); if (!lw_gt_stk[i]) lw_panic(\"out of memory allocating a green-thread stack\"); memset(lw_gt_stk[i], 0, sizeof(lw_ctx)); }\n"
 "    lw_gthr_cap = nc;\n"
 "    return 1;\n"
 "}\n"
@@ -2447,19 +2476,28 @@ const char LW_CONC[] =
 //     swapcontext 로 가서 **죽는다**(워커엔 그린스레드 문맥이 없다). 실측: segfault.
 //   ⇒ 워커 스레드는 `lw_in_gsched=0` 이어야 IO 를 **블로킹 poll** 로 처리한다(그게 맞다 —
 //     워커가 막히면 다른 워커가 큐를 돈다). lw_cur_gthr 도 같은 이유로 스레드 지역.
-"static _Thread_local ucontext_t lw_sched_ctx; static _Thread_local int lw_cur_gthr; static _Thread_local int lw_in_gsched; static _Thread_local int lw_cancel_scope; static _Atomic unsigned long long lw_gprog;\n"
+"static _Thread_local lw_ctx lw_sched_ctx; static _Thread_local int lw_cur_gthr; static _Thread_local int lw_in_gsched; static _Thread_local int lw_cancel_scope; static _Atomic unsigned long long lw_gprog;\n"
+"#if defined(_WIN32)\n"
+"static void lw_gt_swap(lw_ctx *from, lw_ctx *to) {\n"
+"    if (!IsThreadAFiber() && !ConvertThreadToFiber(0)) lw_panic(\"cannot turn the main thread into a fiber\");\n"
+"    from->fib = GetCurrentFiber(); SwitchToFiber(to->fib);\n"
+"}\n"
+"#else\n"
+"static void lw_gt_swap(lw_ctx *from, lw_ctx *to) { (void)swapcontext(from, to); }\n"
+"#endif\n"
 // ★ 스케줄러가 reactor 를 부르고 reactor 가 스케줄러 상태를 본다 — 전방 선언으로 잇는다.
 "static int lw_io_poll_once(void);\n"
 // ★ 워커 풀이 코어 수를 쓴다 — 동시성 런타임에 정의를 **항상** 둔다(가드로 중복 방지).
 "#ifndef LW_HAS_NCPU\n#define LW_HAS_NCPU 1\n"
+"#if !defined(_WIN32)\n"
 "static int lw_ncpu(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); if (n < 1) n = 1; if (n > 64) n = 64; return (int)n; }\n"
+"#endif\n"
 "#endif\n"
 // ★ 취소가 io 대기 fd 를 reactor 에서 **지워야** 하므로 취소 경로도 reactor 를 본다.
 "static void lw_io_forget(int fd);\n"
 // ★ RFC-0069 §8-12 — 취소된 읽기가 남긴 통로(fd)의 표. 4096 미만의 fd 만 적는다 — 넘으면 멈춘다(조용히 잊지 않는다).
 "#ifndef LW_RD_POISON_DECL\n#define LW_RD_POISON_DECL\nstatic unsigned char lw_rd_poison[4096];\n#endif\n"
 "static void lw_rd_poison_set(int fd) { if (fd < 0) return; if (fd >= 4096) lw_panic(\"a cancelled read left fd >= 4096 — the poisoned-channel table holds fds below 4096 (RFC-0069 §8-12)\"); lw_rd_poison[fd] = 1; }\n"
-"static void lw_io_wait_aio(int s);\n"
 "static void lw_aio_drop(int s);\n"
 "static void lw_gt_tramp(void) {\n"
 "    int gi = lw_cur_gthr; lowv cargs[LW_MAXP + 1]; int base = 0;\n"
@@ -2490,6 +2528,23 @@ const char LW_CONC[] =
 "                if (lw_gthr[q].job >= 0) { int cj = lw_gthr[q].job; lw_jobs[cj].result = lw_promote(rv); atomic_store_explicit(&lw_jobs[cj].done, 1, memory_order_release);\n"
 "                    for (int w = 0; w < lw_ngthr; w++) if (lw_gthr[w].state == 6 && lw_gthr[w].blk_job == cj) lw_gthr[w].state = 2; } } } }\n"
 "}\n"
+// ★ 자리 gi 에 새 흐름을 세운다. Windows: 끝난 Fiber 는 되쓰고(idle), 취소돼 멈춘 채 버려진 것은 지우고 새로 만든다.
+"#if defined(_WIN32)\n"
+"static void WINAPI lw_fib_main(void *u) { for (;;) { lw_gt_tramp(); ((lw_ctx *)u)->idle = 1; SwitchToFiber(lw_sched_ctx.fib); } }\n"
+"static void lw_gt_start(int gi) {\n"
+"    lw_ctx *c = LW_CTX(gi);\n"
+"    if (c->fib && !c->idle) { DeleteFiber(c->fib); c->fib = 0; }\n"
+"    if (!c->fib) c->fib = CreateFiberEx(0, LW_GT_FIB, 0, lw_fib_main, c);\n"
+"    if (!c->fib) lw_panic(\"out of memory allocating a green-thread stack\");\n"
+"    c->idle = 0;\n"
+"}\n"
+"#else\n"
+"static void lw_gt_start(int gi) {\n"
+"    lw_ctx *c = LW_CTX(gi); getcontext(c);\n"
+"    c->uc_stack.ss_sp = lw_gt_stk[gi] + LW_CTX_ROOM; c->uc_stack.ss_size = LW_GT_STK; c->uc_link = &lw_sched_ctx;\n"
+"    makecontext(c, lw_gt_tramp, 0);\n"
+"}\n"
+"#endif\n"
 // ★★★ **진짜 OS 스레드 — 동료가 필요 없는 태스크만** (RFC-0071 A7).
 //
 //   ★★★ **A5 가 그 조건을 이미 준다.** `concurrent`(채널 op)는 *"동료가 돌아야 완결된다"* 이므로
@@ -2499,6 +2554,7 @@ const char LW_CONC[] =
 //
 //   ☞ 그리고 ucontext 를 스레드 사이로 **옮기지 않는다**(그것은 미정의다) — 진짜 스레드로 가는
 //     태스크는 **처음부터 ucontext 를 안 쓴다**. 협조적 태스크만 그린스레드로 남는다.
+"#if !defined(_WIN32)\n"   /* 진짜 스레드로 나누는 길 — Windows 에는 내지 않는다(답은 같다) */
 "typedef struct { lowv (*fn)(const lowv *restrict); lowv a[LW_MAXP]; unsigned char np; int job; int bb, bl, rb, rl; lowv r; } lw_thr_t;\n"
 "static void *lw_thr_run(void *v) {\n"
 "    lw_thr_t *T = (lw_thr_t *)v;\n"
@@ -2564,19 +2620,16 @@ const char LW_CONC[] =
 "        }\n"
 "        int gi = ready[rr % (unsigned)nready]; rr++; lw_cur_gthr = gi;\n"
 "        if (lw_gthr[gi].state == 1) {\n"
-"            getcontext(&lw_gthr[gi].ctx);\n"
-"            lw_gthr[gi].ctx.uc_stack.ss_sp = lw_gt_stk[gi];\n"
-"            lw_gthr[gi].ctx.uc_stack.ss_size = LW_GT_STK;\n"
-"            lw_gthr[gi].ctx.uc_link = &lw_sched_ctx;\n"
+"            lw_gt_start(gi);\n"
 "            lw_gthr[gi].state = 3;\n"
-"            makecontext(&lw_gthr[gi].ctx, lw_gt_tramp, 0);\n"
 "            lw_gthr[gi].sb = LW_SBUDGET - LW_GT_SBUDGET;   /* 그린스레드의 스택은 작다 — 예산을 미리 깎아 둔다 */\n"
-"            { long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; swapcontext(&lw_sched_ctx, &lw_gthr[gi].ctx); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
-"        } else { lw_gthr[gi].state = 3; long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; swapcontext(&lw_sched_ctx, &lw_gthr[gi].ctx); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
+"            { long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; lw_gt_swap(&lw_sched_ctx, LW_CTX(gi)); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
+"        } else { lw_gthr[gi].state = 3; long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; lw_gt_swap(&lw_sched_ctx, LW_CTX(gi)); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
 "    }\n"
 "    lw_ngthr = 0;\n"
 "    return (void *)0;\n"
 "}\n"
+"#endif\n"
 // ★★★ §10.5 (4a) — 칸 q0_ 을 그린스레드 하나로 옮긴다(VM vm_gabsorb). 끝난 자리(state 4) 재활용 → 없으면 새 자리 → 가득이면 성장.
 //   ☞ 전엔 `lw_ngthr < 16` 만 봐 끝난 자리를 안 썼고, 동시에 살아있는 태스크가 16 을 넘으면
 //     조용히 안 들어가 **whoever waited 가 데드락**했다. VM(low_ir.c)과 같은 규율로 맞춘다.
@@ -2630,8 +2683,9 @@ const char LW_CONC[] =
 "    /* \xe2\x98\x85\xe2\x98\x85\xe2\x98\x85 \xec\x9e\xac\xec\xa7\x84\xec\x9e\x85: \xec\xa4\x91\xec\xb2\xa9 task_group \xec\x9d\x84 \xea\xb7\xb8\xeb\xa6\xb0\xec\x8a\xa4\xeb\xa0\x88\xeb\x93\x9c \xec\x95\x88\xec\x97\x90\xec\x84\x9c \xec\x97\xb4\xeb\xa9\xb4 lw_schedule \xec\x9d\xb4 \xec\x9e\x90\xea\xb8\xb0\xeb\xa5\xbc\n"
 "       \xeb\x8b\xa4\xec\x8b\x9c \xeb\xb6\x80\xeb\xa5\xb8\xeb\x8b\xa4. lw_sched_ctx(\xeb\xb0\x94\xea\xb9\xa5 \xec\x9e\xac\xea\xb0\x9c\xec\xa0\x90)\xea\xb3\xbc \xea\xb7\xb8\xeb\xa6\xb0\xec\x8a\xa4\xeb\xa0\x88\xeb\x93\x9c \xed\x91\x9c\xeb\xa5\xbc \xeb\x8d\xae\xec\x96\xb4 \xeb\xb0\x94\xea\xb9\xa5 \xec\x8a\xa4\xec\xbc\x80\xec\xa4\x84\xeb\x9f\xac\xea\xb0\x80 \xec\xa3\xbd\xeb\x8a\x94\xeb\x8b\xa4.\n"
 "       \xe2\x87\x92 \xeb\xb0\x94\xea\xb9\xa5 \xec\x83\x81\xed\x83\x9c\xeb\xa5\xbc \xec\xa0\x80\xec\x9e\xa5\xed\x95\x98\xea\xb3\xa0, \xec\xa4\x91\xec\xb2\xa9 \xec\x8a\xa4\xec\xbc\x80\xec\xa4\x84\xeb\x9f\xac\xeb\x8a\x94 base \xec\x9c\x84 \xec\x8a\xac\xeb\xa1\xaf\xeb\xa7\x8c \xeb\x8b\xa4\xeb\xa3\xac\xeb\x8b\xa4. */\n"
-"    ucontext_t lw_saved_ctx = lw_sched_ctx; int lw_saved_cur = lw_cur_gthr; int base = lw_ngthr;\n"
+"    lw_ctx lw_saved_ctx = lw_sched_ctx; int lw_saved_cur = lw_cur_gthr; int base = lw_ngthr;\n"
 // ★ 먼저 **동료가 필요 없는** 것들을 걷어 진짜 스레드로 돌린다. 남은 것만 협조적으로 간다.
+"#if !defined(_WIN32)\n"
 "    if (getenv(\"LOWENT_THREADS\")) {\n"
 "      pthread_t th_[16]; lw_thr_t ts_[16]; int nt_ = 0;\n"
 // ★★★ **`cancel_on_error` 그룹은 진짜 스레드로 안 보낸다** (2026-07-20 실측이 잡았다).
@@ -2669,6 +2723,7 @@ const char LW_CONC[] =
 "      }\n"
 "    }\n"
 "    coop_: ;\n"
+"#endif\n"
 "    lw_gthr_ensure(LW_GTHR);\n"                                                  /* 협조적 스케줄러 그린스레드 풀 초기 확보(성장 가능) */
 "    for (;;) {\n"
 // ★★★ **끝난 자리(state 4) 재활용 → 없으면 새 자리 → 상한 넘으면 거절** (2026-07-21).
@@ -2699,21 +2754,17 @@ const char LW_CONC[] =
 "            lw_sbytes = sch_sb_; continue;\n"
 "        }\n"
 "        if (lw_gthr[gi].state == 1) {\n"
-"            getcontext(&lw_gthr[gi].ctx);\n"
-"            lw_gthr[gi].ctx.uc_stack.ss_sp = lw_gt_stk[gi];\n"
-"            lw_gthr[gi].ctx.uc_stack.ss_size = LW_GT_STK;\n"
-"            lw_gthr[gi].ctx.uc_link = &lw_sched_ctx;\n"
+"            lw_gt_start(gi);\n"
 "            lw_gthr[gi].state = 3;\n"
-"            makecontext(&lw_gthr[gi].ctx, lw_gt_tramp, 0);\n"
 "            lw_gthr[gi].sb = LW_SBUDGET - LW_GT_SBUDGET;   /* 그린스레드의 스택은 작다 — 예산을 미리 깎아 둔다 */\n"
-"            { long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; int nf0_ = lw_gt_fault_in(gi); swapcontext(&lw_sched_ctx, &lw_gthr[gi].ctx); lw_gt_fault_out(gi, nf0_); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
-"        } else { lw_gthr[gi].state = 3; long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; int nf0_ = lw_gt_fault_in(gi); swapcontext(&lw_sched_ctx, &lw_gthr[gi].ctx); lw_gt_fault_out(gi, nf0_); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
+"            { long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; int nf0_ = lw_gt_fault_in(gi); lw_gt_swap(&lw_sched_ctx, LW_CTX(gi)); lw_gt_fault_out(gi, nf0_); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
+"        } else { lw_gthr[gi].state = 3; long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; int nf0_ = lw_gt_fault_in(gi); lw_gt_swap(&lw_sched_ctx, LW_CTX(gi)); lw_gt_fault_out(gi, nf0_); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
 "    }\n"
 "    lw_grelease(base);\n"
 "    lw_ngthr = base; lw_sched_ctx = lw_saved_ctx; lw_cur_gthr = lw_saved_cur; lw_in_gsched = prev; lw_vec_shared = vprev_;\n"
 "}\n"
 "static void lw_gyield(void) {\n"
-"    if (lw_in_gsched) { int gi = lw_cur_gthr; lw_gthr[gi].state = 2; swapcontext(&lw_gthr[gi].ctx, &lw_sched_ctx); }\n"
+"    if (lw_in_gsched) { int gi = lw_cur_gthr; lw_gthr[gi].state = 2; lw_gt_swap(LW_CTX(gi), &lw_sched_ctx); }\n"
 "}\n"
 // ★★★ 2026-11-11 (W-20261111-0940 O7 · VM 의 vm_actor_busy 와 같다) — 다른 흐름이 그 액터를 쥐고 **멈춰 있으면** 바쁘다. 쥔 그린스레드가
 //   지금 도는 사슬(state 3)이면 재진입이다 — 지금처럼 바로 부른다. 기다리는 `send` 는 상태 8 로 양보하고, 풀리면 lw_actor_wake 가 깨운다.
@@ -2729,7 +2780,7 @@ const char LW_CONC[] =
 "    return 0; }\n"
 "static int lw_send_enter(int box) {\n"
 "    if (box < 0 || box >= LW_AIDS) return 0;\n"
-"    while (lw_actor_busy(box)) { int gi = lw_cur_gthr; lw_gthr[gi].state = 8; lw_gthr[gi].blk_box = box; swapcontext(&lw_gthr[gi].ctx, &lw_sched_ctx); }\n"
+"    while (lw_actor_busy(box)) { int gi = lw_cur_gthr; lw_gthr[gi].state = 8; lw_gthr[gi].blk_box = box; lw_gt_swap(LW_CTX(gi), &lw_sched_ctx); }\n"
 "    int prev = lw_amb_syncg[box]; lw_amb_sync[box]++; lw_amb_syncg[box] = lw_in_gsched ? lw_cur_gthr + 1 : 0; return prev; }\n"
 "static void lw_send_leave(int box, int prev) {\n"
 "    if (box < 0 || box >= LW_AIDS) return;\n"
@@ -2755,6 +2806,11 @@ const char LW_CONC[] =
 //     의미 축이 아니다"* 이고, 골든이 **같은 프로그램을 두 백엔드로 돌려 바이트 대조**한다.
 //   ☞ `LOWENT_REACTOR=poll|epoll` 로 **강제**할 수 있다 — 그래야 그 대조가 가능하다.
 //     (io_uring·IOCP·kqueue 는 같은 자리에 끼우면 된다. **여기서 검증할 수 없는 것은 안 짓는다.**)
+"#if defined(_WIN32)\n"   /* io 대기는 이 대상에 없다 — 깨울 것도 없다 */
+"static void lw_io_forget(int fd) { (void)fd; }\n"
+"static void lw_aio_drop(int s) { (void)s; }\n"
+"static int lw_io_poll_once(void) { return 0; }\n"
+"#else\n"
 "enum { LW_RB_POLL = 0, LW_RB_EPOLL = 1, LW_RB_AIO = 2 };\n"
 "static int lw_rb = -1;\n"
 "static _Thread_local int lw_epfd = -1;\n"
@@ -2841,7 +2897,7 @@ const char LW_CONC[] =
 "static void lw_io_wait_aio(int s) {\n"
 "    if (!lw_in_gsched) { const struct aiocb *l[1]; l[0] = &lw_aio[s].cb; (void)aio_suspend(l, 1, (const struct timespec *)0); return; }\n"
 "    int gi = lw_cur_gthr; lw_gthr[gi].state = 7; lw_gthr[gi].blk_fd = -1; lw_gthr[gi].blk_aio = s;\n"
-"    swapcontext(&lw_gthr[gi].ctx, &lw_sched_ctx);\n"
+"    lw_gt_swap(LW_CTX(gi), &lw_sched_ctx);\n"
 "}\n"
 
 "static void lw_nonblock(int fd) { int fl = fcntl(fd, F_GETFL, 0); if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK); }\n"
@@ -2854,7 +2910,7 @@ const char LW_CONC[] =
 "        if (epoll_ctl(lw_epfd, EPOLL_CTL_ADD, fd, &ev) < 0 && errno == EEXIST) (void)epoll_ctl(lw_epfd, EPOLL_CTL_MOD, fd, &ev);\n"
 "    }\n"
 "    int gi = lw_cur_gthr; lw_gthr[gi].state = 7; lw_gthr[gi].blk_fd = fd; lw_gthr[gi].blk_aio = -1;\n"
-"    swapcontext(&lw_gthr[gi].ctx, &lw_sched_ctx);\n"
+"    lw_gt_swap(LW_CTX(gi), &lw_sched_ctx);\n"
 "}\n"
 // ★ 돌 것이 없을 때 **한 번** 부른다: 하나라도 깨우면 1, 아무도 못 깨우면 0(그러면 진짜 데드락).
 "static int lw_io_poll_once(void) {\n"
@@ -2894,12 +2950,13 @@ const char LW_CONC[] =
 "    return woke;\n"
 "}\n"
 
+"#endif\n"
 "static int lw_chnew(void) { if (lw_nchan >= 64) lw_panic(\"channel pool\"); int ci = lw_nchan++;\n"
 "    lw_chans[ci].head = lw_chans[ci].tail = lw_chans[ci].count = 0; return ci + 1; }\n"
 // ★ 채널에서 막힐 땐 상태 5(블록)+무엇에 막혔는지 기록하고 스케줄러로 swap — 채널 op 성공이 깨운다.
 "static void lw_gblock(int ci, int recv) {\n"
 "    int gi = lw_cur_gthr; lw_gthr[gi].state = 5; lw_gthr[gi].blk_chan = ci; lw_gthr[gi].blk_recv = recv;\n"
-"    swapcontext(&lw_gthr[gi].ctx, &lw_sched_ctx);\n"
+"    lw_gt_swap(LW_CTX(gi), &lw_sched_ctx);\n"
 "}\n"
 "static lowv lw_chsend(long long h_, lowv v) {\n"
 "    if (h_ == 0) lw_panic(\"`chsend` on handle 0 \xe2\x80\x94 this `chan` was never given a channel (0 is the handle that points at nothing)\");\n"
@@ -2924,7 +2981,7 @@ const char LW_CONC[] =
 "    int jid = (int)jl_;\n"
 "    if (!atomic_load_explicit(&lw_jobs[jid].done, memory_order_acquire)) {\n"
 "        if (lw_in_gsched) { while (!atomic_load_explicit(&lw_jobs[jid].done, memory_order_acquire)) { int gi = lw_cur_gthr; lw_gthr[gi].state = 6; lw_gthr[gi].blk_job = jid;\n"
-"            swapcontext(&lw_gthr[gi].ctx, &lw_sched_ctx); } }\n"
+"            lw_gt_swap(LW_CTX(gi), &lw_sched_ctx); } }\n"
 "        else { lw_schedule(); if (!atomic_load_explicit(&lw_jobs[jid].done, memory_order_acquire)) lw_panic(\"the awaited task never completed\"); }\n"
 "    }\n"
 "    return lw_jobs[jid].result; }\n"

@@ -79,3 +79,155 @@ export proc two_vecs input n u64 . output u64 . effects state . do
   for v bv. do set s. add s. cast u64 v. . . . end .
   return s. .
 end .
+
+rem 산 조각 다섯을 무작위로 받고 · 늘리고 · 돌려준다. 끝 세 자리는 깨진 바이트의 수(0)이고, 앞은 길이 · 빈손 · `used` 를 차례로 섞은 수다.
+rem   2026-12-28 에 잦은 길을 처리기 안에 바로 적으면서 앞뒤 판이 씨앗 60 개에서 같은 수를 내는지 견줬다 — 그 수를 여기 박아 둔다.
+export proc live5 input seed u64 . input n0 usize . output u64 . effects state . do
+  var back lit array 30000 u8 _ . .
+  var al allocs.class_bytes spawn actor allocs.class_bytes . .
+  let cap usize send al. init back. . .
+  var x u64 seed. .
+  var h u64 7 .
+  var bad u64 0 .
+  var sa option mut slice u8 none .
+  var sb option mut slice u8 none .
+  var sc option mut slice u8 none .
+  var sd option mut slice u8 none .
+  var se option mut slice u8 none .
+  var i usize 0 .
+  while lt i. n0. . do
+    set x. wrap_add wrap_mul x. 6364136223846793005 . 1442695040888963407 . .
+    let k u64 mod shr x. 33 . 5 . .
+    let m u64 mod shr x. 20 . 11 . .
+    let n usize add 1 cast usize mod shr x. 40 . 300 . . . .
+    let lg usize mul n. add 1 cast usize shr m. 1 . . . . .
+    if eq k. 0 . do
+      if is_some sa. . do
+        var p mut slice u8 some_value sa. . .
+        for b p. do if ne b. 1 . do set bad. add bad. 1 . . end . end .
+        if lt m. 3 . do
+          let q option mut slice u8 send al. grow p. add len p. . lg. . . .
+          if is_some q. . do
+            var g mut slice u8 some_value q. . .
+            for b mut g. do set b. 1 . end .
+            set h. wrap_add wrap_mul h. 31 . cast u64 len g. . . . .
+            set sa. some g. . .
+          end else do set h. wrap_add wrap_mul h. 31 . 5 . . end .
+        end else do
+          if not send al. release p. . . do set bad. add bad. 100000 . . end .
+          set sa. none .
+        end .
+      end else do
+        let r option mut slice u8 send al. reserve lg. . .
+        if is_some r. . do
+          var g mut slice u8 some_value r. . .
+          for b mut g. do set b. 1 . end .
+          set sa. some g. . .
+        end else do set h. wrap_add wrap_mul h. 31 . 3 . . end .
+      end .
+    end .
+    if eq k. 1 . do
+      if is_some sb. . do
+        var p mut slice u8 some_value sb. . .
+        for b p. do if ne b. 2 . do set bad. add bad. 1 . . end . end .
+        if lt m. 3 . do
+          let q option mut slice u8 send al. grow p. add len p. . lg. . . .
+          if is_some q. . do
+            var g mut slice u8 some_value q. . .
+            for b mut g. do set b. 2 . end .
+            set h. wrap_add wrap_mul h. 31 . cast u64 len g. . . . .
+            set sb. some g. . .
+          end else do set h. wrap_add wrap_mul h. 31 . 5 . . end .
+        end else do
+          if not send al. release p. . . do set bad. add bad. 100000 . . end .
+          set sb. none .
+        end .
+      end else do
+        let r option mut slice u8 send al. reserve lg. . .
+        if is_some r. . do
+          var g mut slice u8 some_value r. . .
+          for b mut g. do set b. 2 . end .
+          set sb. some g. . .
+        end else do set h. wrap_add wrap_mul h. 31 . 3 . . end .
+      end .
+    end .
+    if eq k. 2 . do
+      if is_some sc. . do
+        var p mut slice u8 some_value sc. . .
+        for b p. do if ne b. 3 . do set bad. add bad. 1 . . end . end .
+        if lt m. 3 . do
+          let q option mut slice u8 send al. grow p. add len p. . lg. . . .
+          if is_some q. . do
+            var g mut slice u8 some_value q. . .
+            for b mut g. do set b. 3 . end .
+            set h. wrap_add wrap_mul h. 31 . cast u64 len g. . . . .
+            set sc. some g. . .
+          end else do set h. wrap_add wrap_mul h. 31 . 5 . . end .
+        end else do
+          if not send al. release p. . . do set bad. add bad. 100000 . . end .
+          set sc. none .
+        end .
+      end else do
+        let r option mut slice u8 send al. reserve lg. . .
+        if is_some r. . do
+          var g mut slice u8 some_value r. . .
+          for b mut g. do set b. 3 . end .
+          set sc. some g. . .
+        end else do set h. wrap_add wrap_mul h. 31 . 3 . . end .
+      end .
+    end .
+    if eq k. 3 . do
+      if is_some sd. . do
+        var p mut slice u8 some_value sd. . .
+        for b p. do if ne b. 4 . do set bad. add bad. 1 . . end . end .
+        if lt m. 3 . do
+          let q option mut slice u8 send al. grow p. add len p. . lg. . . .
+          if is_some q. . do
+            var g mut slice u8 some_value q. . .
+            for b mut g. do set b. 4 . end .
+            set h. wrap_add wrap_mul h. 31 . cast u64 len g. . . . .
+            set sd. some g. . .
+          end else do set h. wrap_add wrap_mul h. 31 . 5 . . end .
+        end else do
+          if not send al. release p. . . do set bad. add bad. 100000 . . end .
+          set sd. none .
+        end .
+      end else do
+        let r option mut slice u8 send al. reserve lg. . .
+        if is_some r. . do
+          var g mut slice u8 some_value r. . .
+          for b mut g. do set b. 4 . end .
+          set sd. some g. . .
+        end else do set h. wrap_add wrap_mul h. 31 . 3 . . end .
+      end .
+    end .
+    if eq k. 4 . do
+      if is_some se. . do
+        var p mut slice u8 some_value se. . .
+        for b p. do if ne b. 5 . do set bad. add bad. 1 . . end . end .
+        if lt m. 3 . do
+          let q option mut slice u8 send al. grow p. add len p. . lg. . . .
+          if is_some q. . do
+            var g mut slice u8 some_value q. . .
+            for b mut g. do set b. 5 . end .
+            set h. wrap_add wrap_mul h. 31 . cast u64 len g. . . . .
+            set se. some g. . .
+          end else do set h. wrap_add wrap_mul h. 31 . 5 . . end .
+        end else do
+          if not send al. release p. . . do set bad. add bad. 100000 . . end .
+          set se. none .
+        end .
+      end else do
+        let r option mut slice u8 send al. reserve lg. . .
+        if is_some r. . do
+          var g mut slice u8 some_value r. . .
+          for b mut g. do set b. 5 . end .
+          set se. some g. . .
+        end else do set h. wrap_add wrap_mul h. 31 . 3 . . end .
+      end .
+    end .
+    set h. wrap_add wrap_mul h. 31 . cast u64 send al. used . . . .
+    set i. add i. 1 . .
+  end .
+  return add mul mod h. 1000000007 . 1000 . bad. . .
+end .

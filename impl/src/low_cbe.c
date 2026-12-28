@@ -547,6 +547,69 @@ void cbe_mark_depth(const low_ir_t *ir) {
 //   **3.6배**가 됐다(같은 답, 같은 검사).
 //   ⇒ 반환 종류는 이미 `g_kc.retk` 가 안다. **새 추론을 짓지 않고** 그것을 읽는다 — 정수면 정수로.
 bool cbe_ret_scalar(proven_size_t di) { return di < g_optab_n && g_kc.retk[di] == K_INT; }
+// ★★★★ 2026-12-28 (W-20261228-2009) — **싼 값 · 슬라이스 · 부동도 레지스터로 돌려준다.** 전엔 정수 말고는 모두 `lw_r`(88 바이트 안팎)로 돌려줬다: 숨은 자리에 적고, 부른 쪽이
+//   통째로 두세 번 베꼈다. 8 바이트씩 방금 적은 것을 16 바이트씩 되읽으니 CPU 의 «적은 것 바로 넘겨받기» 가 빗나가, 할당기의 빠른 길에서 시간의 절반이 거기였다
+//   (받고 돌려주기 2 천만 쌍: 0.600 → 0.299 초). ⇒ 답의 종류가 필요로 하는 칸만 싣는 꼴을 고른다. 레코드 · 겹 option · 128 비트는 그대로 `lw_r` 이다.
+//   OS = 슬라이스(또는 마디의 뷰)를 싼 option: 주소가 `lw_none_b` 면 none — 어떤 슬라이스도 그 자리를 가리킬 수 없다.
+//   OI = 수를 싼 option · result: (값, 태그).
+cbe_rc_t cbe_ret_class(proven_size_t di) {
+    if (di >= g_optab_n) return CBE_RC_FULL;
+    const kind_t k = g_kc.retk[di];
+    if (k == K_INT) return CBE_RC_INT;
+    if (k == K_FLT) return CBE_RC_FL;
+    if (k == K_OPTSL) return CBE_RC_OS;
+    if (k == K_OPT) return g_kc.retnode[di] ? CBE_RC_OS : g_kc.retopt[di] ? CBE_RC_FULL : CBE_RC_OI;
+    if (k == K_SL || k == K_ROWS || k >= K_VIEW) return CBE_RC_SL;
+    return CBE_RC_FULL;
+}
+const char *cbe_rc_ctype(proven_size_t di) {
+    switch (cbe_ret_class(di)) {
+        case CBE_RC_INT: return "long long";
+        case CBE_RC_FL:  return "double";
+        case CBE_RC_OS: case CBE_RC_SL: return "lw_sl";
+        case CBE_RC_OI:  return "lw_oi";
+        default:         return "lw_r";
+    }
+}
+// 부름의 앞뒤: 돌려받은 꼴을 `lw_r` 의 쓰는 칸에 펼친다. iv = 정수 답을 담을 이름(없으면 r 의 v 에). zero = 나머지 칸도 0 으로(경계 어댑터가 통째로 읽는다).
+void cbe_put_ret_open(low_out_t *out, proven_size_t di, const char *iv, const char *r, bool zero) {
+    const cbe_rc_t rc = cbe_ret_class(di);
+    if (rc == CBE_RC_INT && iv) { low_fpf(out, "long long {} = lw_s_", proven_arg_cstr(iv)); return; }
+    if (rc == CBE_RC_FULL) { low_fpf(out, "lw_r {} = lw_s_", proven_arg_cstr(r)); return; }
+    low_fpf(out, "lw_r {}{}; ", proven_arg_cstr(r), proven_arg_cstr(zero ? " = {0}" : ""));
+    if (rc == CBE_RC_INT) low_fpf(out, "{}.v = lw_s_", proven_arg_cstr(r));
+    else if (rc == CBE_RC_FL) low_fpf(out, "{}.tag = 5; {}.f = lw_s_", proven_arg_cstr(r), proven_arg_cstr(r));
+    else low_fpf(out, "{{ {} q_ = lw_s_", proven_arg_cstr(cbe_rc_ctype(di)));
+}
+void cbe_put_ret_close(low_out_t *out, proven_size_t di, const char *r) {
+    const proven_arg_t R = proven_arg_cstr(r);
+    switch (cbe_ret_class(di)) {
+        case CBE_RC_OS: low_fpf(out, "; {}.v = 0; {}.s.p = q_.p; {}.s.n = q_.n; {}.tag = q_.p == lw_none_b ? 2 : 1; }}\n", R, R, R, R); break;
+        case CBE_RC_OI: low_fpf(out, "; {}.v = q_.v; {}.tag = q_.tag; }}\n", R, R); break;
+        case CBE_RC_SL: {
+            const kind_t k = g_kc.retk[di];
+            low_fpf(out, "; {}.v = {}; {}.s = q_; {}.tag = {}; }}\n", R, PROVEN_ARG((int)(k >= K_SVIEW ? k - K_SVIEW : k >= K_VIEW ? k - K_VIEW : 0)), R, R,
+                    PROVEN_ARG((int)(k >= K_SVIEW ? 9 : k >= K_VIEW ? 8 : 6)));
+            break; }
+        default: low_puts(out, ";\n"); break;
+    }
+}
+// 닿지 않는 끝 — 종류에 맞는 빈 답
+void cbe_put_ret_zero(low_out_t *out, proven_size_t di) {
+    switch (cbe_ret_class(di)) {
+        case CBE_RC_OS: case CBE_RC_SL: low_puts(out, "    { lw_sl q_ = {0, 0}; lw_depth--; return q_; }\n"); break;
+        case CBE_RC_OI: low_puts(out, "    { lw_oi q_ = {0, 0}; lw_depth--; return q_; }\n"); break;
+        default:        low_puts(out, "    { lw_depth--; return 0; }\n"); break;
+    }
+}
+// 싼 값 하나를 옮긴다 — 그 종류가 쓰는 칸만(통째로 옮기면 위의 까닭으로 느리다). ve · fl 은 그 자리의 표식(레코드 번호+1 · 뷰).
+void cbe_put_opt_copy(low_out_t *out, const low_ir_t *ir, const char *to, const char *from, kind_t k, kx_t ve, unsigned char fl) {
+    const proven_arg_t T = proven_arg_cstr(to), F = proven_arg_cstr(from);
+    low_fpf(out, "{}.tag = {}.tag; {}.v = {}.v;", T, F, T, F);
+    if (k == K_OPT2) low_fpf(out, " {}.t2 = {}.t2;", T, F);
+    else if (k == K_OPTSL || (ve && fl)) low_fpf(out, " {}.s.p = {}.s.p; {}.s.n = {}.s.n;", T, F, T, F);
+    else if (ve) low_fpf(out, " memcpy({}.r, {}.r, {});", T, F, PROVEN_ARG((unsigned)ir->structs[kc_sx_emit(ve - 1)].total));
+}
 // ★ 2026-11-03 (W-20261103-1518) — K_OPT 반환이 **마디의 뷰**(할당기 바이트 위 그림자 — cbe_nodeview)를 쌌으면 그 그림자 번호+1(0 = 아니다).
 //   g_kc.retopt(레코드)와 따로 둔다: 받는 쪽이 그 값을 레코드로 벗기면 안 된다(2026-11-01 의 vm_vecgen `at`). 값은 lw_r 의 .s(주소, 바이트 수)다.
 // ★★ 2026-10-31 (W-20261031-1610) — **돌려주는 슬라이스의 원소 폭 · 표식**(부동 · 부호). 전에는 폭 1 의 바이트 슬라이스만 돌려줄 수 있었다 — 받는 쪽이

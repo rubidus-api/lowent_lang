@@ -1054,7 +1054,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             //   `always_inline` 은 안 쓴다 — 같은 값을 내면서(41 ms) 코드 팽창의 위험만 진다.
             //   ☞ 이것은 **힌트**다: 무엇을 인라인할지는 C 컴파일러의 비용 모형이 정한다.
             low_puts(out, cbe_inline_hint(i) ? "static inline " : "static ");
-            low_puts(out, cbe_ret_scalar(i) ? "long long lw_s_" : "lw_r lw_s_"); put_sym(out, &ir->defs[i]);
+            low_puts(out, cbe_rc_ctype(i)); low_puts(out, " lw_s_"); put_sym(out, &ir->defs[i]);
             low_puts(out, "("); cbe_put_params(out, i < g_optab_n ? g_argmask[i] : LWA_ALL, cbe_depparam(i)); low_puts(out, ");\n");
             if (g_kc.qthunk[i]) { low_puts(out, "static void lw_q_"); put_sym(out, &ir->defs[i]); low_puts(out, "(unsigned char *self_, const lowv *a_) LW_HNOINL;\n"); }
         }
@@ -1100,7 +1100,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         if (i < g_optab_n && cbe_sc_tab[i]) {
             if (cbe_pure_tab[i]) low_puts(out, "LW_PURE ");
             low_puts(out, cbe_inline_hint(i) ? "static inline " : "static ");
-            low_puts(out, cbe_ret_scalar(i) ? "long long lw_s_" : "lw_r lw_s_"); put_sym(out, d);
+            low_puts(out, cbe_rc_ctype(i)); low_puts(out, " lw_s_"); put_sym(out, d);
             low_puts(out, "("); cbe_put_params(out, i < g_optab_n ? g_argmask[i] : LWA_ALL, cbe_depparam(i));
             low_puts(out, ") {\n");
             { unsigned am_ = i < g_optab_n ? g_argmask[i] : LWA_ALL;
@@ -1288,10 +1288,10 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 low_puts(out, "    lw_r r_ = {0}; r_.v = lw_sbulk_");
                 put_sym(out, d); low_puts(out, "(ai, as, af);\n");
             } else {
-                low_puts(out, cbe_ret_scalar(i) ? "    lw_r r_ = {0}; r_.v = lw_s_" : "    lw_r r_ = lw_s_");
+                low_puts(out, "    "); cbe_put_ret_open(out, i, NULL, "r_", true);
                 put_sym(out, d); low_puts(out, "(");
                 cbe_put_args(out, i < g_optab_n ? g_argmask[i] : LWA_ALL, false, cbe_depparam(i) ? "lw_depth" : NULL);
-                low_puts(out, ");\n");
+                low_puts(out, ")"); cbe_put_ret_close(out, i, "r_");
             }
             { proven_size_t bw = 0;
               for (proven_size_t q = 0; q < d->nparams; q++)
@@ -2698,8 +2698,10 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         }
         {
             unsigned am_ = i < g_optab_n ? g_argmask[i] : LWA_ALL;
-            low_puts(out, cbe_ret_scalar(i) ? "    return lw_s_" : "    lw_r r_ = lw_s_");
-            put_sym(out, d); low_puts(out, "("); cbe_put_args(out, am_, false, cbe_depparam(i) ? "0" : NULL); low_puts(out, ");\n");
+            const bool sc_ = cbe_ret_scalar(i);
+            low_puts(out, sc_ ? "    return lw_s_" : "    "); if (!sc_) cbe_put_ret_open(out, i, NULL, "r_", true);
+            put_sym(out, d); low_puts(out, "("); cbe_put_args(out, am_, false, cbe_depparam(i) ? "0" : NULL); low_puts(out, ")");
+            if (sc_) low_puts(out, ";\n"); else cbe_put_ret_close(out, i, "r_");
             if (pl->ret_sty1)   // ★ RFC-0132 P4d — 구조체는 값으로 돌려준다: 레코드 바이트를 C 구조체로(sret 은 C 컴파일러가 고른다)
                 low_fpf(out, "    _Static_assert(sizeof(struct lw_sty_{}) == {}, \"lw_sty layout\");\n"
                              "    struct lw_sty_{} o_; memcpy(&o_, r_.r, sizeof o_); return o_;\n",

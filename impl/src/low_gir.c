@@ -494,8 +494,39 @@ static bool gir_ranged(const low_ir_def_t *d) {
     for (proven_size_t q = 0; q < d->nparams && q < LOW_MAX_PARAMS; q++) if (d->param_selem[q] || gir_typed(d, q) || d->prng[q].has_rng) return true;
     return false;
 }
+/* C 가 원형 그대로 부를 수 있는 내보낸 op 인가 — 결과가 수 하나이고 매개변수가 수 · 조각 · 권한뿐이다. 그 이름에는 `export` 를 적는다
+ * (lowend 의 요청 2026-12-28): 표가 없으면 뒤끝은 모든 함수를 밖에서 부른다고 보고 다 남긴다. 구조체 · `option` 이 오가는 op 은
+ * C 의 부름 규약과 모양이 달라 적지 않는다 — C 뒤끝도 그런 op 에는 심볼을 내지 않거나 다른 서명을 낸다. */
+static bool gir_c_export(const gir_unit *u, proven_size_t di) {
+    const low_ir_def_t *d = &u->ir->defs[di];
+    if (!d->is_export || d->is_extern || d->par_wrap || d->param_w128 || d->nparams > LOW_MAX_PARAMS || d->name.ptr == g_gir_entry_name) return false;
+    if (memchr(d->name.ptr, '#', d->name.size)) return false;
+    const int rk = u->op[di].rk;
+    if (gir_is_struct(rk) || gir_is_tag(rk) || gir_is_len(rk) || gir_is_boxst(rk)) return false;
+    for (proven_size_t q = 0; q < d->nparams; q++) {
+        const int k = (int)u->op[di].pk[q];
+        if (gir_is_struct(k) || gir_is_tag(k) || gir_is_boxst(k) || (((d->param_opt | d->param_vec | d->param_bset) >> q) & 1u)) return false;
+    }
+    return true;
+}
+/* C 의 원형이 이 매개변수에 적는 폭(8 · 16 · 32, 부호 있으면 음수). 0 = 64 비트 · 조각 · 실수. C 는 좁은 값의 위 비트를 비워 주지 않는다. */
+static int gir_c_narrow(const low_ir_def_t *d, proven_size_t q) {
+    if (((d->param_slice | d->param_flt) >> q) & 1u) return 0;
+    const char *t = cbe_ctype(d, q);
+    return !strcmp(t, "uint8_t") ? 8 : !strcmp(t, "uint16_t") ? 16 : !strcmp(t, "uint32_t") ? 32
+         : !strcmp(t, "int8_t") ? -8 : !strcmp(t, "int16_t") ? -16 : !strcmp(t, "int32_t") ? -32 : 0;
+}
+/* C 의 서명과 안쪽 판의 서명이 다른가 — 좁은 수나 권한이 있다 */
+static bool gir_c_door(const gir_unit *u, proven_size_t di) {
+    const low_ir_def_t *d = &u->ir->defs[di];
+    if (!gir_c_export(u, di)) return false;
+    for (proven_size_t q = 0; q < d->nparams; q++) if (((d->param_cap >> q) & 1u) || gir_c_narrow(d, q)) return true;
+    return false;
+}
 /* 안쪽 판의 꼬리 — "" 면 입구와 몸이 하나다. */
-static const char *gir_tail(const gir_unit *u, proven_size_t di) { return u->depth[di] ? "$d" : gir_ranged(&u->ir->defs[di]) ? "$r" : ""; }
+static const char *gir_tail(const gir_unit *u, proven_size_t di) {
+    return u->depth[di] ? "$d" : gir_ranged(&u->ir->defs[di]) || gir_c_door(u, di) ? "$r" : "";
+}
 
 /* 폭을 모르는 덧 · 뺄 · 곱(예: 0 에서 시작하지 않는 `match` 의 자리 빼기) — VM 은 64비트에서 돌린다(wrap). */
 static bool gir_untyped(const low_ir_ins_t *in) { return !(in->a & (IR_TY_KNOWN | IR_TY_FLT | IR_POL_SAT | IR_POL_PROVEN)); }
@@ -1762,9 +1793,27 @@ static void gir_entry(const gir_unit *u, proven_size_t di, low_out_t *out) {
     const int rk = u->op[di].rk;
     const bool pair = gir_is_tag(rk), osl = gir_is_len(rk), none = gir_is_struct(rk), sret = none || gir_is_boxst(rk);
     if (sret) low_puts(out, "%0: ptr, ");
-    const uint32_t st = gir_params(out, d, pk, sret ? 1 : 0, len, ptr);
+    const bool ex = gir_c_export(u, di);
+    uint32_t st = 0;
+    if (!ex) st = gir_params(out, d, pk, sret ? 1 : 0, len, ptr);
+    else for (proven_size_t q = 0; q < d->nparams; q++) {       /* C 의 서명 — 권한은 없고 좁은 수는 제 폭이다 */
+        const int c = gir_c_narrow(d, q);
+        if ((d->param_cap >> q) & 1u) continue;
+        if (gir_is_pair((int)pk[q])) { low_fpf(out, "%{}: {}, ", PROVEN_ARG((unsigned)st), proven_arg_cstr(gir_k2ty((int)pk[q]))); ptr[q] = st++; }
+        if (c) low_fpf(out, "%{}: i{}, ", PROVEN_ARG((unsigned)st), PROVEN_ARG((int)(c < 0 ? -c : c)));
+        else low_fpf(out, "%{}: {}, ", PROVEN_ARG((unsigned)st), proven_arg_cstr(gir_k1ty((int)pk[q])));
+        len[q] = st++;
+    }
     gir_w w = { .out = out, .indent = 1, .state = st, .next = st + 1 };
-    low_fpf(out, "${}) -> ({}st) {{\n", PROVEN_ARG((unsigned)st), proven_arg_cstr(gir_rtypes(rk)));
+    low_fpf(out, "${}) -> ({}st) {}{{\n", PROVEN_ARG((unsigned)st), proven_arg_cstr(gir_rtypes(rk)), proven_arg_cstr(ex ? "export " : ""));
+    if (ex) for (proven_size_t q = 0; q < d->nparams; q++) {
+        const int c = gir_c_narrow(d, q);
+        if ((d->param_cap >> q) & 1u) { len[q] = gir_const(&w, 0); continue; }
+        if (!c) continue;
+        const uint32_t x = w.next++;
+        gir_pad(&w); low_fpf(out, "%{}: i64 = {} %{}\n", PROVEN_ARG((unsigned)x), proven_arg_cstr(c < 0 ? "sext" : "zext"), PROVEN_ARG((unsigned)len[q]));
+        len[q] = x;
+    }
     for (uint32_t q = 0; q < n && q < LOW_MAX_PARAMS; q++) {
         if (gir_is_struct((int)pk[q])) { gir_bool_fields(&w, u->ir, pk[q] - 0x100, len[q]); continue; }
         if (gir_is_sst((int)pk[q])) {
@@ -1887,7 +1936,8 @@ static const char *gir_func(const gir_unit *u, proven_size_t di, low_out_t *out)
     if (sret) { w.ret = lead; low_fpf(out, "%{}: ptr, ", PROVEN_ARG((unsigned)w.ret)); }
     w.next = gir_params(out, d, pk, lead + (sret ? 1 : 0), len, ptr);   /* %0.. 는 (깊이 · 결과의 자리 ·) 매개변수 */
     w.state = w.next++;
-    low_fpf(out, "${}) -> ({}st) {{\n", PROVEN_ARG((unsigned)w.state), proven_arg_cstr(gir_rtypes(w.rk)));
+    low_fpf(out, "${}) -> ({}st) {}{{\n", PROVEN_ARG((unsigned)w.state), proven_arg_cstr(gir_rtypes(w.rk)),
+            proven_arg_cstr(!*gir_tail(u, di) && gir_c_export(u, di) ? "export " : ""));
     w.zero = w.next++;
     gir_pad(&w);
     low_fpf(out, "%{}: i64 = const 0\n", PROVEN_ARG((unsigned)w.zero));

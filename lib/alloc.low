@@ -229,17 +229,35 @@ proc bins_unit_of input tags slice u8 . input data slice u8 . input v slice u8 .
 end .
 
 rem 자리 u 의 조각을 돌려받는다. 답은 새 top 이다 — 끝의 조각이면 자리를 되돌리고, 아니면 그 갈래의 목록에 넣는다.
-proc bins_drop input heads mut slice usize . input tags mut slice u8 . input data mut slice u8 . input top usize . input u usize . output usize . effects none . do
-  let c usize cast usize sub idx tags. u. . 1 . . .
-  if eq add u. class_size c. . . top. . do
+proc bins_drop input heads mut slice usize . input tags mut slice u8 . input data mut slice u8 . input top usize . input u usize . input s usize . output usize . effects none . do
+  if eq add u. s. . top. . do
     set idx tags. u. . 0 .
     return u. .
   end .
+  let c usize cast usize sub idx tags. u. . 1 . . .
   let ln mut slice usize view_array usize subslice data. mul u. 16 . add mul u. 16 . 8 . . . .
   set idx ln. 0 . idx heads. c. . .
   set idx heads. c. . add u. 1 . .
   set idx tags. u. . cast u8 add c. 128 . . .
   return top. .
+end .
+
+rem 나가 있는 조각들의 크기 합(16 바이트 단위). 조각의 시작마다 꼬리표가 있고(산 것 = 갈래+1 · 돌아온 것 = 갈래+128) 그 갈래가 다음 시작을 말한다.
+fn live_units input tags slice u8 . input top usize . output usize . do
+  var u usize 0 .
+  var n usize 0 .
+  while and lt u. top. . lt u. len tags. . . . do
+    let t usize cast usize idx tags. u. . . .
+    if eq t. 0 . do return n. . end .
+    if lt t. 128 . do
+      let s usize class_size sub t. 1 . . .
+      set n. add n. s. . .
+      set u. add u. s. . .
+    end else do
+      set u. add u. class_size sub t. 128 . . . .
+    end .
+  end .
+  return n. .
 end .
 
 export actor class_bytes do
@@ -250,12 +268,10 @@ export actor class_bytes do
     tags mut slice u8 .
     data mut slice u8 .
     top usize .     rem 아직 한 번도 안 나간 자리의 시작(16 바이트 단위)
-    live usize .    rem 나가 있는 바이트(갈래의 크기로 센다)
   end .
   rem 잘라 쓸 창을 건다. 답은 나눠 줄 수 있는 바이트 수다(1 KiB 남짓보다 작은 창이면 0). 다른 op 보다 먼저 부른다.
   proc init input backing mut slice u8 . output usize . effects state . do
     set top. 0 .
-    set live. 0 .
     guard gt len backing. . add CLASS_HEADS. 32 . . else do
       set heads. view_array usize subslice backing. 0 0 . . .
       set tags. subslice backing. 0 0 . .
@@ -277,19 +293,46 @@ export actor class_bytes do
   proc reserve input n usize . output option mut slice u8 . effects state . do
     guard le n. len data. . . else return none . .
     if eq n. 0 . do return some subslice data. 0 0 . . . end .
+    let c usize class_for add div sub n. 1 . 16 . 1 . . .
+    guard le c. CLASS_LAST. . else return none . .
+    rem 가장 잦은 길: 그 갈래에 돌아온 조각이 있다. 꼬리표가 «이 갈래의 돌아온 조각» 이라고 할 때만 준다(bins_pop 과 같은 뜻).
+    let hs mut slice usize heads. .
+    let ts mut slice u8 tags. .
+    let h usize idx hs. c. . .
+    if gt h. 0 . do
+      let r usize sub h. 1 . .
+      if and lt r. len ts. . . eq idx ts. r. . cast u8 add c. 128 . . . . do
+        let a usize mul r. 16 . .
+        let ln slice usize view_array usize subslice data. a. add a. 8 . . . .
+        set idx hs. c. . idx ln. 0 . .
+        set idx ts. r. . cast u8 add c. 1 . . .
+        return some subslice data. a. add a. n. . . . .
+      end .
+    end .
     let u usize bins_pick heads. tags. data. top. n. . .
     guard lt u. len tags. . . else return none . .
     let s usize class_size cast usize sub idx tags. u. . 1 . . . .
     if eq u. top. . do set top. add u. s. . . end .
-    set live. add live. mul s. 16 . . .
     let a usize mul u. 16 . .
     return some subslice data. a. add a. n. . . . .
   end .
   proc release input v mut slice u8 . output bool . effects state . do
     let u usize bins_unit_of tags. data. v. . .
     guard lt u. len tags. . . else return false . .
-    set live. sub live. mul class_size cast usize sub idx tags. u. . 1 . . . 16 . . .
-    set top. bins_drop heads. tags. data. top. u. . .
+    let s usize class_size cast usize sub idx tags. u. . 1 . . . .
+    let ts mut slice u8 tags. .
+    let hs mut slice usize heads. .
+    if eq add u. s. . top. . do
+      set idx ts. u. . 0 .
+      set top. u. .
+      return true .
+    end .
+    let c usize cast usize sub idx ts. u. . 1 . . .
+    let a usize mul u. 16 . .
+    let ln mut slice usize view_array usize subslice data. a. add a. 8 . . . .
+    set idx ln. 0 . idx hs. c. . .
+    set idx hs. c. . add u. 1 . .
+    set idx ts. u. . cast u8 add c. 128 . . .
     return true .
   end .
   rem 갈래 안에서, 또는 끝의 조각이면 제자리에서 늘린다. 아니면 새로 받아 옮기고 옛 조각을 돌려준다.
@@ -308,7 +351,6 @@ export actor class_bytes do
       let t mut slice u8 tags. .
       set idx t. u. . cast u8 add c2. 1 . . .
       set top. add u. s2. . .
-      set live. add live. mul sub s2. s. . 16 . . .
       return some subslice data. a. add a. newn. . . . .
     end .
     let w usize bins_pick heads. tags. data. top. newn. . .
@@ -317,11 +359,11 @@ export actor class_bytes do
     if eq w. top. . do set top. add w. ws. . . end .
     let b usize mul w. 16 . .
     copy subslice data. b. add b. len old. . . . subslice data. a. add a. len old. . . . .
-    set live. sub add live. mul ws. 16 . . mul s. 16 . . .
-    set top. bins_drop heads. tags. data. top. u. . .
+    set top. bins_drop heads. tags. data. top. u. s. . .
     return some subslice data. b. add b. newn. . . . .
   end .
-  proc used output usize . effects none . do return live. . end .
+  rem 나가 있는 바이트(갈래의 크기로 센다). 받고 돌려줄 때마다 세지 않고 물을 때 꼬리표를 훑는다 — 값은 나눠 준 조각의 수에 비례한다.
+  proc used output usize . effects none . do return mul live_units tags. top. . 16 . . end .
 end .
 
 rem ── 구현 2: 8바이트 정렬 범프 ─────────────────────────────────────────

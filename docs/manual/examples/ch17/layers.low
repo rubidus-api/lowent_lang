@@ -1,7 +1,7 @@
 module layers .
 rem run: main
 
-use stdio .
+use io .
 
 enum config_error do
   bad_port .
@@ -34,9 +34,9 @@ proc main input out cap io . output u8 . effects io .
 do
   let r result u64 config_error pick_slot 8080 . .
   guard not is_error r. . . else do
-    let n usize stdio.write out. 1 "bad port\n" . .
+    let n bool is_ok io.write_all out. 1 "bad port\n" . . .
     return 1 .
   end .
-  let m usize stdio.write out. 1 "slot ok\n" . .
+  let m bool is_ok io.write_all out. 1 "slot ok\n" . . .
   return narrow u8 ok_value r. . . .
 end .

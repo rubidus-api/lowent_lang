@@ -36,12 +36,20 @@ typedef struct {
 /* The trap routine's symbol name. */
 #define L_TRAP_NAME "__lw_trap"
 
-/* A trap record, read-only data local to the module, one for each distinct (trap, place),
- * aligned to 4: the trap's code (0xffffffff for a trap without one: div, rem), its exit
- * value (G_RUN_EXIT_NOCODE without a code), the text's length, all 32-bit little-endian, then
- * the text, g_trap_text's. The trap routine writes the text and exits with the value. The
- * records' symbols are named L_TRAP_RECORD_PREFIX and a number, after the module's own. */
+/* A trap record, read-only data local to the module, one for each distinct (trap, place): four
+ * 32-bit little-endian numbers, aligned to 4,
+ *     how far the reason is from the record (signed),
+ *     how far the file's name is, or 0 for a trap without a place,
+ *     the line,
+ *     how far the function's name is, or 0 when the place names none.
+ * A reason is the trap's code (0xffffffff for a trap without one: div, rem), its exit value
+ * (G_RUN_EXIT_NOCODE without a code), the text's length, 32 bits each, then the text,
+ * g_trap_why's. A name is its length, 32 bits, then its bytes. The module has each reason and
+ * each name once, in the section of the records. The trap routine writes what g_trap_text
+ * writes and exits with the value. The symbols are named by these and a number. */
 #define L_TRAP_RECORD_PREFIX ".Llw_trap."
+#define L_TRAP_WHY_PREFIX ".Llw_why."
+#define L_TRAP_NAME_PREFIX ".Llw_name."
 
 /* Lowering flags. L_F_PRESERVE_NONE uses the internal preserve_none convention (10 integer
  * argument registers including r12..r15; internal callees do not save r12..r15) for non-exported,

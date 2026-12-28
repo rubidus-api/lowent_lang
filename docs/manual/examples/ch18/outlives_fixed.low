@@ -3,9 +3,9 @@ rem run: carve_inside
 
 use allocs .
 
-proc carve_inside output u64 . effects alloc state .
+proc carve_inside output usize . effects alloc state .
 do
-  var n u64 0 .
+  var n usize 0 .
   region r arena do
     let g option mut slice u8 alloc_bytes r. capacity 16 . .
     if is_some g. . do

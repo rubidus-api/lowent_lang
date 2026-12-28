@@ -131,10 +131,9 @@ static bool rv_word_uses_pool(low_irw_t w) {
     switch (w) {
         case IRW_WRAP_SOME: case IRW_WRAP_OK: case IRW_WRAP_ERR:
         case IRW_MAKE: case IRW_SNEW: case IRW_BNEW:
-        case IRW_TSPAWN: case IRW_CHNEW: case IRW_ALLOCB:
+        case IRW_TSPAWN: case IRW_CHNEW: case IRW_ALLOCB: case IRW_GROWB:
         case IRW_LBUF: case IRW_LBUFC: case IRW_BFILL:
         case IRW_RDIN: case IRW_ARGV: case IRW_ENVGET:
-        case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FSEEK:
         case IRW_DOPEN: case IRW_DREAD: case IRW_FTYPE: case IRW_LTYPE:
         case IRW_NPAIR: case IRW_NSEND: case IRW_NRECV:
         case IRW_NLISTEN: case IRW_NPORT: case IRW_NCONNECT: case IRW_NRESOLVE: case IRW_NACCEPT:
@@ -149,7 +148,7 @@ static bool rv_word_uses_pool(low_irw_t w) {
 
 static bool rv_word_has_effect(low_irw_t w) {
     switch (w) {
-        case IRW_WRITE: case IRW_RDIN: case IRW_ALLOCB:
+        case IRW_WRITE: case IRW_RDIN: case IRW_ALLOCB: case IRW_GROWB:
         case IRW_RMARK: case IRW_RRESET:
         case IRW_RNEW: case IRW_RREAD: case IRW_RWRITE:
         case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FCLOSE: case IRW_FSEEK:
@@ -197,7 +196,7 @@ static bool rv_word_reads_mem(low_irw_t w) {
     switch (w) {
         case IRW_INDEX: case IRW_FIELD: case IRW_DEREF: case IRW_ENCODE:
         case IRW_VLOAD: case IRW_VLOADM: case IRW_VARRAY:
-        case IRW_HASH64: case IRW_CRC32: case IRW_SAMESL: case IRW_ELEMCK:
+        case IRW_HASH64: case IRW_CRC32: case IRW_FINDBYTE: case IRW_OFFIN: case IRW_SAMESL: case IRW_ELEMCK:
         case IRW_CONTAINS: case IRW_COUNT: case IRW_BEMPTY: case IRW_BSUBSET:
         case IRW_SCOPY: case IRW_VIEW: case IRW_TRYVIEW:
             return true;

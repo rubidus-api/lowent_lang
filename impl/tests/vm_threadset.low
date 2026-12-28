@@ -1,0 +1,27 @@
+module vm_threadset .
+rem W-20261227-1943 — 소유한 값을 넘겨주고 같은 자리에 되받는다 · 받은 `mut_ref` 를 다시 넘긴다.
+struct st do a u64 . end .
+fn mk output owned st . do return lit st do a 5 . end . . end .
+fn inc input k u64 . input w owned st . output owned st . do var v owned st w. . set field v. a . add field v. a . k. . . return v. . end .
+fn fin input w owned st . output u64 . do let r u64 field w. a . . drop w. . return r. . end .
+export fn once output u64 . do
+  var w owned st mk . .
+  set w. inc 1 w. . .
+  return fin w. . .
+end .
+export fn many output u64 . do
+  var w owned st mk . .
+  var i u64 0 .
+  while lt i. 4 . do
+    set w. inc 1 w. . .
+    set i. add i. 1 . .
+  end .
+  return fin w. . .
+end .
+proc bump input w mut_ref st . output void . effects none . do set field w. a . add field w. a . 1 . . return . end .
+proc bump2 input w mut_ref st . output void . effects none . do bump mut_ref w . . bump w. . return . end .
+export proc fwd output u64 . effects none . do
+  var w st lit st do a 5 . end . .
+  bump2 mut_ref w . .
+  return field w. a . .
+end .

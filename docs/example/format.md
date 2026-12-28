@@ -12,7 +12,7 @@ errors 절 없이 본문 `return error`. (라이브러리=MVP, print=post-MVP)
 ```lowent
 module fmt .
 
-use stdio .
+use io .
 
 type scratch u64 .
 
@@ -132,7 +132,7 @@ do
   guard is_some g. . else return error overflow . . .
   let buf mut slice u8 some_value g. . .
   let n u64 try format_point buf. p. . . .
-  let w usize stdio.write sink. 1 subslice buf. 0 cast usize n. . . . .     rem cap 경유 출력(1 = stdout)
+  let w bool is_ok io.write_all sink. 1 subslice buf. 0 cast usize n. . . . . .     rem cap 경유 출력(1 = stdout)
   return ok. .
 end .
 ```

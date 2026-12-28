@@ -127,3 +127,5 @@ reduce_add	SIMD	`reduce_add v`	`v` — `vec N T`	`T` — 레인의 합(부호 �
 reduce_max	SIMD	`reduce_max v`	`v` — `vec N T`	`T` — 가장 큰 레인	`E-IR-ARITY`	—	6.3.11
 reduce_min	SIMD	`reduce_min v`	`v` — `vec N T`	`T` — 가장 작은 레인	`E-IR-ARITY`	—	6.3.11
 lane_lookup	SIMD	`lane_lookup t x`	`t` — 표 `vec 16 u8` · `x` — 첨자 `vec 16 u8`	`vec 16 u8` — 레인 `k` 는 `x[k]` 가 16 미만이면 `t[x[k]]`, 아니면 0	다른 모양이면 `E-TYPE-KIND`	—	6.3.7
+find_byte	읽기	`call_builtin find_byte s b`	`s` — `slice u8` · `b` — `u8`	`usize` — `b` 가 처음 나오는 자리. 없으면 `len s`	`E-IR-ARITY`	—	6.3.3
+offset_in	읽기	`call_builtin offset_in p w`	`p` `w` — 바이트 슬라이스(`p` 조각 · `w` 창)	`usize` — `p` 가 `w` 의 몇 번째에서 시작하는가. `p` 가 비었거나 통째로 `w` 안에 있지 않으면 `len w`	바이트 슬라이스가 아니면 `E-TYPE-ARG` · 둘 다 읽기 전용 글 나열이면 `E-LIT-IDENTITY` · `E-IR-ARITY`	—	8.13

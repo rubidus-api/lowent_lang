@@ -1,9 +1,9 @@
 module missing .
 rem expect: E-CAP-MISSING
 
-use stdio .
+use io .
 
-proc hello input out cap io . output usize . effects io .
+proc hello input out cap io . output bool . effects io .
 do
-  return stdio.write 1 "hello\n" . .
+  return is_ok io.write_all 1 "hello\n" . . .
 end .

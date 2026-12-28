@@ -1,0 +1,20 @@
+module out_chunks .
+
+rem 버퍼 출력이 조각의 크기와 상관없이 같은 바이트를 같은 차례로 내는가 (W-20261227-0919 · RFC-0188 Q3).
+rem 길이 7 의 버퍼에 길이 0 ~ 20 의 조각을 차례로 넣는다: 버퍼보다 작은 것 · 꼭 맞는 것 · 큰 것(버퍼를 거치지 않는다)이 섞인다.
+rem 나온 글은 «0123456789abcdefghij» 의 앞 0 자, 1 자, …, 20 자를 이은 것이다.
+
+use io .
+
+proc main input out cap io . output u8 . effects io . do
+  var b lit array 7 u8 _ . .
+  var w owned io.writer io.open_writer 1 b. . .
+  let s slice u8 "0123456789abcdefghij" .
+  var i usize 0 .
+  while le i. 20 . do
+    set w. io.write out. w. subslice s. 0 i. . . .
+    set i. add i. 1 . .
+  end .
+  guard is_ok io.finish out. w. . . else return 2 . .
+  return 0 .
+end .

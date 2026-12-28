@@ -68,24 +68,9 @@ static void branch(l_ctx *x, unsigned cc, uint32_t fl, uint32_t to) {
 
 /* ---- traps ------------------------------------------------------------------------------- */
 
-/* The record of a trap: trap (a g_trap, or G_NONE for div and rem) at node - its code
- * (0xffffffff without one), exit value and text, as l_common.h describes the record above
- * L_TRAP_RECORD_PREFIX - as a read-only data
- * symbol of the module, one for all equal records. */
-uint32_t l_trap_record(l_ctx *x, uint32_t trap, uint32_t node) {
-    g_memsink t;
-    g_memsink_init(&t, x->a);
-    g_putn(&t.sink, "\0\0\0\0\0\0\0\0\0\0\0\0", 12);
-    g_trap_text(x->g, trap, node, &t.sink);
-    if (!ok(x, g_sink_err(&t.sink))) return M_NONE;
-    uint32_t code = 0xffffffffu, len = (uint32_t)t.len - 12;
-    int32_t exit = G_RUN_EXIT_NOCODE;
-    if (trap != G_NONE) {
-        const g_trapinfo *ti = g_mod_trapinfo(x->g, (g_trap){trap});
-        code = ti->code, exit = ti->exit_value;
-    }
-    uint32_t head[3] = {code, (uint32_t)exit, len};
-    for (unsigned k = 0; k < 12; k++) t.data[k] = (char)(head[k / 4] >> (8 * (k % 4)));
+/* The number in x->recs of the read-only data that holds bytes[0..n) and the distances d[0..nd),
+ * made when the module has none that says the same; or M_NONE. */
+static uint32_t kept(l_ctx *x, const char *prefix, const char *bytes, size_t n, const m_dist *d, uint32_t nd) {
     trap_recs *R = x->recs;
     if (2 * (uint64_t)R->all.len >= R->cap) { /* at most half full */
         uint32_t cap = R->cap ? 2 * R->cap : 64;
@@ -100,25 +85,80 @@ uint32_t l_trap_record(l_ctx *x, uint32_t trap, uint32_t node) {
         }
     }
     uint32_t h = 2166136261u; /* FNV-1a */
-    for (size_t k = 0; k < t.len; k++) h = (h ^ (unsigned char)t.data[k]) * 16777619u;
+    for (size_t k = 0; k < n; k++) h = (h ^ (unsigned char)bytes[k]) * 16777619u;
+    for (uint32_t k = 0; k < nd; k++) h = (h ^ d[k].to) * 16777619u;
+    h ^= h >> 15; /* the low bits choose the place */
     uint32_t i = h & (R->cap - 1);
-    for (; R->at[i]; i = (i + 1) & (R->cap - 1)) { /* the same bytes: the same record */
+    for (; R->at[i]; i = (i + 1) & (R->cap - 1)) {
         const trap_rec *r = g_vec_at(&R->all, R->at[i] - 1);
         const m_sym *ms = g_vec_at(&x->m->syms, r->sym);
-        if (r->hash == h && ms->nbytes == t.len && memcmp(ms->bytes, t.data, t.len) == 0) return R->at[i] - 1;
+        bool same = r->hash == h && ms->nbytes == n && memcmp(ms->bytes, bytes, n) == 0 && ms->ndist == nd;
+        for (uint32_t k = 0; same && k < nd; k++) same = ms->dist[k].at == d[k].at && ms->dist[k].to == d[k].to;
+        if (same) return R->at[i] - 1;
     }
     g_memsink nm;
     g_memsink_init(&nm, x->a);
-    g_put(&nm.sink, L_TRAP_RECORD_PREFIX);
+    g_put(&nm.sink, prefix);
     g_put_u64(&nm.sink, R->all.len);
     trap_rec made = {.sym = M_NONE, .hash = h, .func = G_NONE, .cold = M_NONE};
-    if (!ok(x, g_sink_err(&nm.sink)) || !ok(x, m_mod_data(x->m, nm.data, nm.len, t.data, (uint32_t)t.len, 4, &made.sym)) ||
-        !ok(x, g_vec_push(&R->all, x->a, &made, nullptr)))
+    if (n > UINT32_MAX) ok(x, G_ERR_OVERFLOW);
+    if (failed(x) || !ok(x, g_sink_err(&nm.sink)) || !ok(x, m_mod_data(x->m, nm.data, nm.len, bytes, (uint32_t)n, 4, &made.sym)) ||
+        !ok(x, m_mod_dist(x->m, made.sym, d, nd)) || !ok(x, g_vec_push(&R->all, x->a, &made, nullptr)))
         return M_NONE;
     R->at[i] = R->all.len;
     return R->all.len - 1;
 }
 
+static void put32(char *b, uint32_t v) {
+    for (unsigned k = 0; k < 4; k++) b[k] = (char)(v >> (8 * k));
+}
+
+/* The symbol of the name s[0..n) in a trap record. */
+static uint32_t name_sym(l_ctx *x, const char *s, size_t n) {
+    g_memsink t;
+    g_memsink_init(&t, x->a);
+    char len[4];
+    put32(len, (uint32_t)n);
+    g_putn(&t.sink, len, 4);
+    g_putn(&t.sink, s, n);
+    if (!ok(x, g_sink_err(&t.sink))) return M_NONE;
+    uint32_t k = kept(x, L_TRAP_NAME_PREFIX, t.data, t.len, nullptr, 0);
+    return k == M_NONE ? M_NONE : l_trap_sym(x, k);
+}
+
+/* The record of a trap: trap (a g_trap, or G_NONE for div and rem) at node, as l_common.h
+ * describes it above L_TRAP_RECORD_PREFIX. */
+uint32_t l_trap_record(l_ctx *x, uint32_t trap, uint32_t node) {
+    g_memsink t;
+    g_memsink_init(&t, x->a);
+    g_putn(&t.sink, "\0\0\0\0\0\0\0\0\0\0\0\0", 12);
+    g_trap_why(x->g, trap, node, &t.sink);
+    if (!ok(x, g_sink_err(&t.sink))) return M_NONE;
+    uint32_t code = 0xffffffffu;
+    int32_t exit = G_RUN_EXIT_NOCODE;
+    if (trap != G_NONE) {
+        const g_trapinfo *ti = g_mod_trapinfo(x->g, (g_trap){trap});
+        code = ti->code, exit = ti->exit_value;
+    }
+    put32(t.data, code), put32(t.data + 4, (uint32_t)exit), put32(t.data + 8, (uint32_t)t.len - 12);
+    uint32_t why = kept(x, L_TRAP_WHY_PREFIX, t.data, t.len, nullptr, 0);
+    if (why == M_NONE) return M_NONE;
+    char rec[16] = {0};
+    m_dist d[3] = {{0, l_trap_sym(x, why)}};
+    uint32_t nd = 1, loc = node != G_NONE && node < x->g->nodes.len ? g_mod_node(x->g, (g_node){node})->loc : G_NONE;
+    if (loc < x->g->locs.len) {
+        const g_locinfo *li = g_vec_at(&x->g->locs, loc);
+        const char *file = li->file < x->g->files.len ? *(const char *const *)g_vec_at(&x->g->files, li->file) : "?";
+        const g_name *fn = g_mod_loc_fn(x->g, loc);
+        put32(rec + 8, li->line);
+        d[nd++] = (m_dist){4, name_sym(x, file, strlen(file))};
+        if (fn && !failed(x)) d[nd++] = (m_dist){12, name_sym(x, fn->s, fn->len)};
+        if (failed(x)) return M_NONE;
+    }
+    return kept(x, L_TRAP_RECORD_PREFIX, rec, sizeof rec, d, nd);
+}
+
+/* Its symbol. */
 uint32_t l_trap_sym(const l_ctx *x, uint32_t rec) { return ((const trap_rec *)g_vec_at(&x->recs->all, rec))->sym; }
 
 void l_trap_when(l_ctx *x, unsigned cc, uint32_t fl, uint32_t trap, uint32_t node) {

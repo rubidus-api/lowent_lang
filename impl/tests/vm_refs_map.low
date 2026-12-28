@@ -1,0 +1,34 @@
+rem `lowentc refs` (RFC-0174) — 같은 이름의 칸 · 제네릭 틀 · 부름 · 구조체 분해 · 아무도 찍지 않은 틀.
+module vm_refs_map .
+
+struct order do
+  amount u64 .
+  id u64 .
+end .
+struct discount do
+  amount u64 .
+end .
+struct box do
+  input comptime t type .
+  held t .
+  n u64 .
+end .
+
+fn total input o order . output u64 . do return field o. amount . . end .
+fn cut input d discount . output u64 . do return field d. amount . . end .
+fn held_n input comptime t type . input b box t . output u64 . do return field b. n . . end .
+fn never input comptime t type . input b box t . output u64 . do return add field b. n . total lit order do amount 1 . id 2 . end . . . . end .
+
+export fn checkout input a u64 . output u64 .
+  requires le a. 1000 . .
+do
+  var o order lit order do amount a. . id 7 . end . .
+  set field o. amount . add field o. amount . 1 . .
+  let d discount lit discount do amount 1 . end . .
+  let b (box u8) lit (box u8) do held 3 . n 5 . end . .
+  match o. do
+    case order amount x id _ do
+      return add add x. total o. . . add cut d. . held_n u8. b. . . . .
+    end .
+  end .
+end .

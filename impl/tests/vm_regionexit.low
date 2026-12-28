@@ -92,7 +92,7 @@ export proc down output u64 . effects alloc .
 do
   var n u64 0 .
   region r arena do
-    set n. carve r. . .
+    set n. cast u64 carve r. . . .
   end .
   return n. .
 end .

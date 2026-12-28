@@ -528,6 +528,15 @@ static bool ir_pipe_with(ir_ctx_t *c, const low_cst_t *ln, proven_size_t opk, pr
     *wfrom = opk + 2;
     return true;
 }
+// `collect into` · `compact into` 의 받는 자리가 흘러오는 값을 잃는가 (정본 §6.12 (2a) · §6.13.2). 폭만이 아니라 부호와 갈래도 본다:
+//   i8 의 -1 은 u8 에 255 로, u64 의 큰 값은 i64 에 음수로 들어간다. 모르면 묻지 않는다(false).
+static bool ir_collect_loses(ityp_t s, ityp_t d) {
+    if (!s.known || !d.known || !s.bits || !d.bits) return false;
+    if (s.flt != d.flt) return true;
+    if (s.flt || s.sign == d.sign) return s.bits > d.bits;
+    return s.sign || s.bits >= d.bits;
+}
+
 // 단계 줄 어디에든 `with` 가 있는가 — 처리 op 이 없는 단계(`take`·`skip`·`count`·`collect`)는 문맥을 받지 않는다.
 static bool ir_pipe_has_with(const low_cst_t *ln) {
     for (proven_size_t q = 1; q < ln->nkids; q++) if (is_atom(ln->kids[q]) && veq(ln->kids[q]->tok.lex, "with")) return true;
@@ -567,6 +576,15 @@ static bool ir_pipe_has_with(const low_cst_t *ln) {
             }
         }
         { proven_size_t sp2 = first; ir_value(c, f->kids, &sp2, b); }   // source
+        ityp_t flow = ITY_UNK, dst_elem = ITY_UNK;             // 지금 흐르는 값의 타입 · 받는 자리의 원소 타입
+        if (nexth != (proven_size_t)-1) flow = ity_of_word_c(c, c->out->defs[nexth].out_cname);   // `pull` 의 `option T` 가 든 T
+        else {
+            if (!c->failed && !c->tstk_bad && c->tsp > 0) flow = c->tstk[c->tsp - 1];
+            if (!flow.known && first + 1 == b && is_atom(f->kids[first])) {
+                bool lf; proven_size_t lsl = ir_local_find(c, f->kids[first]->tok.lex, &lf);
+                if (lf) flow = c->locals[lsl].elem;
+            }
+        }
         ir_emit(c, IRW_STORE, (proven_i64)sv);
 
         // ── 본문을 읽어 스테이지 목록과 terminal 을 뽑는다(G1: terminal 정확히 하나, 마지막)
@@ -739,25 +757,8 @@ static bool ir_pipe_has_with(const low_cst_t *ln) {
         //   `map` 이 `u64` 를 내는데 `collect into` 가 `mut slice u8` 이면 통과했고, 값이 **조용히
         //   감겼다**(1000 → 232 · 2000 → 208, VM·네이티브 같음). 좁히는 일은 이름 붙은 연산으로
         //   **적어서** 한다(`narrow`·`narrow_wrap`·`narrow_sat`). 여기서는 그 이름이 없다.
-        if (term == 0 && term_arg && is_atom(term_arg)) {
-            proven_u8str_view_t prod = { 0 };                  // 마지막 map 이 내는 타입 이름
-            for (proven_size_t z = nst; z-- > 0; )
-                if (st[z].kind == ST_MAP) { prod = c->out->defs[st[z].op].out_tyname; break; }
-            if (prod.size) {
-                proven_u8 pw = ir_field_size(prod);            // 바이트
-                bool df; proven_size_t dslot = ir_local_find(c, term_arg->tok.lex, &df);
-                proven_u8 dw = 0;
-                if (df && c->locals[dslot].elem.known) dw = (proven_u8)(c->locals[dslot].elem.bits / 8);
-                if (pw && dw && pw > dw)
-                    ir_fail(c, "E-TYPE-COLLECT",
-                            "this `collect into` would put a WIDER value into a narrower buffer, and "
-                            "that loses bits silently (measured: 1000 became 232). A conversion that "
-                            "loses value never happens implicitly here (§6.2.5) — put a `map` in front "
-                            "that says which narrowing you mean (`narrow`, `narrow_wrap`, `narrow_sat`, "
-                            "`narrow_try`), or collect into a buffer of the produced width", tline);
-                if (c->failed) return;
-            }
-        }
+        //   ★ 마지막 `map` 만 보던 동안 `map` 이 없는 줄(원천을 그대로 담는 것)과 `zip` · `enumerate` · `scan` 이 빠져나갔다:
+        //   `u64` 300 이 `u8` 자리에 44 로 들어갔다(2026-12-28 — `origin-map.py unproven` 이 시험 없는 진단으로 짚었다).
 
         // ── preamble
         // ★ `collect into` 의 j 는 u64 다 — 그 덧셈은 «받는 자리가 찼다» 가드 뒤라 상계가 선다(`count` 의 j 는 안 준다, 위 주석).
@@ -783,8 +784,29 @@ static bool ir_pipe_has_with(const low_cst_t *ln) {
                             "over. Several settings go into one value without references (a struct) (RFC-0121 §6.1)", prep[q].line);
                     return;
                 }
+                if (prep[q].slot == (proven_size_t)-1) {
+                    if (!c->tstk_bad && c->tsp > 0) dst_elem = c->tstk[c->tsp - 1];
+                    if (!dst_elem.known && term_arg && is_atom(term_arg)) {
+                        bool df; proven_size_t dsl = ir_local_find(c, term_arg->tok.lex, &df);
+                        if (df) dst_elem = c->locals[dsl].elem;
+                    }
+                }
                 ir_emit(c, IRW_STORE, (proven_i64)(prep[q].slot == (proven_size_t)-1 ? ou : prep[q].slot));
             }
+        if (term == 0) {
+            for (proven_size_t z = 0; z < nst; z++)
+                if (st[z].kind == ST_MAP || st[z].kind == ST_ENUM || st[z].kind == ST_ZIP || st[z].kind == ST_SCAN)
+                    flow = ity_of_word_c(c, c->out->defs[st[z].op].out_tyname);
+            if (ir_collect_loses(flow, dst_elem)) {
+                ir_fail(c, "E-TYPE-COLLECT",
+                        "this `collect into` would put a value into a buffer that cannot hold it (narrower, or of another sign or kind), and "
+                        "that loses it silently (measured: 1000 became 232). A conversion that "
+                        "loses value never happens implicitly here (§6.2.5) — put a `map` in front "
+                        "that says which narrowing you mean (`narrow`, `narrow_wrap`, `narrow_sat`, "
+                        "`narrow_try`), or collect into a buffer of the produced type", tline);
+                return;
+            }
+        }
         for (proven_size_t z = 0; z < nst; z++)
             if (st[z].kind == ST_TAKE || st[z].kind == ST_SKIP || st[z].kind == ST_ENUM || st[z].kind == ST_ZIP)
                 { ir_emit(c, IRW_CONST, 0); ir_emit(c, IRW_STORE, (proven_i64)st[z].ctr); }   // ★ scan 은 제외 — init 을 든다
@@ -1174,22 +1196,6 @@ void ir_bulk(ir_ctx_t *c, const low_cst_t *f, bool is_par, bool as_value) {
     }
     if (term < 0) { ir_fail(c, "E-PIPE-NO-TERMINAL", "`bulk` must end with a terminal", tline); return; }
 
-    if ((term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO) && term_arg && is_atom(term_arg)) {
-        proven_u8str_view_t prod = { 0 };
-        for (proven_size_t z = nst; z-- > 0; )
-            if (st[z].kind == BST_MAP || st[z].kind == BST_ENUM || st[z].kind == BST_ZIP) { prod = c->out->defs[st[z].op].out_tyname; break; }
-        if (prod.size) {
-            proven_u8 pw = ir_field_size(prod);
-            bool df; proven_size_t dslot = ir_local_find(c, term_arg->tok.lex, &df);
-            proven_u8 dw = 0;
-            if (df && c->locals[dslot].elem.known) dw = (proven_u8)(c->locals[dslot].elem.bits / 8);
-            if (pw && dw && pw > dw) {
-                ir_fail(c, "E-TYPE-COLLECT", "this `collect`/`compact into` would put a WIDER value into a narrower buffer", tline);
-                return;
-            }
-        }
-    }
-
     bool need_ou = (term == BTERM_COLLECT_INTO || term == BTERM_COMPACT_INTO);
     bool need_acc = (term == BTERM_REDUCE || (!is_par && (term == BTERM_ANY || term == BTERM_ALL)));
     bool need_ij = !is_par;
@@ -1273,6 +1279,11 @@ void ir_bulk(ir_ctx_t *c, const low_cst_t *f, bool is_par, bool as_value) {
                 if (ot.known) cur_elem = ot;
             }
         }
+    }
+    if (need_ou && ir_collect_loses(cur_elem, dst_elem)) {
+        ir_fail(c, "E-TYPE-COLLECT", "this `collect`/`compact into` would put a value into a buffer that cannot hold it (narrower, or of another sign or kind) — "
+                                     "put a `map` in front that says which narrowing you mean, or give a buffer of the produced type", tline);
+        return;
     }
     if (term == BTERM_COLLECT_INPLACE && src_elem.known && cur_elem.known &&
         (src_elem.bits != cur_elem.bits || src_elem.sign != cur_elem.sign || src_elem.flt != cur_elem.flt)) {
@@ -2166,6 +2177,10 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
             if (slot < 64 && xal_v.kind) { c->xal[slot] = xal_v; c->xal_ok |= 1ull << slot; }   // ★ W-20261105-2304
             if (cint_got && c->ncint < IR_MAXCINT) { c->cint[c->ncint].name = f->kids[1]->tok.lex; c->cint[c->ncint].val = cint_v; c->ncint++; }
             c->locals[slot].ty = ity_of_decl_c(c, f, 2, (be < f->nkids) ? be : f->nkids);   // S2
+            if (slot < 64) {
+                c->isref &= ~(1ull << slot);
+                if (be > 2 && f->nkids > 2 && is_atom(f->kids[2]) && (veq(f->kids[2]->tok.lex, "ref") || veq(f->kids[2]->tok.lex, "mut_ref"))) c->isref |= 1ull << slot;
+            }
             for (proven_size_t z = 2; z < be && z < f->nkids; z++)   // B3-2 — 타입 꾸밈의 `mut_ref`
                 if (slot < 64 && is_atom(f->kids[z]) && veq(f->kids[z]->tok.lex, "mut_ref")) { c->mutref |= 1ull << slot; break; }
             // ★★★ **지역의 원소 타입도 싣는다** (2026-09-09, REQ-0013). 파라미터만 실었더니

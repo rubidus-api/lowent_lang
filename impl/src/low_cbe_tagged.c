@@ -109,7 +109,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         for (proven_size_t i = 0; i < ir->ndefs && !uses_heap; i++)
             for (proven_size_t j = 0; j < ir->defs[i].ncode; j++) {
                 low_irw_t w = ir->defs[i].code[j].w;
-                if ((w == IRW_ALLOCB || w == IRW_RMARK || w == IRW_RRESET) && ir->defs[i].code[j].a == 1) {
+                if ((w == IRW_ALLOCB || w == IRW_GROWB || w == IRW_RMARK || w == IRW_RRESET) && ir->defs[i].code[j].a == 1) {
                     uses_heap = true; break;
                 }
             }
@@ -120,6 +120,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 PROVEN_ARG((unsigned)(low_ir_target()->no_heap ? (unsigned)LOW_FIXED_BYTES_BOARD : (unsigned)LOW_FIXED_BYTES)));
         low_fpf(out, "#ifndef LW_HEAP_ROOT\n#define LW_HEAP_ROOT {}\n#endif\n", PROVEN_ARG((int)(uses_heap ? 1 : 0)));
         low_fpf(out, "#ifndef LW_HEAP_CHUNK\n#define LW_HEAP_CHUNK {}u\n#endif\n", PROVEN_ARG((unsigned)((unsigned)LOW_HEAP_CHUNK)));
+        low_fpf(out, "#ifndef LW_HEAP_CHUNK_MAX\n#define LW_HEAP_CHUNK_MAX {}u\n#endif\n", PROVEN_ARG((unsigned)((unsigned)LOW_HEAP_CHUNK_MAX)));
         low_fpf(out, "#ifndef LW_BOXPOOL\n#define LW_BOXPOOL {}u\n#endif\n", PROVEN_ARG((unsigned)(boxp)));
         low_fpf(out, "#ifndef LW_RECPOOL\n#define LW_RECPOOL {}\n#endif\n", PROVEN_ARG((int)(recp)));
         low_fpf(out, "#ifndef LW_STKPOOL\n#define LW_STKPOOL {}\n#endif\n", PROVEN_ARG((int)(stkp)));
@@ -172,6 +173,18 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         }
         if (recb > 64) recb = 64;
         low_fpf(out, "#define LW_RECB {}\n", PROVEN_ARG((unsigned)(recb)));
+        // ★ W-20261227-1943 — 평행 칸도 **이 단위가 쓰는 만큼만**. 조각이 든 레코드를 옮길 때마다 16 칸(256 바이트)을 베꼈다: 칸 여덟에
+        //   조각 하나인 읽개를 줄마다 두 번 옮기는 줄 읽기가 그것으로 시간의 절반을 썼다. 칸에 담기는 액터가 있으면(`kc_aid`) 제 자리 칸(CBE_AID)까지 둔다.
+        //   ★ W-20261227-2355 — 그 칸은 15 번에 못 박혀 있어서, 할당기를 든 컨테이너가 하나라도 있으면 다시 256 바이트였다(`append` 한 번 27 → 5 ns).
+        //     이제 **쓰는 칸 바로 다음**이다(LW_AIDX). 액터 레코드의 제 칸은 모두 그 앞이므로 겹치지 않는다. CBE_AID 는 칸 수의 한도로만 남는다.
+        unsigned recf = 1; bool aid = false;
+        for (proven_size_t si = 0; si < ir->nstructs; si++) {
+            if (ir->structs[si].is_actor_state && kc_aid(si)) aid = true;
+            for (proven_size_t fi = 0; fi < ir->structs[si].nf && fi < CBE_AID + 1; fi++)
+                if (cbe_f_slot(ir, &ir->structs[si].f[fi]) && fi + 1 > recf) recf = (unsigned)fi + 1;
+        }
+        if (aid) low_fpf(out, "#define LW_AIDX {}\n", PROVEN_ARG((unsigned)(recf++)));
+        low_fpf(out, "#define LW_RECF {}\n", PROVEN_ARG((unsigned)(recf)));
         low_fpf(out, "#define LW_PTRSLOT {}\n", PROVEN_ARG((unsigned)(low_ptr_slot())));   // ★ RFC-0137 P3 — 슬라이스 칸의 포인터 자리 크기(길이는 그 뒤 8 바이트)
         // ★ RFC-0137 P4 (D6 · 정본 §7.6.1 (3)) — 장치 주소에서 포인터를 만드는 **유일한 자리**. 능력 포인터 기계에서는 플랫폼이 준
         //   «장치 메모리에 닿는 능력»(`lw_mmio_root`)의 주소만 바꿔 **파생**한다 — 정수만으로 포인터를 만들지 않는다. 그 밖의 기계에서는
@@ -218,6 +231,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         if (hl) low_puts(out, "#define LW_HLEAF 1\n");
     }
     cbe_put_prelude(ir, out);
+    low_puts(out, "#if defined(LW_HOSTED) && defined(LW_HLEAF)\n#define LW_IO_BEFORE(fd) (void)((fd) == 1 ? fflush(stdout) : 0)\n#define LW_IO_BAD(m) lw_panic(m)\n");
+    low_puts(out, LW_HOSTIO_C);   // ★ RFC-0191 D8 — VM 이 쓰는 글과 같은 글
+    low_puts(out, "#endif\n");
     if (cbe_uses_proc(ir)) low_puts(out, LW_PROC_RT);   // ★ RFC-0136 — 쓰는 단위에만
     // ★★★ 동시성 런타임은 **쓸 때만** (pay-as-you-go) — 그리고 **reactor 를 쓸 때도** 낸다.
     //   ☞ 처음엔 reactor 를 별도 블록으로 떼었는데, 스케줄러가 `lw_io_poll_once` 를 부르고
@@ -991,6 +1007,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     // ★★★ **C 의 프로토타입** — `extern` op 마다(RFC-0063).
     //   ★ C 헤더를 `#include` 하지 않는다: **우리가 선언한 시그니처가 계약**이고,
     //     그것이 틀리면 **링커가 아니라 우리가 틀린 것**이다. 좁고 정직한 사상만 낸다.
+    g_prog_at = low_out_count(out);   // 여기부터 프로그램이다(RFC-0194 §4 B)
     for (proven_size_t i = 0; i < ir->ndefs; i++)
         if (ir->defs[i].is_extern) cbe_extern_proto(ir, &ir->defs[i], out);
 
@@ -1136,12 +1153,12 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
               //   호스트 빌드의 프레임은 줄겠지만 **그건 안 쟀다.** 안 잰 개선은 넣지 않는다.
               low_fpf(out, "    long long ai[{}]; lw_sl as[{}]; double af[{}]; _Alignas(8) unsigned char arb[{}][64] = {{{{0}}}}; unsigned char *ar[{}];"
                            " long long ab[{}] = {{0}}; lw_r ao[{}]; lw_v av[{}];"
-                           " lw_sl rsl[{}] = {{{{0,0}}}};"          /* ★ RFC-0106 단계 1 — 레코드의 슬라이스 필드 */
+                           " lw_sl rsl[{} * LW_RECF] = {{{{0,0}}}};"          /* ★ RFC-0106 단계 1 — 레코드의 슬라이스 필드 */
                            " (void)ai; (void)as; (void)af; (void)ar; (void)ab; (void)ao; (void)av; (void)rsl;\n",
                       PROVEN_ARG((size_t)((size_t)(ni ? ni : 1))), PROVEN_ARG((size_t)((size_t)(ns ? ns : 1))), PROVEN_ARG((size_t)((size_t)(nfl ? nfl : 1))),
                       PROVEN_ARG((size_t)((size_t)(nrs ? nrs : 1))), PROVEN_ARG((size_t)((size_t)(nrs ? nrs : 1))), PROVEN_ARG((size_t)((size_t)(nbs ? nbs : 1))),
                       PROVEN_ARG((size_t)((size_t)(nao ? nao : 1))), PROVEN_ARG((size_t)((size_t)(nav ? nav : 1))),
-                      PROVEN_ARG((size_t)((size_t)((d->nparams ? d->nparams : 1) * K_REC_MAX))));
+                      PROVEN_ARG((size_t)((size_t)((d->nparams ? d->nparams : 1)))));
               for (proven_size_t z = 0; z < (nrs ? nrs : 1); z++)
                   low_fpf(out, "    ar[{}] = arb[{}];\n", PROVEN_ARG((size_t)((size_t)z)), PROVEN_ARG((size_t)((size_t)z)));
               proven_size_t bi = 0, bs = 0, bf = 0, br = 0, bb = 0, bao = 0, bav = 0;
@@ -1411,6 +1428,12 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             cbe_sb_enter(out, d, "    ");
         }
         low_fpf(out, "    for (int i = 0; i < {}; i++) loc[i] = a[i];\n", PROVEN_ARG((size_t)((size_t)d->nparams)));
+        // ★ W-20261227-1943 — 바깥에서 온 줄의 나열은 맨 바이트다: 줄로 나눈다(빠른 경로의 어댑터 · VM 의 입구와 같다. op 이 op 에 건넨 것은 이미 줄이다)
+        for (proven_size_t q = 0; q < d->nparams; q++)
+            if (d->param_rowlen[q] && !d->param_selem[q])
+                low_fpf(out, "    loc[{}] = lw_varray(loc[{}], {}ll);\n", PROVEN_ARG((size_t)q), PROVEN_ARG((size_t)q),
+                        PROVEN_ARG((long long)(((proven_i64)d->param_rowlen[q] << 32) | IR_ROW_BIT | (proven_i64)d->param_rowe[q] | ((d->param_rowfl[q] & 1u) ? IR_FLT_BIT : 0) |
+                                               ((d->param_rowfl[q] & 2u) ? IR_SGN_BIT : 0) | ((proven_i64)d->param_rowsub[q] << IR_ROWSUB_SHIFT))));
         // ★★★★★ **태그 스택도 쓰는 만큼만** (2026-08-17, MEM-0003 — 프레임 래칫이 찾았다).
         //   `lowv st[256]` 은 이 파일 머리가 2026-07 에 이미 *"함수마다 12KB 스택 프레임"* 이라
         //   고발한 그 자리다. 그때 고친 것은 **빠른 경로**(스칼라 전용 op 을 `long long` 으로
@@ -1441,7 +1464,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
               "    (void)pbx_; (void)prc_; (void)psk_; (void)pbs_; (void)pvc_;\n");
         if (poolgc_ref) low_puts(out, "    unsigned rwc_ = lw_refw; int esc_ = 0; lw_rfar rf_ = { {0}, 0 }; (void)rwc_; (void)esc_; (void)rf_;\n");
         char pgif_[160] = "";
-        if (poolgc_ref) low_bfmt(pgif_, sizeof pgif_, "if (!esc_ && !(esc_ = !lw_refw_ok(&rwc_, loc, {}, &rf_))) ", PROVEN_ARG((size_t)((size_t)(d->nlocals ? d->nlocals : 1))));
+        if (poolgc_ref) low_bfmt(pgif_, sizeof pgif_, "if (!esc_ && !(esc_ = !lw_refw_ok(&rwc_, loc, {}, &rf_, {}))) ", PROVEN_ARG((size_t)((size_t)(d->nlocals ? d->nlocals : 1))), proven_arg_cstr(d->nwin ? "&fw_" : "0"));
         // 되감지 못하는 바퀴에도 벡터 풀은 전처럼 되감는다(참조를 쥔 op 은 전에 lw_vecgc 만 냈다)
         char pgel_[96] = ""; if (poolgc_ref && vecfn) low_bfmt(pgel_, sizeof pgel_, " else lw_vecgc(vb_, loc, {}, st, sp);", PROVEN_ARG((size_t)((size_t)(d->nlocals ? d->nlocals : 1))));
         proven_u32 lastln2_ = 0; proven_u16 lastfid2_ = 0;
@@ -1571,6 +1594,11 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                     // ★ `unsafe_fn <op>` — export extern op 의 **C 심볼 주소**를 lowv .p 에 담는다.
                     //   그 심볼은 계약을 검사하는 경계 래퍼다(RFC-0066 §4). extern 호출이 (void*).p 로 넘긴다.
                     const low_ir_def_t *F = &ir->defs[in->a & 0xffff];
+                    const low_ir_plan_t *fp_ = low_cbe_plan_of((proven_size_t)(in->a & 0xffff));
+                    if (!fp_->exported_symbol) {   // 없는 이름을 가리키지 않는다 — 까닭을 말하고 C 번역을 멈춘다
+                        low_fpf(out, "\n#error \"lowentc: this op cannot be a C callback: {}\"\n", proven_arg_cstr(fp_->why ? fp_->why : "it has no C symbol"));
+                        break;
+                    }
                     low_puts(out, "    { lowv fr = {0}; fr.p = (const unsigned char *)(void *)&");
                     put_export_name(out, F);   // ★ RFC-0134 — 헤더·정의와 **같은 이름**(경로 이름 또는 `link`)
                     low_puts(out, "; st[sp++] = fr; }\n");
@@ -1708,6 +1736,10 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                     low_puts(out, "    { lowv s_ = lw_thru(st[sp-1]); st[sp-1] = lw_int(lw_hash64(s_.p, s_.n)); }\n"); break;
                 case IRW_CRC32:
                     low_puts(out, "    { lowv s_ = lw_thru(st[sp-1]); st[sp-1] = lw_int(lw_crc32(s_.p, s_.n)); }\n"); break;
+                case IRW_FINDBYTE:
+                    low_puts(out, "    { lowv s_ = lw_thru(st[sp-2]); sp--; st[sp-1] = lw_int((long long)lw_findbyte(s_.p, s_.n, st[sp].i)); }\n"); break;
+                case IRW_OFFIN:   // RFC-0193 B
+                    low_puts(out, "    { lowv w_ = lw_thru(st[sp-1]); lowv p_ = lw_thru(st[sp-2]); sp--; st[sp-1] = lw_int((long long)lw_offin(p_.p, p_.n, w_.p, w_.n)); }\n"); break;
                 case IRW_SAMESL:   // ★ RFC-0112 D10 — VM 과 같다: 같은 시작 · 같은 길이
                     low_puts(out, "    { lowv b_ = lw_thru(st[sp-1]); lowv a_ = lw_thru(st[sp-2]); sp--;\n"
                           "      st[sp-1] = lw_int((a_.p == b_.p && a_.n == b_.n) ? 1 : 0); }\n"); break;
@@ -1811,8 +1843,15 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 // ★★★★ **영역의 표식과 되감기** (WO-0211 에서 찾음). 네이티브에는 이 두 낱말의 case 가
                 //   **아예 없었다** — 표식은 아무것도 안 밀어 뒤따르는 STORE 가 스택 밑을 읽었고, 되감기는
                 //   값을 밀기만 하고 되감지 않았다. 64 KiB 창 안에서만 돌던 시험이라 답이 같게 보였다.
+                case IRW_GROWB:   // RFC-0193 A
+                    low_fpf(out, "    {{ lowv nv = st[--sp]; lowv ov = lw_thru(st[--sp]); unsigned char *b_ = (nv.i < 0 || LW_NOFIT(nv.i) || ov.tag != LWV_SLICE) ? 0 : lw_root_grow({}, ov.p, ov.n, (size_t)nv.i);\n"
+                          "      if (!b_) st[sp++] = (lowv){{ .tag = LWV_NONE }};\n"
+                          "      else {{ if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
+                          "             lw_boxes[lw_nbox] = (lowv){{ .tag = LWV_SLICE, .p = b_, .n = (size_t)nv.i }};\n"
+                          "             st[sp++] = (lowv){{ .tag = LWV_SOME, .box = lw_nbox++ }}; }} }}\n", PROVEN_ARG((int)((int)in->a)));
+                    break;
                 case IRW_RMARK:
-                    low_fpf(out, "    st[sp++] = lw_int((long long)lw_root_mark({}));\n", PROVEN_ARG((int)((int)in->a)));
+                    low_fpf(out, "    st[sp++] = lw_int((long long)lw_root_open({}));\n", PROVEN_ARG((int)((int)in->a)));
                     break;
                 case IRW_RRESET:
                     low_fpf(out, "    lw_root_reset({}, (size_t)st[--sp].i);\n", PROVEN_ARG((int)((int)in->a)));
@@ -1937,25 +1976,16 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                     break;
                 // ★ RFC-0069 §6 스트림 리프 — VM 과 **같은 의미**(같은 libc 를 부른다).
                 case IRW_FOPEN:
-                    low_puts(out, "    { lowv mv = st[--sp]; lowv pv = st[--sp]; long long r_ = 0;\n"
-                          "      if (!lw_h_fopen(pv.p, pv.n, mv.i, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                    low_puts(out, "    { lowv mv = st[--sp]; lowv pv = lw_thru(st[--sp]); st[sp++] = lw_int(lw_io_open(pv.p, pv.n, mv.i)); }\n");
                     break;
                 case IRW_FREAD:
-                    low_puts(out, "    { lowv dv = st[--sp]; lowv hv = st[--sp]; long long r_ = 0;\n"
-                          "      if (!lw_h_fread(hv.i, (unsigned char *)(void *)(uintptr_t)dv.p, dv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                    low_fpf(out, "    {{ lowv dv = lw_thru(st[--sp]); lowv hv = st[--sp]; st[sp++] = lw_int(lw_io_read({}(hv.i), (unsigned char *)(void *)(uintptr_t)dv.p, dv.n)); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
                     break;
                 case IRW_FWRITE:
-                    low_puts(out, "    { lowv bv = st[--sp]; lowv hv = st[--sp]; long long r_ = 0;\n"
-                          "      if (!lw_h_fwrite(hv.i, bv.p, bv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                    low_fpf(out, "    {{ lowv bv = lw_thru(st[--sp]); lowv hv = st[--sp]; st[sp++] = lw_int(lw_io_write({}(hv.i), bv.p, bv.n)); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
                     break;
                 case IRW_FCLOSE:
-                    low_puts(out, "    { lowv hv = st[--sp]; st[sp++] = lw_int(lw_h_fclose(hv.i)); }\n");
+                    low_fpf(out, "    {{ lowv hv = st[--sp]; st[sp++] = lw_int(lw_io_close({}(hv.i))); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
                     break;
                 // ★★★ 소켓 리프 (cap net) — VM 과 같은 의미(AF_UNIX socketpair · socks[i]=fd+1, 0=빈).
                 case IRW_NPAIR:
@@ -2040,10 +2070,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
                     break;
                 case IRW_FSEEK:
-                    low_puts(out, "    { lowv wv = st[--sp], ov = st[--sp], hv = st[--sp]; long long r_ = 0;\n"
-                          "      if (!lw_h_fseek(hv.i, ov.i, wv.i, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                    low_fpf(out, "    {{ lowv wv = st[--sp], ov = st[--sp], hv = st[--sp]; st[sp++] = lw_int(lw_io_seek({}(hv.i), ov.i, wv.i)); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
                     break;
                 case IRW_DOPEN:
                     low_puts(out, "    { lowv pv = st[--sp]; long long r_ = 0;\n"
@@ -2142,7 +2169,8 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_BSUBSET:   low_puts(out, "    st[sp-2] = lw_bsubset(st[sp-2], st[sp-1]); sp--;\n"); break;
                 case IRW_COUNT:     low_puts(out, "    st[sp-1] = lw_count(st[sp-1]);\n"); break;
                 case IRW_FIELD: low_fpf(out, "    st[sp-1] = lw_field(st[sp-1], {});\n", PROVEN_ARG((long long)((long long)in->a))); break;
-                case IRW_FSTORE: low_fpf(out, "    lw_fstore(st[sp-2], {}, lw_fw_keep({}, st[sp-2], st[sp-1])); sp -= 2;\n",
+                case IRW_FSTORE: low_fpf(out, "    lw_fs_esc({}, prc_, st[sp-2], st[sp-1]);\n", proven_arg_cstr(d->nwin ? "&fw_" : "0"));   // ★ 앞서 있던 레코드(액터 상태)에 쓴 손잡이를 센다
+                                 low_fpf(out, "    lw_fstore(st[sp-2], {}, lw_fw_keep({}, st[sp-2], st[sp-1])); sp -= 2;\n",
                                          PROVEN_ARG((long long)((long long)in->a)), proven_arg_cstr(d->nwin ? "&fw_" : "0")); break;   // ★ P4e — 남의 레코드 칸이면 풀로 올린다
                 case IRW_VIEW:     low_fpf(out, "    st[sp-1] = lw_view(st[sp-1], {});\n", PROVEN_ARG((long long)((long long)in->a))); break;
                 case IRW_TRYVIEW:  low_fpf(out, "    st[sp-1] = lw_tryview(st[sp-1], {});\n", PROVEN_ARG((long long)((long long)in->a))); break;
@@ -2551,7 +2579,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         else low_puts(out, "0");
         unsigned pi8 = 0;   // `i8` 원소 슬라이스 — 목록 원소를 -128..127 로 재는 자리(VM 의 `brk` 판정과 같다)
         for (proven_size_t p = 0; p < ir->defs[i].nparams && p < LOW_MAX_PARAMS && p < 32; p++)
-            if (ir->defs[i].param_ebits[p] == 108 || (ir->defs[i].param_rowb[p] && ir->defs[i].param_rowe[p] == 1 && (ir->defs[i].param_rowfl[p] & 2u))) pi8 |= 1u << p;
+            if (ir->defs[i].param_ebits[p] == 108 || (ir->defs[i].param_rowlen[p] && ir->defs[i].param_rowe[p] == 1 && (ir->defs[i].param_rowfl[p] & 2u))) pi8 |= 1u << p;
         low_fpf(out, ", {}u }},\n", PROVEN_ARG(pi8));
         }
     }
@@ -2568,6 +2596,19 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         if (!pl->exported_symbol) continue;
         cbe_put_export_sig(out, d, pl, true);   // ★ RFC-0132 P4d — 서명은 한 곳에서
         low_puts(out, " {\n");
+        if (pl->tagged_door) {   // ★ 2026-12-28 — 태그 몸으로 들어가는 문. 계약은 그 몸이 진입에서 잰다
+            low_fpf(out, "    lowv a_[{}] = {{{{0}}}};\n", PROVEN_ARG((size_t)(d->nparams ? d->nparams : 1)));
+            for (proven_size_t q = 0; q < d->nparams; q++) {
+                if ((d->param_bool >> q) & 1u)
+                    low_fpf(out, "    if (LW_UNLIKELY(x{} != 0 && x{} != 1)) lw_panic(\"a parameter's TYPE range was violated at the program boundary\");\n",
+                            PROVEN_ARG((size_t)q), PROVEN_ARG((size_t)q));
+                if ((d->param_cap >> q) & 1u) low_fpf(out, "    a_[{}] = lw_int(0);\n", PROVEN_ARG((size_t)q));
+                else low_fpf(out, "    a_[{}] = {}(x{});\n", PROVEN_ARG((size_t)q), proven_arg_cstr(((d->param_flt >> q) & 1u) ? "lw_flt" : "lw_int"), PROVEN_ARG((size_t)q));
+            }
+            low_puts(out, pl->ret_flt ? "    return lw_fval(lw_op_" : "    return lw_want_int(lw_op_"); put_sym(out, d);
+            low_puts(out, pl->ret_flt ? "(a_));\n}\n" : "(a_), \"ints\");\n}\n");
+            continue;
+        }
         // ★★★★★ **한 배열을 두 가지 수로 세고 있었다** (2026-08-25 · RFC-0100 · WO-0080).
         //   크기를 재는 고리는 능력을 `continue` 로 **건너뛰고**, 채우는 고리는 `bi++` 로
         //   **세고 있었다**. 능력이 없으면 두 수가 우연히 같아 아무 일도 안 나고, 능력이
@@ -2634,7 +2675,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 (void)low_bfmt(p_, sizeof p_, "((const unsigned char *)&s{})", PROVEN_ARG((size_t)q));
                 (void)low_bfmt(n_, sizeof n_, "sizeof s{}", PROVEN_ARG((size_t)q));
             } else {
-                const unsigned w_ = d->param_selem[q] ? (unsigned)ir->structs[d->param_selem[q] - 1].total : d->param_rowb[q] ? d->param_rowb[q] : 1u;
+                const unsigned w_ = d->param_selem[q] ? (unsigned)ir->structs[d->param_selem[q] - 1].total : d->param_rowlen[q] ? d->param_rowlen[q] : 1u;
                 (void)low_bfmt(p_, sizeof p_, "((const unsigned char *)p{})", PROVEN_ARG((size_t)q));
                 (void)low_bfmt(n_, sizeof n_, "n{} * {}u", PROVEN_ARG((size_t)q), PROVEN_ARG(w_));
             }
@@ -2851,7 +2892,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
             // ★ D2′ — cap 을 받는 엔트리: **argv 는 프로그램의 것**이다. 디스패처(테스트 비계)를
             //   내지 않는다 — per-op 네이티브 검증이 필요한 픽스처는 엔트리를 cap 없이 둔다.
             low_puts(out, "/* ★ RFC-0030 D2\u2032 — entry with capabilities: argv belongs to the PROGRAM. */\n"
-                  "int main(int argc, char **argv) {\n"
+                  "LW_MAIN_HOT\nint main(int argc, char **argv) {\n"
                   "    lw_g_nargs = argc - 1; lw_g_args = argv + 1;\n"
                   "    lowv a[LW_MAXP]; memset(a, 0, sizeof a);   /* cap 토큰 — 권한은 정적으로 갈렸다 */\n"
                   "    lowv r = lw_op_");
@@ -2867,7 +2908,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                   "}\n");
         } else if (entry) {
             low_puts(out, "/* ★ RFC-0030 — the entry point. The op's OUTPUT is the EXIT STATUS. */\n"
-                  "int main(int argc, char **argv) {\n"
+                  "LW_MAIN_HOT\nint main(int argc, char **argv) {\n"
                   "    if (argc >= 2) return lw_dispatch(argc, argv);\n"
                   "    lowv r = lw_op_");
             put_sym(out, entry);
@@ -2883,7 +2924,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                   "    return (int)(r.i & 0xff);\n"
                   "}\n");
         } else {
-            low_puts(out, "int main(int argc, char **argv) { return lw_dispatch(argc, argv); }\n");
+            low_puts(out, "LW_MAIN_HOT\nint main(int argc, char **argv) { return lw_dispatch(argc, argv); }\n");
         }
         }
     }

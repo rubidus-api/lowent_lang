@@ -1,0 +1,90 @@
+module gir_rows .
+
+rem G-IR 뒤끝의 조각 — 원소가 구조체 · 실수 · 줄(배열)인 것과, 바이트를 그런 조각으로 보는 자리(`view_array`) (lowend 묶음 1 · W-20261227-0919).
+rem 구조체와 줄의 크기는 1 · 2 · 4 · 8 바이트 — `gir-pierce.py` 가 폭이 같은 정수로 바이트를 채워 세 뒤끝을 맞댄다.
+
+struct pt do
+  x u8 .
+  y u16 .
+end .
+struct flag do
+  lit_up bool .
+  v u8 .
+end .
+
+fn sum_pts input s slice pt . output u64 . do
+  var t u64 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    let p pt idx s. i. . .
+    set t. wrap_add wrap_mul t. 31 . add widen u64 field p. x . . widen u64 field idx s. i. . y . . . . .
+    set i. add i. 1 . .
+  end .
+  return t. .
+end .
+fn pts input b slice u8 . output u64 . do
+  let s slice pt view_array pt b. . .
+  return sum_pts s. . .
+end .
+fn one input b slice u8 . input i usize . output u64 . do
+  let s slice pt view_array pt b. . .
+  let p pt idx s. i. . .
+  return widen u64 field p. y . . .
+end .
+rem 제자리에서 맞바꾸기 · 칸 하나 쓰기 · 통째로 쓰기
+proc xchg input s mut slice pt . input i usize . input j usize . output u64 . effects none . do
+  let a pt idx s. i. . .
+  let ax u8 field a. x . .
+  set idx s. i. . idx s. j. . .
+  set idx s. j. . lit pt do x ax. . y 513 . end . .
+  set idx s. i. . idx s. i. . .
+  return sum_pts s. . .
+end .
+fn tail input s slice pt . input k usize . output u64 . do
+  let t slice pt subslice s. k. len s. . . .
+  return add mul sum_pts t. . 10 . cast u64 len t. . . . .
+end .
+
+fn sum_f input s slice f32 . output f64 . do
+  var t f64 0.0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set t. add t. cast f64 idx s. i. . . . .
+    set i. add i. 1 . .
+  end .
+  return t. .
+end .
+fn floats input s slice f32 . output bool . do
+  return gt sum_f s. . 0.0 . .
+end .
+proc scale input s mut slice f64 . input i usize . output void . effects none . do
+  set idx s. i. . add idx s. i. . 1.5 . .
+end .
+proc scaled input s mut slice f64 . input i usize . output bool . effects none . do
+  scale s. i. .
+  return lt idx s. i. . 2.0 . .
+end .
+
+fn cell input g slice array 2 u8 . input r usize . input c usize . output u64 . do
+  let row slice u8 idx g. r. . .
+  return widen u64 idx row. c. . . .
+end .
+fn cells input b slice u8 . input r usize . input c usize . output u64 . do
+  let g slice array 2 u8 view_array array 2 u8 b. . .
+  return add cell g. r. c. . mul 100000 cast u64 len g. . . . . .
+end .
+rem 구조체 조각의 `bool` 칸은 0 · 1 — 입구가 원소마다 잰다
+fn flags input s slice flag . output u64 . do
+  var n u64 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    if field idx s. i. . lit_up . do set n. add n. widen u64 field idx s. i. . v . . . . end .
+    set i. add i. 1 . .
+  end .
+  return n. .
+end .
+rem 바이트를 실수로 보기
+fn seen input b slice u8 . output u64 . do
+  let s slice f32 view_array f32 b. . .
+  return cast u64 len s. . . .
+end .

@@ -1,17 +1,17 @@
 module spread .
 rem expect: E-EFFECT
 
-use stdio .
+use io .
 
-proc log_line input out cap io . input msg slice u8 . output usize . effects io .
+proc log_line input out cap io . input msg slice u8 . output bool . effects io .
 do
-  return stdio.write out. 1 msg. . .
+  return is_ok io.write_all out. 1 msg. . . .
 end .
 
 proc compute input out cap io . input x u64 . output u64 . effects panic .
   requires le x. 1000 . .
 do
-  let n usize log_line out. "computing\n" . .
+  let n bool log_line out. "computing\n" . .
   if eq x. 0 . do
     panic "zero" .
   end .

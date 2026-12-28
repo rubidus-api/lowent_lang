@@ -260,25 +260,25 @@ end .
 ```lowent 예제: 권한을 받아야 낼 수 있다
 module ex_io .
 
-use stdio .
+use io .
 
 rem 출력하려면 `cap io` 를 인자로 받아야 한다.
 proc main input out cap io . output u8 . effects io .
 do
-  let n usize stdio.write out. 1 "hello\n" . .
-  return cast u8 n. . .
+  guard is_ok io.write_all out. 1 "hello\n" . . else return 1 . .
+  return 0 .
 end .
 ```
 
 ```lowent-거부: 권한 없이는 한 바이트도 낼 수 없다 · E-EFFECT-NO-CAP
 module ex_io_bad .
 
-use stdio .
+use io .
 
 proc main output u8 . effects io .
 do
-  let n u64 stdio.write 1 "hello\n" . .   rem 권한을 안 받았다
-  return narrow u8 n. . .
+  guard is_ok io.write_all 1 "hello\n" . . else return 1 . .   rem 권한을 안 받았다
+  return 0 .
 end .
 ```
 
@@ -293,34 +293,33 @@ end .
 ```lowent 예제: 권한은 사슬을 타고 내려간다
 module ex_cap_chain .
 
-use stdio .
+use io .
 
 rem 권한을 인자로 받는다 — 이름은 `k`, 타입은 `cap io` 다.
-proc say input k cap io . input msg slice u8 . output usize . effects io .
+proc say input k cap io . input msg slice u8 . output bool . effects io .
 do
-  return stdio.write k. 1 msg. . .
+  return is_ok io.write_all k. 1 msg. . . .
 end .
 
 rem 부르는 쪽은 자기가 받은 `k` 를 **그냥 이름으로 넘긴다**.
-proc say_twice input k cap io . input msg slice u8 . output usize . effects io .
+proc say_twice input k cap io . input msg slice u8 . output bool . effects io .
 do
-  let a usize say k. msg. . .
-  let b usize say k. msg. . .
-  return add a. b. . .
+  let a bool say k. msg. . .
+  let b bool say k. msg. . .
+  return and a. b. . .
 end .
 
 rem 시작점은 권한을 **바깥에서** 받는다 — 아무도 스스로 만들지 못한다.
 proc main input k cap io . output u8 . effects io .
 do
-  let n usize say_twice k. "hi\n" . .
-  guard eq n. 6 . else return 1 . .
+  guard say_twice k. "hi\n" . else return 1 . .
   return 0 .
 end .
 ```
 
 > [!산문]
 > 사슬이 이렇게 생긴다 — 바깥 → `main` 의 `k` → `say_twice` 의 `k` → `say` 의 `k` →
-> `stdio.write` → 빌트인 연산 `write_out`. 권한을 안 받은 op 은 `say` 를 부를 수가 없다. **넘길 것이 없기 때문이다.**
+> `io.write_all` → 빌트인 연산 `io_write`. 권한을 안 받은 op 은 `say` 를 부를 수가 없다. **넘길 것이 없기 때문이다.**
 > 곧 경계를 지키는 것이 문법이 아니라 **인자**다. 규칙을 외울 것이 없고, 부르는 자리를
 > 보면 자격이 어디서 왔는지 눈으로 따라갈 수 있다.
 

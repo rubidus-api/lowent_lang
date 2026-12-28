@@ -1,141 +1,508 @@
-rem ★★★ **두 번째 표준 라이브러리 모듈 — IO 의 mem 절반** (RFC-0069 §1·§2).
+rem **입출력** — 바이트를 읽고 쓴다: 화면, 표준 입력, 파일이 한 벌의 op 을 쓴다 (RFC-0191).
 rem
-rem   조사(`docs/io-library-survey.md`)가 고른 읽기 모양을 **커널 없이 먼저 짓는다**:
-rem     · `read(buf) → n` 이 아니라 **peek/take/toss → 뷰**(Zig 0.15 가 read 를 버린 그 자리).
-rem       버퍼를 리더가 소유하니 호출자 메모리를 채우는 대신 **빌린 뷰**를 건넨다 — 복사 0.
-rem     · **EOF 는 오류가 아니라 `none`** 이다(Hare 의 `(size | EOF | error)` 를 우리 어휘로).
-rem       Go 의 센티널도 Rust 의 `Ok(0)` 애매함도 없다. "스트림이 끝났다" 는 실패가 아니다.
-rem     · **상한이 필수 인자다**(`take_line`·`take_until`) — 적대적 입력이 무한 읽기를
-rem       유발할 수 없다. Rust 의 `read_to_end` 는 상한이 아예 없다.
+rem   쓰기                                         읽기
+rem     var b lit array 65536 u8 _ . .               var b lit array 65536 u8 _ . .
+rem     var w owned io.writer io.open_writer 1 b. . .   var r owned io.reader io.open_reader 0 b. . .
+rem     set w. io.write k. w. "hello\n" . .          set r. io.next_line k. r. . .
+rem     let e result void io.io_error                while io.got r. . do
+rem       io.finish k. w. . .                          … io.item r. .  …
+rem                                                    set r. io.next_line k. r. . .
+rem                                                  end .
 rem
-rem ★★★ **왜 mem 부터인가 — 오라클 경계다** (RFC-0069 §1). `stream_kind` 는 `os_fd | mem` 인데
-rem   그 분할이 검증 가능성과 정확히 일치한다: mem 은 **순수 슬라이스 조작**이라 VM ≡ native
-rem   (diff-sweep 안)이고, os_fd 는 커널 의존이라 오라클 **밖**이다(할당과 같은 범주).
-rem   ⇒ IO 로직 전부(버퍼 관리·프레이밍·take_line)를 **커널을 건드리기 전에** 두 백엔드로
-rem     검증한다. os_fd 는 나중에 이 검증된 로직에 바이트를 공급하는 **얇은 리프**가 된다.
+rem 규칙 넷.
+rem   1. 버퍼는 부르는 쪽이 주고, `writer` · `reader` 가 끝날 때까지 쥔다. 그 사이 버퍼를 따로 만지면 컴파일이 안 된다.
+rem   2. 실패는 상태에 남는다. 그 뒤의 쓰기 · 읽기는 아무 일도 하지 않고, `finish` · `finish_read` 가 까닭을 낸다.
+rem      그래서 쓸 때마다 확인하지 않아도 되고, 마지막 확인을 빠뜨리면 컴파일이 안 된다.
+rem   3. 끝은 실패가 아니다: `got` 이 거짓이고 `finish_read` 는 `ok` 다.
+rem   4. `item` 이 준 조각은 버퍼의 한 자리다. 다음 `next_*` 까지만 쓴다.
 rem
-rem ★★ **시그니처가 os_fd 와 다르다 — 그리고 그것이 옳다.** RFC-0069 §2.2 는 일반 스트림을
-rem   `output result (option str) io_error . effects io wait .` 로 적었다. 그런데 **mem 스트림은
-rem   실패할 수도 중단될 수도 없다** — 슬라이스 인덱싱뿐이다. 없는 실패를 `result` 로 감싸고
-rem   없는 중단을 `effects wait` 로 선언하면 그것이 **장식**이고, 장식은 거짓말이다(§0).
-rem   ⇒ mem 은 `option`(EOF 만) + `effects state`. os_fd 가 오면 그때 `result`·`io wait` 를
-rem     **실제로 그럴 수 있으므로** 두른다. **API 포크가 아니라 능력의 차이다** —
-rem     못 하는 일을 할 수 있는 척하지 않는 것이 이 언어의 규율이다.
+rem 파일을 여는 일은 `files`(lib/file.low)에 있다. 연 뒤에는 여기 op 을 그대로 쓴다.
 rem
-rem ★ 빌트인 op 증가 **0**. 언어가 이미 가진 것(actor·option·slice·subslice·guard·while)만.
+rem 권한을 받지 않는 op 은 셈뿐이라 운영체제를 모른다. 소켓처럼 여기 없는 장치에 붙이려면 그것만 쓴다:
+rem   쓰기 `put` · `pending` · `sent` · `fail_write`, 읽기 `want_line` · `want_bytes` · `want_chunk` · `needs` · `room` · `filled` · `fail_read`.
 
 module io .
 
-rem ── mem 리더 — 슬라이스 위의 스트림 ────────────────────────────────────
-rem
-rem ★ **버퍼를 리더가 소유한다**(RFC-0069 §2). mem 에서 "버퍼" 는 원본 슬라이스 자체이고,
-rem   `pos` 가 그 안의 커서다. 그래서 반환하는 뷰는 **원본을 가리킨다 — 복사가 없다.**
-rem ★ 커서를 상태에 둔 판이다(actor). 커서를 **값으로** 들고 싶으면 lib/str.low 의
-rem   `str_split_next` 처럼 호출자가 pos 를 드는 형태를 쓴다(RFC-0069 §4 — 위치 지정이
-rem   원시연산이고 커서는 그 위의 값이다. Rust 의 Seek &mut 참사의 역).
-
-rem ── 프레이밍 원시연산 — **순수하고 커서는 값이다** (RFC-0069 §4) ─────────
-rem
-rem ★ 위치 지정이 원시연산이고 상태 있는 커서는 **그 위에서 파생된다** — 반대 방향은
-rem   락이 필요하고 이식성도 잃는다(Rust 의 Seek 이 &mut 를 요구해 읽기 전용 작업까지
-rem   직렬화시킨 그 참사의 역). 그래서 아래 actor 는 이 순수 op 의 얇은 껍질이다.
-rem ★ 덤: 같은 소스를 **여러 커서가 동시에** 훑어도 자유롭다(상태를 안 나눠 가지므로).
-
-rem from 부터 delim 을 찾는다 — limit 바이트까지만 본다(상한은 필수다).
-rem 찾으면 그 인덱스, limit 안에 없거나 끝에 닿으면 none.
-export fn scan_until input src slice u8 . input from usize . input delim u8 . input limit usize .
-  output option usize .
-do
-  guard le from. len src. . . else return none . .
-  var j usize from. .
-  var seen usize 0 .
-  while lt j. len src. . . do
-    guard lt seen. limit. . else return none . .
-    if eq idx src. j. . delim. . do return some j. . . end .
-    set j. add j. 1 . .
-    set seen. add seen. 1 . .
-  end .
-  return none .
+export enum io_error do
+  no_space .   rem 자리가 없다(꽉 찬 디스크), 또는 `put` 이 버퍼에 안 들어간다
+  closed .     rem 받는 쪽이 끊었다
+  too_long .   rem 줄이나 조각이 버퍼에 안 들어간다
+  short .      rem 정한 바이트 수를 못 채우고 끝났다
+  failed .     rem 그 밖
 end .
 
-export actor mem_reader do
-  state do
-    src slice u8 .
-    pos usize .
-  end .
+rem 상태에 적는 까닭의 번호(0 = 탈 없음)
+let NO_SPACE u8 1 .
+let CLOSED u8 2 .
+let TOO_LONG u8 3 .
+let SHORT u8 4 .
+let FAILED u8 9 .
 
-  rem 소스를 건다. 같은 리더를 다시 걸면 처음부터 다시 읽는다.
-  proc attach input s slice u8 . output u64 . effects state . do
-    set src. s. .
-    set pos. 0 .
-    return 0 .
-  end .
+rem 읽기의 형편
+let NEED u8 0 .    rem 더 읽어야 답이 난다
+let ITEM u8 1 .    rem 조각이 있다
+let DONE u8 2 .    rem 끝났거나 실패했다
 
-  rem 남은 바이트 수 — `count` 가 컬렉션에 하는 일과 같은 뜻이다.
-  proc remaining output usize . effects none . do
-    return sub len src. . pos. . .
-  end .
+rem 버퍼에 모으는 쓰개. `buf` 의 앞 `used` 바이트가 아직 안 나갔다.
+export struct writer do
+  buf mut slice u8 .
+  dev u64 .
+  used usize .
+  why u8 .
+end .
 
-  rem ★ n 바이트를 **소비하지 않고** 본다. 모자라면 none — 부분으로 속이지 않는다.
-  rem ★ 비교는 `n ≤ 남은 수` 다 — `pos + n` 을 먼저 셈하면 호출자(프레이밍 길이 필드 = 적대적
-  rem   입력)가 준 큰 n 이 u64 `add` 에서 **트랩**한다. 모자람은 값(none)이어야 한다(§9.2).
-  proc peek input n usize . output option slice u8 . effects none . do
-    guard le n. sub len src. . pos. . . else return none . .
-    return some subslice src. pos. add pos. n. . . . .
-  end .
+rem 읽개. `buf` 의 `start` 부터 `stop` 까지가 지금 조각이고, `next` 부터 `have` 까지가 아직 안 본 바이트다.
+rem   찾는 동안(NEED)에는 `stop` 이 «여기까지는 줄바꿈이 없다» 는 자리다.
+export struct reader do
+  buf mut slice u8 .
+  dev u64 .
+  start usize .
+  stop usize .
+  next usize .
+  have usize .
+  why u8 .
+  st u8 .
+  ended bool .
+end .
 
-  rem ★ n 바이트를 소비하고 그 **뷰**를 낸다(복사 0). 모자라면 none 이고 커서는 안 움직인다.
-  proc take input n usize . output option slice u8 . effects state . do
-    guard le n. sub len src. . pos. . . else return none . .
-    let v slice u8 subslice src. pos. add pos. n. . . .
-    set pos. add pos. n. . .
-    return some v. . .
-  end .
+rem ── 여는 일 ─────────────────────────────────────────────
 
-  rem 남은 전부를 소비하고 뷰를 낸다. 이미 끝이면 **빈 뷰**(none 이 아니다 —
-  rem "끝났다" 와 "0 바이트 읽었다" 는 다르고, 여기선 후자다).
-  proc take_rest output slice u8 . effects state . do
-    let v slice u8 subslice src. pos. len src. . . .
-    set pos. len src. . .
-    return v. .
-  end .
+rem 장치 `d` 에 쓰는 쓰개. 1 표준 출력 · 2 표준 오류. 파일은 `files.create` 따위가 만들어 준다.
+rem   `buf` 는 비어도 된다(그러면 조각마다 바로 나간다).
+export fn open_writer input d u64 . input buf mut slice u8 . output owned writer . do
+  return lit writer do buf buf. . dev d. . used 0 . why 0 . end . .
+end .
 
-  rem ★ 채워진 것 중 n 바이트를 버린다 — IO 없음. 남은 것보다 많이 버리라면 끝까지만.
-  proc toss input n usize . output usize . effects state . do
-    guard le n. sub len src. . pos. . . else do
-      let dropped usize sub len src. . pos. . .
-      set pos. len src. . .
-      return dropped. .
+rem 장치 `d` 에서 읽는 읽개. 0 표준 입력. 버퍼는 한 바이트 이상이어야 하고, 한 줄의 한도는 버퍼 길이 - 1 이다.
+export fn open_reader input d u64 . input buf mut slice u8 . output owned reader .
+requires gt len buf. . 0 . .
+do
+  return lit reader do buf buf. . dev d. . start 0 . stop 0 . next 0 . have 0 . why 0 . st 0 . ended false . end . .
+end .
+
+rem ── 쓰기의 셈 (권한 없음) ───────────────────────────────
+
+rem 버퍼에 넣는다. 안 들어가면 `no_space` 로 실패하고 아무것도 넣지 않는다 — 메모리에 글을 지을 때 쓴다.
+export fn put input w owned writer . input s slice u8 . output owned writer . do
+  if ne field w. why . 0 . do return w. . end .
+  let at usize field w. used . .
+  let size usize len field w. buf . . .
+  if or gt at. size. . gt len s. . sub size. at. . . . do
+    set field w. why . NO_SPACE. .
+    return w. .
+  end .
+  copy subslice field w. buf . at. add at. len s. . . . s. .
+  set field w. used . add at. len s. . . .
+  return w. .
+end .
+
+rem 아직 안 나간 바이트. 다 보냈으면 `sent` 로 비운다.
+export fn pending input w writer . output slice u8 . do
+  return subslice field w. buf . 0 field w. used . . .
+end .
+export fn sent input w owned writer . output owned writer . do
+  set field w. used . 0 .
+  return w. .
+end .
+
+rem 아직 탈이 없는가.
+export fn healthy input w writer . output bool . do return eq field w. why . 0 . . end .
+export fn fail_write input w owned writer . input cause u8 . output owned writer . do
+  if eq field w. why . 0 . do set field w. why . cause. . end .
+  return w. .
+end .
+
+rem 잎이 낸 음수를 까닭의 번호로
+fn reason input r i64 . output u8 . do
+  if eq r. -1 . do return NO_SPACE. . end .
+  if eq r. -2 . do return CLOSED. . end .
+  return FAILED. .
+end .
+
+fn verdict input cause u8 . output result void io_error .
+errors no_space .
+errors closed .
+errors too_long .
+errors short .
+errors failed .
+do
+  if eq cause. 0 . do return ok . . end .
+  if eq cause. NO_SPACE. . do return error no_space . . end .
+  if eq cause. CLOSED. . do return error closed . . end .
+  if eq cause. TOO_LONG. . do return error too_long . . end .
+  if eq cause. SHORT. . do return error short . . end .
+  return error failed . .
+end .
+
+rem ── 쓰기 ────────────────────────────────────────────────
+
+rem 다 나갈 때까지 보낸다. 0 = 다 나갔다, 그 밖은 까닭의 번호.
+proc push_all input k cap io . input d u64 . input s slice u8 . output u8 . effects io . do
+  var i usize 0 .
+  let n usize len s. . .
+  while lt i. n. . do
+    let r i64 call_builtin io_write k. d. subslice s. i. n. . . .
+    if lt r. 0 . do return reason r. . . end .
+    rem 0 바이트를 썼다는 답이 되풀이되면 끝나지 않는다 — 실패로 본다.
+    if eq r. 0 . do return FAILED. . end .
+    set i. add i. cast usize r. . . .
+  end .
+  return 0 .
+end .
+
+rem 버퍼에 안 들어가는 쓰기: 비우고, 버퍼만큼 큰 조각은 거치지 않고 바로 보낸다.
+proc write_slow input k cap io . input w owned writer . input s slice u8 . output owned writer . effects io . do
+  if ne field w. why . 0 . do return w. . end .
+  set field w. why . push_all k. field w. dev . subslice field w. buf . 0 field w. used . . . .
+  set field w. used . 0 .
+  if ne field w. why . 0 . do return w. . end .
+  if ge len s. . len field w. buf . . . do
+    set field w. why . push_all k. field w. dev . s. . .
+    return w. .
+  end .
+  copy subslice field w. buf . 0 len s. . . s. .
+  set field w. used . len s. . .
+  return w. .
+end .
+
+rem 바이트를 쓴다. 버퍼에 들어가면 베끼기만 한다. 실패는 상태에 남고 `finish` 가 낸다.
+export proc write input k cap io . input w owned writer . input s slice u8 . output owned writer . effects io . do
+  let at usize field w. used . .
+  let size usize len field w. buf . . .
+  if and eq field w. why . 0 . le at. size. . . do
+    if le len s. . sub size. at. . . do
+      copy subslice field w. buf . at. add at. len s. . . . s. .
+      set field w. used . add at. len s. . . .
+      return w. .
     end .
-    set pos. add pos. n. . .
-    return n. .
   end .
+  return write_slow k. w. s. . .
+end .
 
-  rem ★★ **구분자까지 읽는다 — 구분자는 소비하되 뷰에는 넣지 않는다.** 순수 `scan_until` 의 껍질.
-  rem   `limit` 은 **기본값 없는 필수 상한**(Zig 의 규율): 적대적 입력이 무한 읽기를 못 만든다.
-  rem   · 찾으면 그 앞까지의 뷰 · 못 찾으면 **none 이고 커서는 안 움직인다**(부분 소비 없음)
-  rem   · 이미 끝이면 none
-  proc take_until input delim u8 . input limit u64 . output option slice u8 . effects state . do
-    guard lt pos. len src. . . else return none . .
-    let at option usize scan_until src. pos. delim. cast usize limit. . . .
-    guard is_some at. . else return none . .
-    let j usize some_value at. . .
-    let v slice u8 subslice src. pos. j. . .
-    set pos. add j. 1 . .
-    return some v. . .
+rem 한 바이트를 쓴다.
+export proc write_byte input k cap io . input w owned writer . input b u8 . output owned writer . effects io . do
+  if and eq field w. why . 0 . eq field w. used . len field w. buf . . . . do set w. flush k. w. . . end .
+  if ne field w. why . 0 . do return w. . end .
+  let at usize field w. used . .
+  if lt at. len field w. buf . . . do
+    set idx field w. buf . at. . b. .
+    set field w. used . add at. 1 . .
+    return w. .
   end .
+  rem 버퍼가 비었다(길이 0) — 바로 보낸다.
+  var one lit array 1 u8 _ . .
+  set idx one. 0 . b. .
+  set field w. why . push_all k. field w. dev . one. . .
+  return w. .
+end .
 
-  rem 한 줄 — LF(10) 까지. ★ 개행 규약은 **LF 만**이다(CR 은 내용에 남는다).
-  rem   CRLF 를 벗기려면 호출자가 `str_remove_suffix line "\r"` 를 쓴다 —
-  rem   라이브러리가 **조용히 바이트를 지우지 않는다**(RFC-0069 §8-8 의 열린 항목을
-  rem   "안 지운다" 로 닫는다: 지우는 쪽은 되돌릴 수 없고, 안 지우는 쪽은 호출자가 고를 수 있다).
-  proc take_line input limit u64 . output option slice u8 . effects state . do
-    guard lt pos. len src. . . else return none . .
-    let at option usize scan_until src. pos. 10 cast usize limit. . . .
-    guard is_some at. . else return none . .
-    let j usize some_value at. . .
-    let v slice u8 subslice src. pos. j. . .
-    set pos. add j. 1 . .
-    return some v. . .
+rem 십진수로 쓴다.
+export proc write_u64 input k cap io . input w owned writer . input n u64 . output owned writer . effects io . do
+  rem 가장 큰 자리부터 낸다: `place` 은 `n` 의 맨 앞자리 값이다.
+  var place u64 1 .
+  while ge div n. place. . 10 . do set place. mul place. 10 . . end .
+  var v u64 n. .
+  while gt place. 0 . do
+    let d u64 div v. place. . .
+    set w. write_byte k. w. cast u8 add 48 mod d. 10 . . . . .
+    set v. sub v. mul d. place. . . .
+    set place. div place. 10 . .
   end .
+  return w. .
+end .
+export proc write_i64 input k cap io . input w owned writer . input n i64 . output owned writer . effects io . do
+  if ge n. 0 . do return write_u64 k. w. cast u64 n. . . . end .
+  set w. write_byte k. w. 45 . .
+  rem 가장 작은 수는 뒤집을 수 없다 — 하나 더한 것을 뒤집고 하나를 돌려준다.
+  return write_u64 k. w. add cast u64 sub 0 add n. 1 . . . 1 . . .
+end .
+
+rem 지금까지 쓴 것을 내보낸다. 사람이 기다리는 화면이나, 다른 프로그램이 곧 읽을 파이프에 쓴다.
+export proc flush input k cap io . input w owned writer . output owned writer . effects io . do
+  if ne field w. why . 0 . do return w. . end .
+  set field w. why . push_all k. field w. dev . subslice field w. buf . 0 field w. used . . . .
+  set field w. used . 0 .
+  return w. .
+end .
+
+rem **끝낸다**: 남은 바이트를 내보내고, 파일이면 닫고, 처음 난 실패를 낸다. 빠뜨리면 컴파일이 안 된다(`E-OWN-INCOMPLETE`).
+export proc finish input k cap io . input w owned writer . output result void io_error . effects io .
+errors no_space .
+errors closed .
+errors too_long .
+errors short .
+errors failed .
+do
+  set w. flush k. w. . .
+  var why u8 field w. why . .
+  let c i64 call_builtin io_close k. field w. dev . . .
+  drop w. .
+  if and eq why. 0 . lt c. 0 . . do set why. reason c. . . end .
+  return verdict why. . .
+end .
+
+rem 버퍼 없이 한 조각을 끝까지 쓴다. 글을 한 번만 낼 때 쓴다.
+export proc write_all input k cap io . input d u64 . input s slice u8 . output result void io_error . effects io .
+errors no_space .
+errors closed .
+errors too_long .
+errors short .
+errors failed .
+do
+  return verdict push_all k. d. s. . . .
+end .
+
+rem ── 읽기의 셈 (권한 없음) ───────────────────────────────
+
+rem 조각이 있는가. 거짓이면 끝났거나 실패했다.
+export fn got input r reader . output bool . do return eq field r. st . ITEM. . . end .
+
+rem 지금 조각. 없으면 빈 조각이다.
+export fn item input r reader . output slice u8 . do
+  let a usize field r. start . .
+  let z usize field r. stop . .
+  let b slice u8 field r. buf . .
+  if and eq field r. st . ITEM. . and le a. z. . le z. len b. . . . . do return subslice b. a. z. . . end .
+  return subslice b. 0 0 . .
+end .
+
+export fn is_too_long input r reader . output bool . do return eq field r. why . TOO_LONG. . . end .
+rem 운영체제가 읽기를 실패했는가(끝 · 모자람 · 긴 줄이 아니라).
+export fn is_broken input r reader . output bool . do return eq field r. why . FAILED. . . end .
+
+rem 줄 끝의 CR 하나를 뗀다(Windows 의 줄). 읽개는 바이트를 지우지 않는다.
+export fn strip_cr input s slice u8 . output slice u8 . do
+  let n usize len s. . .
+  if gt n. 0 . do
+    if eq idx s. sub n. 1 . . 13 . do return subslice s. 0 sub n. 1 . . . end .
+  end .
+  return s. .
+end .
+
+rem 새 조각을 찾기 시작한다: 지난 조각은 넘긴다.
+fn begin input r owned reader . output owned reader . do
+  if ne field r. why . 0 . do set field r. st . DONE. . return r. . end .
+  set field r. start . field r. next . .
+  set field r. stop . field r. next . .
+  set field r. st . NEED. .
+  return r. .
+end .
+
+rem 지금 있는 바이트로 답을 내 본다. 모자라면 `needs` 가 참이다: `room` 에 읽어 넣고 `filled` 로 알린 뒤 다시 부른다.
+rem   첫 부름은 `restart` 뒤에 한다(그것이 지난 조각을 넘긴다).
+export fn restart input r owned reader . output owned reader . do return begin r. . . end .
+export fn needs input r reader . output bool . do return eq field r. st . NEED. . . end .
+
+export fn want_line input r owned reader . output owned reader . do
+  if ne field r. st . NEED. . do return r. . end .
+  let from usize field r. stop . .
+  let have usize field r. have . .
+  let at usize add from. call_find field r. buf . from. have. . . .
+  if lt at. have. . do
+    set field r. stop . at. .
+    set field r. next . add at. 1 . .
+    set field r. st . ITEM. .
+    return r. .
+  end .
+  set field r. stop . have. .
+  if ge sub have. field r. start . . len field r. buf . . . do
+    set field r. why . TOO_LONG. .
+    set field r. st . DONE. .
+    return r. .
+  end .
+  if field r. ended . do
+    set field r. next . have. .
+    set field r. st . DONE. .
+    if gt have. field r. start . . do set field r. st . ITEM. . end .
+  end .
+  return r. .
+end .
+fn call_find input b slice u8 . input from usize . input have usize . output usize . do
+  return call_builtin find_byte subslice b. from. have. . 10 . .
+end .
+
+export fn want_bytes input r owned reader . input n usize . output owned reader . do
+  if ne field r. st . NEED. . do return r. . end .
+  let left usize sub field r. have . field r. start . . .
+  if ge left. n. . do
+    set field r. stop . add field r. start . n. . .
+    set field r. next . field r. stop . .
+    set field r. st . ITEM. .
+    return r. .
+  end .
+  if gt n. len field r. buf . . . do
+    set field r. why . TOO_LONG. .
+    set field r. st . DONE. .
+    return r. .
+  end .
+  if field r. ended . do
+    set field r. st . DONE. .
+    if gt left. 0 . do set field r. why . SHORT. . end .
+  end .
+  return r. .
+end .
+
+export fn want_chunk input r owned reader . output owned reader . do
+  if ne field r. st . NEED. . do return r. . end .
+  if gt field r. have . field r. start . . do
+    set field r. stop . field r. have . .
+    set field r. next . field r. have . .
+    set field r. st . ITEM. .
+    return r. .
+  end .
+  if field r. ended . do set field r. st . DONE. . end .
+  return r. .
+end .
+
+rem 읽어 넣을 자리를 만든다: 앞의 다 본 바이트를 치운다. 그 뒤 `room` 이 그 자리를 준다.
+export fn make_room input r owned reader . output owned reader . do
+  let a usize field r. start . .
+  let have usize field r. have . .
+  if and gt a. 0 . le a. have. . . do
+    if lt a. have. . do
+      copy subslice field r. buf . 0 sub have. a. . . subslice field r. buf . a. have. . .
+    end .
+    set field r. have . sub have. a. . .
+    set field r. stop . sub field r. stop . a. . .
+    set field r. next . 0 .
+    set field r. start . 0 .
+  end .
+  return r. .
+end .
+export fn room input r reader . output mut slice u8 . do
+  return subslice field r. buf . field r. have . len field r. buf . . . .
+end .
+rem `n` 바이트를 읽어 넣었다. 0 은 «더는 없다» 다.
+export fn filled input r owned reader . input n usize . output owned reader . do
+  if eq n. 0 . do set field r. ended . true . end .
+  set field r. have . add field r. have . n. . .
+  return r. .
+end .
+export fn fail_read input r owned reader . input cause u8 . output owned reader . do
+  if eq field r. why . 0 . do set field r. why . cause. . end .
+  set field r. st . DONE. .
+  return r. .
+end .
+
+rem ── 읽기 ────────────────────────────────────────────────
+
+rem 한 번 읽어 넣는다.
+proc fill input k cap io . input r owned reader . output owned reader . effects io . do
+  set r. make_room r. . .
+  let g i64 call_builtin io_read k. field r. dev . subslice field r. buf . field r. have . len field r. buf . . . . .
+  if lt g. 0 . do return fail_read r. reason g. . . . end .
+  return filled r. cast usize g. . . .
+end .
+
+rem 버퍼에 줄바꿈이 없을 때의 `next_line`.
+proc line_slow input k cap io . input r owned reader . output owned reader . effects io . do
+  set r. begin r. . .
+  set r. want_line r. . .
+  while needs r. . do
+    set r. fill k. r. . .
+    set r. want_line r. . .
+  end .
+  return r. .
+end .
+
+rem 다음 줄(줄바꿈은 빼고). 마지막 줄에 줄바꿈이 없어도 준다. 버퍼에 안 들어가는 줄은 `too_long` 이다.
+export proc next_line input k cap io . input r owned reader . output owned reader . effects io . do
+  let from usize field r. next . .
+  let have usize field r. have . .
+  if and eq field r. why . 0 . lt from. have. . . do
+    let at usize add from. call_find field r. buf . from. have. . . .
+    if lt at. have. . do
+      set field r. start . from. .
+      set field r. stop . at. .
+      set field r. next . add at. 1 . .
+      set field r. st . ITEM. .
+      return r. .
+    end .
+  end .
+  return line_slow k. r. . .
+end .
+
+rem 꼭 `n` 바이트. 먼저 끝나면: 남은 것이 없으면 끝이고, 있으면 `short` 다.
+export proc next_bytes input k cap io . input r owned reader . input n usize . output owned reader . effects io . do
+  set r. begin r. . .
+  set r. want_bytes r. n. . .
+  while needs r. . do
+    set r. fill k. r. . .
+    set r. want_bytes r. n. . .
+  end .
+  return r. .
+end .
+
+rem 있는 만큼(한 바이트 이상). 통째로 옮기거나 셀 때 쓴다.
+export proc next_chunk input k cap io . input r owned reader . output owned reader . effects io . do
+  set r. begin r. . .
+  set r. want_chunk r. . .
+  while needs r. . do
+    set r. fill k. r. . .
+    set r. want_chunk r. . .
+  end .
+  return r. .
+end .
+
+rem `too_long` 으로 멈춘 줄을 줄바꿈까지 버린다. 그 뒤 `next_line` 이 다음 줄을 준다. 다른 실패는 그대로 둔다.
+export proc skip_line input k cap io . input r owned reader . output owned reader . effects io . do
+  if not is_too_long r. . . do return r. . end .
+  set field r. why . 0 .
+  set field r. next . field r. have . .
+  set r. begin r. . .
+  while needs r. . do
+    set r. fill k. r. . .
+    let from usize field r. start . .
+    let have usize field r. have . .
+    if needs r. . do
+      let at usize add from. call_find field r. buf . from. have. . . .
+      if lt at. have. . do
+        set field r. next . add at. 1 . .
+        set field r. st . DONE. .
+      end else do
+        set field r. start . have. .
+        set field r. stop . have. .
+        set field r. next . have. .
+        if field r. ended . do set field r. st . DONE. . end .
+      end .
+    end .
+  end .
+  return r. .
+end .
+
+rem **끝낸다**: 파일이면 닫고, 읽기가 왜 멈췄는지 낸다. 끝까지 읽었으면 `ok` 다. 빠뜨리면 컴파일이 안 된다.
+rem   끝까지 읽지 않고 그만둘 때도 부른다(그때도 실패가 없었으면 `ok`).
+export proc finish_read input k cap io . input r owned reader . output result void io_error . effects io .
+errors no_space .
+errors closed .
+errors too_long .
+errors short .
+errors failed .
+do
+  let why u8 field r. why . .
+  let c i64 call_builtin io_close k. field r. dev . . .
+  drop r. .
+  if and eq why. 0 . lt c. 0 . . do return error failed . . end .
+  return verdict why. . .
+end .
+
+rem 끝까지 읽어 `buf` 에 담는다: 읽은 바이트 수. 다 안 들어가면 `too_long` 이다.
+export proc read_all input k cap io . input d u64 . input buf mut slice u8 . output result usize io_error . effects io .
+errors too_long .
+errors failed .
+do
+  var n usize 0 .
+  let size usize len buf. . .
+  while lt n. size. . do
+    let g i64 call_builtin io_read k. d. subslice buf. n. size. . . .
+    if lt g. 0 . do return error failed . . end .
+    if eq g. 0 . do return ok n. . . end .
+    set n. add n. cast usize g. . . .
+  end .
+  rem 꼭 찼다. 더 있는지 한 바이트를 물어본다.
+  var more lit array 1 u8 _ . .
+  let g i64 call_builtin io_read k. d. more. . .
+  if lt g. 0 . do return error failed . . end .
+  if gt g. 0 . do return error too_long . . end .
+  return ok n. . .
 end .

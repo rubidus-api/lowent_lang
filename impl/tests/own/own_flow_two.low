@@ -1,0 +1,17 @@
+module own_flow_two .
+rem 한 문장에서 같은 값을 두 번 옮기는 다섯(d1..d5)은 거절, 읽고 나서 옮기는 ok1 · ok2 · ok3 은 받는다.
+struct st do a u64 . end .
+struct pr do x owned st . n u64 . end .
+fn mk input a u64 . output owned st . do return lit st do a a. . end . . end .
+fn fin input n u64 . input w owned st . output u64 . do let k u64 field w. a . . drop w. . return add n. k. . . end .
+fn inc input w owned st . output owned st . do let k u64 field w. a . . drop w. . return mk add k. 1 . . . end .
+fn two input x owned st . input y owned st . output u64 . do let k u64 add field x. a . field y. a . . . drop x. . drop y. . return k. . end .
+fn ok1 output u64 . do var w owned st mk 4 . . return fin field w. a . w. . . end .
+fn ok2 output u64 . do var w owned st mk 4 . . set w. inc inc w. . . . if gt fin 1 w. . 0 . do return 1 . end . return 2 . end .
+fn d1 output u64 . do var w owned st mk 4 . . let z u64 two w. w. . . return z. . end .
+fn d2 output u64 . do var w owned st mk 4 . . return two w. inc w. . . . end .
+fn d3 output u64 . do var w owned st mk 4 . . let z u64 add fin 1 w. . field w. a . . . return z. . end .
+fn d4 output u64 . do var w owned st mk 4 . . if gt fin 1 w. . field w. a . . do return 1 . end . return 2 . end .
+fn d5 output u64 . do var w owned st mk 4 . . while gt fin 1 w. . 9 . do let z u64 1 . end . return 1 . end .
+fn ok3 output u64 . do var w owned st mk 4 . . while gt fin 1 w. . 3 . do set w. mk 1 . . end . return 1 . end .
+export fn all output u64 . do return add add ok1 . ok2 . . ok3 . . . end .

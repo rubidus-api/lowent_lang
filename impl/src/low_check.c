@@ -130,9 +130,9 @@ static unsigned builtin_effect(proven_u8str_view_t v) {
     //     새 리프가 옛 구멍을 드러낸 자리다(RFC-0007: 선언과 행동이 어긋나면 둘 다 거짓).
     if (veq(v, "@reactor_new") || veq(v, "@r_read") || veq(v, "@r_write"))
         return EFF_IO;
-    if (veq(v, "@file_open") || veq(v, "@file_read") ||                      // ★ §6 스트림 리프
-        veq(v, "@file_write") || veq(v, "@file_close") ||
-        veq(v, "@file_seek") ||                                             // ★ §4 랜덤 접근
+    if (veq(v, "@io_open") || veq(v, "@io_read") ||                          // ★ §6 스트림 리프
+        veq(v, "@io_write") || veq(v, "@io_close") ||
+        veq(v, "@io_seek") ||                                             // ★ §4 랜덤 접근
         veq(v, "@dir_open") || veq(v, "@dir_read") || veq(v, "@dir_close") || // ★ §6 디렉터리 순회
         veq(v, "@file_type") || veq(v, "@link_type") ||                       // ★ §6 파일 타입 질의(뒤엣것은 lstat)
         veq(v, "@dir_make") || veq(v, "@path_remove") || veq(v, "@path_rename")) // ★ §6 파일시스템 변경
@@ -140,13 +140,13 @@ static unsigned builtin_effect(proven_u8str_view_t v) {
     // ★★★★ **여기 일곱 이름이 있었고 그 일곱은 존재하지 않았다** (2026-08-31, 소유자 결정).
     //   `print` · `run` · `write_file` · `capture` · `read_line` · `env` · `exit` —
     //   전부 `E-IR-UNDEF` 다. arity 표에도 부록 D 에도 없다. 2026-07-03 의 첫 효과 규율이
-    //   그때 쓰던 이름을 적었고, op 들이 `write_out`·`file_write`·`env_get` 으로 자리를 잡는
+    //   그때 쓰던 이름을 적었고, op 들이 `write_out`·`io_write`·`env_get` 으로 자리를 잡는
     //   동안 이 줄만 남았다.
     //
     //   ★ **두 단계가 같은 이름에 다른 답을 했다**: 검사는 `E-EFFECT`(*"io 를 내는데 선언
     //     안 했다"*), 하강은 `E-IR-UNDEF`(*"그런 이름이 없다"*). 뒤쪽이 옳다.
     //   ★★ 실측으로 이 표가 **실제로 하는 일**을 쟀더니 하나뿐이었다 — **없는 이름 `print`
-    //     를 예약하는 것.** 실재 io op(`write_out`·`file_write`·`env_get`·`alloc_bytes`·
+    //     를 예약하는 것.** 실재 io op(`write_out`·`io_write`·`env_get`·`alloc_bytes`·
     //     `panic`)은 **전부 다른 경로**가 이미 예약한다(`E-NAME-BUILTIN`, 지운 뒤에도 그대로).
     //     곧 이 표는 언어에 없는 낱말 하나를 지역 이름으로 못 쓰게 막고 있었다.
     //   ⇒ 지웠다. 이제 `print a .` 는 한 목소리로 «그런 이름이 없다» 이고, `var print u64` 는
@@ -162,7 +162,7 @@ static unsigned builtin_effect(proven_u8str_view_t v) {
         veq(v, "@proc_wait") || veq(v, "@proc_kill"))
         return EFF_IO;
     // ★ RFC-0057 — 원시어가 있는 효과는 **전부** 추론한다. 안 하면 선언이 장식이다.
-    if (veq(v, "stack_new") || veq(v, "alloc_bytes"))     return EFF_ALLOC;   // ★ A3 — 바이트를 얻는다
+    if (veq(v, "stack_new") || veq(v, "alloc_bytes") || veq(v, "@grow_bytes")) return EFF_ALLOC;   // ★ A3 — 바이트를 얻는다
     if (veq(v, "panic"))                                  return EFF_PANIC;
     if (veq(v, "raw") || veq(v, "addr") || veq(v, "mmio")) return EFF_UNSAFE;
     // ★★★ **cstr → str 는 생 포인터를 읽는다** (RFC-0068 S4) — 세상에 닿지는 않지만(syscall 아님)
@@ -350,7 +350,7 @@ proven_size_t ck_group_members(const low_cst_t *nd) {
 //   파라미터를 읽는 자리가 **호출로 세어졌다**:
 //
 //       lib/file.low   export proc write … input bytes slice u8 . effects io .
-//                      do  return file_write fs (field h fd) bytes .        ← `bytes` = 파라미터
+//                      do  return io_write fs (field h fd) bytes .        ← `bytes` = 파라미터
 //       lib/pool.low   export actor block_pool …  proc bytes … effects state .
 //       ⇒ `use file` + `use pool` 두 줄이면 **E-EFFECT**(state 가 io 를 넘는다).
 //
@@ -771,7 +771,7 @@ static unsigned walk_effects_in(const low_cst_t *nd, const low_opinfo_t *tab, pr
     }
     if (nd->kind == LOW_CST_FORM && nd->nkids > 0 && nd->kids[0]->kind == LOW_CST_ATOM &&
         !ck_is_op(tab, n, nd->kids[0]->tok.lex)) {
-        if (veq(nd->kids[0]->tok.lex, "alloc_bytes") && nd->nkids >= 2 &&
+        if ((veq(nd->kids[0]->tok.lex, "alloc_bytes") || veq(nd->kids[0]->tok.lex, "@grow_bytes")) && nd->nkids >= 2 &&
             ck_alloc_root_is_heap(nd->kids[1], selfform)) {
             e |= EFF_HEAP;                              // ★ RFC-0112 D2(5) — 자라는 뿌리
             // 머리 원자를 아래 되풀이가 다시 보면 이름 휴리스틱이 `alloc` 을 더한다 — 건너뛴다.
@@ -829,7 +829,7 @@ static unsigned walk_effects_in(const low_cst_t *nd, const low_opinfo_t *tab, pr
             }
         }
         // ★ RFC-0112 D2(5) — 평평한 자리의 `alloc_bytes <뿌리>`: 뿌리가 힙이면 `alloc` 이 아니라 `heap` 이다.
-        if (i + 1 < nd->nkids && nd->kids[i]->kind == LOW_CST_ATOM && veq(nd->kids[i]->tok.lex, "alloc_bytes") &&
+        if (i + 1 < nd->nkids && nd->kids[i]->kind == LOW_CST_ATOM && (veq(nd->kids[i]->tok.lex, "alloc_bytes") || veq(nd->kids[i]->tok.lex, "@grow_bytes")) &&
             !ck_is_op(tab, n, nd->kids[i]->tok.lex) && ck_alloc_root_is_heap(nd->kids[i + 1], selfform)) {
             e |= EFF_HEAP;
             continue;
@@ -863,8 +863,31 @@ bool ck_name_is_state_field(const low_cst_t *actor_blk, proven_u8str_view_t nm) 
     }
     return false;
 }
-static bool ck_handler_writes_state(const low_cst_t *nd, const low_cst_t *actor_blk) {
+static const low_cst_t *ck_place_root(const low_cst_t *a) {   // `field b x` · `subslice m …` · `idx m i` → b · m
+    while (a && a->kind != LOW_CST_ATOM) {
+        if (a->nkids == 1) a = a->kids[0];
+        else if (a->kind == LOW_CST_FORM && a->nkids >= 2 && a->kids[0]->kind == LOW_CST_ATOM &&
+                 (veq(a->kids[0]->tok.lex, "field") || veq(a->kids[0]->tok.lex, "subslice") || veq(a->kids[0]->tok.lex, "idx") ||
+                  veq(a->kids[0]->tok.lex, "index") || veq(a->kids[0]->tok.lex, "mut_ref"))) a = a->kids[1];
+        else return NULL;
+    }
+    return a;
+}
+static bool ck_handler_writes_state(const low_cst_t *nd, const low_cst_t *actor_blk, const low_opinfo_t *tab, proven_size_t n) {
     if (!nd) return false;
+    // ★ 2026-12-28 — 상태 칸을 다른 op 의 `mut` 입력에 넘기는 것도 쓰기다. 전에는 세지 않아서, 그렇게 상태를 바꾸는 처리기가
+    //   `effects none` 으로 통과했고 `effects state` 라고 바로 적으면 도리어 경고를 받았다.
+    for (proven_size_t z = 0; nd->kind == LOW_CST_FORM && z + 1 < nd->nkids; z++) {
+        if (nd->kids[z]->kind != LOW_CST_ATOM) continue;
+        const low_opinfo_t *ce = ck_find_callee_at(tab, n, nd->kids[z]);
+        if (!ce || !ce->form || ce->is_handler) continue;
+        const low_op_header_t h = low_op_header(ce->form);
+        for (proven_size_t q = 0; q < h.np && z + 1 + q < nd->nkids; q++) {
+            if (!ck_param_mutq(ce->form, &h, q)) continue;
+            const low_cst_t *r = ck_place_root(nd->kids[z + 1 + q]);
+            if (r && ck_name_is_state_field(actor_blk, r->tok.lex)) return true;
+        }
+    }
     if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && nd->kids[0]->kind == LOW_CST_ATOM &&
         nd->kids[0]->tok.kw == LOW_KW_SET) {
         const low_cst_t *tgt = nd->kids[1];
@@ -876,7 +899,7 @@ static bool ck_handler_writes_state(const low_cst_t *nd, const low_cst_t *actor_
             ck_name_is_state_field(actor_blk, tgt->kids[1]->tok.lex)) return true;
     }
     for (proven_size_t i = 0; i < nd->nkids; i++)
-        if (ck_handler_writes_state(nd->kids[i], actor_blk)) return true;
+        if (ck_handler_writes_state(nd->kids[i], actor_blk, tab, n)) return true;
     return false;
 }
 
@@ -2418,7 +2441,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   "state 를 선언했는데 안 함"(W-EFFECT-OVER)으로 오진됐다. 핸들러 body 에서 상태 필드를
         //   `set` 하면 EFF_STATE 를 더한다(actor_blk 의 필드 이름과 대조).
         if (tab[i].is_handler && tab[i].actor_blk && tab[i].body &&
-            ck_handler_writes_state(tab[i].body, tab[i].actor_blk))
+            ck_handler_writes_state(tab[i].body, tab[i].actor_blk, tab, ops.len))
             used |= EFF_STATE;
         // ★★★★★ **장치 레지스터를 만지는 op 은 `unsafe` 를 한다** (2026-09-04, WO-0186 · RFC-0042).
         //   `ck_mmio` 는 그런 op 에 `cap mmio` 와 `unsafe` 를 **요구한다**. 그런데 이 워크가 그것을

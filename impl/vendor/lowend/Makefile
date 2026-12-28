@@ -27,7 +27,7 @@ LIB_INC  := -Iinclude -Isrc -Ivendor/proven/include
 LIB_CFLAGS    := $(STD) $(WARN) $(OPT) $(SAN) $(LIB_INC)
 VENDOR_CFLAGS := $(STD) -Wall $(OPT) $(SAN) -Ivendor/proven/include
 
-LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_short.c src/g_pass_div.c src/g_pass_inline.c \
+LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_late.c src/g_pass_inline.c \
               src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
 VENDOR_SRC := vendor/proven/src/proven/arena.c \
               vendor/proven/src/proven/heap.c \
@@ -49,7 +49,7 @@ ifeq ($(shell uname -m),x86_64)
 CPU_RUN    := $(TEST_BUILD_DIR)/x64_cpu_run
 endif
 
-.PHONY: install uninstall test-api test-core-units test-core-proofs test-core-tools test-native-cli-O1 test-native-cli-O0 test-native-gen-O0 test-native-gen-O1 test-native-lanes test-native-lanes-O0 test-native-lanes-O1 test-lanes test-lanes-O0 test-lanes-O1 test-sweep test-isel all test test-core test-core-own test-native test-mini test-x64 test-a64 test-a64-text test-a64-own test-a64-threads test-a64-c test-a64-mini test-a64-gen-O0 test-a64-gen-O1 build-a64 build-core build-native build-mini build-x64 asan standalone mutants docs docs-check docs-watch install-hooks clean print-lib-cflags golden golden-mir golden-s test-a64-unwind test-win test-win-crt test-win-host test-win-own test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
+.PHONY: install uninstall test-none test-none-x86-64 test-none-aarch64 test-none-x86-64-windows test-none-args test-rt test-api test-core-units test-core-proofs test-core-tools test-native-cli-O1 test-native-cli-O0 test-native-gen-O0 test-native-gen-O1 test-native-lanes test-native-lanes-O0 test-native-lanes-O1 test-lanes test-lanes-O0 test-lanes-O1 test-sweep test-isel all test test-core test-core-own test-native test-mini test-x64 test-a64 test-a64-text test-a64-own test-a64-threads test-a64-c test-a64-mini test-a64-gen-O0 test-a64-gen-O1 build-a64 build-core build-native build-mini build-x64 asan standalone mutants docs docs-check docs-watch install-hooks clean print-lib-cflags golden golden-mir golden-s test-a64-unwind test-win test-win-crt test-win-args test-win-host test-win-own test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
 all: $(PUBLIC_LIB) $(TOOL)
 
 $(BUILD_DIR)/obj/src/%.o: src/%.c
@@ -74,7 +74,7 @@ $(PUBLIC_LIB): $(filter-out %/o_host.o %/o_tool.o %/o_import.o %/g_entry.o,$(LIB
 	$(AR) rcs $@ $(BUILD_DIR)/obj/lowend.o
 
 # The runtime `lowend build` puts into programs that bring none: its text, inside the tool.
-RT_FILES := src/rt/start_x86-64.s src/rt/start_aarch64.s src/rt/start_x86-64-windows.s src/rt/start-msvcrt_x86-64-windows.s src/rt/stdio_x86-64-windows.s src/rt/atexit_x86-64-windows.s src/rt/write_x86-64-windows.s src/rt/main_x86-64-windows.s src/rt/trap.gir src/rt/main.gir
+RT_FILES := src/rt/start_x86-64.s src/rt/start-none_x86-64.s src/rt/floor_x86-64.s src/rt/memcpy_x86-64.s src/rt/memset_x86-64.s src/rt/start_aarch64.s src/rt/start-none_aarch64.s src/rt/floor_aarch64.s src/rt/memcpy_aarch64.s src/rt/memset_aarch64.s src/rt/start_x86-64-windows.s src/rt/start-msvcrt_x86-64-windows.s src/rt/stdio_x86-64-windows.s src/rt/atexit_x86-64-windows.s src/rt/write_x86-64-windows.s src/rt/main_x86-64-windows.s src/rt/start-none_x86-64-windows.s src/rt/floor_x86-64-windows.s src/rt/memcpy_x86-64-windows.s src/rt/memset_x86-64-windows.s src/rt/args.gir src/rt/trap.gir src/rt/main.gir
 $(BUILD_DIR)/obj/rt_text.inc: $(RT_FILES) Makefile
 	@mkdir -p $(dir $@)
 	for f in $(RT_FILES); do \
@@ -254,9 +254,35 @@ test-a64-gen-O0: $(A64_TEST_BINS)
 	$(A64_NATIVE) gen --gen 3 --float 4 --all 4 --lanes 5
 test-a64-gen-O1: $(A64_TEST_BINS)
 	$(A64_NATIVE) gen --gen 3 --float 4 --all 4 --lanes 5 --O1
+# Programs without libc (lowend build --libc none): our memcpy and memset, the mini programs and generated modules
+# again; for aarch64 under qemu and for Windows under wine, or skipped; and the arguments of Windows, here.
+NONE_GEN := --gen 3 --float 4 --all 4 --lanes 5 --no-libc
+test-none: test-none-x86-64 test-none-aarch64 test-none-x86-64-windows test-none-args
+test-none-x86-64 test-none-aarch64 test-none-x86-64-windows: test-none-%: test-none-mem-% test-none-mini-% test-none-gen-O0-% test-none-gen-O1-%
+test-none-mem-%: tests/rt/rt_mem.c src/rt/memcpy_%.s src/rt/memset_%.s
+	@mkdir -p $(TEST_BUILD_DIR)/none-mem
+	@cc="$(CC)"; run=; if [ $* = aarch64 ]; then cc="aarch64-linux-gnu-gcc -static" run=qemu-aarch64; \
+	    command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/null || { echo "rt_mem: skipped (no aarch64 compiler or qemu)"; exit 0; }; fi; \
+	    $$cc -std=gnu2x -O2 -Wall -Wextra -fno-builtin $^ -o $(TEST_BUILD_DIR)/none-mem/$* && $$run $(TEST_BUILD_DIR)/none-mem/$*
+test-none-mem-x86-64-windows: tests/rt/rt_mem.c src/rt/memcpy_x86-64-windows.s src/rt/memset_x86-64-windows.s
+	@mkdir -p $(TEST_BUILD_DIR)/none-mem
+	@d=$(TEST_BUILD_DIR)/none-mem; [ "$$(uname -m)" = x86_64 ] || { echo "rt_mem: skipped (not an x86-64 host)"; exit 0; }; \
+	    for f in memcpy memset; do $(CC) -c src/rt/$${f}_x86-64-windows.s -o $$d/win_$$f.o && $(OBJCOPY) --redefine-sym $$f=win_$$f $$d/win_$$f.o || exit 1; done; \
+	    $(CC) -std=gnu2x -O2 -Wall -Wextra -fno-builtin -DWINDOWS -z noexecstack $< $$d/win_memcpy.o $$d/win_memset.o -o $$d/windows && $$d/windows
+test-none-args: tests/rt/rt_args.c src/rt/args.gir $(TOOL)
+	@mkdir -p $(TEST_BUILD_DIR)/none-mem
+	@d=$(TEST_BUILD_DIR)/none-mem; for o in O0 O1; do \
+	    $(TOOL) asm --target $$(uname -m | sed 's/x86_64/x86-64/') -$$o src/rt/args.gir -o $$d/args.s && \
+	    $(CC) -std=gnu2x -O2 -Wall -Wextra $< $$d/args.s -o $$d/args && $$d/args || exit 1; done
+test-none-mini-%: $(MINI_TEST_BINS)
+	TARGET=$* LIBC=none sh tests/mini/mini_test.sh $(TOOL) $(TEST_BUILD_DIR)/mini none none $(TEST_BUILD_DIR)/none-mini-$*
+test-none-gen-O0-%: $(NATIVE_TEST_BINS)
+	$(TEST_BUILD_DIR)/native_test $(TOOL) none none $(TEST_BUILD_DIR)/none-gen-O0-$* $(NONE_GEN) --target $*
+test-none-gen-O1-%: $(NATIVE_TEST_BINS)
+	$(TEST_BUILD_DIR)/native_test $(TOOL) none none $(TEST_BUILD_DIR)/none-gen-O1-$* $(NONE_GEN) --target $* --O1
 # The same for x86-64 Windows, run by wine: without it, or the mingw binutils and compiler, skipped.
 WIN_NATIVE := sh tests/cross_native.sh x86-64-windows $(TOOL) $(TEST_BUILD_DIR)
-test-win: test-win-own test-win-crt test-win-host test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
+test-win: test-win-own test-win-crt test-win-args test-win-host test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
 test-win-own: $(A64_TEST_BINS)
 	$(WIN_NATIVE) own
 # TMPDIR is set for one of them: wine dies of it, and tests/wine.sh keeps it away.
@@ -264,6 +290,8 @@ test-win-host: $(A64_TEST_BINS)
 	TMPDIR="$(CURDIR)/$(BUILD_DIR)" $(WIN_NATIVE) host
 test-win-crt: $(A64_TEST_BINS)
 	$(WIN_NATIVE) crt
+test-win-args: $(A64_TEST_BINS)
+	$(WIN_NATIVE) args
 test-win-unwind: $(A64_TEST_BINS)
 	$(WIN_NATIVE) unwind
 test-win-threads: $(A64_TEST_BINS)
@@ -314,7 +342,7 @@ test-sweep: $(TEST_BUILD_DIR)/lower_test $(TEST_BUILD_DIR)/asm_test $(TEST_BUILD
 	$(TEST_BUILD_DIR)/native_test $(TOOL) $(TEST_BUILD_DIR)/rt/rt_min.o tests/rt/rt_start.s $(TEST_BUILD_DIR)/native-sweep --gen 200 --float 200 --all 200 --lanes 200
 	$(TEST_BUILD_DIR)/native_test $(TOOL) $(TEST_BUILD_DIR)/rt/rt_min.o tests/rt/rt_start.s $(TEST_BUILD_DIR)/native-sweep-O1 --gen 200 --float 200 --all 200 --lanes 200 --O1
 
-test-core: test-core-own test-x64 test-a64 test-win test-isel test-lanes
+test-core: test-core-own test-none test-x64 test-a64 test-win test-isel test-lanes
 
 # All of it but the two above, and far quicker: tests/mutants.sh runs these first.
 test-core-own: test-core-units test-core-proofs test-core-tools
@@ -338,10 +366,12 @@ test-core-proofs: $(CORE_TEST_BINS)
 test-api: $(PUBLIC_LIB) $(TOOL)
 	sh tests/api_test.sh "$(CC)" $(BUILD_DIR) "$(SAN)"
 	python3 tests/manual_test.py $(TOOL)
-test-core-tools: test-api $(CORE_TEST_BINS)
+test-rt: test-rt-x86-64 test-rt-aarch64 test-rt-x86-64-windows
+test-rt-%: $(CORE_TEST_BINS)
+	python3 tests/rt_test.py $(TOOL) $(TEST_BUILD_DIR)/rt-own-$* $*
+test-core-tools: test-api test-rt $(CORE_TEST_BINS)
 	$(TEST_BUILD_DIR)/gen_test
 	sh tests/cli_test.sh $(TOOL)
-	python3 tests/rt_test.py $(TOOL) $(TEST_BUILD_DIR)/rt-own
 	python3 tests/debug_test.py $(TOOL) $(TEST_BUILD_DIR)/debug
 	$(TEST_BUILD_DIR)/mir_test tests/golden/mir.txt
 	sh tests/check-deps.sh "$(CC)" $(TEST_BUILD_DIR)/deps $(LIB_INC)

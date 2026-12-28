@@ -1,14 +1,14 @@
 module calls .
 rem expect: E-EFFECT-CALC
 
-use stdio .
+use io .
 
-proc say input out cap io . output usize . effects io .
+proc say input out cap io . output bool . effects io .
 do
-  return stdio.write out. 1 "hi\n" . .
+  return is_ok io.write_all out. 1 "hi\n" . . .
 end .
 
-fn helper input out cap io . output usize .
+fn helper input out cap io . output bool .
 do
   return say out. . .
 end .

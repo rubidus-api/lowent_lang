@@ -1,0 +1,124 @@
+module gir_float .
+
+rem G-IR 뒤끝의 실수(`f32` · `f64`) — 셈 · 견줌 · 변환 · 조각의 원소 · 구조체의 칸 · `option` (lowend 묶음 1 · W-20261227-0919).
+rem 명령줄은 실수를 못 주니 입력은 정수로 받아 `sample` 이 고르고, 답은 비트로 돌려준다. `gir-pierce.py` 가 세 뒤끝을 맞댄다.
+
+struct mix do
+  a f32 .
+  n u32 .
+  b f64 .
+end .
+
+rem 끝값 둘레의 실수들
+fn sample input k u64 . output f64 . do
+  let m u64 mod k. 24 . .
+  if eq m. 0 . do return 0.0 . end .
+  if eq m. 1 . do return 1.0 . end .
+  if eq m. 2 . do return div 1.0 3.0 . . end .
+  if eq m. 3 . do return neg 0.5 . . end .
+  if eq m. 4 . do return neg 1.0 . . end .
+  if eq m. 5 . do return div 1.0 0.0 . . end .
+  if eq m. 6 . do return div 0.0 0.0 . . end .
+  if eq m. 7 . do return 255.5 . end .
+  if eq m. 8 . do return 256.0 . end .
+  if eq m. 9 . do return neg 128.9 . . end .
+  if eq m. 10 . do return neg 129.0 . . end .
+  if eq m. 11 . do return 9223372036854775808.0 . end .
+  if eq m. 12 . do return 18446744073709551616.0 . end .
+  if eq m. 13 . do return neg 9223372036854775808.0 . . end .
+  if eq m. 14 . do return neg 9223372036854777856.0 . . end .
+  if eq m. 15 . do return 1000000000000000000000000000000000000000000.0 . end .
+  if eq m. 16 . do return 16777217.0 . end .
+  if eq m. 17 . do return neg 0.0 . . end .
+  if eq m. 18 . do return 2147483647.5 . end .
+  if eq m. 19 . do return 4294967296.0 . end .
+  if eq m. 20 . do return 127.99 . end .
+  if eq m. 21 . do return neg 0.999 . . end .
+  if eq m. 22 . do return 9223372036854774784.0 . end .
+  return 0.1 .
+end .
+rem NaN 의 비트는 기계마다 다를 수 있어 하나로 모은다
+fn bits input x f64 . output u64 . do
+  if ne x. x. . do return 7 . end .
+  return bit_cast u64 x. . .
+end .
+
+fn sum64 input a u8 . input b u8 . output u64 . do return bits add sample widen u64 a. . . sample widen u64 b. . . . . . end .
+fn mul64 input a u8 . input b u8 . output u64 . do return bits sub mul sample widen u64 a. . . sample widen u64 b. . . . 1.5 . . . end .
+fn quo64 input a u8 . input b u8 . output u64 . do return bits div sample widen u64 a. . . sample widen u64 b. . . . . . end .
+fn cmps input a u8 . input b u8 . output u64 . do
+  let x f64 sample widen u64 a. . . .
+  let y f64 sample widen u64 b. . . .
+  var r u64 0 .
+  if lt x. y. . do set r. add r. 1 . . end .
+  if le x. y. . do set r. add r. 2 . . end .
+  if gt x. y. . do set r. add r. 4 . . end .
+  if ge x. y. . do set r. add r. 8 . . end .
+  if eq x. y. . do set r. add r. 16 . . end .
+  if ne x. y. . do set r. add r. 32 . . end .
+  return r. .
+end .
+fn minmax input a u8 . input b u8 . output u64 . do
+  let x f64 sample widen u64 a. . . .
+  let y f64 sample widen u64 b. . . .
+  return bit_xor bits min x. y. . . bits neg max x. y. . . . . .
+end .
+rem f32 의 셈은 f32 로 깎인다
+fn mul32 input a u8 . input b u8 . output u64 . do
+  let x f32 cast f32 sample widen u64 a. . . . .
+  let y f32 cast f32 sample widen u64 b. . . . .
+  return bits cast f64 add mul x. y. . x. . . . .
+end .
+fn root input a u8 . output u64 . do return bits call_builtin sqrt sample widen u64 a. . . . . . end .
+fn size input a u8 . output u64 . do return bits abs sample widen u64 a. . . . . . end .
+fn thin input a u8 . output u64 . do return bits cast f64 narrow f32 sample widen u64 a. . . . . . . end .
+fn raw32 input a u32 . output u32 . do return bit_cast u32 add bit_cast f32 a. . 0.0 . . . end .
+
+fn from_u input a u64 . output u64 . do return bits cast f64 a. . . . end .
+fn from_i input a i64 . output u64 . do return bits cast f64 a. . . . end .
+fn from_u32 input a u64 . output u64 . do return bits cast f64 cast f32 a. . . . . end .
+fn from_i32 input a i64 . output u64 . do return bits cast f64 cast f32 a. . . . . end .
+
+fn to_u8 input k u8 . output u8 . do return cast u8 sample widen u64 k. . . . . end .
+fn to_i8 input k u8 . output i8 . do return cast i8 sample widen u64 k. . . . . end .
+fn to_i32 input k u8 . output i32 . do return cast i32 sample widen u64 k. . . . . end .
+fn to_u64 input k u8 . output u64 . do return cast u64 sample widen u64 k. . . . . end .
+fn to_i64 input k u8 . output i64 . do return cast i64 sample widen u64 k. . . . . end .
+fn sat_u8 input k u8 . output u8 . do return narrow_sat u8 sample widen u64 k. . . . . end .
+fn sat_i8 input k u8 . output i8 . do return narrow_sat i8 sample widen u64 k. . . . . end .
+fn sat_u64 input k u8 . output u64 . do return narrow_sat u64 sample widen u64 k. . . . . end .
+fn sat_i64 input k u8 . output i64 . do return narrow_sat i64 sample widen u64 k. . . . . end .
+fn try_i8 input k u8 . output option i8 . do return narrow_try i8 sample widen u64 k. . . . . end .
+fn try_u64 input k u8 . output option u64 . do return narrow_try u64 sample widen u64 k. . . . . end .
+fn try_i64 input k u8 . output option i64 . do return narrow_try i64 sample widen u64 k. . . . . end .
+
+rem 반복을 건너 나르는 실수 · 담은 것
+fn harmonic input n u8 . output u64 . do
+  var s f64 0.0 .
+  var i u64 0 .
+  while lt i. widen u64 n. . . do
+    set i. add i. 1 . .
+    set s. add s. div 1.0 cast f64 i. . . . .
+  end .
+  return bits s. . .
+end .
+fn inv input x f64 . output option f64 . do
+  if eq x. 0.0 . do return none . end .
+  return some div 1.0 x. . . .
+end .
+fn inv_or input k u8 . output u64 . do return bits value_or inv sample widen u64 k. . . . 9.25 . . . end .
+fn inv_must input k u8 . output u64 . do
+  let o option f64 inv sample widen u64 k. . . . .
+  return bits some_value o. . . .
+end .
+
+rem 구조체의 칸
+fn turn input m mix . output mix . do
+  return lit mix do a cast f32 field m. b . . . n add field m. n . 1 . . b cast f64 field m. a . . . end . .
+end .
+fn fields input k u8 . output u64 . do
+  let m mix turn lit mix do a cast f32 0.1 . . n 5 . b sample widen u64 k. . . . end . . .
+  var p mix m. .
+  set field p. b . add field p. b . field m. b . . .
+  return bit_xor bits cast f64 field p. a . . . bits field p. b . . . .
+end .

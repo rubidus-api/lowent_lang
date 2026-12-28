@@ -1,0 +1,11 @@
+module t_req .
+proc work input a u8 . input b u8 . output u8 . effects none .
+  requires lt a. b. . .
+do
+  return a. .
+end .
+proc main output u8 . effects none . do
+  var x u8 1 .
+  while lt x. 3 . do set x. add x. 1 . . end .
+  return work x. 1 . .
+end .

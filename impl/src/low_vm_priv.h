@@ -111,7 +111,6 @@ typedef struct { vmrec_t *r; proven_size_t n, cap; } vm_win;
 //   읽기 핸들은 proven_file_t 에서 곧바로 읽는다(fread 처럼 다 차거나 끝날 때까지). 쓰기 · 덧붙이기 핸들은 proven 버퍼 쓰기 도구
 //   (low_out_t)다 — 내보내는 네이티브 런타임이 stdio 의 버퍼로 쓰므로 VM 도 버퍼로 쓴다. 비우는 자리도 stdio 와 같다: 옮기기(seek) ·
 //   닫기 · 끝날 때. ☞ 같은 파일을 다른 핸들로 닫기 전에 읽으면 버퍼 크기에 따라 보이는 바이트가 다를 수 있다(두 쪽 다 그렇다).
-typedef struct vm_file { low_out_t *w; proven_file_t r; } vm_file_t;   // w 가 NULL 이면 읽기 핸들
 #define VM_MAXSOCK  32       // ★ 동시 소켓 — 고정 풀. socks[i]=fd+1 (0=빈 슬롯 · 정적 0-init 와 맞음)
 // REF encoding in vmv_t: .i = slot | tag<<16 | VM_REF_MUT, .box = frame depth, .n = generation
 #define VM_REF_MUT  ((proven_i64)1 << 62)
@@ -155,8 +154,8 @@ typedef struct {
     //     혹시 닿아도 여기서 `none` 이다(VM 이 네이티브보다 관대하면 오라클이 거짓말을 한다).
     proven_u8      *fixmem;  proven_size_t fixcap, fixn;          // 고정 창
     proven_u8     **hpch;    proven_size_t *hpcap, *hpbase;       // 힙 청크 · 크기 · 논리 시작
+    proven_u8      *rlast[2];                                     // 뿌리마다 마지막에 준 조각의 시작(없으면 NULL) — RFC-0193 A
     proven_size_t   hpn, hpmax, hpcur, hpoff;                    // 잡은 수 · 표 용량 · 지금 청크 · 그 안 오프셋
-    struct vm_file *files[VM_MAXFILE];   // ★ 열린 파일 — 핸들은 이 배열의 인덱스다(RFC-0069 §6) · proven 의 것(W-20261113-0024)
     DIR            *dirs[VM_MAXFILE];     // ★ 열린 디렉터리 — 핸들은 이 배열의 인덱스다(RFC-0069 §6)
     int             socks[VM_MAXSOCK];   // ★ 열린 소켓 fd+1 — 핸들은 이 배열의 인덱스(0=빈 슬롯)
     vmframe_t      *frames;   // ★ 동적: 메인 + 안 겹치는 그린스레드 창. 그린스레드 수만큼 성장(E-Alloc P3).
@@ -288,15 +287,6 @@ static inline int vm_fmt128(char *out, proven_size_t cap, vm_u128 u, bool sgnd) 
 static inline double vmv_f(vmv_t v) { double d; memcpy(&d, &v.i, 8); return d; }
 static inline vmv_t vmv_flt(double d) { vmv_t v = { .tag = VMV_FLT }; memcpy(&v.i, &d, 8); return v; }
 static inline double lw_round_half_away(double x) { return round(x); }
-static inline size_t vm_file_read(proven_file_t f, void *p, size_t n) {
-    size_t got = 0;
-    while (got < n) {
-        proven_result_size_t r = proven_fs_read(f, (proven_mem_mut_t){ .ptr = (proven_byte_t *)p + got, .size = (proven_size_t)(n - got) });
-        if (!proven_is_ok(r.err) || r.value == 0) break;
-        got += (size_t)r.value;
-    }
-    return got;
-}
 static inline bool vm_rec_room(vmrec_t *r, proven_size_t n) {
     if (n <= VM_RECF_IN || n - VM_RECF_IN <= r->xcap) return true;
     const proven_size_t nc = n - VM_RECF_IN;
@@ -322,6 +312,7 @@ void bstk_owner_write(vmframe_t *fr, proven_u8 slot);
 bool bstk_use(vmframe_t *fr, proven_u8 slot, proven_u32 tag, bool write);
 const proven_u8 *vm_rel_bytes(const low_ir_t *ir, proven_size_t si);
 proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n);
+proven_u8 *vm_root_grow(vm_ctx_t *vm, int root, const proven_u8 *p, proven_size_t oldn, proven_size_t n);
 proven_size_t vm_root_mark(const vm_ctx_t *vm, int root);
 bool vm_root_reset(vm_ctx_t *vm, int root, proven_size_t to);
 bool ity_fits(proven_i64 r, proven_u8 bits, bool sign);
@@ -339,6 +330,7 @@ bool vm_mk_is_value(const vm_ctx_t *vm, proven_size_t mk);
 bool vm_rec_new(vm_ctx_t *vm, vm_win *w, vmrec_t **out, vmv_t *hv);
 bool vm_rec_clone_w(vm_ctx_t *vm, vmv_t *v, int depth, vm_win *w);
 bool vm_promote(vm_ctx_t *vm, vmv_t *v);
+bool vm_in_win(const vm_win *w, vmv_t v);
 bool vm_fw_take(vm_ctx_t *vm, vm_win *w, vmv_t *v);
 bool vm_fw_keep(vm_ctx_t *vm, vm_win *w, vmv_t target, vmv_t *v);
 const low_ir_sfield_t *vm_arr_field(const vm_ctx_t *vm, proven_i32 sx, proven_u8str_view_t name);
@@ -364,4 +356,5 @@ bool vm_vec_binm(vm_ctx_t *vm, vmv_t av, vmv_t bv, int sel, vmv_t *out);
 bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
              const low_ir_def_t **out_callee, vmv_t *out_cargs);
 
+extern bool g_vm_mute;   // low_ir_mute_output — 쓴 글을 버린다
 #endif /* LOW_VM_PRIV_H */

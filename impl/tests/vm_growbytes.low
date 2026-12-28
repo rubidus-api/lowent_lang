@@ -1,0 +1,62 @@
+module vm_growbytes .
+use allocs .
+rem 힙 뿌리: 마지막 조각은 제자리에서 자라고, 남의 조각 · 낡은 뷰 · 줄이기는 none 이다.
+export proc grow_heap input k cap heap . output u64 . effects heap . do
+  let a0 option mut slice u8 alloc_bytes k. capacity 16 . .
+  guard is_some a0. . else return 1 . .
+  var a mut slice u8 some_value a0. . .
+  set idx a. 15 . 7 .
+  let g1 option mut slice u8 call_builtin grow_bytes k. a. 4000 . .
+  guard is_some g1. . else return 2 . .
+  var b mut slice u8 some_value g1. . .
+  guard eq len b. . 4000 . else return 3 . .
+  guard eq idx b. 15 . 7 . else return 4 . .
+  guard eq idx b. 3999 . 0 . else return 5 . .
+  let g2 option mut slice u8 call_builtin grow_bytes k. b. 100 . .
+  if is_some g2. . do return 6 . end .
+  let c0 option mut slice u8 alloc_bytes k. capacity 16 . .
+  guard is_some c0. . else return 7 . .
+  let g3 option mut slice u8 call_builtin grow_bytes k. b. 5000 . .
+  if is_some g3. . do return 8 . end .
+  var c mut slice u8 some_value c0. . .
+  let g4 option mut slice u8 call_builtin grow_bytes k. c. 100000000 . .
+  if is_some g4. . do return 9 . end .
+  return 100 .
+end .
+rem 영역을 열면 바깥 조각은 못 늘리고, 영역 안의 조각은 늘린다. 닫은 뒤 바깥 조각의 자리도 못 늘린다. 다시 받은 바이트는 0 이다.
+export proc grow_region input k cap allocator . output u64 . effects alloc . do
+  let a0 option mut slice u8 alloc_bytes k. capacity 16 . .
+  guard is_some a0. . else return 1 . .
+  var a mut slice u8 some_value a0. . .
+  var r u64 0 .
+  region t arena do
+    let g1 option mut slice u8 call_builtin grow_bytes k. a. 32 . .
+    if is_some g1. . do set r. 10 . end .
+    let p0 option mut slice u8 alloc_bytes t. capacity 8 . .
+    guard is_some p0. . else return 2 . .
+    let g2 option mut slice u8 call_builtin grow_bytes t. some_value p0. . 64 . .
+    guard is_some g2. . else return 3 . .
+    var p mut slice u8 some_value g2. . .
+    set idx p. 63 . 9 .
+    set r. add r. cast u64 idx p. 63 . . . .
+  end .
+  let g3 option mut slice u8 call_builtin grow_bytes k. a. 32 . .
+  if is_some g3. . do return 4 . end .
+  let q0 option mut slice u8 alloc_bytes k. capacity 8 . .
+  guard is_some q0. . else return 5 . .
+  let g5 option mut slice u8 call_builtin grow_bytes k. some_value q0. . 80 . .
+  guard is_some g5. . else return 6 . .
+  guard eq idx some_value g5. . 63 . 0 . else return 7 . .
+  return add 200 r. . .
+end .
+export proc where input n usize . output u64 . effects none . do
+  var w lit array 32 u8 _ . .
+  let p slice u8 subslice w. 8 12 . .
+  let z slice u8 subslice w. 8 8 . .
+  var o lit array 4 u8 _ . .
+  let a usize call_builtin offset_in p. w. . .
+  let b usize call_builtin offset_in z. w. . .
+  let c usize call_builtin offset_in o. w. . .
+  let d usize call_builtin offset_in w. p. . .
+  return cast u64 add add a. mul b. 100 . . add mul c. 10000 . mul d. 1000000 . . . . .
+end .

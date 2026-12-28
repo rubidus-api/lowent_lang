@@ -218,6 +218,7 @@ bool ck_name_is_ro(const ck_bind_t *b, proven_size_t nb, proven_u8str_view_t nm)
 void ck_ownership(low_check_result_t *out, const low_parse_result_t *pr, const low_cst_t *f, const low_opinfo_t *tab, proven_size_t nt);
 bool ck_param_mutq(const low_cst_t *f, const low_op_header_t *h, proven_size_t q);
 bool ck_r1_flow_mask(const low_opinfo_t *op, unsigned long long *all);
+bool ck_noflow_by_type(const low_parse_result_t *pr, const low_cst_t *form, const low_op_header_t *h, proven_size_t q);   /* low_region_view.c */
 void ck_record_writes(low_check_result_t *out, const low_cst_t *f);
 void ck_region_walk(low_check_result_t *out, const low_cst_t *nd, ck_rgctx_t *rc, proven_u8str_view_t *inner, proven_size_t *ninner, proven_u8str_view_t *taint, proven_size_t *ntaint, bool inside);
 bool ck_scalar_head(proven_u8str_view_t w);

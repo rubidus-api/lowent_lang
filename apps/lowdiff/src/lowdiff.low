@@ -7,12 +7,13 @@ rem
 rem   한 줄 = 한 발견: added · deleted · changed · unreadable · skipped · symlink.
 rem   읽지 못한 것은 «같다» 도 «없다» 도 아니다 — 따로 말하고, 멈추지 않는다.
 rem   심링크는 따라가지 않는다: 한쪽만 링크면 차이, 양쪽 다 링크면 견주지 않고 `symlink` 로 말한다.
-rem   종료 코드: 0 같다 · 1 차이 · 2 사용법 · 3 내부 한도(조용히 자르지 않는다) · 70 메모리.
+rem   종료 코드: 0 같다 · 1 차이 · 2 사용법 · 3 내부 한도(조용히 자르지 않는다) ·
+rem   4 결과를 다 쓰지 못했다(꽉 찬 디스크) · 70 메모리.
 
 module lowdiff .
 
 use files .
-use outbuf .
+use io .
 use args .
 
 rem ── 한도: «기계가 못 해서» 가 아니라 «여기까지는 본다». 넘치면 말하고 3 으로 끝난다.
@@ -28,13 +29,12 @@ fn max_pend output usize . do
   return 4096 .
 end .
 
-rem 발견 한 줄을 끝까지 쓴다(잎은 짧게 쓸 수 있다 — outbuf.write_all 이 되풀이한다).
-proc say input out cap io . input kind slice u8 . input rel slice u8 . output void . effects io . do
-  let w1 option usize outbuf.write_all out. 1 kind. . .
-  let w2 option usize outbuf.write_all out. 1 " " . .
-  let w3 option usize outbuf.write_all out. 1 rel. . .
-  let w4 option usize outbuf.write_all out. 1 "\n" . .
-  return .
+rem 발견 한 줄. 쓰기가 실패하면 쓰개가 기억하고, 끝의 `io.finish` 가 알린다.
+proc say input out cap io . input w0 owned io.writer . input kind slice u8 . input rel slice u8 . output owned io.writer . effects io . do
+  var w owned io.writer io.write out. w0. kind. . .
+  set w. io.write out. w. " " . .
+  set w. io.write out. w. rel. . .
+  return io.write out. w. "\n" . .
 end .
 
 rem 바이트 사전순으로 a < b 인가.
@@ -244,22 +244,22 @@ do
   return true .
 end .
 
-rem 양쪽에 다 있는 이름 하나를 본다. 내는 수: 0 = 말할 것 없음 · 1 = 차이 · 2 = 읽기 실패(차이로도 센다) ·
-rem 4 = 둘 다 디렉터리(부르는 쪽이 대기 목록에 넣는다).
-proc visit_both input fs cap file_system . input out cap io . input pa slice u8 . input pb slice u8 . input rel slice u8 . input ca mut slice u8 . input cb mut slice u8 . output u64 . effects io . do
+rem 양쪽에 다 있는 이름 하나를 본다. 내는 수: 0 = 말할 것 없음 · 1 = 차이 · 2 = 읽기 실패(끝값 5) ·
+rem 4 = 둘 다 디렉터리(부르는 쪽이 대기 목록에 넣는다) · 5 = 둘 다 링크 · 6 = 견주지 않는 것.
+proc visit_both input fs cap file_system . input pa slice u8 . input pb slice u8 . input rel slice u8 . input ca mut slice u8 . input cb mut slice u8 . output u64 . effects io . do
   let lp u64 link_pair fs. pa. pb. . .
   if eq lp. 1 . do
-    say out. "symlink" rel. .
-    return 0 .
+    return 5 .
   end .
   if eq lp. 2 . do
-    say out. "changed" rel. .
     return 1 .
   end .
   let ka u64 value_or files.type_of fs. pa. . 9 . .
   let kb u64 value_or files.type_of fs. pb. . 9 . .
+  if or eq ka. 9 . eq kb. 9 . . do
+    return 2 .
+  end .
   if ne ka. kb. . do
-    say out. "changed" rel. .
     return 1 .
   end .
   if eq ka. 1 . do
@@ -268,18 +268,15 @@ proc visit_both input fs cap file_system . input out cap io . input pa slice u8 
   if eq ka. 0 . do
     let v u64 same_file fs. pa. pb. ca. cb. . .
     if eq v. 1 . do
-      say out. "changed" rel. .
       return 1 .
     end .
     if eq v. 2 . do
-      say out. "unreadable" rel. .
       return 2 .
     end .
     return 0 .
   end .
   rem 보통 파일도 디렉터리도 아닌 것(장치·파이프) — 견주지 않고 말한다.
-  say out. "skipped" rel. .
-  return 0 .
+  return 6 .
 end .
 
 proc main
@@ -294,8 +291,8 @@ do
   let a0 option slice u8 args.get a. 0 . .
   let a1 option slice u8 args.get a. 1 . .
   guard and is_some a0. . is_some a1. . . else do
-    let wu option usize outbuf.write_all out. 2 usage. . .
-    return 2 .
+    if is_ok io.write_all out. 2 usage. . . do return 2 . end .
+    return 4 .
   end .
   let root_a slice u8 some_value a0. . .
   let root_b slice u8 some_value a1. . .
@@ -331,6 +328,9 @@ do
   set idx plens. 0 . 0 .
   var diffs u64 0 .
   var limit_hit bool false .
+  var unread bool false .
+  var ob lit array 8192 u8 _ . .
+  var w owned io.writer io.open_writer 1 ob. . .
 
   while and gt np. 0 . not limit_hit. . . do
     set np. sub np. 1 . .
@@ -355,8 +355,16 @@ do
       set limit_hit. true .
       break .
     end .
+    rem 한쪽이라도 끝까지 못 읽은 디렉터리는 견주지 않는다 — 견주면 있는 파일을 «지워졌다» 고 말하게 된다.
     if or gt st_a. 3 . gt st_b. 3 . . do
-      set diffs. add diffs. 1 . .
+      set unread. true .
+      if gt len rel. . 0 . do
+        set w. say out. w. "unreadable" rel. . .
+      end else do
+        if gt st_a. 3 . do set w. say out. w. "unreadable" root_a. . . end .
+        if gt st_b. 3 . do set w. say out. w. "unreadable" root_b. . . end .
+      end .
+      continue .
     end .
 
     rem 두 정렬 목록을 합친다. 하위 디렉터리는 대기 목록 끝에 쌓는다 — 꺼낸 경로의 바이트 자리부터 덮어쓰므로
@@ -386,13 +394,13 @@ do
       end .
       let child slice u8 subslice relbuf. 0 cast usize idx st. 0 . . . .
       if eq side. 1 . do
-        say out. "deleted" child. .
+        set w. say out. w. "deleted" child. . .
         set diffs. add diffs. 1 . .
         set ia. add ia. 1 . .
         continue .
       end .
       if eq side. 2 . do
-        say out. "added" child. .
+        set w. say out. w. "added" child. . .
         set diffs. add diffs. 1 . .
         set ib. add ib. 1 . .
         continue .
@@ -409,9 +417,18 @@ do
         break .
       end .
       let pb_len usize cast usize idx st. 0 . . .
-      let v u64 visit_both fs. out. subslice path_a. 0 pa_len. . subslice path_b. 0 pb_len. . child. chunk_a. chunk_b. . .
-      if or eq v. 1 . eq v. 2 . . do
+      let v u64 visit_both fs. subslice path_a. 0 pa_len. . subslice path_b. 0 pb_len. . child. chunk_a. chunk_b. . .
+      if ne v. 0 . do
+        if eq v. 1 . do set w. say out. w. "changed" child. . . end .
+        if eq v. 2 . do set w. say out. w. "unreadable" child. . . end .
+        if eq v. 5 . do set w. say out. w. "symlink" child. . . end .
+        if eq v. 6 . do set w. say out. w. "skipped" child. . . end .
+      end .
+      if eq v. 1 . do
         set diffs. add diffs. 1 . .
+      end .
+      if eq v. 2 . do
+        set unread. true .
       end .
       if eq v. 4 . do
         let cl usize len child. . .
@@ -430,9 +447,17 @@ do
     end .
   end .
 
+  guard is_ok io.finish out. w. . . else do
+    if is_ok io.write_all out. 2 "lowdiff: cannot write the result\n" . . do return 4 . end .
+    return 4 .
+  end .
   if limit_hit. do
-    let wl option usize outbuf.write_all out. 2 "lowdiff: an internal limit was reached (entries per directory, path length, or pending directories) - the comparison is INCOMPLETE\n" . .
+    if is_ok io.write_all out. 2 "lowdiff: an internal limit was reached (entries per directory, path length, or pending directories) - the comparison is INCOMPLETE\n" . . do return 3 . end .
     return 3 .
+  end .
+  if unread. do
+    if is_ok io.write_all out. 2 "lowdiff: something could not be read - the comparison is INCOMPLETE\n" . . do return 5 . end .
+    return 5 .
   end .
   guard eq diffs. 0 . else return 1 . .
   return 0 .

@@ -174,6 +174,34 @@ static bool ck_own_consumes(const low_cst_t *nd, proven_u8str_view_t name, prove
     return false;
 }
 
+// ★ W-20261227-1943 — **한 문장 안에서 옮긴 뒤에 다시 나오는 자리.** 위의 판정은 «이 문장이 옮기는가» 만 묻는다. 그래서
+//   `two w. w. .` 가 지났다 — 한 값을 두 곳이 끝낸다. 피연산자는 적힌 차례로 셈해지므로 왼쪽부터 훑어, 인자로 옮긴 뒤의 첫 언급을
+//   돌려준다. `fin add field w. a . 1 . w. .` 처럼 읽고 나서 옮기는 글은 해당이 없다. 블록과 실패 절은 흐름 분석이 따로 본다.
+static const low_cst_t *ck_own_after_move(const low_cst_t *nd, proven_u8str_view_t name, proven_u8str_view_t fld,
+                                          const low_opinfo_t *tab, proven_size_t nt, bool *moved) {
+    if (!nd || nd->kind == LOW_CST_ATOM || nd->kind == LOW_CST_BLOCK) return NULL;
+    if (nd->kind == LOW_CST_FORM && nd->nkids && ck_atom(nd->kids[0]) && nd->kids[0]->tok.kw == LOW_KW_ELSE) return NULL;
+    for (proven_size_t i = 0; i < nd->nkids; i++) {
+        const low_cst_t *k = nd->kids[i];
+        bool here = fld.size ? ck_is_fieldplace(k, name, fld)
+                             : k->kind == LOW_CST_ATOM && proven_u8str_view_eq(k->tok.lex, name);
+        if (!here) {
+            const low_cst_t *r = ck_own_after_move(k, name, fld, tab, nt, moved);
+            if (r) return r;
+            continue;
+        }
+        if (*moved) return fld.size ? nd : k;
+        for (proven_size_t j = i; j-- > 0; ) {
+            if (nd->kids[j]->kind != LOW_CST_ATOM) break;
+            if (ck_is_op(tab, nt, nd->kids[j]->tok.lex)) {
+                if (ck_param_moves(tab, nt, nd->kids[j], i - j - 1)) *moved = true;
+                break;
+            }
+        }
+    }
+    return NULL;
+}
+
 // ★★★ **provenance 는 전파되지만 *추출* 은 안 된다** (SPEC-004 §4.5: *"provenance 는 자동
 //   전파 — subslice·ref 가 상속"*). region 슬라이스에서 **바이트 하나를 읽어** 나가는 것은
 //   안전하다(스칼라 복사다). 새면 안 되는 것은 **자리를 가리키는 값** 자체다.
@@ -923,6 +951,16 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
         const low_cst_t *s = kids[j];
         proven_size_t m = 0; proven_u32 l = decl_line;
         ck_own_mentions(s, name, fld, &m, &l);
+        if (st == OWN_LIVE && m > 1 && !g_own_node) {
+            bool mv = false;
+            const low_cst_t *again = ck_own_after_move(s, name, fld, tab, nt, &mv);
+            if (again)
+                ck_emit_at(out, "E-OWN-MOVED",
+                     "this statement already MOVED the value into a call further to the left, and names it again here — operands are "
+                     "evaluated in the order they are written, so this is use-after-move and two places would finish one value. "
+                     "Read what you need first (`let n … field w. a . .`), or hand it over and take the new value back "
+                     "(`set w. f w. . .`) before using it again", again);
+        }
         // ★★★ **`set <name> <expr>` 는 *재초기화* 다 — 사용이 아니다** (2026-07-19, lib/out.low 이 찾았다).
         //   전엔 소비된 이름이 **언급되기만 해도** E-OWN-MOVED 였다. 그런데 이동된 자리에
         //   **새 값을 넣는 것**은 use-after-move 가 아니라 그 자리를 다시 살리는 것이다
@@ -941,6 +979,13 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
             proven_size_t rm = 0; proven_u32 rl = decl_line;
             for (proven_size_t q = 2; q < s->nkids; q++) ck_own_mentions(s->kids[q], name, fld, &rm, &rl);
             if (!rm) reinit = true;
+            // ★ W-20261227-1943 — `set w. f … w. . .`: 오른쪽이 산 값을 옮겨 가고 새 값이 같은 자리에 든다(넘겨주고 되받기).
+            //   읽기가 먼저이고 담기가 나중이므로 이 문장 뒤의 자리는 살아 있다. 전엔 오른쪽에 이름이 보이기만 해도 다음 쓰임을
+            //   «옮긴 뒤의 쓰임»이라 거절했다. 마디 모드는 아래에서 같은 일을 이미 한다.
+            else if (!g_own_node && !fld.size && st == OWN_LIVE) {
+                if (ck_own_consumes(s, name, fld, tab, nt, false)) continue;
+                reinit = true;   // 오른쪽이 읽기만 했다 — 옛 값을 덮어쓰는 `set` 이다(끝내기가 실패할 수 있는 타입이면 아래에서 거절한다)
+            }
         }
         if (g_own_node && ck_own_node_stmt(out, s, name, fld, tab, nt, &st, &reinit, decl_line)) continue;
         // 마디 모드: 갈래 · 되풀이 안의 언급은 흐름이 안으로 들어가 본다(안에서 다시 채우는 것을 통째 언급으로 오판하지 않는다)
@@ -972,6 +1017,16 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
         if (kw == LOW_KW_IF || kw == LOW_KW_MATCH) {
             // 각 arm 을 진입 상태 st 에서 재귀 → 발산 안 하는 arm 들 + fall-through 를 합류(JOIN1)
             int nlive = 0, ncons = 0;
+            // ★ W-20261227-1943 — **조건도 옮긴다**: `if is_ok finish k. w. . . do … end` 의 `w` 는 갈래에 들기 전에 떠났다.
+            //   전엔 갈래의 몸만 봐서, 끝내기를 조건에 적은 옳은 글을 «끝내지 않았다» 고 거절했고 그 뒤의 쓰임은 놓쳤다.
+            if (!g_own_node && st == OWN_LIVE) {
+                low_cst_t head = *s;
+                head.nkids = 0;
+                while (head.nkids < s->nkids && s->kids[head.nkids]->kind != LOW_CST_BLOCK) head.nkids++;
+                proven_size_t hm = 0; proven_u32 hl = decl_line;
+                ck_own_mentions(&head, name, fld, &hm, &hl);
+                if (hm && ck_own_consumes(&head, name, fld, tab, nt, false)) { st = OWN_CONSUMED; g_own_mline = hl; }
+            }
             if (kw == LOW_KW_IF) {
                 proven_size_t bi = 0;
                 while (bi < s->nkids && s->kids[bi]->kind != LOW_CST_BLOCK) bi++;
@@ -1026,8 +1081,18 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
                 proven_size_t ld = g_own_ld;
                 if (ld < CK_OWN_MAXLOOP) { g_own_brk[ld] = false; g_own_cnt[ld] = false; }
                 g_own_ld = ld + 1;
+                // ★ W-20261227-1943 — 조건은 바퀴마다 돈다. `while gt fin w. . 9 . do …` 는 몸에 들어설 때도, 되풀이가 끝난 뒤에도 이미 옮긴 뒤다.
+                //   몸이 다시 채우지 않으면 둘째 조건이 옮긴 값을 또 쓴다(아래의 `ex` 가 거절한다).
+                bool by_cond = false;
+                if (kw == LOW_KW_WHILE && !g_own_node && st == OWN_LIVE) {
+                    low_cst_t head = *s;
+                    head.nkids = s->nkids - 1;
+                    proven_size_t hm = 0; proven_u32 hl = decl_line;
+                    ck_own_mentions(&head, name, fld, &hm, &hl);
+                    if (hm && ck_own_consumes(&head, name, fld, tab, nt, false)) { by_cond = true; g_own_mline = hl; }
+                }
                 ck_own_state_t ex = ck_own_flow(out, pr, (const low_cst_t **)lb->kids, lb->nkids,
-                                                name, fld, tab, nt, OWN_LIVE, decl_line, &ad);
+                                                name, fld, tab, nt, by_cond ? OWN_CONSUMED : OWN_LIVE, decl_line, &ad);
                 g_own_ld = ld;
                 bool via_brk = ld < CK_OWN_MAXLOOP && g_own_brk[ld], via_cnt = ld < CK_OWN_MAXLOOP && g_own_cnt[ld];
                 if (via_cnt && !(!ad && ex == OWN_CONSUMED))
@@ -1057,11 +1122,36 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
                          s->kids[0]->tok.line);
                     st = OWN_CONSUMED;
                 }
+                if (by_cond) st = OWN_CONSUMED;
             } else if (st == OWN_LIVE && ck_own_consumes(s, name, fld, tab, nt, false)) {
                 st = OWN_CONSUMED;   // 블록을 못 찾으면 종전대로 보수적으로
             }
         } else if (kw == LOW_KW_GUARD) {
-            // guard 의 else 는 **발산**한다(§9.4 FD2) — 그 소비는 진행 경로에 반영하지 않는다. COND 는 읽기.
+            // guard 의 else 는 **발산**한다(§9.4 FD2) — 그 소비는 진행 경로에 반영하지 않는다.
+            // ★ W-20261227-1943 — 조건은 `if` 와 같다: `guard is_ok finish k. w. . . else …` 는 두 길 모두에서 `w` 를 이미 옮겼다.
+            if (!g_own_node && st == OWN_LIVE) {
+                low_cst_t head = *s;
+                head.nkids = 0;
+                // 실패 절은 `(else …)` 한 묶음이다 — 조건은 그 앞까지
+                #define CK_IS_ELSE(n) ((n)->kind == LOW_CST_FORM && (n)->nkids && ck_atom((n)->kids[0]) && (n)->kids[0]->tok.kw == LOW_KW_ELSE)
+                while (head.nkids < s->nkids && !CK_IS_ELSE(s->kids[head.nkids])) head.nkids++;
+                proven_size_t hm = 0; proven_u32 hl = decl_line;
+                ck_own_mentions(&head, name, fld, &hm, &hl);
+                if (hm && ck_own_consumes(&head, name, fld, tab, nt, false)) {
+                    st = OWN_CONSUMED; g_own_mline = hl;
+                    for (proven_size_t q = head.nkids; q < s->nkids; q++) {   // 실패 길에서 다시 쓰는 것도 «옮긴 뒤의 쓰임» 이다
+                        const low_cst_t *e = s->kids[q]; bool ad;
+                        if (!CK_IS_ELSE(e) || e->nkids < 2) continue;
+                        if (e->kids[1]->kind == LOW_CST_BLOCK) (void)ck_own_flow(out, pr, (const low_cst_t **)e->kids[1]->kids, e->kids[1]->nkids, name, fld, tab, nt, st, decl_line, &ad);
+                        else {
+                            low_cst_t tail = *e; tail.kids = e->kids + 1; tail.nkids = e->nkids - 1;   // `else return X .` 의 `return X .`
+                            const low_cst_t *one[1] = { &tail };
+                            (void)ck_own_flow(out, pr, one, 1, name, fld, tab, nt, st, decl_line, &ad);
+                        }
+                    }
+                }
+                #undef CK_IS_ELSE
+            }
             ck_own_note_leave(s, st);
             continue;
         } else {
@@ -2041,6 +2131,7 @@ void ck_capkind_walk(low_check_result_t *out, const low_cst_t *nd, const low_cst
                     ck_atom(def_form->kids[cw]) && ck_atom(def_form->kids[cw + 1]) &&
                     veq(def_form->kids[cw]->tok.lex, "cap") &&
                     (veq(def_form->kids[cw + 1]->tok.lex, kind) ||
+                     (low_ir_leaf_cap_alt(nd->kids[z]->tok.lex) && veq(def_form->kids[cw + 1]->tok.lex, low_ir_leaf_cap_alt(nd->kids[z]->tok.lex))) ||
                      (strcmp(kind, "allocator") == 0 && veq(def_form->kids[cw + 1]->tok.lex, "heap"))))
                     want = given;
                 break;
@@ -3081,6 +3172,9 @@ void ck_capforge_walk(low_check_result_t *out, const low_cst_t *nd,
             if (qmod.size && !proven_u8str_view_eq(tab[i].mod, qmod)) continue;
             if (!tab[i].form) break;
             low_op_header_t ch = low_op_header(tab[i].form);
+            // ★ 인자가 모자라면 «지어냈다» 가 아니라 «빠뜨렸다» 다 — 첫 자리의 리터럴은 다음 인자가 당겨진 것이다.
+            //   그 진단(`E-CAP-MISSING`)은 낮추기가 낸다. 전엔 `return` 바로 뒤면 MISSING, 감싸이면 FORGE 로 갈렸다(W-20261228-0229).
+            if (nd->nkids - 1 < ch.np) break;
             for (proven_size_t q = 0; q < ch.np && q + 1 < nd->nkids; q++) {
                 proven_size_t cw = ch.p[q].core;
                 if (cw >= tab[i].form->nkids || !ck_atom(tab[i].form->kids[cw]) ||

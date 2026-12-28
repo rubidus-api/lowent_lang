@@ -873,7 +873,7 @@ void cbe_emit_rec_unpack(low_out_t *out, const low_ir_t *ir, int sidx, const cha
     }
     // ★ 액터 상태 레코드의 **제 자리** — `make` 가 그 액터를 컨테이너의 칸에 담을 때 쓴다(CBE_AID).
     if (slots && S->is_actor_state && kc_aid(sidx) && S->nf <= CBE_AID)
-        low_fpf(out, "    {}[{} * LW_RECF + {}] = lw_aref_in({});\n", proven_arg_cstr(rx), PROVEN_ARG((size_t)(q)), PROVEN_ARG((int)(CBE_AID)), proven_arg_cstr(val));
+        low_fpf(out, "    {}[{} * LW_RECF + LW_AIDX] = lw_aref_in({});\n", proven_arg_cstr(rx), PROVEN_ARG((size_t)(q)), proven_arg_cstr(val));
 }
 void cbe_emit_rec_writeback(low_out_t *out, const low_ir_t *ir, int sidx, const char *val, const char *buf, const char *rx, size_t q, bool slots) {
     const low_ir_struct_t *S = &ir->structs[sidx];
@@ -1502,6 +1502,24 @@ void cbe_put_export_sig(low_out_t *out, const low_ir_def_t *d, const low_ir_plan
     if (!n) low_puts(out, "void");
     low_putc(out, ')');
 }
+// ★ 2026-12-28 (W-20261228-1544 · known-defects/ffi-callback-no-fast) — 태그 경로에 남은 op 을 C 가 콜백으로 부를 수 있는가.
+//   콜백의 주소(`unsafe_fn <op>`)는 C 이름을 쓰는데 태그 경로 op 은 그 이름을 내지 않아, `--no-fast` 로 낸 C 가 번역되지 않았다.
+//   정수 · `bool` · 실수만 오가는 op 은 태그 몸을 부르는 껍데기를 낸다. 다른 모양은 까닭을 말하고 멈춘다(IRW_FNREF 의 `#error`).
+static bool cbe_tagged_door_ok(const low_ir_t *ir, proven_size_t i) {
+    const low_ir_def_t *d = &ir->defs[i];
+    bool used = false;
+    for (proven_size_t k = 0; k < ir->ndefs && !used; k++)
+        for (proven_size_t c = 0; c < ir->defs[k].ncode && !used; c++)
+            used = ir->defs[k].code[c].w == IRW_FNREF && (proven_size_t)(ir->defs[k].code[c].a & 0xffff) == i;
+    if (!used) return false;
+    if (d->param_slice | d->param_struct | d->param_vec | d->param_opt | d->param_bset | d->param_cstr |
+        d->param_uptr | d->param_ufn | d->param_w128) return false;
+    static const char *const scalar[] = { "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "idiff", "bool", "f32", "f64" };
+    for (proven_size_t k = 0; k < sizeof scalar / sizeof *scalar; k++)
+        if (proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr(scalar[k]))) return true;
+    return false;
+}
+
 void low_cbe_plan(const low_ir_t *ir) {
     low_optabs_fit(ir->ndefs);
     g_ir_for_inline = ir;
@@ -1540,6 +1558,7 @@ void low_cbe_plan(const low_ir_t *ir) {
         //   진입 op 은 런처가 이름표로 부른다 — C 로 따로 내보낼 이유가 없다.
         else if (d->name.size == 4 && memcmp(d->name.ptr, "main", 4) == 0)
                                              why = "이름이 C 의 `main` 과 겹친다 — 진입 op 은 런처가 부른다";
+        else if (!cbe_sc_tab[i] && cbe_tagged_door_ok(ir, i)) { pl->tagged_door = true; pl->ret_flt = cbe_ret_flt(d); }
         else if (!cbe_sc_tab[i])                 why = "타입 하강이 안 됐다 — 태그 경로 op 은 C 심볼을 내지 않는다(`--why-slow` 가 그 이유를 말한다)";
         else if (d->param_w128 || cbe_out_w128(d))   // ★ W-20261105-2304 — 128 비트가 빠른 경로에 선 뒤에도 C 경계는 넘지 않는다
                                              why = "입력이나 결과가 128 비트 정수다 — C 경계를 넘지 않는다(RFC-0151 §9.4.1)";
@@ -2251,7 +2270,7 @@ void cbe_emit_par(const low_ir_t *ir, low_out_t *out) {
     }
 }
 /* RFC-0169 (`169-Q1 ⓐ`): lift + optimize Stack IR through RVSDG before C emission unless `--no-rvsdg`. */
-int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
+static int cbe_emit_whole(const low_ir_t *ir, low_out_t *out) {
     if (!ir || !out) return -1;
     low_optabs_fit(ir->ndefs);
     for (proven_size_t i = 0; i < g_optab_n; i++) g_rv_why[i] = NULL;
@@ -2299,6 +2318,20 @@ int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
     g_ir_for_inline = NULL;
     low_free(opt_defs);
     low_rv_free(low_heap(), rv);
+    return r;
+}
+
+// ★ RFC-0194 §4 B — 먼저 메모리에 통째로 내고, 프로그램이 닿지 않는 앞머리를 걷어 낸 글을 쓴다(low_cbe_prune.c).
+proven_size_t g_prog_at;
+int low_cbe_emit(const low_ir_t *ir, low_out_t *out) {
+    low_out_t *mem = out ? low_out_mem() : NULL;
+    if (!mem) return cbe_emit_whole(ir, out);
+    g_prog_at = 0;
+    const int r = cbe_emit_whole(ir, mem);
+    const proven_u8str_view_t v = low_out_mem_view(mem);
+    if (r >= 0) cbe_prune_write((const char *)v.ptr, v.size, g_prog_at, out);
+    else low_write(out, v.ptr, v.size);
+    (void)low_out_close(mem);
     return r;
 }
 

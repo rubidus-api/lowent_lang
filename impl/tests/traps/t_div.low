@@ -1,0 +1,9 @@
+module t_div .
+rem -
+
+proc work input a u8 . input b u8 . output u8 . effects none . do
+  return div a. b. . .
+end .
+proc main output u8 . effects none . do
+  return work 1 0 . .
+end .

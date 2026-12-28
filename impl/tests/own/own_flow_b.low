@@ -1,0 +1,4 @@
+module own_flow_b .
+export enum cause do lost . late . end .
+export fn finish input a u64 . output result u64 cause . errors lost . do if eq a. 0 . do return error lost . . end . return ok a. . . end .
+fn last input a u64 . output u64 . do return a. . end .

@@ -134,7 +134,7 @@ end .
 
 (1c) 빌트인 연산은 머리말 `call_builtin` 뒤에서만 선다: `call_builtin <이름> <피연산자>*`. 그 이름은
       **닫힌 집합**이며 부르는 자리는 그 하나뿐이다. 어느 이름이 그러한지는 부록 D 가 적는다.
-      바깥 세상에 닿는 것 — 파일 · 그물 · 프로세스(`file_*` · `dir_*` · `path_remove` · `path_rename` · `link_type` · `net_*` · `proc_*`),
+      바깥 세상에 닿는 것 — 화면 · 파일 · 그물 · 프로세스(`io_*` · `dir_*` · `path_remove` · `path_rename` · `link_type` · `net_*` · `proc_*`),
       표준 입출력(`write_out` · `read_in`), 인자와 환경(`arg` · `env_get`), 시계(`time_now` · `time_local` · `time_sleep`),
       터미널(`tty_raw` · `tty_read` · `tty_size`), 난수(`random_bytes`), reactor(`reactor_new` · `r_read` · `r_write`) — 은
       첫 피연산자가 권한이다: `call_builtin net_send <권한> <핸들> <바이트>`.
@@ -144,7 +144,7 @@ end .
       `aes_round_last` · `aes_ctr` · `ghash` · `aes_gcm` · `chacha20` · `poly1305` · `chacha_poly` · `clmul_lo` · `clmul_hi` ·
       `mul_hi` · `rng_next`).
 
-(1c-2) 표준 라이브러리는 이 빌트인 연산들을 감싼 op 을 내놓는다(⟦§9.3⟧ (1a)) — `stdio` · `args` · `env` · `clock` · `tty` ·
+(1c-2) 표준 라이브러리는 이 빌트인 연산들을 감싼 op 을 내놓는다(⟦§9.3⟧ (1a)) — `io` · `args` · `env` · `clock` · `tty` ·
       `random` · `reactor` · `math` 따위다. 감싸개는 피연산자를 그대로 넘기므로 뜻이 같다.
 
 (1f) **빌트인 연산의 이름공간은 저자의 이름공간과 따로다.** `call_builtin` 바로 뒤의 낱말은 언제나 빌트인

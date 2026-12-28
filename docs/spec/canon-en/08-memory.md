@@ -940,6 +940,19 @@ end .
       take the piece itself, and the core op `same_slice a. b. .` checks whether two slices start at the same place and have the same length. Recognising by length alone
       would grow or take back someone else's piece of the same length. `same_slice` does not expose addresses — the answer is a truth value.
 
+(8) **The piece a root gave last can be grown in place.** `call_builtin grow_bytes <root> <piece> <new length>` answers
+      `option mut slice u8`. If the piece is the one that root gave last, the new length is not shorter than the old one, and enough bytes remain
+      after it, the answer is a longer piece that starts at the same place — the bytes in front are unchanged and the added bytes are 0. Otherwise it is `none` and nothing
+      changes. Nothing moves, so the old piece stays valid. The rules for naming the root are those of `alloc_bytes` (`E-ALLOC-NOROOT`), and so are the effects.
+      The piece must be a writable byte slice (`E-TYPE-MUT`).
+
+(9) **Where in the window is this piece?** `call_builtin offset_in <piece> <window>` answers, in bytes (`usize`), where the piece starts inside the window.
+      If the piece is empty or does not lie wholly inside the window, the answer is the length of the window. Like `same_slice`, it does not expose addresses.
+
+(10) `allocs.class_bytes` of the standard library is an allocator that gives back piece by piece, dividing the window it is handed into lists by size (`freeing_allocator`).
+      A piece taken back is used again for the next request of the same size, and `release` takes only a piece of this window that is still out — for someone else's piece or
+      one already given back it answers false. Its `grow` may move the piece, and when it does it takes the old piece back.
+
 ```lowent-거부: spawning an actor with a capability field without the capability · E-CAP-FORGE
 module ex_cap_forge .
 

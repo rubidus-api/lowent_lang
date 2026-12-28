@@ -129,7 +129,7 @@ do
   return put_str buf. pos. "true" . .
 end .
 
-rem 줄바꿈 하나 — LF. (lib/io.low 의 take_line 과 같은 규약: LF 만이 줄 구분자다.)
+rem 줄바꿈 하나 — LF. (lib/memread.low 의 take_line 과 같은 규약: LF 만이 줄 구분자다.)
 export proc put_nl input buf mut slice u8 . input pos usize .
   output option usize . effects none .
 do

@@ -38,9 +38,9 @@ static int vm_proc_ok(long long h) { return h >= 0 && h < VM_MAXPROC && vm_procs
 long long vm_proc_read(long long h, unsigned char *dst, size_t n) {
     if (!vm_proc_ok(h) || vm_procs[h].fd < 0) return -1;
     if (n == 0) return 0;
-    ssize_t r = read(vm_procs[h].fd, dst, n);
+    ssize_t r; do r = read(vm_procs[h].fd, dst, n); while (r < 0 && errno == EINTR);   // 끼어든 신호는 «지금은 없다» 가 아니다
     if (r > 0) return (long long)r;
-    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return 0;
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
     return -1;
 }
 int vm_proc_poll(long long h, unsigned long long *out) {
@@ -161,7 +161,7 @@ bool bstk_use(vmframe_t *fr, proven_u8 slot, proven_u32 tag, bool write) {
 
 
 // ★★★★ **뿌리에서 n 바이트** (RFC-0112 D3). 못 주면 NULL — 부르는 쪽이 `none` 을 낸다.
-proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n) {
+static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
     if (root == 0) {
         if (!vm->fixmem) {                      // 첫 호출 — 이 실행의 창 크기로 잡는다
             vm->fixcap = low_ir_fixed_bytes();
@@ -196,8 +196,11 @@ proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n) {
         vm->hpmax = nm;
     }
     // ★ 되감긴 뒤의 남은 청크는 요청보다 작아서 못 쓴 것이다 — 뒤에 잇는다(순서는 논리 위치가 정한다).
-    proven_size_t want = n > (proven_size_t)LOW_HEAP_CHUNK ? n : (proven_size_t)LOW_HEAP_CHUNK;
+    // ★ 크기 규칙은 네이티브(`lw_heap_more`)와 **글자까지 같아야** 한다 — `grow_bytes` 의 답이 청크에 자리가 있는지에 달렸다(RFC-0193 A).
+    const proven_size_t cbase = vm->hpn ? vm->hpbase[vm->hpcur] + vm->hpcap[vm->hpcur] : 0;
+    proven_size_t want = LOW_HEAP_CHUNK_FOR(cbase, n);
     proven_u8 *blk = (proven_u8 *)low_alloc(want);
+    if (!blk && want > n) { want = n; blk = (proven_u8 *)low_alloc(want ? want : 1); }
     if (!blk) return NULL;
     // 지금 청크 뒤의 (작아서 못 쓴) 청크들은 버린다 — 논리 위치가 단조로워야 되감기가 선다.
     for (proven_size_t i = vm->hpcur + 1; i < vm->hpn; i++) low_free(vm->hpch[i]);
@@ -207,6 +210,23 @@ proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n) {
     vm->hpn = i + 1; vm->hpcur = i; vm->hpoff = n;
     memset(blk, 0, n); return blk;
 }
+proven_u8 *vm_root_take(vm_ctx_t *vm, int root, proven_size_t n) {
+    proven_u8 *p = vm_root_take_(vm, root, n);
+    if (p) vm->rlast[root != 0] = p;
+    return p;
+}
+// ★ RFC-0193 A — 그 뿌리가 **마지막에 준 조각**이고 자리가 있으면 제자리에서 늘린다. 아니면 NULL(부르는 쪽이 none 을 낸다).
+//   영역을 열거나 닫으면 «마지막» 이 지워진다: 안쪽 영역에서 바깥 조각을 늘리면 그 영역의 끝이 늘어난 자리를 걷는다.
+proven_u8 *vm_root_grow(vm_ctx_t *vm, int root, const proven_u8 *p, proven_size_t oldn, proven_size_t n) {
+    proven_u8 *last = vm->rlast[root != 0];
+    if (!last || last != p || n < oldn) return NULL;
+    proven_u8 *base = root == 0 ? vm->fixmem : vm->hpch[vm->hpcur];
+    proven_size_t *cur = root == 0 ? &vm->fixn : &vm->hpoff;
+    const proven_size_t cap = root == 0 ? vm->fixcap : vm->hpcap[vm->hpcur];
+    if ((proven_size_t)(last - base) + oldn != *cur || n - oldn > cap - *cur) return NULL;
+    memset(base + *cur, 0, n - oldn); *cur += n - oldn;
+    return last;
+}
 proven_size_t vm_root_mark(const vm_ctx_t *vm, int root) {
     if (root == 0) return vm->fixn;
     return vm->hpn ? vm->hpbase[vm->hpcur] + vm->hpoff : 0;
@@ -214,6 +234,7 @@ proven_size_t vm_root_mark(const vm_ctx_t *vm, int root) {
 // ★ 논리 위치 `to` 로 되돌린다(`region` 블록의 끝). 청크는 **버리지 않는다** — 다시 쓴다.
 bool vm_root_reset(vm_ctx_t *vm, int root, proven_size_t to) {
     if (to > vm_root_mark(vm, root)) return false;
+    vm->rlast[root != 0] = NULL;
     if (root == 0) { vm->fixn = to; return true; }
     for (proven_size_t i = vm->hpn; i-- > 0; )
         if (to >= vm->hpbase[i]) { vm->hpcur = i; vm->hpoff = to - vm->hpbase[i]; return true; }
@@ -569,7 +590,7 @@ bool vm_rec_new(vm_ctx_t *vm, vm_win *w, vmrec_t **out, vmv_t *hv) {
     if (vm->nrecs >= VM_MAXREC) return false;
     hv->box = (proven_i32)vm->nrecs; *out = &vm->recs[vm->nrecs++]; return true;
 }
-static inline bool vm_in_win(const vm_win *w, vmv_t v) {
+bool vm_in_win(const vm_win *w, vmv_t v) {
     if (!w || !w->r || v.tag != VMV_REC || v.box >= 0) return false;
     const vmrec_t *r = (const vmrec_t *)(const void *)v.p; return r >= w->r && r < w->r + w->n;
 }
@@ -1956,6 +1977,8 @@ static proven_u64 g_vm_budget_hits = 0;
 //   실제로 쓴 최대 걸음**을 센다: 그 수가 예산에 가까워지면 다음 픽스처 하나가 벼랑을 넘는다.
 static proven_u64 g_vm_steps_max_ok = 0;
 void low_ir_set_run_budget(proven_u64 steps) { g_vm_budget = steps; }
+bool g_vm_mute = false;
+void low_ir_mute_output(bool on) { g_vm_mute = on; }
 proven_u64 low_ir_run_budget_hits(void) { return g_vm_budget_hits; }
 proven_u64 low_ir_run_steps_max_ok(void) { return g_vm_steps_max_ok; }
 void low_ir_reset_steps_max_ok(void) { g_vm_steps_max_ok = 0; }
@@ -1999,7 +2022,7 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
             return out;
         }
         if (args[i].is_slice && args[i].brk) {   // 원소 타입 범위 — `i8` 은 -128..127, 그 밖(넓은 원소 = 바이트)은 0..255
-            const bool sg = i < LOW_MAX_PARAMS && (d->param_ebits[i] == 108 || (d->param_rowb[i] && d->param_rowe[i] == 1 && (d->param_rowfl[i] & 2u)));
+            const bool sg = i < LOW_MAX_PARAMS && (d->param_ebits[i] == 108 || (d->param_rowlen[i] && d->param_rowe[i] == 1 && (d->param_rowfl[i] & 2u)));
             if (args[i].brk & (sg ? 4u | 2u : 4u | 1u)) {
                 vm_diag(diags, "E-VM-CONTRACT", "a parameter's TYPE range was violated at the program boundary — a list element is "
                                                 "outside its range (`u8` 0..255 · `i8` -128..127 · wider elements are written as bytes, 0..255)");
@@ -2036,6 +2059,14 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
             proven_size_t rb = (proven_size_t)(((proven_u64)args[i].vmeta >> 32) & 0xffffffu);
             if (!rb || args[i].n % rb) { vm_diag(diags, "E-VM-VIEW", "an array of rows needs a whole number of rows"); return out; }
             vargs[i] = (vmv_t){ .tag = VMV_VARRAY, .i = IR_ROW_BIT | (args[i].vmeta & (0xff | IR_FLT_BIT | IR_SGN_BIT | IR_ROWSUB_MASK)),
+                                .p = args[i].bytes, .n = args[i].n / rb, .box = (proven_i32)rb };
+        } else if (args[i].is_slice && i < LOW_MAX_PARAMS && d->param_rowlen[i] && !d->param_selem[i]) {
+            // ★ W-20261227-1943 — `slice (array T M)` 입력: 바깥에서 온 바이트를 줄로 나눈다(생성된 C 의 입구와 같은 검사).
+            //   전에는 맨 바이트로 넣어서 `idx idx v. i. . j. .` 가 E-VM-TYPE 으로 멈췄다. 생성된 C 는 답을 냈다.
+            const proven_size_t rb = d->param_rowlen[i];
+            if (args[i].n % rb) { vm_diag(diags, "E-VM-VIEW", "an array of rows needs a whole number of rows"); return out; }
+            vargs[i] = (vmv_t){ .tag = VMV_VARRAY, .i = IR_ROW_BIT | (proven_i64)d->param_rowe[i] | ((d->param_rowfl[i] & 1u) ? IR_FLT_BIT : 0) |
+                                    ((d->param_rowfl[i] & 2u) ? IR_SGN_BIT : 0) | ((proven_i64)d->param_rowsub[i] << IR_ROWSUB_SHIFT),
                                 .p = args[i].bytes, .n = args[i].n / rb, .box = (proven_i32)rb };
         } else if (args[i].is_slice) {
             vargs[i] = (vmv_t){ .tag = VMV_SLICE, .p = args[i].bytes, .n = args[i].n };

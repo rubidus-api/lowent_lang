@@ -1,0 +1,1684 @@
+; low_gir_rt.gir — G-IR 뒤끝(lowend)의 실행 때 조각. 원본은 이 파일이고 `low_gir_rt_blob.h` 는 `ops/scripts/gen-hostfault-blob.py` 가 만든다.
+; 한 조각은 `==이름 needs 조각… c C함수…` 로 시작한다. 쓰인 조각과 그것이 바라는 조각만 프로그램에 붙는다.
+; 뜻은 C 뒤끝(`low_cbe_prelude.c` 의 같은 일을 하는 함수)과 같다.
+;
+; ── 두 뿌리(`cap alloc` · `cap heap`): lw_root_take · lw_root_grow · lw_root_mark · lw_root_reset · lw_heap_more.
+;   제자리에서 늘 수 있는지가 답에 드러나므로 청크의 크기까지 같아야 한다(수는 `low_ir.h`, 같은지는 `low_gir.c` 의 static_assert).
+;   뿌리의 기록(80 바이트): 0 청크의 주소 · 8 쓴 만큼 · 16 크기 · 24 여기까지는 쓴 적이 있다 · 32 앞 청크들의 합 · 40 마지막에 준 조각 ·
+;     48 지금 청크 · 56 청크의 수 · 64 표의 크기 · 72 청크 표(칸 32 바이트: 주소 · 크기 · 합 · 쓴 적).
+;   고정 창은 처음 쓸 때 한 번 받는 청크 하나다.
+==roots
+data @lw$roots x"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" align=8
+
+func @lw$root(%r: i64, $s) -> (ptr, st) {
+  %b: ptr = symaddr @lw$roots
+  %k: i64 = const 80
+  %o: i64 = mul %r, %k
+  %p: ptr = ptradd %b, %o
+  return %p, $s
+}
+
+func @lw$zero_upto(%p: ptr, %o: i64, %n: i64, %hi: i64, $s) -> (st) {
+  %c: i1 = icmp.ult %o, %hi
+  if %c {
+    %d: i64 = sub %hi, %o
+    %e: i1 = icmp.ult %n, %d
+    %m: i64 = select %e, %n, %d
+    %z: i8 = const 0
+    $0 = memset %p, %z, %m, $s
+    return $0
+  } else {
+    yield
+  }
+  return $s
+}
+==take needs roots c calloc free
+func @lw$hp_leave(%h: ptr, $s) -> (st) {
+  %k56: i64 = const 56
+  %a: ptr = ptradd %h, %k56
+  %n: i64, $0 = load %a, $s align=8
+  %z: i64 = const 0
+  %e: i1 = icmp.eq %n, %z
+  if %e {
+    return $0
+  } else {
+    yield
+  }
+  %k8: i64 = const 8
+  %k24: i64 = const 24
+  %k48: i64 = const 48
+  %k72: i64 = const 72
+  %k32: i64 = const 32
+  %b: ptr = ptradd %h, %k8
+  %off: i64, $1 = load %b, $0 align=8
+  %c: ptr = ptradd %h, %k24
+  %hi: i64, $2 = load %c, $1 align=8
+  %d: ptr = ptradd %h, %k48
+  %cur: i64, $3 = load %d, $2 align=8
+  %f: ptr = ptradd %h, %k72
+  %t: ptr, $4 = load %f, $3 align=8
+  %g: i1 = icmp.ugt %off, %hi
+  %m: i64 = select %g, %off, %hi
+  %i: i64 = mul %cur, %k32
+  %j: i64 = add %i, %k24
+  %q: ptr = ptradd %t, %j
+  $5 = store %q, %m, $4 align=8
+  return $5
+}
+
+func @lw$hp_enter(%h: ptr, %i: i64, %off: i64, $s) -> (ptr, st) {
+  %k8: i64 = const 8
+  %k16: i64 = const 16
+  %k24: i64 = const 24
+  %k32: i64 = const 32
+  %k48: i64 = const 48
+  %k72: i64 = const 72
+  %f: ptr = ptradd %h, %k72
+  %t: ptr, $0 = load %f, $s align=8
+  %o: i64 = mul %i, %k32
+  %c: ptr = ptradd %t, %o
+  %p: ptr, $1 = load %c, $0 align=8
+  $2 = store %h, %p, $1 align=8
+  %a1: ptr = ptradd %h, %k8
+  $3 = store %a1, %off, $2 align=8
+  %b2: ptr = ptradd %c, %k8
+  %v2: i64, $4 = load %b2, $3 align=8
+  %a2: ptr = ptradd %h, %k16
+  $5 = store %a2, %v2, $4 align=8
+  %b3: ptr = ptradd %c, %k24
+  %v3: i64, $6 = load %b3, $5 align=8
+  %a3: ptr = ptradd %h, %k24
+  $7 = store %a3, %v3, $6 align=8
+  %b4: ptr = ptradd %c, %k16
+  %v4: i64, $8 = load %b4, $7 align=8
+  %a4: ptr = ptradd %h, %k32
+  $9 = store %a4, %v4, $8 align=8
+  %a5: ptr = ptradd %h, %k48
+  $10 = store %a5, %i, $9 align=8
+  return %p, $10
+}
+
+func @lw$hp_blk(%n: i64, $s) -> (ptr, i64, st) {
+  %one: i64 = const 1
+  %z: i64 = const 0
+  %e: i1 = icmp.eq %n, %z
+  %m: i64 = select %e, %one, %n
+  %p: ptr, $0 = call @calloc(%m, %one, $s)
+  %q: ptr, $1 = slot $0 size=8 align=8
+  $2 = store %q, %p, $1 align=8
+  %v: i64, $3 = load %q, $2 align=8
+  return %p, %v, $3
+}
+
+func @lw$hp_more(%h: ptr, %root: i64, %n: i64, $s) -> (i64, ptr, st) {
+  %no: i64 = const -1
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %k8: i64 = const 8
+  %k16: i64 = const 16
+  %k24: i64 = const 24
+  %k32: i64 = const 32
+  %k40: i64 = const 40
+  %k48: i64 = const 48
+  %k56: i64 = const 56
+  %k64: i64 = const 64
+  %k72: i64 = const 72
+  %an: ptr = ptradd %h, %k56
+  %cn: i64, $0 = load %an, $s align=8
+  %ac: ptr = ptradd %h, %k48
+  %cur: i64, $1 = load %ac, $0 align=8
+  %am: ptr = ptradd %h, %k64
+  %max: i64, $2 = load %am, $1 align=8
+  %at: ptr = ptradd %h, %k72
+  %al: ptr = ptradd %h, %k40
+  %none: i1 = icmp.eq %cn, %z
+  %nx0: i64 = add %cur, %one
+  %nx: i64 = select %none, %z, %nx0
+  %fx0: i1 = icmp.eq %root, %z
+  %fx1: i1 = icmp.ne %cn, %z
+  %fx: i1 = and %fx0, %fx1
+  if %fx {
+    return %no, %h, $2
+  } else {
+    yield
+  }
+  %have: i1 = icmp.ult %nx, %cn
+  %3: i64, $3 = block {
+    if %have {
+      %t0: ptr, $4 = load %at, $2 align=8
+      %o0: i64 = mul %nx, %k32
+      %o1: i64 = add %o0, %k8
+      %c0: ptr = ptradd %t0, %o1
+      %cap0: i64, $5 = load %c0, $4 align=8
+      %fit: i1 = icmp.ule %n, %cap0
+      if %fit {
+        $6 = call @lw$hp_leave(%h, $5)
+        %p0: ptr, $7 = call @lw$hp_enter(%h, %nx, %n, $6)
+        %ah: ptr = ptradd %h, %k24
+        %hi: i64, $8 = load %ah, $7 align=8
+        $9 = call @lw$zero_upto(%p0, %z, %n, %hi, $8)
+        $10 = store %al, %p0, $9 align=8
+        return %n, %p0, $10
+      } else {
+        yield
+      }
+      exit 1, %z, $5
+    } else {
+      yield
+    }
+    yield %z, $2
+  }
+  %full: i1 = icmp.eq %cn, %max
+  %11: i64, $11 = block {
+    if %full {
+      %k2: i64 = const 2
+      %dbl: i64 = mul %max, %k2
+      %m0: i1 = icmp.eq %max, %z
+      %nm: i64 = select %m0, %k16, %dbl
+      %by: i64 = mul %nm, %k32
+      %nt: ptr, %ntv: i64, $12 = call @lw$hp_blk(%by, $3)
+      %nn: i1 = icmp.eq %ntv, %z
+      if %nn {
+        return %no, %h, $12
+      } else {
+        yield
+      }
+      %ob: i64 = mul %cn, %k32
+      if %m0 {
+        yield
+      } else {
+        %ot: ptr, $13 = load %at, $12 align=8
+        $14 = memcpy %nt, %ot, %ob, $13
+        $15 = call @free(%ot, $14)
+        $16 = store %at, %nt, $15 align=8
+        $17 = store %am, %nm, $16 align=8
+        exit 2, %z, $17
+      }
+      $18 = store %at, %nt, $12 align=8
+      $19 = store %am, %nm, $18 align=8
+      exit 1, %z, $19
+    } else {
+      yield
+    }
+    yield %z, $3
+  }
+  %tab: ptr, $20 = load %at, $11 align=8
+  %base: i64, $21 = block {
+    if %none {
+      exit 1, %z, $20
+    } else {
+      yield
+    }
+    %pi: i64 = sub %nx, %one
+    %po: i64 = mul %pi, %k32
+    %pc: ptr = ptradd %tab, %po
+    %pa: ptr = ptradd %pc, %k8
+    %pcap: i64, $22 = load %pa, $20 align=8
+    %pb: ptr = ptradd %pc, %k16
+    %pbase: i64, $23 = load %pb, $22 align=8
+    %sum: i64 = add %pbase, %pcap
+    yield %sum, $23
+  }
+  %cmax: i64 = const 67108864
+  %cmin: i64 = const 65536
+  %cq: i64 = const 16384
+  %four: i64 = const 4
+  %n4: i64 = mul %n, %four
+  %g1: i1 = icmp.ugt %n, %cq
+  %w1: i64 = select %g1, %n4, %cmin
+  %g2: i1 = icmp.ugt %base, %cmax
+  %w2: i64 = select %g2, %cmax, %base
+  %g3: i1 = icmp.uge %base, %n4
+  %g4: i1 = icmp.uge %base, %cmin
+  %g5: i1 = and %g3, %g4
+  %w3: i64 = select %g5, %w2, %w1
+  %g6: i1 = icmp.ugt %n, %cmax
+  %w4: i64 = select %g6, %n, %w3
+  %fixed: i64 = const 65536
+  %want0: i64 = select %fx0, %fixed, %w4
+  %over0: i1 = icmp.ugt %n, %fixed
+  %over: i1 = and %fx0, %over0
+  if %over {
+    return %no, %h, $21
+  } else {
+    yield
+  }
+  %b1: ptr, %v1: i64, $24 = call @lw$hp_blk(%want0, $21)
+  %blk: ptr, %want: i64, $25 = block {
+    %ok1: i1 = icmp.ne %v1, %z
+    if %ok1 {
+      exit 1, %b1, %want0, $24
+    } else {
+      yield
+    }
+    %b2: ptr, %v2: i64, $26 = call @lw$hp_blk(%n, $24)
+    %bad: i1 = icmp.eq %v2, %z
+    if %bad {
+      return %no, %h, $26
+    } else {
+      yield
+    }
+    yield %b2, %n, $26
+  }
+  $27 = call @lw$hp_leave(%h, $25)
+  $28 = loop (%k: i64 = %nx, $29 = $27) {
+    %done: i1 = icmp.uge %k, %cn
+    if %done {
+      exit 1, $29
+    } else {
+      yield
+    }
+    %ko: i64 = mul %k, %k32
+    %ka: ptr = ptradd %tab, %ko
+    %kp: ptr, $30 = load %ka, $29 align=8
+    $31 = call @free(%kp, $30)
+    %k1: i64 = add %k, %one
+    next %k1, $31
+  }
+  %no0: i64 = mul %nx, %k32
+  %nc: ptr = ptradd %tab, %no0
+  $32 = store %nc, %blk, $28 align=8
+  %nc8: ptr = ptradd %nc, %k8
+  $33 = store %nc8, %want, $32 align=8
+  %nc16: ptr = ptradd %nc, %k16
+  $34 = store %nc16, %base, $33 align=8
+  %nc24: ptr = ptradd %nc, %k24
+  $35 = store %nc24, %z, $34 align=8
+  %nn1: i64 = add %nx, %one
+  $36 = store %an, %nn1, $35 align=8
+  %pe: ptr, $37 = call @lw$hp_enter(%h, %nx, %n, $36)
+  $38 = store %al, %pe, $37 align=8
+  return %n, %pe, $38
+}
+
+func @lw$take(%root: i64, %n: i64, $s) -> (i64, ptr, st) {
+  %h: ptr, $0 = call @lw$root(%root, $s)
+  %k8: i64 = const 8
+  %k16: i64 = const 16
+  %k24: i64 = const 24
+  %k40: i64 = const 40
+  %k56: i64 = const 56
+  %z: i64 = const 0
+  %a1: ptr = ptradd %h, %k8
+  %off: i64, $1 = load %a1, $0 align=8
+  %a2: ptr = ptradd %h, %k16
+  %cap: i64, $2 = load %a2, $1 align=8
+  %a4: ptr = ptradd %h, %k56
+  %cn: i64, $3 = load %a4, $2 align=8
+  %room: i64 = sub %cap, %off
+  %c1: i1 = icmp.ule %n, %room
+  %c2: i1 = icmp.ne %cn, %z
+  %c: i1 = and %c1, %c2
+  if %c {
+    %b: ptr, $4 = load %h, $3 align=8
+    %p: ptr = ptradd %b, %off
+    %e: i64 = add %off, %n
+    $5 = store %a1, %e, $4 align=8
+    %a3: ptr = ptradd %h, %k24
+    %hi: i64, $6 = load %a3, $5 align=8
+    $7 = call @lw$zero_upto(%p, %off, %n, %hi, $6)
+    %a5: ptr = ptradd %h, %k40
+    $8 = store %a5, %p, $7 align=8
+    return %n, %p, $8
+  } else {
+    yield
+  }
+  %l: i64, %q: ptr, $9 = call @lw$hp_more(%h, %root, %n, $3)
+  return %l, %q, $9
+}
+==grow needs roots
+func @lw$grow(%root: i64, %op: ptr, %on: i64, %n: i64, $s) -> (i64, ptr, st) {
+  %h: ptr, $0 = call @lw$root(%root, $s)
+  %no: i64 = const -1
+  %z: i64 = const 0
+  %k8: i64 = const 8
+  %k16: i64 = const 16
+  %k24: i64 = const 24
+  %k40: i64 = const 40
+  %a5: ptr = ptradd %h, %k40
+  %lv: i64, $1 = load %a5, $0 align=8
+  %c1: i1 = icmp.eq %lv, %z
+  %c2: i1 = icmp.ult %n, %on
+  %c3: i1 = or %c1, %c2
+  if %c3 {
+    return %no, %op, $1
+  } else {
+    yield
+  }
+  %last: ptr, $2 = load %a5, $1 align=8
+  %c4: i1 = icmp.ne %last, %op
+  if %c4 {
+    return %no, %op, $2
+  } else {
+    yield
+  }
+  %b: ptr, $3 = load %h, $2 align=8
+  %a1: ptr = ptradd %h, %k8
+  %off: i64, $4 = load %a1, $3 align=8
+  %a2: ptr = ptradd %h, %k16
+  %cap: i64, $5 = load %a2, $4 align=8
+  %at: ptr = ptradd %b, %off
+  %oe: ptr = ptradd %op, %on
+  %c5: i1 = icmp.ne %at, %oe
+  %d: i64 = sub %n, %on
+  %room: i64 = sub %cap, %off
+  %c6: i1 = icmp.ugt %d, %room
+  %c7: i1 = or %c5, %c6
+  if %c7 {
+    return %no, %op, $5
+  } else {
+    yield
+  }
+  %a3: ptr = ptradd %h, %k24
+  %hi: i64, $6 = load %a3, $5 align=8
+  $7 = call @lw$zero_upto(%at, %off, %d, %hi, $6)
+  %e: i64 = add %off, %d
+  $8 = store %a1, %e, $7 align=8
+  return %n, %op, $8
+}
+==offin
+func @lw$offin(%p: ptr, %n: i64, %w: ptr, %wn: i64, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %c1: i1 = icmp.eq %n, %z
+  %c2: i1 = icmp.ult %p, %w
+  %c3: i1 = or %c1, %c2
+  if %c3 {
+    return %wn, $s
+  } else {
+    yield
+  }
+  %q: ptr, $0 = slot $s size=16 align=8
+  %k8: i64 = const 8
+  %q2: ptr = ptradd %q, %k8
+  $1 = store %q, %p, $0 align=8
+  $2 = store %q2, %w, $1 align=8
+  %a: i64, $3 = load %q, $2 align=8
+  %b: i64, $4 = load %q2, $3 align=8
+  %d: i64 = sub %a, %b
+  %c4: i1 = icmp.uge %d, %wn
+  if %c4 {
+    return %wn, $4
+  } else {
+    yield
+  }
+  %r: i64 = sub %wn, %d
+  %c5: i1 = icmp.ugt %n, %r
+  %v: i64 = select %c5, %wn, %d
+  return %v, $4
+}
+==region needs roots take
+func @lw$mark(%root: i64, $s) -> (i64, st) {
+  %h: ptr, $0 = call @lw$root(%root, $s)
+  %k8: i64 = const 8
+  %k32: i64 = const 32
+  %a1: ptr = ptradd %h, %k8
+  %off: i64, $1 = load %a1, $0 align=8
+  %a2: ptr = ptradd %h, %k32
+  %base: i64, $2 = load %a2, $1 align=8
+  %m: i64 = add %off, %base
+  return %m, $2
+}
+
+func @lw$open(%root: i64, $s) -> (i64, st) {
+  %h: ptr, $0 = call @lw$root(%root, $s)
+  %z: i64 = const 0
+  %k40: i64 = const 40
+  %a: ptr = ptradd %h, %k40
+  $1 = store %a, %z, $0 align=8
+  %m: i64, $2 = call @lw$mark(%root, $1)
+  return %m, $2
+}
+
+func @lw$reset(%root: i64, %to: i64, $s) -> (st) {
+  %now: i64, $0 = call @lw$mark(%root, $s)
+  %bad: i1 = icmp.ugt %to, %now
+  $1 = trapif %bad, $0 code=31
+  %h: ptr, $2 = call @lw$root(%root, $1)
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %k8: i64 = const 8
+  %k16: i64 = const 16
+  %k24: i64 = const 24
+  %k32: i64 = const 32
+  %k40: i64 = const 40
+  %k48: i64 = const 48
+  %k56: i64 = const 56
+  %k72: i64 = const 72
+  %al: ptr = ptradd %h, %k40
+  $3 = store %al, %z, $2 align=8
+  %an: ptr = ptradd %h, %k56
+  %cn: i64, $4 = load %an, $3 align=8
+  %e: i1 = icmp.eq %cn, %z
+  if %e {
+    return $4
+  } else {
+    yield
+  }
+  %ab: ptr = ptradd %h, %k32
+  %base: i64, $5 = load %ab, $4 align=8
+  %here: i1 = icmp.uge %to, %base
+  if %here {
+    %a1: ptr = ptradd %h, %k8
+    %off: i64, $6 = load %a1, $5 align=8
+    %a3: ptr = ptradd %h, %k24
+    %hi: i64, $7 = load %a3, $6 align=8
+    %g: i1 = icmp.ugt %off, %hi
+    %m: i64 = select %g, %off, %hi
+    $8 = store %a3, %m, $7 align=8
+    %no: i64 = sub %to, %base
+    $9 = store %a1, %no, $8 align=8
+    return $9
+  } else {
+    yield
+  }
+  $10 = call @lw$hp_leave(%h, $5)
+  %ac: ptr = ptradd %h, %k48
+  %cur: i64, $11 = load %ac, $10 align=8
+  %at: ptr = ptradd %h, %k72
+  %tab: ptr, $12 = load %at, $11 align=8
+  $13 = loop (%i: i64 = %cur, $14 = $12) {
+    %c0: i1 = icmp.eq %i, %z
+    if %c0 {
+      exit 1, $14
+    } else {
+      yield
+    }
+    %j: i64 = sub %i, %one
+    %jo: i64 = mul %j, %k32
+    %jp: i64 = add %jo, %k16
+    %ja: ptr = ptradd %tab, %jp
+    %jb: i64, $15 = load %ja, $14 align=8
+    %in: i1 = icmp.uge %to, %jb
+    if %in {
+      %o: i64 = sub %to, %jb
+      %p: ptr, $16 = call @lw$hp_enter(%h, %j, %o, $15)
+      exit 1, $16
+    } else {
+      yield
+    }
+    next %j, $15
+  }
+  return $13
+}
+; ── 경로 · 디렉터리 · 시각: lw_h_*. `option` 은 (값, 태그)로 낸다 — 1 있다 · 2 없다.
+==path
+func @lw$path(%p: ptr, %n: i64, %buf: ptr, $s) -> (i1, st) {
+  %one: i64 = const 1
+  %lim: i64 = const 4095
+  %m: i64 = sub %n, %one
+  %bad: i1 = icmp.uge %m, %lim
+  if %bad {
+    return %bad, $s
+  } else {
+    yield
+  }
+  $0 = memcpy %buf, %p, %n, $s
+  %e: ptr = ptradd %buf, %n
+  %z: i8 = const 0
+  $1 = store %e, %z, $0 align=1
+  return %bad, $1
+}
+==dirtab
+data @lw$dirs x"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" align=8
+
+func @lw$dirslot(%h: i64, $s) -> (ptr, st) {
+  %max: i64 = const 32
+  %a: i1 = icmp.uge %h, %max
+  $0 = trapif %a, $s code=32
+  %t: ptr = symaddr @lw$dirs
+  %k: i64 = const 8
+  %o: i64 = mul %h, %k
+  %p: ptr = ptradd %t, %o
+  %v: i64, $1 = load %p, $0 align=8
+  %z: i64 = const 0
+  %b: i1 = icmp.eq %v, %z
+  $2 = trapif %b, $1 code=32
+  return %p, $2
+}
+==dopen needs path dirtab c opendir closedir
+func @lw$dopen(%p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %buf: ptr, $0 = slot $s size=4096 align=8
+  %bad: i1, $1 = call @lw$path(%p, %n, %buf, $0)
+  if %bad {
+    return %z, %none, $1
+  } else {
+    yield
+  }
+  %d: ptr, $2 = call @opendir(%buf, $1)
+  $3 = store %buf, %d, $2 align=8
+  %v: i64, $4 = load %buf, $3 align=8
+  %nul: i1 = icmp.eq %v, %z
+  if %nul {
+    return %z, %none, $4
+  } else {
+    yield
+  }
+  %t: ptr = symaddr @lw$dirs
+  %k: i64 = const 8
+  %max: i64 = const 32
+  %i: i64, $5 = loop (%q: i64 = %z, $l = $4) {
+    %end: i1 = icmp.uge %q, %max
+    if %end {
+      %c: i32, $6 = call @closedir(%d, $l)
+      trap $6 code=33
+    } else {
+      yield
+    }
+    %o: i64 = mul %q, %k
+    %a: ptr = ptradd %t, %o
+    %w: i64, $7 = load %a, $l align=8
+    %free: i1 = icmp.eq %w, %z
+    if %free {
+      $8 = store %a, %d, $7 align=8
+      exit 1, %q, $8
+    } else {
+      yield
+    }
+    %q1: i64 = add %q, %one
+    next %q1, $7
+  }
+  return %i, %one, $5
+}
+==dread needs dirtab c readdir __errno_location strlen
+func @lw$dread(%h: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %z32: i32 = const 0
+  %a: ptr, $0 = call @lw$dirslot(%h, $s)
+  %d: ptr, $1 = load %a, $0 align=8
+  %e: ptr, $2 = call @__errno_location($1)
+  $3 = store %e, %z32, $2 align=4
+  %r: ptr, $4 = call @readdir(%d, $3)
+  %b: ptr, $5 = slot $4 size=8 align=8
+  $6 = store %b, %r, $5 align=8
+  %v: i64, $7 = load %b, $6 align=8
+  %nul: i1 = icmp.eq %v, %z
+  if %nul {
+    %c: i32, $8 = load %e, $7 align=4
+    %bad: i1 = icmp.ne %c, %z32
+    %t: i64 = select %bad, %none, %one
+    return %z, %t, $8
+  } else {
+    yield
+  }
+  %k19: i64 = const 19
+  %name: ptr = ptradd %r, %k19
+  %len: i64, $9 = call @strlen(%name, $7)
+  %big: i1 = icmp.ugt %len, %n
+  if %big {
+    return %z, %none, $9
+  } else {
+    yield
+  }
+  $10 = memcpy %p, %name, %len, $9
+  return %len, %one, $10
+}
+==dclose needs dirtab c closedir
+func @lw$dclose(%h: i64, $s) -> (i64, st) {
+  %a: ptr, $0 = call @lw$dirslot(%h, $s)
+  %d: ptr, $1 = load %a, $0 align=8
+  %r: i32, $2 = call @closedir(%d, $1)
+  %z: i64 = const 0
+  $3 = store %a, %z, $2 align=8
+  %z32: i32 = const 0
+  %ok: i1 = icmp.eq %r, %z32
+  %v: i64 = zext %ok
+  return %v, $3
+}
+; `statx` 의 배치는 리눅스의 모든 타깃에서 같다: 28 바이트째의 두 바이트가 종류와 권한이다.
+==ftype needs path c statx
+func @lw$ftype(%p: ptr, %n: i64, %flag: i32, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %buf: ptr, $0 = slot $s size=4096 align=8
+  %bad: i1, $1 = call @lw$path(%p, %n, %buf, $0)
+  if %bad {
+    return %z, %none, $1
+  } else {
+    yield
+  }
+  %st: ptr, $2 = slot $1 size=256 align=8
+  %cwd: i32 = const -100
+  %mask: i32 = const 1
+  %r: i32, $3 = call @statx(%cwd, %buf, %flag, %mask, %st, $2)
+  %z32: i32 = const 0
+  %no: i1 = icmp.ne %r, %z32
+  if %no {
+    return %z, %none, $3
+  } else {
+    yield
+  }
+  %k28: i64 = const 28
+  %mp: ptr = ptradd %st, %k28
+  %m16: i16, $4 = load %mp, $3 align=2
+  %m: i64 = zext %m16
+  %fmt: i64 = const 61440
+  %f: i64 = and %m, %fmt
+  %lnk: i64 = const 40960
+  %dir: i64 = const 16384
+  %reg: i64 = const 32768
+  %c1: i1 = icmp.eq %f, %lnk
+  %c2: i1 = icmp.eq %f, %dir
+  %c3: i1 = icmp.eq %f, %reg
+  %three: i64 = const 3
+  %a: i64 = select %c3, %z, %none
+  %b: i64 = select %c2, %one, %a
+  %v: i64 = select %c1, %three, %b
+  return %v, %one, $4
+}
+==ftype_f needs ftype
+func @lw$ftype_f(%p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %f: i32 = const 2048
+  %v: i64, %t: i64, $0 = call @lw$ftype(%p, %n, %f, $s)
+  return %v, %t, $0
+}
+==ftype_l needs ftype
+func @lw$ftype_l(%p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %f: i32 = const 2304
+  %v: i64, %t: i64, $0 = call @lw$ftype(%p, %n, %f, $s)
+  return %v, %t, $0
+}
+==dmake needs path c mkdir
+func @lw$dmake(%p: ptr, %n: i64, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %buf: ptr, $0 = slot $s size=4096 align=8
+  %bad: i1, $1 = call @lw$path(%p, %n, %buf, $0)
+  if %bad {
+    return %z, $1
+  } else {
+    yield
+  }
+  %mode: i32 = const 511
+  %r: i32, $2 = call @mkdir(%buf, %mode, $1)
+  %z32: i32 = const 0
+  %ok: i1 = icmp.eq %r, %z32
+  %v: i64 = zext %ok
+  return %v, $2
+}
+==premove needs path c remove
+func @lw$premove(%p: ptr, %n: i64, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %buf: ptr, $0 = slot $s size=4096 align=8
+  %bad: i1, $1 = call @lw$path(%p, %n, %buf, $0)
+  if %bad {
+    return %z, $1
+  } else {
+    yield
+  }
+  %r: i32, $2 = call @remove(%buf, $1)
+  %z32: i32 = const 0
+  %ok: i1 = icmp.eq %r, %z32
+  %v: i64 = zext %ok
+  return %v, $2
+}
+==prename needs path c rename
+func @lw$prename(%p: ptr, %n: i64, %q: ptr, %m: i64, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %b1: ptr, $0 = slot $s size=4096 align=8
+  %b2: ptr, $1 = slot $0 size=4096 align=8
+  %x1: i1, $2 = call @lw$path(%p, %n, %b1, $1)
+  %x2: i1, $3 = call @lw$path(%q, %m, %b2, $2)
+  %bad: i1 = or %x1, %x2
+  if %bad {
+    return %z, $3
+  } else {
+    yield
+  }
+  %r: i32, $4 = call @rename(%b1, %b2, $3)
+  %z32: i32 = const 0
+  %ok: i1 = icmp.eq %r, %z32
+  %v: i64 = zext %ok
+  return %v, $4
+}
+==now c clock_gettime
+func @lw$now($s) -> (i64, st) {
+  %b: ptr, $0 = slot $s size=16 align=8
+  %mono: i32 = const 1
+  %r: i32, $1 = call @clock_gettime(%mono, %b, $0)
+  %a: i64, $2 = load %b, $1 align=8
+  %k8: i64 = const 8
+  %q: ptr = ptradd %b, %k8
+  %c: i64, $3 = load %q, $2 align=8
+  %g: i64 = const 1000000000
+  %x: i64 = mul %a, %g
+  %y: i64 = add %x, %c
+  return %y, $3
+}
+==sleep needs now c nanosleep
+func @lw$sleep(%ms: i64, $s) -> (i64, st) {
+  %t0: i64, $0 = call @lw$now($s)
+  %z: i64 = const 0
+  %pos: i1 = icmp.sgt %ms, %z
+  $1 = if %pos {
+    %max: i64 = const 60000
+    %over: i1 = icmp.sgt %ms, %max
+    %m: i64 = select %over, %max, %ms
+    %k: i64 = const 1000
+    %sec: i64 = div.u.nt %m, %k
+    %rem: i64 = rem.u.nt %m, %k
+    %mi: i64 = const 1000000
+    %ns: i64 = mul %rem, %mi
+    %b: ptr, $2 = slot $0 size=16 align=8
+    %b2: ptr, $3 = slot $2 size=16 align=8
+    $4 = store %b, %sec, $3 align=8
+    %k8: i64 = const 8
+    %q: ptr = ptradd %b, %k8
+    $5 = store %q, %ns, $4 align=8
+    %r: i32, $6 = call @nanosleep(%b, %b2, $5)
+    yield $6
+  } else {
+    yield $0
+  }
+  %t1: i64, $7 = call @lw$now($1)
+  %d: i64 = sub %t1, %t0
+  %mi2: i64 = const 1000000
+  %v: i64 = div.s.nt %d, %mi2
+  return %v, $7
+}
+; `struct tm` 의 앞 여섯 칸: 초 · 분 · 시 · 일 · 달 · 해
+==local c clock_gettime localtime_r
+func @lw$local($s) -> (i64, st) {
+  %b: ptr, $0 = slot $s size=16 align=8
+  %t: ptr, $1 = slot $0 size=64 align=8
+  %real: i32 = const 0
+  %r: i32, $2 = call @clock_gettime(%real, %b, $1)
+  %p: ptr, $3 = call @localtime_r(%b, %t, $2)
+  %o0: i64 = const 20
+  %a0: ptr = ptradd %t, %o0
+  %v0: i32, $4 = load %a0, $3 align=4
+  %x0: i64 = sext %v0
+  %p0: i64 = const 1900
+  %y0: i64 = add %x0, %p0
+  %s0: i64 = const 36
+  %z0: i64 = shl %y0, %s0
+  %o1: i64 = const 16
+  %a1: ptr = ptradd %t, %o1
+  %v1: i32, $5 = load %a1, $4 align=4
+  %x1: i64 = sext %v1
+  %p1: i64 = const 1
+  %y1: i64 = add %x1, %p1
+  %s1: i64 = const 32
+  %z1: i64 = shl %y1, %s1
+  %w1: i64 = or %z0, %z1
+  %o2: i64 = const 12
+  %a2: ptr = ptradd %t, %o2
+  %v2: i32, $6 = load %a2, $5 align=4
+  %x2: i64 = sext %v2
+  %p2: i64 = const 0
+  %y2: i64 = add %x2, %p2
+  %s2: i64 = const 27
+  %z2: i64 = shl %y2, %s2
+  %w2: i64 = or %w1, %z2
+  %o3: i64 = const 8
+  %a3: ptr = ptradd %t, %o3
+  %v3: i32, $7 = load %a3, $6 align=4
+  %x3: i64 = sext %v3
+  %p3: i64 = const 0
+  %y3: i64 = add %x3, %p3
+  %s3: i64 = const 22
+  %z3: i64 = shl %y3, %s3
+  %w3: i64 = or %w2, %z3
+  %o4: i64 = const 4
+  %a4: ptr = ptradd %t, %o4
+  %v4: i32, $8 = load %a4, $7 align=4
+  %x4: i64 = sext %v4
+  %p4: i64 = const 0
+  %y4: i64 = add %x4, %p4
+  %s4: i64 = const 16
+  %z4: i64 = shl %y4, %s4
+  %w4: i64 = or %w3, %z4
+  %o5: i64 = const 0
+  %a5: ptr = ptradd %t, %o5
+  %v5: i32, $9 = load %a5, $8 align=4
+  %x5: i64 = sext %v5
+  %p5: i64 = const 0
+  %y5: i64 = add %x5, %p5
+  %s5: i64 = const 10
+  %z5: i64 = shl %y5, %s5
+  %w: i64 = or %w4, %z5
+  return %w, $9
+}
+; ── 소켓: lw_h_n*. 핸들은 표의 칸 번호이고 칸에는 통로 번호 + 1 이 있다(0 = 빈 칸).
+==socks
+data @lw$socks x"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" align=8
+
+func @lw$sock(%h: i64, $s) -> (i32, st) {
+  %max: i64 = const 32
+  %a: i1 = icmp.uge %h, %max
+  $0 = trapif %a, $s code=34
+  %t: ptr = symaddr @lw$socks
+  %k: i64 = const 4
+  %o: i64 = mul %h, %k
+  %p: ptr = ptradd %t, %o
+  %v: i32, $1 = load %p, $0 align=4
+  %z: i32 = const 0
+  %b: i1 = icmp.eq %v, %z
+  $2 = trapif %b, $1 code=34
+  %one: i32 = const 1
+  %f: i32 = sub %v, %one
+  return %f, $2
+}
+==sockfree needs socks
+func @lw$sockfree(%from: i64, $s) -> (i64, st) {
+  %t: ptr = symaddr @lw$socks
+  %k: i64 = const 4
+  %max: i64 = const 32
+  %one: i64 = const 1
+  %z: i32 = const 0
+  %i: i64, $0 = loop (%q: i64 = %from, $l = $s) {
+    %end: i1 = icmp.uge %q, %max
+    if %end {
+      exit 1, %max, $l
+    } else {
+      yield
+    }
+    %o: i64 = mul %q, %k
+    %a: ptr = ptradd %t, %o
+    %w: i32, $1 = load %a, $l align=4
+    %free: i1 = icmp.eq %w, %z
+    if %free {
+      exit 1, %q, $1
+    } else {
+      yield
+    }
+    %q1: i64 = add %q, %one
+    next %q1, $1
+  }
+  return %i, $0
+}
+
+func @lw$sockset(%i: i64, %fd: i32, $s) -> (st) {
+  %t: ptr = symaddr @lw$socks
+  %k: i64 = const 4
+  %o: i64 = mul %i, %k
+  %a: ptr = ptradd %t, %o
+  %one: i32 = const 1
+  %v: i32 = add %fd, %one
+  $0 = store %a, %v, $s align=4
+  return $0
+}
+==sockput needs sockfree c close
+func @lw$sockput(%fd: i32, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %i: i64, $0 = call @lw$sockfree(%z, $s)
+  %max: i64 = const 32
+  %full: i1 = icmp.uge %i, %max
+  if %full {
+    %c: i32, $1 = call @close(%fd, $0)
+    trap $1 code=35
+  } else {
+    yield
+  }
+  $2 = call @lw$sockset(%i, %fd, $0)
+  return %i, $2
+}
+==npair needs sockfree c socketpair close
+func @lw$npair($s) -> (i64, i64, st) {
+  %b: ptr, $0 = slot $s size=8 align=8
+  %one: i32 = const 1
+  %z: i32 = const 0
+  %r: i32, $1 = call @socketpair(%one, %one, %z, %b, $0)
+  %bad: i1 = icmp.ne %r, %z
+  %z64: i64 = const 0
+  %one64: i64 = const 1
+  %none: i64 = const 2
+  if %bad {
+    return %z64, %none, $1
+  } else {
+    yield
+  }
+  %x: i32, $2 = load %b, $1 align=4
+  %k4: i64 = const 4
+  %b2: ptr = ptradd %b, %k4
+  %y: i32, $3 = load %b2, $2 align=4
+  %i: i64, $4 = call @lw$sockfree(%z64, $3)
+  %i1: i64 = add %i, %one64
+  %j: i64, $5 = call @lw$sockfree(%i1, $4)
+  %max: i64 = const 32
+  %full: i1 = icmp.uge %j, %max
+  if %full {
+    %c1: i32, $6 = call @close(%x, $5)
+    %c2: i32, $7 = call @close(%y, $6)
+    trap $7 code=35
+  } else {
+    yield
+  }
+  $8 = call @lw$sockset(%i, %x, $5)
+  $9 = call @lw$sockset(%j, %y, $8)
+  %k32: i64 = const 32
+  %hi: i64 = shl %j, %k32
+  %v: i64 = or %i, %hi
+  return %v, %one64, $9
+}
+==some_ge0
+func @lw$some_ge0(%v: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %bad: i1 = icmp.slt %v, %z
+  %a: i64 = select %bad, %z, %v
+  %t: i64 = select %bad, %none, %one
+  return %a, %t, $s
+}
+; 운영체제의 난수로 다 채운다. 다 채우거나(그 수) 하나도 안 채운 것으로 답한다(0).
+==randb c getrandom __errno_location
+func @lw$randb(%p: ptr, %n: i64, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %z32: i32 = const 0
+  %r: i64, $1 = loop (%at: i64 = %z, $l = $s) {
+    %full: i1 = icmp.uge %at, %n
+    if %full {
+      exit 1, %n, $l
+    } else {
+      yield
+    }
+    %q: ptr = ptradd %p, %at
+    %left: i64 = sub %n, %at
+    %g: i64, $2 = call @getrandom(%q, %left, %z32, $l)
+    %ok: i1 = icmp.sge %g, %z
+    %add: i64, $5 = if %ok {
+      yield %g, $2
+    } else {
+      %ep: ptr, $3 = call @__errno_location($2)
+      %en: i32, $4 = load %ep, $3 align=4
+      %intr: i32 = const 4
+      %other: i1 = icmp.ne %en, %intr
+      if %other {
+        exit 1, %z, $4
+      } else {
+        yield
+      }
+      yield %z, $4
+    }
+    %more: i64 = add %at, %add
+    next %more, $5
+  }
+  return %r, $1
+}
+; 16384 = MSG_NOSIGNAL(리눅스의 모든 타깃에서 같다). 끊긴 연결에 보내도 신호가 오지 않고 none 을 답한다.
+==nsend needs socks some_ge0 c send __errno_location
+func @lw$nsend(%h: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %fd: i32, $0 = call @lw$sock(%h, $s)
+  %z64: i64 = const 0
+  %nosig: i32 = const 16384
+  %r: i64, $1 = loop ($l = $0) {
+    %g: i64, $2 = call @send(%fd, %p, %n, %nosig, $l)
+    %ok: i1 = icmp.sge %g, %z64
+    if %ok {
+      exit 1, %g, $2
+    } else {
+      yield
+    }
+    %ep: ptr, $3 = call @__errno_location($2)
+    %en: i32, $4 = load %ep, $3 align=4
+    %intr: i32 = const 4
+    %other: i1 = icmp.ne %en, %intr
+    if %other {
+      exit 1, %g, $4
+    } else {
+      yield
+    }
+    next $4
+  }
+  %a: i64, %t: i64, $5 = call @lw$some_ge0(%r, $1)
+  return %a, %t, $5
+}
+==nrecv needs socks some_ge0 c recv __errno_location
+func @lw$nrecv(%h: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %fd: i32, $0 = call @lw$sock(%h, $s)
+  %z: i32 = const 0
+  %z64: i64 = const 0
+  %r: i64, $1 = loop ($l = $0) {
+    %g: i64, $2 = call @recv(%fd, %p, %n, %z, $l)
+    %ok: i1 = icmp.sge %g, %z64
+    if %ok {
+      exit 1, %g, $2
+    } else {
+      yield
+    }
+    %ep: ptr, $3 = call @__errno_location($2)
+    %en: i32, $4 = load %ep, $3 align=4
+    %intr: i32 = const 4
+    %other: i1 = icmp.ne %en, %intr
+    if %other {
+      exit 1, %g, $4
+    } else {
+      yield
+    }
+    next $4
+  }
+  %a: i64, %t: i64, $5 = call @lw$some_ge0(%r, $1)
+  return %a, %t, $5
+}
+==nclose needs socks c close
+func @lw$nclose(%h: i64, $s) -> (i64, st) {
+  %fd: i32, $0 = call @lw$sock(%h, $s)
+  %r: i32, $1 = call @close(%fd, $0)
+  %t: ptr = symaddr @lw$socks
+  %k: i64 = const 4
+  %o: i64 = mul %h, %k
+  %a: ptr = ptradd %t, %o
+  %z: i32 = const 0
+  $2 = store %a, %z, $1 align=4
+  %ok: i1 = icmp.eq %r, %z
+  %v: i64 = zext %ok
+  return %v, $2
+}
+; `struct sockaddr_in`: 0 갈래(2 바이트) · 2 포트(큰쪽 먼저) · 4 주소(큰쪽 먼저) — 16 바이트. 리틀엔디언 리눅스.
+==inaddr
+func @lw$inaddr(%b: ptr, %addr: i64, %port: i64, $s) -> (st) {
+  %two: i16 = const 2
+  $0 = store %b, %two, $s align=2
+  %p16: i16 = trunc %port
+  %pb: i16 = bswap %p16
+  %k2: i64 = const 2
+  %b2: ptr = ptradd %b, %k2
+  $1 = store %b2, %pb, $0 align=2
+  %a32: i32 = trunc %addr
+  %ab: i32 = bswap %a32
+  %k4: i64 = const 4
+  %b4: ptr = ptradd %b, %k4
+  $2 = store %b4, %ab, $1 align=4
+  return $2
+}
+==nlisten needs inaddr sockput c socket setsockopt bind listen close
+func @lw$nlisten(%port: i64, $s) -> (i64, i64, st) {
+  %lim: i64 = const 65535
+  %bp: i1 = icmp.ugt %port, %lim
+  $0 = trapif %bp, $s code=36
+  %one: i32 = const 1
+  %two: i32 = const 2
+  %z: i32 = const 0
+  %z64: i64 = const 0
+  %one64: i64 = const 1
+  %none: i64 = const 2
+  %fd: i32, $1 = call @socket(%two, %one, %z, $0)
+  %bad: i1 = icmp.slt %fd, %z
+  if %bad {
+    return %z64, %none, $1
+  } else {
+    yield
+  }
+  %b: ptr, $2 = slot $1 size=16 align=8
+  %o: ptr, $3 = slot $2 size=8 align=8
+  $4 = store %o, %one, $3 align=4
+  %four: i32 = const 4
+  %r0: i32, $5 = call @setsockopt(%fd, %one, %two, %o, %four, $4)
+  %lo: i64 = const 2130706433
+  $6 = call @lw$inaddr(%b, %lo, %port, $5)
+  %k16: i32 = const 16
+  %r1: i32, $7 = call @bind(%fd, %b, %k16, $6)
+  %f1: i1 = icmp.ne %r1, %z
+  if %f1 {
+    %c1: i32, $8 = call @close(%fd, $7)
+    return %z64, %none, $8
+  } else {
+    yield
+  }
+  %r2: i32, $9 = call @listen(%fd, %k16, $7)
+  %f2: i1 = icmp.ne %r2, %z
+  if %f2 {
+    %c2: i32, $10 = call @close(%fd, $9)
+    return %z64, %none, $10
+  } else {
+    yield
+  }
+  %h: i64, $11 = call @lw$sockput(%fd, $9)
+  return %h, %one64, $11
+}
+==nport needs socks c getsockname
+func @lw$nport(%h: i64, $s) -> (i64, i64, st) {
+  %fd: i32, $0 = call @lw$sock(%h, $s)
+  %b: ptr, $1 = slot $0 size=16 align=8
+  %l: ptr, $2 = slot $1 size=8 align=8
+  %k16: i32 = const 16
+  $3 = store %l, %k16, $2 align=4
+  %r: i32, $4 = call @getsockname(%fd, %b, %l, $3)
+  %z: i32 = const 0
+  %z64: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %bad: i1 = icmp.ne %r, %z
+  if %bad {
+    return %z64, %none, $4
+  } else {
+    yield
+  }
+  %k2: i64 = const 2
+  %b2: ptr = ptradd %b, %k2
+  %p: i16, $5 = load %b2, $4 align=2
+  %q: i16 = bswap %p
+  %v: i64 = zext %q
+  return %v, %one, $5
+}
+==nconnect needs inaddr sockput c socket connect close
+func @lw$nconnect(%addr: i64, %port: i64, $s) -> (i64, i64, st) {
+  %lim: i64 = const 65535
+  %bp: i1 = icmp.ugt %port, %lim
+  $0 = trapif %bp, $s code=36
+  %alim: i64 = const 4294967295
+  %ba: i1 = icmp.ugt %addr, %alim
+  $1 = trapif %ba, $0 code=37
+  %one: i32 = const 1
+  %two: i32 = const 2
+  %z: i32 = const 0
+  %z64: i64 = const 0
+  %one64: i64 = const 1
+  %none: i64 = const 2
+  %fd: i32, $2 = call @socket(%two, %one, %z, $1)
+  %bad: i1 = icmp.slt %fd, %z
+  if %bad {
+    return %z64, %none, $2
+  } else {
+    yield
+  }
+  %b: ptr, $3 = slot $2 size=16 align=8
+  $4 = call @lw$inaddr(%b, %addr, %port, $3)
+  %k16: i32 = const 16
+  %r: i32, $5 = call @connect(%fd, %b, %k16, $4)
+  %f: i1 = icmp.ne %r, %z
+  if %f {
+    %c: i32, $6 = call @close(%fd, $5)
+    return %z64, %none, $6
+  } else {
+    yield
+  }
+  %h: i64, $7 = call @lw$sockput(%fd, $5)
+  return %h, %one64, $7
+}
+==null
+data @lw$nil x"0000000000000000" align=8
+
+func @lw$nullp($s) -> (ptr, st) {
+  %a: ptr = symaddr @lw$nil
+  %p: ptr, $0 = load %a, $s align=8
+  return %p, $0
+}
+==naccept needs socks sockput null c accept __errno_location
+func @lw$naccept(%h: i64, $s) -> (i64, i64, st) {
+  %fd: i32, $0 = call @lw$sock(%h, $s)
+  %n: ptr, $6 = call @lw$nullp($0)
+  %z: i32 = const 0
+  %z64: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %r: i32, $1 = loop ($l = $6) {
+    %g: i32, $2 = call @accept(%fd, %n, %n, $l)
+    %ok: i1 = icmp.sge %g, %z
+    if %ok {
+      exit 1, %g, $2
+    } else {
+      yield
+    }
+    %ep: ptr, $3 = call @__errno_location($2)
+    %en: i32, $4 = load %ep, $3 align=4
+    %intr: i32 = const 4
+    %other: i1 = icmp.ne %en, %intr
+    if %other {
+      exit 1, %g, $4
+    } else {
+      yield
+    }
+    next $4
+  }
+  %bad: i1 = icmp.slt %r, %z
+  if %bad {
+    return %z64, %none, $1
+  } else {
+    yield
+  }
+  %v: i64, $5 = call @lw$sockput(%r, $1)
+  return %v, %one, $5
+}
+==nresolve needs null c getaddrinfo freeaddrinfo
+func @lw$nresolve(%p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %z64: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %m: i64 = sub %n, %one
+  %lim: i64 = const 255
+  %bad: i1 = icmp.uge %m, %lim
+  if %bad {
+    return %z64, %none, $s
+  } else {
+    yield
+  }
+  %b: ptr, $0 = slot $s size=256 align=8
+  $1 = memcpy %b, %p, %n, $0
+  %hints: ptr, $2 = slot $1 size=48 align=8
+  %out: ptr, $3 = slot $2 size=8 align=8
+  %k4: i64 = const 4
+  %k8: i64 = const 8
+  %h4: ptr = ptradd %hints, %k4
+  %h8: ptr = ptradd %hints, %k8
+  %af: i32 = const 2
+  %st: i32 = const 1
+  $4 = store %h4, %af, $3 align=4
+  $5 = store %h8, %st, $4 align=4
+  %nul: ptr, $6 = call @lw$nullp($5)
+  %r: i32, $7 = call @getaddrinfo(%b, %nul, %hints, %out, $6)
+  %v: i64, $8 = load %out, $7 align=8
+  %z32: i32 = const 0
+  %f1: i1 = icmp.ne %r, %z32
+  %f2: i1 = icmp.eq %v, %z64
+  %f: i1 = or %f1, %f2
+  if %f {
+    return %z64, %none, $8
+  } else {
+    yield
+  }
+  %res: ptr, $9 = load %out, $8 align=8
+  %k24: i64 = const 24
+  %ra: ptr = ptradd %res, %k24
+  %sa: ptr, $10 = load %ra, $9 align=8
+  %sp: ptr = ptradd %sa, %k4
+  %a: i32, $11 = load %sp, $10 align=4
+  %a2: i32 = bswap %a
+  %a3: i64 = zext %a2
+  $12 = call @freeaddrinfo(%res, $11)
+  return %a3, %one, $12
+}
+; ── 프로세스: lw_proc_*. 표의 칸 32 바이트: 0 쓰는 중 · 4 프로세스 번호 · 8 출력의 통로(-1 = 없다) · 12 끝났다 · 16 상태.
+==procs
+data @lw$procs x"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" align=8
+
+func @lw$proc(%h: i64, $s) -> (ptr, i1, st) {
+  %t: ptr = symaddr @lw$procs
+  %max: i64 = const 32
+  %a: i1 = icmp.uge %h, %max
+  if %a {
+    return %t, %a, $s
+  } else {
+    yield
+  }
+  %o: i64 = mul %h, %max
+  %p: ptr = ptradd %t, %o
+  %u: i32, $0 = load %p, $s align=4
+  %z: i32 = const 0
+  %b: i1 = icmp.eq %u, %z
+  return %p, %b, $0
+}
+==pspawn needs procs null c calloc free pipe posix_spawn_file_actions_init posix_spawn_file_actions_addopen posix_spawn_file_actions_adddup2 posix_spawn_file_actions_addclose posix_spawn_file_actions_destroy posix_spawnp close fcntl
+data @lw$devnull x"2f6465762f6e756c6c00" align=1
+
+func @lw$pspawn(%p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %z8: i8 = const 0
+  %z32: i32 = const 0
+  %o32: i32 = const 1
+  %t32: i32 = const 2
+  %e0: i1 = icmp.eq %n, %z
+  if %e0 {
+    return %z, %none, $s
+  } else {
+    yield
+  }
+  %c0: i8, $0 = load %p, $s align=1
+  %e1: i1 = icmp.eq %c0, %z8
+  if %e1 {
+    return %z, %none, $0
+  } else {
+    yield
+  }
+  %tab: ptr = symaddr @lw$procs
+  %max: i64 = const 32
+  %slot: i64, $1 = loop (%q: i64 = %z, $l = $0) {
+    %end: i1 = icmp.uge %q, %max
+    if %end {
+      return %z, %none, $l
+    } else {
+      yield
+    }
+    %qo: i64 = mul %q, %max
+    %qa: ptr = ptradd %tab, %qo
+    %qu: i32, $2 = load %qa, $l align=4
+    %free: i1 = icmp.eq %qu, %z32
+    if %free {
+      exit 1, %q, $2
+    } else {
+      yield
+    }
+    %q1: i64 = add %q, %one
+    next %q1, $2
+  }
+  %n1: i64 = add %n, %one
+  %buf: ptr, $3 = call @calloc(%n1, %one, $1)
+  %tmp: ptr, $4 = slot $3 size=8 align=8
+  $5 = store %tmp, %buf, $4 align=8
+  %bv: i64, $6 = load %tmp, $5 align=8
+  %e2: i1 = icmp.eq %bv, %z
+  if %e2 {
+    return %z, %none, $6
+  } else {
+    yield
+  }
+  $7 = memcpy %buf, %p, %n, $6
+  %argv: ptr, $8 = slot $7 size=2056 align=8
+  %k8: i64 = const 8
+  %k256: i64 = const 256
+  $9 = loop (%i: i64 = %z, %from: i64 = %z, %ac: i64 = %z, $m = $8) {
+    %over: i1 = icmp.ugt %i, %n
+    if %over {
+      exit 1, $m
+    } else {
+      yield
+    }
+    %ia: ptr = ptradd %buf, %i
+    %ic: i8, $10 = load %ia, $m align=1
+    %cut: i1 = icmp.eq %ic, %z8
+    %i1: i64 = add %i, %one
+    %ni: i64, %nf: i64, %nac: i64, $nx = if %cut {
+      %at_end: i1 = icmp.eq %i, %n
+      %empty: i1 = icmp.eq %from, %n
+      %stop: i1 = and %at_end, %empty
+      if %stop {
+        exit 2, $10
+      } else {
+        yield
+      }
+      %many: i1 = icmp.uge %ac, %k256
+      if %many {
+        $11 = call @free(%buf, $10)
+        return %z, %none, $11
+      } else {
+        yield
+      }
+      %ap: ptr = ptradd %buf, %from
+      %ao: i64 = mul %ac, %k8
+      %aa: ptr = ptradd %argv, %ao
+      $12 = store %aa, %ap, $10 align=8
+      %ac1: i64 = add %ac, %one
+      yield %i1, %i1, %ac1, $12
+    } else {
+      yield %i1, %from, %ac, $10
+    }
+    next %ni, %nf, %nac, $nx
+  }
+  %fds: ptr, $13 = slot $9 size=8 align=8
+  %pr: i32, $14 = call @pipe(%fds, $13)
+  %e3: i1 = icmp.ne %pr, %z32
+  if %e3 {
+    $15 = call @free(%buf, $14)
+    return %z, %none, $15
+  } else {
+    yield
+  }
+  %rd: i32, $16 = load %fds, $14 align=4
+  %k4: i64 = const 4
+  %fds1: ptr = ptradd %fds, %k4
+  %wr: i32, $17 = load %fds1, $16 align=4
+  %fa: ptr, $18 = slot $17 size=256 align=16
+  %x0: i32, $19 = call @posix_spawn_file_actions_init(%fa, $18)
+  %dn: ptr = symaddr @lw$devnull
+  %x1: i32, $20 = call @posix_spawn_file_actions_addopen(%fa, %z32, %dn, %z32, %z32, $19)
+  %x2: i32, $21 = call @posix_spawn_file_actions_adddup2(%fa, %wr, %o32, $20)
+  %x3: i32, $22 = call @posix_spawn_file_actions_adddup2(%fa, %wr, %t32, $21)
+  %x4: i32, $23 = call @posix_spawn_file_actions_addclose(%fa, %rd, $22)
+  %x5: i32, $24 = call @posix_spawn_file_actions_addclose(%fa, %wr, $23)
+  %gc: ptr = symaddr @lw$argc
+  %gn: i64, $25 = load %gc, $24 align=8
+  %gv: ptr = symaddr @lw$argv
+  %ga: ptr, $26 = load %gv, $25 align=8
+  %gn1: i64 = add %gn, %one
+  %go: i64 = mul %gn1, %k8
+  %env: ptr = ptradd %ga, %go
+  %nul: ptr, $27 = call @lw$nullp($26)
+  %prog: ptr, $28 = load %argv, $27 align=8
+  %pid: ptr, $29 = slot $28 size=8 align=8
+  %rc: i32, $30 = call @posix_spawnp(%pid, %prog, %fa, %nul, %argv, %env, $29)
+  %x6: i32, $31 = call @posix_spawn_file_actions_destroy(%fa, $30)
+  $32 = call @free(%buf, $31)
+  %x7: i32, $33 = call @close(%wr, $32)
+  %e4: i1 = icmp.ne %rc, %z32
+  if %e4 {
+    %x8: i32, $34 = call @close(%rd, $33)
+    return %z, %none, $34
+  } else {
+    yield
+  }
+  %getfl: i32 = const 3
+  %setfl: i32 = const 4
+  %nb: i32 = const 2048
+  %fl: i32, $35 = call @fcntl(%rd, %getfl, %z32, $33)
+  %fl2: i32 = or %fl, %nb
+  %x9: i32, $36 = call @fcntl(%rd, %setfl, %fl2, $35)
+  %x10: i32, $37 = call @fcntl(%rd, %t32, %o32, $36)
+  %so: i64 = mul %slot, %max
+  %sa: ptr = ptradd %tab, %so
+  $38 = store %sa, %o32, $37 align=4
+  %pv: i32, $39 = load %pid, $38 align=4
+  %s4: ptr = ptradd %sa, %k4
+  $40 = store %s4, %pv, $39 align=4
+  %s8: ptr = ptradd %sa, %k8
+  $41 = store %s8, %rd, $40 align=4
+  %k12: i64 = const 12
+  %s12: ptr = ptradd %sa, %k12
+  $42 = store %s12, %z32, $41 align=4
+  %k16: i64 = const 16
+  %s16: ptr = ptradd %sa, %k16
+  $43 = store %s16, %z, $42 align=8
+  return %slot, %one, $43
+}
+==pread needs procs c read __errno_location
+func @lw$pread(%h: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %z32: i32 = const 0
+  %a: ptr, %bad: i1, $0 = call @lw$proc(%h, $s)
+  if %bad {
+    return %z, %none, $0
+  } else {
+    yield
+  }
+  %k8: i64 = const 8
+  %a8: ptr = ptradd %a, %k8
+  %fd: i32, $1 = load %a8, $0 align=4
+  %shut: i1 = icmp.slt %fd, %z32
+  if %shut {
+    return %z, %none, $1
+  } else {
+    yield
+  }
+  %e: i1 = icmp.eq %n, %z
+  if %e {
+    return %z, %one, $1
+  } else {
+    yield
+  }
+  %r: i64, $2 = loop ($l = $1) {
+    %g: i64, $5 = call @read(%fd, %p, %n, $l)
+    %fine: i1 = icmp.sge %g, %z
+    if %fine {
+      exit 1, %g, $5
+    } else {
+      yield
+    }
+    %xp: ptr, $6 = call @__errno_location($5)
+    %xn: i32, $7 = load %xp, $6 align=4
+    %four: i32 = const 4
+    %other: i1 = icmp.ne %xn, %four
+    if %other {
+      exit 1, %g, $7
+    } else {
+      yield
+    }
+    next $7
+  }
+  %got: i1 = icmp.sgt %r, %z
+  if %got {
+    return %r, %one, $2
+  } else {
+    yield
+  }
+  %eof: i1 = icmp.eq %r, %z
+  if %eof {
+    return %z, %none, $2
+  } else {
+    yield
+  }
+  %ep: ptr, $3 = call @__errno_location($2)
+  %en: i32, $4 = load %ep, $3 align=4
+  %again: i32 = const 11
+  %intr: i32 = const 4
+  %c1: i1 = icmp.eq %en, %again
+  %c2: i1 = icmp.eq %en, %intr
+  %c: i1 = or %c1, %c2
+  %t: i64 = select %c, %one, %none
+  return %z, %t, $4
+}
+==pstate needs procs c waitpid __errno_location
+; 끝나기를 기다린다(flag 0) · 지금 끝났는지만 본다(flag 1). 아직 돌면 -1(= UINT64_MAX).
+func @lw$pstate(%a: ptr, %flag: i32, $s) -> (i64, st) {
+  %k4: i64 = const 4
+  %k12: i64 = const 12
+  %k16: i64 = const 16
+  %z: i64 = const 0
+  %z32: i32 = const 0
+  %o32: i32 = const 1
+  %a4: ptr = ptradd %a, %k4
+  %a12: ptr = ptradd %a, %k12
+  %a16: ptr = ptradd %a, %k16
+  %d: i32, $0 = load %a12, $s align=4
+  %done: i1 = icmp.ne %d, %z32
+  if %done {
+    %v0: i64, $1 = load %a16, $0 align=8
+    return %v0, $1
+  } else {
+    yield
+  }
+  %pid: i32, $2 = load %a4, $0 align=4
+  %st: ptr, $3 = slot $2 size=8 align=8
+  %r: i32, $4 = loop ($l = $3) {
+    %g: i32, $5 = call @waitpid(%pid, %st, %flag, $l)
+    %ok: i1 = icmp.sge %g, %z32
+    if %ok {
+      exit 1, %g, $5
+    } else {
+      yield
+    }
+    %ep: ptr, $6 = call @__errno_location($5)
+    %en: i32, $7 = load %ep, $6 align=4
+    %intr: i32 = const 4
+    %other: i1 = icmp.ne %en, %intr
+    if %other {
+      exit 1, %g, $7
+    } else {
+      yield
+    }
+    next $7
+  }
+  %still: i1 = icmp.eq %r, %z32
+  if %still {
+    %m1: i64 = const -1
+    return %m1, $4
+  } else {
+    yield
+  }
+  %w: i32, $8 = load %st, $4 align=4
+  %m7: i32 = const 127
+  %sig: i32 = and %w, %m7
+  %sh: i32 = const 8
+  %c1: i32 = shr.u %w, %sh
+  %m8: i32 = const 255
+  %code: i32 = and %c1, %m8
+  %codel: i64 = zext %code
+  %sigl: i64 = zext %sig
+  %bit: i64 = const 4294967296
+  %sv: i64 = or %bit, %sigl
+  %exited: i1 = icmp.eq %sig, %z32
+  %v1: i64 = select %exited, %codel, %sv
+  %failed: i1 = icmp.slt %r, %z32
+  %v: i64 = select %failed, %bit, %v1
+  $9 = store %a12, %o32, $8 align=4
+  $10 = store %a16, %v, $9 align=8
+  return %v, $10
+}
+==ppoll needs pstate
+func @lw$ppoll(%h: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %a: ptr, %bad: i1, $0 = call @lw$proc(%h, $s)
+  if %bad {
+    return %z, %none, $0
+  } else {
+    yield
+  }
+  %f: i32 = const 1
+  %v: i64, $1 = call @lw$pstate(%a, %f, $0)
+  return %v, %one, $1
+}
+==pwait needs pstate c close
+func @lw$pwait(%h: i64, $s) -> (i64, i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %none: i64 = const 2
+  %a: ptr, %bad: i1, $0 = call @lw$proc(%h, $s)
+  if %bad {
+    return %z, %none, $0
+  } else {
+    yield
+  }
+  %f: i32 = const 0
+  %v: i64, $1 = call @lw$pstate(%a, %f, $0)
+  %k8: i64 = const 8
+  %a8: ptr = ptradd %a, %k8
+  %fd: i32, $2 = load %a8, $1 align=4
+  %have: i1 = icmp.sge %fd, %f
+  $3 = if %have {
+    %c: i32, $4 = call @close(%fd, $2)
+    yield $4
+  } else {
+    yield $2
+  }
+  $5 = store %a, %f, $3 align=4
+  %m1: i32 = const -1
+  $6 = store %a8, %m1, $5 align=4
+  return %v, %one, $6
+}
+==pkill needs procs c kill __errno_location
+func @lw$pkill(%h: i64, $s) -> (i64, st) {
+  %z: i64 = const 0
+  %one: i64 = const 1
+  %z32: i32 = const 0
+  %a: ptr, %bad: i1, $0 = call @lw$proc(%h, $s)
+  if %bad {
+    return %z, $0
+  } else {
+    yield
+  }
+  %k12: i64 = const 12
+  %a12: ptr = ptradd %a, %k12
+  %d: i32, $1 = load %a12, $0 align=4
+  %done: i1 = icmp.ne %d, %z32
+  if %done {
+    return %one, $1
+  } else {
+    yield
+  }
+  %k4: i64 = const 4
+  %a4: ptr = ptradd %a, %k4
+  %pid: i32, $2 = load %a4, $1 align=4
+  %nine: i32 = const 9
+  %r: i32, $3 = call @kill(%pid, %nine, $2)
+  %ok: i1 = icmp.eq %r, %z32
+  if %ok {
+    return %one, $3
+  } else {
+    yield
+  }
+  %ep: ptr, $4 = call @__errno_location($3)
+  %en: i32, $5 = load %ep, $4 align=4
+  %srch: i32 = const 3
+  %gone: i1 = icmp.eq %en, %srch
+  %v: i64 = zext %gone
+  return %v, $5
+}

@@ -178,8 +178,9 @@ rem   SHA-256 으로 서명한 P-384 키라면 32 바이트를 **오른쪽에 �
 rem   그것이 그 해시가 나타내는 수다. 왼쪽에 붙이면 2^128 배가 된 수를 검증하게 된다.
 rem
 rem   wu 는 1600 조각 이상: 곡선 96 · r·s·e·키 120 · 일터 1364.
+rem   해시는 `wb` 의 앞 hn 바이트에 이미 있다. 읽는 조각으로 따로 받으면 `wb` 와 겹쳐 부르는 순간 멈춘다(정본 §8.12(7)).
 proc ec384 input c slice u8 . input so usize . input sl usize . input issuer slice u8 . input ko usize .
-     input mh slice u8 . input hn usize . input wb mut slice u8 . input wu mut slice u64 .
+     input hn usize . input wb mut slice u8 . input wu mut slice u64 .
      output result u64 verify_error . effects none .
 errors short_workspace .
 do
@@ -194,7 +195,7 @@ do
   guard le hb. 48 . else return ok 0 . . .
   var j usize 0 .
   while lt j. hb. . do
-    set idx wb. add add 160 sub 48 hb. . . j. . . idx mh. j. . .
+    set idx wb. add add 160 sub 48 hb. . . j. . . idx wb. j. . .
     set j. add j. 1 . .
   end .
   let _u1 result u64 verify_error curve384 subslice wu. 0 96 . subslice wb. 208 256 . . .
@@ -214,6 +215,33 @@ do
                            subslice wu. 216 1580 . . .
   guard is_ok pr. . else return error short_workspace . . .
   return ok ok_value pr. . . .
+end .
+
+rem ── P-256 의 ECDSA. 해시(32 바이트 이상)는 `wb` 의 앞에 이미 있다. wb 256 · wu 1068 이상.
+proc ec256 input c slice u8 . input so usize . input sl usize . input issuer slice u8 . input ko usize .
+     input wb mut slice u8 . input wu mut slice u64 . output result u64 verify_error . effects none .
+errors short_workspace .
+do
+  guard ge len wu. . 1068 . else return error short_workspace . . .
+  guard ge len wb. . 256 . else return error short_workspace . . .
+  guard eq idx issuer. ko. . 4 . else return ok 0 . . .
+  guard eq ecdsa_rs subslice c. so. add so. sl. . . subslice wb. 64 128 . 32 . 64 . else return ok 0 . . .
+  let _u0 result u64 verify_error curve subslice wu. 0 64 . subslice wb. 128 256 . . .
+  guard is_ok _u0. . else return error short_workspace . . .
+  guard eq ok_value _u0. . 1 . else return ok 0 . . .
+  guard eq bigint.from_bytes subslice wb. 64 96 . subslice wu. 64 80 . 32 . 32 . else return ok 0 . . .
+  guard eq bigint.from_bytes subslice wb. 96 128 . subslice wu. 80 96 . 32 . 32 . else return ok 0 . . .
+  rem ★★ ECDSA 는 해시를 **곡선의 크기만큼 왼쪽에서** 잘라 쓴다(RFC 6979 §2.3.2 · SEC1 §4.1.4).
+  rem   P-256 에 SHA-384 을 쓰면 48 바이트 가운데 **앞 32**만 쓴다 — 뒤를 쓰거나 전체를 넣으면
+  rem   서명이 언제나 틀린 것처럼 보인다(그리고 그 실패는 「서명 오류」로만 나온다).
+  guard eq bigint.from_bytes subslice wb. 0 32 . subslice wu. 96 112 . 32 . 32 . else return ok 0 . . .
+  guard eq bigint.from_bytes subslice issuer. add ko. 1 . add ko. 33 . . subslice wu. 112 128 . 32 . 32 . else return ok 0 . . .
+  guard eq bigint.from_bytes subslice issuer. add ko. 33 . add ko. 65 . . subslice wu. 128 144 . 32 . 32 . else return ok 0 . . .
+  return p256.ecdsa_verify subslice wu. 64 80 . subslice wu. 80 96 . subslice wu. 96 112 .
+                           subslice wu. 112 144 .
+                           subslice wu. 0 16 . subslice wu. 16 32 .
+                           subslice wu. 32 48 . subslice wu. 48 64 .
+                           subslice wu. 144 1068 . . .
 end .
 
 rem ★★★★★ **한 장이 다른 한 장에게 서명받았는가.** 1 = 그렇다 · 0 = 아니다(또는 못 알아본다).
@@ -298,27 +326,55 @@ do
   rem   ☞ 인증서는 곡선 OID 도 적어 두지만, 우리가 실제로 쓰는 것은 이 바이트들이다.
   rem     길이와 OID 가 어긋난 인증서라면 **어느 쪽을 믿어도 서명이 맞지 않는다.**
   if eq kl. 97 . do
-    return ec384 c. so. sl. issuer. ko. subslice wb. 0 hn. . hn. wb. wu. . .
+    return ec384 c. so. sl. issuer. ko. hn. wb. wu. . .
   end .
   guard eq kl. 65 . else return ok 0 . . .
-  guard eq idx issuer. ko. . 4 . else return ok 0 . . .
-  guard eq ecdsa_rs subslice c. so. add so. sl. . . subslice wb. 64 128 . 32 . 64 . else return ok 0 . . .
-  let _u0 result u64 verify_error curve subslice wu. 0 64 . subslice wb. 128 256 . . .
-  guard is_ok _u0. . else return error short_workspace . . .
-  guard eq ok_value _u0. . 1 . else return ok 0 . . .
-  guard eq bigint.from_bytes subslice wb. 64 96 . subslice wu. 64 80 . 32 . 32 . else return ok 0 . . .
-  guard eq bigint.from_bytes subslice wb. 96 128 . subslice wu. 80 96 . 32 . 32 . else return ok 0 . . .
-  rem ★★ ECDSA 는 해시를 **곡선의 크기만큼 왼쪽에서** 잘라 쓴다(RFC 6979 §2.3.2 · SEC1 §4.1.4).
-  rem   P-256 에 SHA-384 을 쓰면 48 바이트 가운데 **앞 32**만 쓴다 — 뒤를 쓰거나 전체를 넣으면
-  rem   서명이 언제나 틀린 것처럼 보인다(그리고 그 실패는 「서명 오류」로만 나온다).
-  guard eq bigint.from_bytes subslice wb. 0 32 . subslice wu. 96 112 . 32 . 32 . else return ok 0 . . .
-  guard eq bigint.from_bytes subslice issuer. add ko. 1 . add ko. 33 . . subslice wu. 112 128 . 32 . 32 . else return ok 0 . . .
-  guard eq bigint.from_bytes subslice issuer. add ko. 33 . add ko. 65 . . subslice wu. 128 144 . 32 . 32 . else return ok 0 . . .
-  return p256.ecdsa_verify subslice wu. 64 80 . subslice wu. 80 96 . subslice wu. 96 112 .
-                           subslice wu. 112 144 .
-                           subslice wu. 0 16 . subslice wu. 16 32 .
-                           subslice wu. 32 48 . subslice wu. 48 64 .
-                           subslice wu. 144 1068 . . .
+  return ec256 c. so. sl. issuer. ko. wb. wu. . .
+end .
+
+rem ★★★★★ **이 글에 그 인증서의 주인이 서명했는가** (RFC 8446 §4.4.3 의 CertificateVerify, 2026-12-28). 1 = 그렇다 · 0 = 아니다.
+rem
+rem   사슬은 «이 인증서가 진짜다» 까지만 말한다. 인증서는 누구나 얻는 공개된 글이라, 그것을 내민 쪽이 **비밀 열쇠의 주인인가**는
+rem   이 서명만이 말해 준다. `scheme` 은 TLS 의 SignatureScheme:
+rem     0x0403 = ECDSA P-256 + SHA-256 · 0x0503 = ECDSA P-384 + SHA-384 · 0x0804 = RSA-PSS + SHA-256(소금 32). 그 밖은 0.
+rem   곡선과 해시는 이름이 묶어 정한다 — P-384 열쇠로 0x0403 을 대면 거절한다(§4.2.3).
+rem   wb 1216 이상 · wu 는 `signed_by` 와 같다(RSA 는 (k+4)×7).
+export proc signed_text input scheme u64 . input msg slice u8 . input sig slice u8 . input leaf slice u8 .
+     input wb mut slice u8 . input wu mut slice u64 . output result u64 verify_error . effects none .
+errors short_workspace .
+do
+  guard ge len wb. . 1216 . else return error short_workspace . . .
+  let sp usize x509.spki_off leaf. . .
+  guard gt sp. 0 . else return ok 0 . . .
+  let ko usize der.spki_key_off leaf. sp. . .
+  guard gt ko. 0 . else return ok 0 . . .
+  let kl usize der.spki_key_len leaf. sp. . .
+  if eq scheme. 1283 . do
+    guard eq kl. 97 . else return ok 0 . . .
+    guard eq call_builtin sha384 msg. subslice wb. 0 48 . . 48 . else return ok 0 . . .
+    return ec384 sig. 0 len sig. . leaf. ko. 48 wb. wu. . .
+  end .
+  guard eq call_builtin sha256 msg. subslice wb. 0 32 . . 32 . else return ok 0 . . .
+  if eq scheme. 1027 . do
+    guard eq kl. 65 . else return ok 0 . . .
+    return ec256 sig. 0 len sig. . leaf. ko. wb. wu. . .
+  end .
+  guard eq scheme. 2052 . else return ok 0 . . .
+  guard and ne kl. 65 . ne kl. 97 . . else return ok 0 . . .
+  let no usize der.rsa_n_off leaf. ko. . .
+  let nl usize der.rsa_n_len leaf. ko. . .
+  let e u64 der.rsa_e leaf. ko. . .
+  guard and gt no. 0 . and gt nl. 0 . gt e. 0 . . . else return ok 0 . . .
+  guard and eq len sig. . nl. . le nl. 512 . . else return ok 0 . . .
+  let need usize add shr nl. 1 . 4 . .
+  guard ge len wu. . mul need. 7 . . else return error short_workspace . . .
+  let r result u64 rsa.rsa_error rsa.verify_pss sig. subslice leaf. no. add no. nl. . . e. subslice wb. 0 32 . 32
+           subslice wb. 64 576 . subslice wb. 576 1216 .
+           subslice wu. 0 need. . subslice wu. need. mul need. 2 . . subslice wu. mul need. 2 . mul need. 3 . .
+           subslice wu. mul need. 3 . mul need. 4 . . subslice wu. mul need. 4 . mul need. 5 . .
+           subslice wu. mul need. 5 . mul need. 6 . . subslice wu. mul need. 6 . mul need. 7 . . . .
+  guard is_ok r. . else return error short_workspace . . .
+  return ok ok_value r. . . .
 end .
 
 rem ── 체인을 잇는 판단 ────────────────────────────────────────────────────

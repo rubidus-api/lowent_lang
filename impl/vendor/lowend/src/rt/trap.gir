@@ -1,6 +1,8 @@
 ; trap.gir - what a program does at a trap, unless it brings a __lw_trap of its own: the line
 ; `lowend: TEXT` on stderr, after what stdio still holds, and the exit value of the record.
-; The record (src/l_common.h): i32 code, i32 exit value, i32 length, the text.
+; The record (src/l_common.h): i32 distances to the reason and the file's name, i32 line, i32
+; distance to the function's name; 0 for a name there is none of. A reason: i32 code, i32 exit
+; value, i32 length, the text. A name: i32 length, the bytes.
 gir 1 ptrbits=64
 
 extern @write(i32, ptr, i64, st) -> (i64, st)
@@ -9,6 +11,9 @@ extern @_exit(i32, st) -> (st)
 
 data @name x"6c6f77656e643a20" align=1
 data @newline x"0a" align=1
+data @at x"20617420" align=1
+data @colon x"3a" align=1
+data @in x"20696e20" align=1
 
 ; Writes n bytes to stderr, in as many writes as it takes; gives up when one fails.
 func @say(%p: ptr, %n: i64, $s) -> (st) {
@@ -35,24 +40,99 @@ func @say(%p: ptr, %n: i64, $s) -> (st) {
   return $end
 }
 
+; What lies as far from the record as the i32 at %p says: its length, then the text.
+func @part(%record: ptr, %p: ptr, $s) -> (st) {
+  %far: i32, $a = load %p, $s align=4
+  %d: i64 = sext %far
+  %lenp: ptr = ptradd %record, %d
+  %len: i32, $b = load %lenp, $a align=4
+  %n: i64 = zext %len
+  %four: i64 = const 4
+  %text: ptr = ptradd %lenp, %four
+  $c = call @say(%text, %n, $b)
+  return $c
+}
+
+; %v in decimal.
+func @number(%v: i32, $s) -> (st) {
+  %buf: ptr, $u = slot $s size=16 align=1
+  %end: i64 = const 16
+  %one: i64 = const 1
+  %ten: i32 = const 10
+  %zero: i32 = const 0
+  %digit0: i32 = const 48
+  %first: i64, $a = loop (%x: i32 = %v, %at: i64 = %end, $m = $u) {
+    %q: i32 = div.u.nt %x, %ten
+    %t: i32 = mul %q, %ten
+    %r: i32 = sub %x, %t
+    %c: i32 = add %r, %digit0
+    %b: i8 = trunc %c
+    %i: i64 = sub %at, %one
+    %p: ptr = ptradd %buf, %i
+    $w = store %p, %b, $m align=1
+    %done: i1 = icmp.eq %q, %zero
+    if %done {
+      exit 1, %i, $w
+    } else {
+      yield
+    }
+    next %q, %i, $w
+  }
+  %p0: ptr = ptradd %buf, %first
+  %n: i64 = sub %end, %first
+  $z = call @say(%p0, %n, $a)
+  return $z
+}
+
 func @__lw_trap(%record: ptr, $s) -> (st) export {
   %zero: i64 = const 0
   %one: i64 = const 1
   %four: i64 = const 4
   %eight: i64 = const 8
   %twelve: i64 = const 12
+  %none: i32 = const 0
   %f: i32, $a = call @fflush(%zero, $s)
   %name: ptr = symaddr @name
   $b = call @say(%name, %eight, $a)
-  %lenp: ptr = ptradd %record, %eight
-  %len: i32, $c = load %lenp, $b align=4
+  %far: i32, $c = load %record, $b align=4
+  %d: i64 = sext %far
+  %why: ptr = ptradd %record, %d
+  %lenp: ptr = ptradd %why, %eight
+  %len: i32, $e = load %lenp, $c align=4
   %n: i64 = zext %len
-  %text: ptr = ptradd %record, %twelve
-  $d = call @say(%text, %n, $c)
+  %text: ptr = ptradd %why, %twelve
+  $g = call @say(%text, %n, $e)
+  %filep: ptr = ptradd %record, %four
+  %file: i32, $h = load %filep, $g align=4
+  %placed: i1 = icmp.ne %file, %none
+  $k = if %placed {
+    %at: ptr = symaddr @at
+    $p1 = call @say(%at, %four, $h)
+    $p2 = call @part(%record, %filep, $p1)
+    %colon: ptr = symaddr @colon
+    $p3 = call @say(%colon, %one, $p2)
+    %linep: ptr = ptradd %record, %eight
+    %line: i32, $p4 = load %linep, $p3 align=4
+    $p5 = call @number(%line, $p4)
+    %funcp: ptr = ptradd %record, %twelve
+    %func: i32, $p6 = load %funcp, $p5 align=4
+    %named: i1 = icmp.ne %func, %none
+    $p7 = if %named {
+      %in: ptr = symaddr @in
+      $q1 = call @say(%in, %four, $p6)
+      $q2 = call @part(%record, %funcp, $q1)
+      yield $q2
+    } else {
+      yield $p6
+    }
+    yield $p7
+  } else {
+    yield $h
+  }
   %nl: ptr = symaddr @newline
-  $e = call @say(%nl, %one, $d)
-  %valp: ptr = ptradd %record, %four
-  %value: i32, $g = load %valp, $e align=4
-  $h = call @_exit(%value, $g)
-  return $h
+  $l = call @say(%nl, %one, $k)
+  %valp: ptr = ptradd %why, %four
+  %value: i32, $m = load %valp, $l align=4
+  $o = call @_exit(%value, $m)
+  return $o
 }

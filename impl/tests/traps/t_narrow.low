@@ -1,0 +1,9 @@
+module t_narrow .
+rem -
+
+proc work input a u16 . input b u8 . output u8 . effects none . do
+  return narrow u8 a. . .
+end .
+proc main output u8 . effects none . do
+  return work 300 0 . .
+end .

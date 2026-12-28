@@ -1,0 +1,9 @@
+module t_add .
+rem -
+
+proc work input a u8 . input b u8 . output u8 . effects none . do
+  return add a. b. . .
+end .
+proc main output u8 . effects none . do
+  return work 200 100 . .
+end .

@@ -1,0 +1,11 @@
+module region_type_bad .
+proc f input hp cap heap . input k u8 . output u64 . effects heap . do
+  region r heap do
+    let g option mut slice u8 alloc_bytes r. capacity 8 . .
+    guard is_some g. . else return 1 . .
+    var i u64 0 .
+    set i. true .
+    set i. add i. k. . .
+  end .
+  return 0 .
+end .

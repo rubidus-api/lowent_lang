@@ -1,0 +1,30 @@
+module io_err .
+
+rem 세상의 오류가 «끝» 이나 «다 썼다» 로 바뀌지 않는가 (W-20261227-0919 · RFC-0188 Q1).
+rem 디렉터리를 파일로 열어 읽는다(운영체제가 읽기를 거절한다), 빈 파일은 끝이다, 그리고 표준 출력에 쓴다.
+rem 답: 읽기 실패가 아니면 1 · 빈 파일이 끝이 아니면 2 · 쓰기 실패면 9 · 다 되면 0.
+
+use files .
+use io .
+
+rem 0 = 읽었다 · 1 = 끝 · 2 = 읽기 실패 · 3 = 못 열었다
+proc probe input fs cap file_system . input path slice u8 . output u8 . effects io . do
+  let r result files.handle files.file_error files.open fs. path. 0 . .
+  guard is_ok r. . else return 3 . .
+  var h owned files.handle ok_value r. . .
+  var b lit array 8 u8 _ . .
+  let n result (option usize) files.file_error files.read fs. h. b. . .
+  let c result void files.file_error files.close fs. h. . .
+  drop c. .
+  guard is_ok n. . else return 2 . .
+  let got option usize ok_value n. . .
+  guard is_some got. . else return 1 . .
+  return 0 .
+end .
+
+proc main input fs cap file_system . input out cap io . output u8 . effects io . do
+  guard eq probe fs. "/" . 2 . else return 1 . .
+  guard eq probe fs. "/dev/null" . 1 . else return 2 . .
+  guard is_ok io.write_all out. 1 "written\n" . . else return 9 . .
+  return 0 .
+end .

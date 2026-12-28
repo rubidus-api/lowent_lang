@@ -46,7 +46,9 @@ static void live_block(const low_ir_t *ir, const low_ir_def_t *d, const low_cfg_
 
 bool low_live_build(const low_ir_t *ir, const low_ir_def_t *d, const low_cfgraph_t *g, low_live_t *l) {
     memset(l, 0, sizeof *l);
-    if (d->mutref_locals) { l->skip = "a mut_ref local (references come with records)"; return true; }
+    /* `mut_ref` 로 받은 **입력**은 부르는 쪽의 주소 하나다 — 무엇을 가리키는지는 쓰는 쪽(`gir_head`)이 가른다. 그 밖의 참조 지역은 아직 안 가른다. */
+    const uint64_t own = d->nparams >= 32 ? 0xffffffffu : ((uint64_t)1 << d->nparams) - 1;
+    if (d->mutref_locals & ~own) { l->skip = "a mut_ref local (references come with records)"; return true; }
     for (proven_size_t pc = 0; pc < d->ncode; pc++) {
         const low_ir_ins_t *in = &d->code[pc];
         if (in->w == IRW_ASM) { l->skip = "inline assembly"; return true; }

@@ -29,8 +29,9 @@ end .
 fn calls input a u64 . output u64 .
 do return branched a. . . end .
 
-fn saturated input a u64 . output u64 .
-do return sat_add a. a. . . end .
+rem 이 단계가 못 나르는 것(128 비트)과 그것을 부르는 op — 건너뛰고 그 까닭을 적는다
+fn wide input a u64 . output u64 .
+do return narrow u64 shr mul widen u128 a. . widen u128 a. . . 64 . . . end .
 
-fn calls_saturated input a u64 . output u64 .
-do return saturated a. . . end .
+fn calls_wide input a u64 . output u64 .
+do return wide a. . . end .

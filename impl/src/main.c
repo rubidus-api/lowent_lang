@@ -3,6 +3,7 @@
 // lowentc — Lowent compiler CLI (see main_priv.h).
 #include "main_priv.h"
 #include "low_cfg.h"
+#include "low_refs.h"
 #include "low_live.h"
 #include "low_struct.h"
 #include "low_fix.h"
@@ -533,6 +534,7 @@ static const char *sub_flag(const char *w) {
     if (strcmp(w, "check") == 0) return "--check";
     if (strcmp(w, "test") == 0)  return "--test";
     if (strcmp(w, "doc") == 0)   return "--doc";
+    if (strcmp(w, "refs") == 0)  return "--refs";
     if (strcmp(w, "fmt") == 0)   return "--fmt";
     if (strcmp(w, "ir") == 0)    return "--ir";
     if (strcmp(w, "lock") == 0)  return "--lock-write";
@@ -636,7 +638,8 @@ static void print_usage(low_out_t *o, const char *argv0) {
         "    --fixed-bytes N      VM 의 고정 창 크기 — 다른 보드를 흉내 낸다 (기본: 타깃이 정한다)\n"
         "    --hw none|auto|pclmul,aes,sse2,avx2,asm,vaes  기계 명령의 **범위** (기본 none — 소프트만; auto 는 vaes 까지 담는다)\n"
         "    --absorbs            `unsafe` 를 흡수한 자리를 한 줄씩 낸다 (RFC-0120)\n"
-        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --emit-gir | --emit-cfg | --emit-live | --emit-struct | --zones  (C 방출 곁가지)\n"
+        "    --emit-h | --emit-ld | --emit-db | --emit-ledger | --review | --emit-rvsdg | --no-rvsdg | --no-fast | --no-elemsl | --no-carry | --conc-t0 | --no-main | --why-slow | --emit-kinds | --emit-gir | --emit-ir-key | --emit-cfg | --emit-live | --emit-struct | --zones  (C 방출 곁가지)\n"
+        "    --refs NAME | --all  그 이름(op · 타입 · `타입.칸`)을 쓰는 자리마다 한 줄 — 못 푼 자리는 `unknown` 으로 낸다 (RFC-0174)\n"
         "\n  누가 읽나\n"
         "    --version | -V       도구가 자기 버전을 말한다 — 버그 보고가 재현 가능해진다\n"
         "    --diag-json          진단을 **JSON 한 줄씩**(JSONL) 낸다 — 산문을 정규식으로 뜯지\n"
@@ -857,6 +860,7 @@ int main(int argc, char **argv) {
             argv = xargv; argc = xargc;
         }
     }
+    const char *refs_what = NULL;   // RFC-0174 — 이름이 쓰이는 자리
     bool want_migrate = false;   // RFC-0141 — 옛 철자를 새 철자로 옮겨 찍는다
     bool want_tokens = false, want_cst = false, want_fmt = false, want_check = false, want_doc = false,
          want_ir = false, want_emitc = false, want_fix = false, want_dry_run = false;
@@ -865,9 +869,9 @@ int main(int argc, char **argv) {
     //   (W-NOT-YET 가 정직하게 그렇게 말했다), `tests` 절이 다른 파일의 op 을 걸 수도 없었다.
     //   이제 여러 .low 를 **하나의 컴파일 단위**로 잇는다: 파일마다 렉스·파스하고
     //   **폼 배열을 합친다.** 이름은 단위 전체에서 보인다.
-    #define MAX_FILES 32
+    #define MAX_FILES 64   // W-20261227-1943 — 32 는 `apps/lowget` 이 표준 모듈 하나를 더 쓰자 넘쳤다. 큰 것은 경로 표(64 × 512 B)뿐이다
     const char *paths[MAX_FILES]; int npaths = 0;
-    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false, want_gir = false, gir_program = false, want_cfg = false, want_live = false, want_struct = false;
+    bool want_lock_write = false, want_why = false, want_emith = false, want_emitld = false, want_kinds = false, want_gir = false, want_irkey = false, gir_program = false, want_cfg = false, want_live = false, want_struct = false;
     bool want_emitdb = false;
     bool want_emitproof = false;
     bool want_emitledger = false;
@@ -916,6 +920,7 @@ int main(int argc, char **argv) {
         // ★ RFC-0150 §8-9 (2026-10-22) — 첫 파일의 **글**을 표준 입력에서 받는다. 경로는 그대로 그 파일이 사는 자리라 의존은 거기서 찾는다.
         //   편집기(lowent-lsp)가 저장하지 않은 글 — 고치기 제안을 적용해 본 글 — 을 그 자리에서 검사하려고 둔다.
         else if (strcmp(argv[i], "--text-stdin") == 0) g_text_stdin = true;
+        else if (strcmp(argv[i], "--refs") == 0 && i + 1 < argc) { refs_what = argv[++i]; g_refs_on = true; }
         else if (strcmp(argv[i], "--doc") == 0) want_doc = true;
         else if (strcmp(argv[i], "--doc-out") == 0 && i + 1 < argc) { want_doc = true; doc_out = argv[++i]; }
         // ★★★ `--config <file>` — **해결본**(RFC-0036 D5: `lowent.config`, 생성물·기계 소유).
@@ -983,8 +988,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--no-carry") == 0) low_cbe_set_no_carry(true);
         else if (strcmp(argv[i], "--conc-t0") == 0) low_cbe_set_conc_t0(true);
         else if (strcmp(argv[i], "--why-slow") == 0) { want_why = true; want_emitc = true; }
-        else if (strcmp(argv[i], "--emit-gir") == 0) { want_gir = true; want_emitc = true; }   // G-IR 글(첫 관통)
-        else if (strcmp(argv[i], "--emit-gir-program") == 0) { want_gir = gir_program = true; want_emitc = true; }   // `build --backend lowend` 가 쓴다 — `export` 한 `@main` 까지
+        else if (strcmp(argv[i], "--emit-gir") == 0) { want_gir = true; want_emitc = true; low_ir_set_ranges(true); }   // G-IR 글(첫 관통)
+        else if (strcmp(argv[i], "--emit-gir-program") == 0) { want_gir = gir_program = true; want_emitc = true; low_ir_set_ranges(true); }   // `build --backend lowend` 가 쓴다 — `export` 한 `@main` 까지
+        else if (strcmp(argv[i], "--emit-ir-key") == 0) { want_irkey = true; want_emitc = true; }   // 시험 도구의 열쇠(RFC-0194 §4 A)
         else if (strcmp(argv[i], "--emit-kinds") == 0) { want_kinds = true; want_emitc = true; }   // ★ B1-6 — 종류의 자료(새 뒤끝이 읽는다)
         else if (strcmp(argv[i], "--no-main") == 0) low_cbe_set_no_main(true);
         else if (strcmp(argv[i], "--emit-h") == 0) { want_emith = true; want_emitc = true; }
@@ -1626,6 +1632,7 @@ fix_retry:;
             proven_array_destroy(&p2.diags);
         }
         pr.forms = all; pr.nforms = nall; pr.diags = diags; pr.ok = ok;
+        if (g_refs_on) low_refs_survey(&pr, true);
     }
 
     // ★★★ **나무가 기본이다** (2026-07-14). 파서는 여전히 arity 를 모른다(구조=문자열,
@@ -1689,6 +1696,7 @@ fix_retry:;
             // ★★★★ RFC-0112 D8 — 객체마다 고른 얼로케이터를 먼저 채운다. 단형화는 **다 채워진** 호출을 본다.
             proven_size_t nd_before = pr.diags.len;
             low_using(&pr, nodes0, heap);
+            if (g_refs_on) low_refs_survey(&pr, false);
             low_mono(&pr, nodes0, heap, &ninst, &nsub);
             // ★ W-20261116-1135 (RFC-0144 §8-4) — 찍은 사본의 입력 `array T <수>` 도 슬라이스 + 진입 계약이 된다(틀에서는 개수가 아직 이름이라 바꿔 적지 못했다)
             if (ninst) low_using_arrays(&pr, nodes0, heap);
@@ -1910,6 +1918,7 @@ fix_retry:;
             low_contract_result_t rkr = low_contract(heap, &pr);
             low_region_result_t rrr = low_region(heap, &pr);
             if (!(rcr.ok && rtr.ok && rkr.ok && rrr.ok)) {
+                low_tc_unit_reject();
                 dump_diags("effect diagnostics", &rcr.diags);
                 dump_diags("type diagnostics", &rtr.diags);
                 dump_diags("contract diagnostics", &rkr.diags);
@@ -1939,10 +1948,8 @@ fix_retry:;
         //   진단 모드는 검사 결과를 보여 줄 자리가 아니므로 결과는 버린다 — 거절은 여전히 `--check` 와 `--emit-c` 의 몫이다.
         if ((want_ir || want_why) && !gate_unit && !run_unchecked && pr.ok && !lex.diags.len && !pr.diags.len) {
             feed_absorb_allow(path);
-            (void)low_check(heap, &pr);
-            (void)low_typecheck(heap, &pr);
-            (void)low_contract(heap, &pr);
-            (void)low_region(heap, &pr);
+            const bool c_ok = low_check(heap, &pr).ok, t_ok = low_typecheck(heap, &pr).ok, k_ok = low_contract(heap, &pr).ok, r_ok = low_region(heap, &pr).ok;
+            if (!(c_ok && t_ok && k_ok && r_ok)) low_tc_unit_reject();
         }
         low_narrow_qualified(&pr);          // ★ 하강도 좁혀진 이름을 본다 (결함 노트 #77)
         low_ir_t ir = low_ir_build(heap, &pr);
@@ -2063,6 +2070,8 @@ fix_retry:;
                     }
                 }
                 rc = (n >= 0 && ir.ok) ? 0 : 1;
+            } else if (want_irkey) {
+                rc = (low_ir_emit_key(&ir, low_stdout()) >= 0 && ir.ok) ? 0 : 1;
             } else if (want_gir) {
                 rc = (low_gir_emit(&pr, &ir, low_stdout(), gir_program) >= 0 && ir.ok) ? 0 : 1;
             } else if (want_kinds) {
@@ -2397,6 +2406,14 @@ fix_retry:;
         low_region_set_emit_events(true);
         low_region_result_t rr = low_region(heap, &pr);
         rc = rr.ok ? 0 : 1;
+    } else if (g_refs_on) {
+        (void)low_check(heap, &pr);   // 타입 검사기가 읽는 표(재해석 자리 · 열거)를 이 걸음이 채운다
+        low_typecheck_result_t tr = low_typecheck(heap, &pr);
+        if (!pr.ok || !tr.ok) {   // 못 읽은 단위의 지도는 내지 않는다 — «안 쓴다» 로 읽힌다
+            dump_diags("type diagnostics", &tr.diags);
+            low_fpf(low_stderr(), "refs: this unit does not type-check, so its uses cannot be listed\n");
+            rc = 2;
+        } else rc = low_refs_print(strcmp(refs_what, "--all") == 0 ? NULL : refs_what, low_stdout());
     } else if (want_check) {
         feed_absorb_allow(path);
         low_check_result_t cr = low_check(heap, &pr);

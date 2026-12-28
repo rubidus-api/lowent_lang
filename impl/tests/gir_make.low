@@ -1,0 +1,166 @@
+module gir_make .
+
+rem G-IR 뒤끝이 구조체를 **만들고 · 칸을 쓰고 · 돌려주는** 자리 (lowend 묶음 1 · W-20261227-0919). `gir-pierce.py` 가 VM · C · lowend 의 답을 맞댄다.
+rem 구조체는 값이다 — 다른 이름에 담으면 바이트가 따로 산다.
+
+struct pt do
+  x u8 .
+  y i8 .
+  w u16 .
+  z i32 .
+  n u64 .
+  flag bool .
+end .
+
+struct wire do
+  layout packed .
+  tag u8 .
+  len u16 big .
+  val i32 big .
+  huge u64 big .
+end .
+
+struct box do
+  head pt .
+  k i16 .
+  tail pt .
+end .
+
+fn mk input x u8 . input z i32 . input n u64 . output pt . do
+  return lit pt do x x. . y -3 . w 500 . z z. . n n. . flag gt n. 9 . . end . .
+end .
+
+fn mk_wire input v i32 . input h u64 . output wire . do
+  return lit wire do tag 7 . len 258 . val v. . huge h. . end . .
+end .
+
+fn pick input c bool . input a pt . input b pt . output pt . do
+  if c. do return a. . end .
+  return b. .
+end .
+
+fn wrap input p pt . input q pt . output box . do
+  return lit box do head p. . k -5 . tail q. . end . .
+end .
+
+fn made_sum input x u8 . input z i32 . output i64 . do
+  let p pt mk x. z. 77 . .
+  return add add widen i64 field p. x . . widen i64 field p. z . . . widen i64 field p. y . . . .
+end .
+
+fn made_flag input n u64 . output bool . do
+  return field mk 1 2 n. . flag . .
+end .
+
+fn wire_val input v i32 . input h u64 . output i32 . do
+  let w wire mk_wire v. h. . .
+  return field w. val . .
+end .
+fn wire_huge input v i32 . input h u64 . output u64 . do
+  return field mk_wire v. h. . huge . .
+end .
+fn wire_len output u16 . do
+  return field mk_wire 1 2 . len . .
+end .
+
+rem 담은 뒤에 원래 이름의 칸을 고쳐도 담은 쪽은 그대로다
+fn copies input n u64 . output u64 . do
+  var p pt mk 1 2 n. . .
+  let q pt p. .
+  set field p. n . 5 .
+  return wrap_add wrap_mul field p. n . 1000 . field q. n . . .
+end .
+
+fn set_back input n u64 . input z i32 . output i32 . do
+  var p pt mk 1 z. n. . .
+  let was pt p. .
+  set field p. z . -9 .
+  set field p. flag . true .
+  if gt n. 4 . do set p. was. . end .
+  if field p. flag . do return field p. z . . end .
+  return wrap_sub field p. z . 1 . .
+end .
+
+rem 루프 안에서 거듭 만든다 — 앞 바퀴의 값을 읽어 새 값을 짓는다
+fn fold input n u8 . output u64 . do
+  var acc pt mk 0 0 1 . .
+  var prev pt acc. .
+  var i u8 0 .
+  while lt i. n. . do
+    set prev. acc. .
+    set acc. mk i. field prev. z . wrap_add wrap_mul field acc. n . 3 . widen u64 i. . . . .
+    set i. add i. 1 . .
+  end .
+  return wrap_sub field acc. n . field prev. n . . .
+end .
+
+fn nested input n u64 . input c bool . output u64 . do
+  let a pt mk 1 2 n. . .
+  let b pt mk 3 4 9 . .
+  let s box wrap pick c. a. b. . b. . .
+  return field field s. head . n . .
+end .
+
+fn nested_set input n u64 . output u64 . do
+  let a pt mk 1 2 n. . .
+  let b pt mk 3 4 9 . .
+  var s box wrap a. b. . .
+  set field s. tail . a. .
+  set field s. head . field s. tail . .
+  set field s. k . 12 .
+  let h pt field s. head . .
+  return wrap_add field h. n . widen u64 field h. x . . . .
+end .
+
+fn param_copy input p pt . output i64 . do
+  var q pt p. .
+  set field q. z . 11 .
+  return wrap_sub widen i64 field q. z . . widen i64 field p. z . . . .
+end .
+
+fn repack input p wire . output u64 . do
+  let q wire lit wire do tag field p. tag . . len field p. len . . val field p. val . . huge field p. huge . . end . .
+  return wrap_add field q. huge . widen u64 field q. len . . . .
+end .
+
+rem `mut_ref` 로 받은 구조체에 쓰면 부르는 쪽의 것이 바뀐다
+proc bump input p mut_ref pt . input by u64 . output void . effects none . do
+  set field p. n . wrap_add field p. n . by. . .
+end .
+proc reset input p mut_ref pt . input q pt . output void . effects none . do
+  set p. q. .
+  set field p. x . 200 .
+end .
+proc resets input n u64 . output u64 . effects none . do
+  var p pt mk 1 2 n. . .
+  let q pt mk 9 8 7 . .
+  reset mut_ref p. q. .
+  let a u64 field p. n . .
+  let b u64 widen u64 field p. x . . .
+  return wrap_add wrap_mul a. 1000 . b. . .
+end .
+proc bumped input n u64 . output u64 . effects none . do
+  var p pt mk 1 2 n. . .
+  bump mut_ref p. 5 .
+  bump mut_ref p. 5 .
+  return field p. n . .
+end .
+
+rem 깊이를 세는 부름과 구조체 결과가 함께
+fn climb input n u8 . input p pt . output pt . do
+  if eq n. 0 . do return p. . end .
+  let q pt lit pt do x n. . y field p. y . . w field p. w . . z field p. z . . n wrap_add field p. n . 2 . . flag not field p. flag . . . end . .
+  return climb sub n. 1 . q. . .
+end .
+fn climbed input n u8 . output u64 . do
+  let r pt climb n. mk 0 0 1 . . .
+  if field r. flag . do return field r. n . . end .
+  return wrap_add field r. n . 100000 . .
+end .
+
+rem 조각과 `void` 를 돌려주는 op
+fn tail_of input s slice u32 . input k usize . output slice u32 . do
+  return subslice s. k. len s. . . .
+end .
+fn tail_len input s slice u32 . input k usize . output usize . do return len tail_of s. k. . . . end .
+fn tail_first input s slice u32 . input k usize . output u32 . do return idx tail_of s. k. . 0 . . end .

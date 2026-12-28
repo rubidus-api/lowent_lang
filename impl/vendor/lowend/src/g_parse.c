@@ -68,6 +68,7 @@ typedef struct {
     struct name *names;
     uint32_t names_cap;
     uint32_t depth;
+    const g_syminfo *fn; /* the function being read */
     g_vec funcs;  /* struct fitem */
     g_vec files;  /* struct file */
 } parser;
@@ -1156,7 +1157,7 @@ typedef struct {
     g_vec uses;        /* uint32_t token indices */
     g_vec inits;       /* init */
     attrs at;
-    uint32_t lfile, lline; /* location tokens, G_NONE without */
+    uint32_t lfile, lline, lfn; /* location tokens, G_NONE without */
     uint32_t lb;       /* the "{" opening a body, G_NONE without */
 } line;
 
@@ -1260,7 +1261,7 @@ static bool syn_operand(parser *p, line *L) {
 static bool syn_line(parser *p, line *L) {
     memset(L, 0, sizeof *L);
     L->start = p->i;
-    L->lfile = L->lline = L->lb = G_NONE;
+    L->lfile = L->lline = L->lfn = L->lb = G_NONE;
     g_vec_init(&L->res, sizeof(binder), alignof(binder));
     g_vec_init(&L->ops, sizeof(operand), alignof(operand));
     g_vec_init(&L->uses, sizeof(callarg), alignof(callarg));
@@ -1301,13 +1302,17 @@ static bool syn_line(parser *p, line *L) {
         if (!expect(p, K_NUM, "NUM") || !expect(p, K_COLON, ":")) return false;
         L->lline = p->i;
         if (!expect(p, K_NUM, "NUM")) return false;
+        if (cur(p)->kind == K_SYM) {
+            L->lfn = p->i;
+            adv(p);
+        }
     }
     if (cur(p)->kind == K_LB) {
         L->lb = p->i;
         adv(p);
         return expect(p, K_NL, "NL");
     }
-    if (L->lfile != G_NONE && cur(p)->kind != K_NL) { syn(p, "NL or {"); return false; }
+    if (L->lfile != G_NONE && cur(p)->kind != K_NL) { syn(p, L->lfn == G_NONE ? "NL or SYM or {" : "NL or {"); return false; }
     return expect(p, K_NL, "NL");
 }
 
@@ -1723,7 +1728,13 @@ static result sem_line(parser *p, g_b *b, g_region r, line *L) {
         }
         if (fi == nullptr) { err(p, at(p, L->lfile), "no file %u", (uint64_t)fno); return R_FAIL; }
         fi->used = true;
-        if (g_mod_loc(p->m, fi->name, fi->len, lno, &loc) != G_OK) { p->nerr++; return R_FAIL; }
+        const char *fname = p->fn->name;
+        uint32_t flen = p->fn->len, fn;
+        if (L->lfn != G_NONE && !sym_name(p, at(p, L->lfn), &fname, &flen)) return R_FAIL;
+        if (g_mod_fname(p->m, fname, flen, &fn) != G_OK || g_mod_loc_in(p->m, fi->name, fi->len, lno, fn, &loc) != G_OK) {
+            p->nerr++;
+            return R_FAIL;
+        }
     }
     for (uint32_t k = 0; k < L->res.len; k++) if (!bind(p, res_at(L, k))) return R_FAIL;
     for (uint32_t k = 0; k < ninits; k++) if (!bind(p, &init_at(L, inits0 + k)->b)) return R_FAIL;
@@ -1954,7 +1965,8 @@ static void pass_bodies(parser *p) {
         if (p->nerr >= G_PARSE_MAX_ERRORS) return;
         const struct fitem *f = g_vec_at(&p->funcs, k);
         if (!names_reset(p, body_tokens(p, f->brace) + f->brace - f->lp)) { p->nerr++; return; }
-        g_region body = {g_mod_sym(p->m, f->sym)->body};
+        p->fn = g_mod_sym(p->m, f->sym);
+        g_region body = {p->fn->body};
         bool ok = true;
         uint32_t np = 0;
         for (uint32_t j = f->lp + 1; at(p, j)->kind != K_RP; j++) {

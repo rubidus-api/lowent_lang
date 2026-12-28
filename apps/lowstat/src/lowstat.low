@@ -11,10 +11,9 @@ rem   종료 코드: 0 됐다 · 1 자료 오류(CSV · 숫자 · 넘침 · 없�
 module lowstat .
 
 use files .
-use outbuf .
+use io .
 use fmt .
 use args .
-use stdio .
 
 rem ── 한도(«여기까지는 본다»). 넘치면 말하고 3 으로 끝난다.
 fn max_fields output usize . do
@@ -549,40 +548,23 @@ end .
 
 rem ── 출력
 
-rem 버퍼가 차면 비운다. 실패하면 거짓.
-proc flush input out cap io . input buf slice u8 . input n usize . output bool . effects io . do
-  guard le n. len buf. . . else return false . .
-  guard gt n. 0 . else return true . .
-  let w option usize outbuf.write_all out. 1 subslice buf. 0 n. . . .
-  return is_some w. . .
-end .
-
-rem CSV 한 필드로 쓴다(쉼표 · 따옴표 · 줄바꿈이 있으면 따옴표로 싸고 따옴표는 겹친다). 새 자리, 모자라면 none.
-proc put_csv input buf mut slice u8 . input pos usize . input s slice u8 . output option usize . effects none . do
+rem CSV 한 필드로 쓴다(쉼표 · 따옴표 · 줄바꿈이 있으면 따옴표로 싸고 따옴표는 겹친다).
+proc put_csv input out cap io . input w0 owned io.writer . input s slice u8 . output owned io.writer . effects io . do
   var quote bool false .
   for c s. do
     if or or eq c. ',' . eq c. '"' . . or eq c. '\n' . eq c. '\r' . . . do
       set quote. true .
     end .
   end .
-  guard quote. else return fmt.put_str buf. pos. s. . . .
-  var p usize pos. .
-  guard lt p. len buf. . . else return none . .
-  set idx buf. p. . '"' .
-  set p. add p. 1 . .
+  guard quote. else return io.write out. w0. s. . . .
+  var w owned io.writer io.write_byte out. w0. '"' . .
   for c2 s. do
     if eq c2. '"' . do
-      guard lt p. len buf. . . else return none . .
-      set idx buf. p. . '"' .
-      set p. add p. 1 . .
+      set w. io.write_byte out. w. '"' . .
     end .
-    guard lt p. len buf. . . else return none . .
-    set idx buf. p. . c2. .
-    set p. add p. 1 . .
+    set w. io.write_byte out. w. c2. . .
   end .
-  guard lt p. len buf. . . else return none . .
-  set idx buf. p. . '"' .
-  return some add p. 1 . . .
+  return io.write_byte out. w. '"' . .
 end .
 
 rem 그룹 순서를 정한다. by_value 면 값 내림차순 · 동률은 키 오름차순, 아니면 키 오름차순(안정 병합 정렬).
@@ -632,35 +614,16 @@ do
 end .
 
 proc say_err input out cap io . input msg slice u8 . input record u64 . input buf mut slice u8 . output void . effects io . do
-  var p usize 0 .
-  let a option usize fmt.put_str buf. p. "lowstat: " . .
-  if is_some a. . do
-    set p. some_value a. . .
-  end .
-  let b option usize fmt.put_str buf. p. msg. . .
-  if is_some b. . do
-    set p. some_value b. . .
-  end .
+  var w owned io.writer io.open_writer 2 buf. . .
+  set w. io.write out. w. "lowstat: " . .
+  set w. io.write out. w. msg. . .
   if gt record. 0 . do
-    let c option usize fmt.put_str buf. p. " (data record " . .
-    if is_some c. . do
-      set p. some_value c. . .
-    end .
-    let d option usize fmt.put_u64 buf. p. record. . .
-    if is_some d. . do
-      set p. some_value d. . .
-    end .
-    let e option usize fmt.put_str buf. p. ")" . .
-    if is_some e. . do
-      set p. some_value e. . .
-    end .
+    set w. io.write out. w. " (data record " . .
+    set w. io.write_u64 out. w. record. . .
+    set w. io.write out. w. ")" . .
   end .
-  let f option usize fmt.put_str buf. p. "\n" . .
-  if is_some f. . do
-    set p. some_value f. . .
-  end .
-  guard le p. len buf. . . else return . .
-  let w option usize outbuf.write_all out. 2 subslice buf. 0 p. . . .
+  set w. io.write out. w. "\n" . .
+  let told bool is_ok io.finish out. w. . . .
   return .
 end .
 
@@ -717,24 +680,16 @@ do
   return v. .
 end .
 
-rem 읽기: 파일(files.read) 또는 표준 입력(read_in). 낸 수 = 읽은 바이트, 0 = 끝. 실패는 ctx 에 4 를 둔다.
-proc read_some input fs cap file_system . input out cap io . input from_stdin bool . input h files.handle . input buf mut slice u8 . input st mut slice u64 . output usize . effects io .
-  requires ge len st. . 1 . .
+rem 파일이든 표준 입력(`-`)이든 같은 읽개로 연다.
+proc open_input input fs cap file_system . input path slice u8 . input buf mut slice u8 . output result (owned io.reader) files.open_error . effects io .
+  requires gt len buf. . 0 . .
+  errors not_found .
+  errors denied .
+  errors exists .
+  errors open_other .
 do
-  if from_stdin. do
-    let r option usize stdio.read out. 0 buf. . .
-    guard is_some r. . else do
-      set idx st. 0 . 4 .
-      return 0 .
-    end .
-    return some_value r. . .
-  end .
-  let r2 result (option usize) files.file_error files.read fs. h. buf. . .
-  guard is_ok r2. . else do
-    set idx st. 0 . 4 .
-    return 0 .
-  end .
-  return value_or ok_value r2. . 0 . .
+  if same_bytes path. "-" . do return ok io.open_reader 0 buf. . . . end .
+  return files.open_reader fs. path. buf. . .
 end .
 
 rem 결과를 쓴다. 그룹이 없으면 한 줄, 있으면 키 순서(또는 --top 이면 값 내림차순)로. 종료 코드를 낸다.
@@ -742,27 +697,22 @@ proc write_result input out cap io . input ctx slice u64 . input acc slice i64 .
   requires ge len ctx. . 16 . .
   requires ge len acc. . 1 . .
 do
-  var p usize 0 .
   let ng usize cast usize idx ctx. k_groups. . . .
-  if eq len gname. . 0 . do
-    if want_count. do
-      let r1 option usize fmt.put_str obuf. 0 "count\n" . .
-      set p. value_or r1. 0 . .
-      let r2 option usize fmt.put_u64 obuf. p. idx ctx. k_count. . . .
-      set p. value_or r2. 0 . .
-    end else do
-      let r3 option usize fmt.put_str obuf. 0 "sum\n" . .
-      set p. value_or r3. 0 . .
-      let r4 option usize fmt.put_i64 obuf. p. idx acc. 0 . . .
-      set p. value_or r4. 0 . .
-    end .
-    let r5 option usize fmt.put_str obuf. p. "\n" . .
-    set p. value_or r5. 0 . .
-    guard flush out. obuf. p. . else return 4 . .
-    return 0 .
-  end .
   rem 그룹 출력: 값을 gsum 자리에 모아 정렬에 쓴다(count 면 그 수를 i64 로).
   guard and le ng. len gsum. . . and le ng. len gcnt. . . and le ng. len order. . . le ng. len tmp. . . . . . else return 3 . .
+  var w owned io.writer io.open_writer 1 obuf. . .
+  if eq len gname. . 0 . do
+    if want_count. do
+      set w. io.write out. w. "count\n" . .
+      set w. io.write_u64 out. w. idx ctx. k_count. . . .
+    end else do
+      set w. io.write out. w. "sum\n" . .
+      set w. io.write_i64 out. w. idx acc. 0 . . .
+    end .
+    set w. io.write_byte out. w. '\n' . .
+    guard is_ok io.finish out. w. . . else return 4 . .
+    return 0 .
+  end .
   if want_count. do
     repeat g usize ng. do
       set idx gsum. g. . cast i64 idx gcnt. g. . . .
@@ -773,35 +723,21 @@ do
   if and gt top_k. 0 . lt top_k. ng. . . do
     set shown. top_k. .
   end .
-  let hp1 option usize put_csv obuf. 0 gname. . .
-  set p. value_or hp1. 0 . .
+  set w. put_csv out. w. gname. . .
   if want_count. do
-    let hp2 option usize fmt.put_str obuf. p. ",count\n" . .
-    set p. value_or hp2. 0 . .
+    set w. io.write out. w. ",count\n" . .
   end else do
-    let hp3 option usize fmt.put_str obuf. p. ",sum\n" . .
-    set p. value_or hp3. 0 . .
+    set w. io.write out. w. ",sum\n" . .
   end .
   repeat r usize shown. do
-    rem 줄 하나가 넉넉히 들어갈 자리가 없으면 먼저 비운다(키는 4 KiB 를 넘지 않는다 — 레코드 상한 안).
-    if gt add p. 8256 . len obuf. . . do
-      guard flush out. obuf. p. . else return 4 . .
-      set p. 0 .
-    end .
     let g usize cast usize idx order. r. . . .
     let ko usize cast usize idx koff. g. . . .
-    guard le add ko. cast usize idx klen. g. . . . len keys. . . else return 3 . .
-    let q1 option usize put_csv obuf. p. subslice keys. ko. add ko. cast usize idx klen. g. . . . . . .
-    guard is_some q1. . else return 3 . .
-    set p. some_value q1. . .
-    let q2 option usize fmt.put_str obuf. p. "," . .
-    set p. value_or q2. p. . .
-    let q3 option usize fmt.put_i64 obuf. p. idx gsum. g. . . .
-    set p. value_or q3. p. . .
-    let q4 option usize fmt.put_str obuf. p. "\n" . .
-    set p. value_or q4. p. . .
+    set w. put_csv out. w. subslice keys. ko. add ko. cast usize idx klen. g. . . . . . .
+    set w. io.write_byte out. w. ',' . .
+    set w. io.write_i64 out. w. idx gsum. g. . . .
+    set w. io.write_byte out. w. '\n' . .
   end .
-  guard flush out. obuf. p. . else return 4 . .
+  guard is_ok io.finish out. w. . . else return 4 . .
   return 0 .
 end .
 
@@ -923,7 +859,7 @@ do
   rem ── 인자. 첫 자리는 입력(`-` = 표준 입력), 나머지는 선택.
   let a0 option slice u8 args.get a. 0 . .
   guard and is_some a0. . parse_args a. names. wl. wval. opts. okbuf. . . else do
-    let w0 option usize outbuf.write_all out. 2 usage_text. . .
+    let w0 bool is_ok io.write_all out. 2 usage_text. . . .
     return 2 .
   end .
   let input_path slice u8 some_value a0. . .
@@ -941,31 +877,18 @@ do
   set idx acc. 0 . 0 .
 
   rem ── 읽기
-  let from_stdin bool same_bytes input_path. "-" . .
-  var path slice u8 input_path. .
-  if from_stdin. do
-    set path. "/dev/null" .
-  end .
-  let opened result files.handle files.file_error files.open fs. path. 0 . .
+  let opened result (owned io.reader) files.open_error open_input fs. input_path. chunk. . .
   guard is_ok opened. . else do
     say_err out. "cannot open the input" 0 obuf. .
     return 4 .
   end .
-  var h owned files.handle ok_value opened. . .
-  var io_bad bool false .
-  while true do
-    let n usize read_some fs. out. from_stdin. h. chunk. okbuf. . .
-    if eq idx okbuf. 0 . 4 . do
-      set io_bad. true .
-      break .
-    end .
-    guard and gt n. 0 . le n. len chunk. . . . else break . .
-    feed subslice chunk. 0 n. . rec. foffs. flens. ctx. nm. wl. wv2. slots. koff. klen. keys. gcnt. gsum. acc. okbuf. .
-    guard eq idx ctx. k_err. . 0 . else break . .
+  var r owned io.reader ok_value opened. . .
+  set r. io.next_chunk out. r. . .
+  while and io.got r. . eq idx ctx. k_err. . 0 . . do
+    feed io.item r. . rec. foffs. flens. ctx. nm. wl. wv2. slots. koff. klen. keys. gcnt. gsum. acc. okbuf. .
+    set r. io.next_chunk out. r. . .
   end .
-  let closed result void files.file_error files.close fs. h. . .
-  drop closed. .
-  guard not io_bad. . else do
+  guard is_ok io.finish_read out. r. . . else do
     say_err out. "cannot read the input" 0 obuf. .
     return 4 .
   end .

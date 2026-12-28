@@ -1,0 +1,23 @@
+rem 바깥에서 온 «줄의 나열» 입력 — W-20261227-1943. 답은 골든(rows-arg)이 VM 과 C 에서 견준다.
+module vm_rowsarg .
+fn rw input v slice (array 2 u8) . input i u8 . input j u8 . output u64 . do
+  return widen u64 idx idx v. cast usize i. . . cast usize j. . . . .
+end .
+fn cnt input v slice (array 2 u8) . output u64 . do return cast u64 len v. . . . end .
+fn ri8 input v slice (array 2 i8) . output i64 . do return widen i64 idx idx v. 1 . 1 . . . end .
+fn ru32 input v slice (array 2 u32) . output u64 . do return widen u64 idx idx v. 1 . 0 . . . end .
+fn ri64 input v slice (array 1 i64) . output i64 . do return idx idx v. 0 . 0 . . end .
+fn rf input v slice (array 1 f32) . output f64 . do return widen f64 idx idx v. 0 . 0 . . . end .
+fn r3 input v slice (array 2 (array 2 u8)) . output u64 . do return widen u64 idx idx idx v. 1 . 1 . 0 . . . end .
+fn sm input v slice (array 2 u8) . output u64 . do
+  var s u64 0 .
+  for r v. do
+    for x r. do set s. wrap_add s. widen u64 x. . . . end .
+  end .
+  return s. .
+end .
+fn wr input v mut slice (array 2 u8) . output u64 . do
+  set (idx idx v. 1 . 1 .) 9 .
+  return widen u64 idx idx v. 1 . 1 . . .
+end .
+fn big input v slice (array 300 u8) . output u64 . do return widen u64 idx idx v. 1 . 2 . . . end .

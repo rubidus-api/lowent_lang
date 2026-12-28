@@ -32,15 +32,19 @@ end .
 
 rem 바이트 멤버십 — 빌트인 `contains` 는 bitset 전용이다. cut 집합 검사(trim)가 쓴다.
 export fn has_byte input s slice u8 . input b u8 . output bool . do
-  var i usize 0 .
-  while lt i. len s. . . do
-    if eq idx s. i. . b. . do return true . end .
-    set i. add i. 1 . .
-  end .
-  return false .
+  return lt call_builtin find_byte s. b. . len s. . . .
 end .
 
 rem ── 찾기 ──────────────────────────────────────────────────────────────
+
+rem 바이트 `b` 가 `from` 부터 처음 나오는 자리. 없거나 `from` 이 길이를 넘으면 `none`.
+export fn find_byte input s slice u8 . input b u8 . input from usize . output option usize . do
+  let n usize len s. . .
+  if ge from. n. . do return none . end .
+  let at usize add from. call_builtin find_byte subslice s. from. n. . b. . . .
+  if lt at. n. . do return some at. . . end .
+  return none .
+end .
 
 rem 부분열 탐색, from 부터. ★ **없음은 값이다** — option u64. proven 의 (size_t)-1 센티널도,
 rem Go 의 -1 도 필요 없다(RFC-0068 §5.1). from 인자가 기본이다: 커서는 호출자가 드는 u64 값

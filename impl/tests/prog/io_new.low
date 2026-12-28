@@ -1,0 +1,167 @@
+rem ★ RFC-0191 — 새 `io` 의 시험 프로그램. 첫 인자가 할 일이고, 답은 글로 나온다(VM · 빠른 C · 느린 C 가 같은지 골든 `s47d` 가 본다).
+rem   버퍼를 일부러 작게(읽기 8 · 쓰기 5) 잡아 채우기 · 비우기 · 큰 조각이 모두 일어나게 한다.
+module io_new .
+
+use io from "../../../lib/io.low" .
+use files from "../../../lib/file.low" .
+use args from "../../../lib/args.low" .
+use strings from "../../../lib/str.low" .
+
+fn why input e io.io_error . output slice u8 . do
+  match e. do
+    case no_space do return "no_space" . end .
+    case closed do return "closed" . end .
+    case too_long do return "too_long" . end .
+    case short do return "short" . end .
+    case failed do return "failed" . end .
+  end .
+end .
+fn why_open input e files.open_error . output slice u8 . do
+  match e. do
+    case not_found do return "not_found" . end .
+    case denied do return "denied" . end .
+    case exists do return "exists" . end .
+    case open_other do return "open_other" . end .
+  end .
+end .
+fn verdict input r result void io.io_error . output slice u8 . do
+  match r. do
+    case ok _ do return "ok" . end .
+    case error e do return why e. . . end .
+  end .
+end .
+
+proc say input k cap io . input d u64 . input s slice u8 . output bool . effects io . do
+  return is_ok io.write_all k. d. s. . . .
+end .
+
+rem 표준 입력의 줄을 `<줄>` 로 낸다. `skip` 이면 긴 줄을 버리고 이어 간다.
+proc lines input k cap io . input skip bool . output u8 . effects io . do
+  var ib lit array 8 u8 _ . .
+  var ob lit array 5 u8 _ . .
+  var r owned io.reader io.open_reader 0 ib. . .
+  var w owned io.writer io.open_writer 1 ob. . .
+  set r. io.next_line k. r. . .
+  while or io.got r. . and skip. io.is_too_long r. . . . do
+    if io.got r. . do
+      set w. io.write_byte k. w. 60 . .
+      set w. io.write k. w. io.item r. . . .
+      set w. io.write k. w. ">" . .
+    end else do
+      set r. io.skip_line k. r. . .
+      set w. io.write k. w. "(skipped)" . .
+    end .
+    set r. io.next_line k. r. . .
+  end .
+  set w. io.write k. w. verdict io.finish_read k. r. . . . .
+  set w. io.write k. w. "\n" . .
+  if is_ok io.finish k. w. . . do return 0 . end .
+  return 1 .
+end .
+
+rem 세 바이트씩
+proc bytes input k cap io . output u8 . effects io . do
+  var ib lit array 8 u8 _ . .
+  var ob lit array 64 u8 _ . .
+  var r owned io.reader io.open_reader 0 ib. . .
+  var w owned io.writer io.open_writer 1 ob. . .
+  set r. io.next_bytes k. r. 3 . .
+  while io.got r. . do
+    set w. io.write k. w. io.item r. . . .
+    set w. io.write k. w. "|" . .
+    set r. io.next_bytes k. r. 3 . .
+  end .
+  set w. io.write k. w. verdict io.finish_read k. r. . . . .
+  set w. io.write k. w. "\n" . .
+  if is_ok io.finish k. w. . . do return 0 . end .
+  return 1 .
+end .
+
+rem 표준 입력을 표준 출력으로 그대로. 까닭은 표준 오류에.
+proc cat input k cap io . output u8 . effects io . do
+  var ib lit array 4096 u8 _ . .
+  var ob lit array 100 u8 _ . .
+  var r owned io.reader io.open_reader 0 ib. . .
+  var w owned io.writer io.open_writer 1 ob. . .
+  set r. io.next_chunk k. r. . .
+  while io.got r. . do
+    set w. io.write k. w. io.item r. . . .
+    set r. io.next_chunk k. r. . .
+  end .
+  let a result void io.io_error io.finish_read k. r. . .
+  let b result void io.io_error io.finish k. w. . .
+  let s1 bool say k. 2 verdict a. . . .
+  let s2 bool say k. 2 " " . .
+  let s3 bool say k. 2 verdict b. . . .
+  return 0 .
+end .
+
+proc mark input k cap io . input fs cap file_system . input path slice u8 . input how slice u8 . output slice u8 . effects io . do
+  var fb lit array 8 u8 _ . .
+  if strings.eq_str how. "create" . do
+    let o result (owned io.writer) files.open_error files.create fs. path. fb. . .
+    if not is_ok o. . . do return why_open error_value o. . . . end .
+    var w owned io.writer ok_value o. . .
+    set w. io.write k. w. "first line\n" . .
+    set w. io.write_u64 k. w. 18446744073709551615 . .
+    set w. io.write_byte k. w. 10 . .
+    set w. io.write_i64 k. w. sub 0 9223372036854775807 . . .
+    set w. io.write_byte k. w. 10 . .
+    return verdict io.finish k. w. . . .
+  end .
+  if strings.eq_str how. "flood" . do      rem 파이프가 담는 것보다 많이 — 받는 쪽이 끊으면 `closed`
+    let o result (owned io.writer) files.open_error files.create fs. path. fb. . .
+    if not is_ok o. . . do return why_open error_value o. . . . end .
+    var w owned io.writer ok_value o. . .
+    var i u64 0 .
+    while and lt i. 100000 . io.healthy w. . . do
+      set w. io.write k. w. "0123456789" . .
+      set i. add i. 1 . .
+    end .
+    return verdict io.finish k. w. . . .
+  end .
+  if strings.eq_str how. "new" . do
+    let o result (owned io.writer) files.open_error files.create_new fs. path. fb. . .
+    if not is_ok o. . . do return why_open error_value o. . . . end .
+    var w owned io.writer ok_value o. . .
+    return verdict io.finish k. w. . . .
+  end .
+  if strings.eq_str how. "append" . do
+    let o result (owned io.writer) files.open_error files.append fs. path. fb. . .
+    if not is_ok o. . . do return why_open error_value o. . . . end .
+    var w owned io.writer ok_value o. . .
+    set w. io.write k. w. "a longer piece than the buffer\n" . .
+    return verdict io.finish k. w. . . .
+  end .
+  let o result (owned io.reader) files.open_error files.open_reader fs. path. fb. . .
+  if not is_ok o. . . do return why_open error_value o. . . . end .
+  var r owned io.reader ok_value o. . .
+  set r. io.next_chunk k. r. . .
+  while io.got r. . do
+    let s4 bool say k. 1 io.item r. . . .
+    set r. io.next_chunk k. r. . .
+  end .
+  return verdict io.finish_read k. r. . . .
+end .
+
+rem 표준 입력을 100 바이트 버퍼에 한꺼번에
+proc whole input k cap io . output slice u8 . effects io . do
+  var b lit array 100 u8 _ . .
+  let n result usize io.io_error io.read_all k. 0 b. . .
+  if not is_ok n. . . do return why error_value n. . . . end .
+  let s5 bool say k. 1 subslice b. 0 ok_value n. . . . .
+  return "ok" .
+end .
+
+proc main input k cap io . input fs cap file_system . input a cap args . output u8 . effects io . do
+  let what slice u8 value_or args.get a. 0 . "" . .
+  let path slice u8 value_or args.get a. 1 . "" . .
+  if strings.eq_str what. "lines" . do return lines k. false . . end .
+  if strings.eq_str what. "skip" . do return lines k. true . . end .
+  if strings.eq_str what. "bytes" . do return bytes k. . . end .
+  if strings.eq_str what. "cat" . do return cat k. . . end .
+  var said slice u8 "" .
+  if strings.eq_str what. "whole" . do set said. whole k. . . end else do set said. mark k. fs. path. what. . . end .
+  let s6 bool say k. 2 said. . .
+  return 0 .
+end .

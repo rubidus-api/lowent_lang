@@ -63,6 +63,7 @@ unknown dependency or a dependency cycle stops with code 1 and runs nothing.
 | 1 | a task failed or could not start, or the task list was invalid |
 | 2 | usage |
 | 3 | a limit was reached |
+| 4 | every task succeeded, but the report could not be written (for example, the disk is full) |
 | 70 | the buffers could not be allocated |
 
 ## Limits

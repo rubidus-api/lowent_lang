@@ -134,7 +134,7 @@ end .
 
 (1c) A builtin op stands only after the head word `call_builtin`: `call_builtin <name> <operand>*`. Its names form
       **a closed set**, and that is the only place it is called. Which names are such is stated by annex D.
-      Those that reach the outside world — files · the network · processes (`file_*` · `dir_*` · `path_remove` · `path_rename` · `link_type` · `net_*` · `proc_*`),
+      Those that reach the outside world — the screen · files · the network · processes (`io_*` · `dir_*` · `path_remove` · `path_rename` · `link_type` · `net_*` · `proc_*`),
       standard input and output (`write_out` · `read_in`), arguments and the environment (`arg` · `env_get`), clocks (`time_now` · `time_local` · `time_sleep`),
       terminals (`tty_raw` · `tty_read` · `tty_size`), random numbers (`random_bytes`), the reactor (`reactor_new` · `r_read` · `r_write`) — take
       a capability as their first operand: `call_builtin net_send <capability> <handle> <bytes>`.
@@ -144,7 +144,7 @@ end .
       `aes_round_last` · `aes_ctr` · `ghash` · `aes_gcm` · `chacha20` · `poly1305` · `chacha_poly` · `clmul_lo` · `clmul_hi` ·
       `mul_hi` · `rng_next`).
 
-(1c-2) The standard library provides ops that wrap these builtin ops (⟦§9.3⟧ (1a)) — `stdio` · `args` · `env` · `clock` · `tty` ·
+(1c-2) The standard library provides ops that wrap these builtin ops (⟦§9.3⟧ (1a)) — `io` · `args` · `env` · `clock` · `tty` ·
       `random` · `reactor` · `math` and so on. A wrapper passes its operands on as they are, so the meaning is the same.
 
 (1f) **The namespace of builtin ops is separate from the author's namespace.** The word directly after `call_builtin` is always read as the name of a builtin

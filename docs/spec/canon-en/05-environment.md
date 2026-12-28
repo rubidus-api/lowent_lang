@@ -167,13 +167,13 @@
 ```lowent 예제: the entry point receives capabilities
 module ex_env .
 
-use stdio .
+use io .
 
 rem A capability not received exists nowhere in this program.
 proc main input out cap io . output u8 . effects io .
 do
-  let n usize stdio.write out. 1 "hello\n" . .
-  return cast u8 n. . .
+  guard is_ok io.write_all out. 1 "hello\n" . . else return 1 . .
+  return 0 .
 end .
 ```
 

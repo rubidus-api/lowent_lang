@@ -20,7 +20,7 @@ rem ★★ **이 프로그램이 그 축을 실제로 쓴다**: 출력을 줄마
 rem   마지막에 한 번** 낸다. `write_out` 은 호출마다 `fflush` 하므로, 줄마다 부르면 줄마다
 rem   syscall 이다 — 100 줄이면 flush 100 번. 여기서는 **1 번**이다.
 rem   ☞ 정직하게: 이것은 **손으로 한** 버퍼링이다. RFC-0069 §3 의 라이터는 그 뒤 A6 에서
-rem     지어졌다(`lib/out.low` · `prog/emit.low`) — `w_finish` 를 안 부르면 **컴파일이 안 된다**
+rem     지어졌다(`lib/io.low` · `prog/emit.low`) — `io.finish` 를 안 부르면 **컴파일이 안 된다**
 rem     (E-OWN-INCOMPLETE). 이 프로그램을 그것으로 바꾸지 않은 이유는, 여기서는 **입력 전체가
 rem     이미 한 버퍼에 들어와 있어** 출력도 한 번에 낼 수 있기 때문이다 — 라이터가 푸는 문제
 rem     (조각이 여러 번 올 때 syscall 을 줄이는 것)가 여기엔 없다. ⇒ `emit.low` 이 그 짝이다.
@@ -30,7 +30,7 @@ rem   **64 KiB 까지**의 입력만 다룬다. 진짜 스트리밍은 §6 의 �
 
 module nl .
 
-use io      from "../../../lib/io.low" .
+use memread      from "../../../lib/memread.low" .
 use fmt     from "../../../lib/fmt.low" .
 use allocs  from "../../../lib/alloc.low" .
 
@@ -40,7 +40,7 @@ rem   답은 조립된 바이트 수. 안 들어가면 none — 전량-아니면
 proc number_lines input src slice u8 . input dst mut slice u8 . output option usize .
   effects state .
 do
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let z u64 send r. attach src. . .
   var pos usize 0 .
   var n u64 0 .
@@ -65,7 +65,7 @@ do
   let rest usize send r. remaining . .
   if gt rest. 0 . do
     rem ★ `take_rest` 는 option 이 아니라 **slice** 를 낸다 — 이미 끝이면 **빈 뷰**다.
-    rem   "끝났다" 와 "0 바이트 읽었다" 는 다르고 여기선 후자다(lib/io.low 의 규약).
+    rem   "끝났다" 와 "0 바이트 읽었다" 는 다르고 여기선 후자다(lib/memread.low 의 규약).
     let tail slice u8 send r. take_rest . .
     set n. add n. 1 . .
     let a option usize fmt.put_u64 dst. pos. n. . .

@@ -29,6 +29,8 @@ bool low_tc_notes_on(void);
 bool low_tc_cast_enum(const void *node, proven_u8str_view_t *ename);   /* 열거 → 수 `cast` 의 원천 열거 — 하강층이 갈래의 번호를 낸다 */
 bool low_tc_notes_live(void);   /* 이 단위의 검사가 답을 적었다 — 하강층이 권위로 읽는다 (S4-2) */
 bool low_tc_list_types(void);
+void low_tc_unit_reject(void);     /* 이 단위는 검사가 거절했다 — 하강이 두 층의 갈림을 결함으로 말하지 않는다 */
+bool low_tc_unit_rejected(void);
 void low_tc_notes_close(void);  /* 하강이 단위를 끝냈다 — 답을 닫는다 */   /* `LOWENT_LIST_TYPES=1` — 두 층의 답을 한 줄로 낸다 */
 
 /* X-0070 — 수 리터럴이 부동인가(16진은 `.`·`p`, 10진은 `.`·`e`). 한 곳에서만 판정한다. */

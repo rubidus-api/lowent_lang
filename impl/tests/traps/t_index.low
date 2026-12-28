@@ -1,0 +1,10 @@
+module t_index .
+rem -
+
+proc work input a usize . input b u8 . output u8 . effects none . do
+  let s slice u8 "abc" .
+  return idx s. a. . .
+end .
+proc main output u8 . effects none . do
+  return work 9 0 . .
+end .

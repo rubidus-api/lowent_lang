@@ -780,13 +780,52 @@ static ityp_t ir_note_ity(const low_tcnote_t *t) {
             ityp_t nt = ir_note_ity(&t), *top = &c->tstk[c->tsp - 1];
             if (nt.known && !top->known) {
                 *top = nt;
-            } else if (nt.known && top->known && (nt.bits != top->bits || nt.flt != top->flt || (!nt.flt && nt.sign != top->sign))) {
+            } else if (nt.known && top->known && (nt.bits != top->bits || nt.flt != top->flt || (!nt.flt && nt.sign != top->sign)) && !low_tc_unit_rejected()) {
                 ir_fail(c, "E-IR-TYPE-SPLIT", "compiler defect: the type checker and the lowering give this expression different "
                         "types. Please report it with the text — the checker's answer is the language's, and the lowering must agree",
                         in->line ? in->line : nd0->line);
             }
         }
     }
+}
+// 뿌리 이름 하나가 가리키는 뿌리: 0 고정 창 · 1 힙 · -1 뿌리가 아니다. `alloc_bytes` 와 `grow_bytes` 가 함께 쓴다.
+static int ir_root_of_name(ir_ctx_t *c, low_cst_t *const *k, proven_size_t at, proven_size_t end) {
+    const proven_size_t *pos = &at;
+    if (at < end && is_atom(k[at]) && ir_is_region_name(c, k[at]->tok.lex)) return (int)ir_region_root(k[at]->tok.lex);
+    // ★★★★ **권한은 이름으로 가린다** (RFC-0112 D5(4) · D3). 전엔 `cap allocator` 가운데
+    //   **첫째**만 알아봐서 둘째 권한을 대면 거절됐다(F8). 이제 그 이름이 가리키는 입력의
+    //   종류가 답이다: `cap allocator` → 고정 창(0) · `cap heap` → 자라는 뿌리(1).
+    int aroot = -1;
+    // ★★★ RFC-0112 D5(3) (WO-0212) — **영역 매개변수**로도 깎는다(F7). 매개변수는 고정 창이다
+    //   (D3(4)): 부른 쪽이 연 영역의 커서 위에서 깎고, 그 영역의 `end` 가 걷는다. 부른 op 이
+    //   자기 안에서 같은 뿌리의 영역을 여는 경우는 검사기가 `E-ALLOC-NESTED` 로 막는다.
+    if (*pos < end && is_atom(k[*pos]) && c->def_form) {
+        low_op_header_t rh = low_op_header(c->def_form);
+        for (proven_size_t q = 0; q < rh.np && aroot < 0; q++) {
+            if (!proven_u8str_view_eq(rh.p[q].name, k[*pos]->tok.lex)) continue;
+            for (proven_size_t z = rh.p[q].ts; z < rh.p[q].te && z < c->def_form->nkids; z++)
+                if (is_atom(c->def_form->kids[z]) && veq(c->def_form->kids[z]->tok.lex, "region")) { aroot = 0; break; }
+        }
+    }
+    // ★★★★ RFC-0112 D6 (WO-0213) — **actor 의 권한 칸**으로 깎는다(`alloc_bytes root capacity n`).
+    if (aroot < 0 && *pos < end && is_atom(k[*pos]))
+        for (proven_size_t q = 0; q < c->nsfield; q++)
+            if (proven_u8str_view_eq(c->sfst->f[q].name, k[*pos]->tok.lex) && c->sfst->f[q].capkind)
+                { aroot = (int)c->sfst->f[q].capkind - 1; break; }
+    if (aroot < 0 && *pos < end && is_atom(k[*pos]) && c->def_form) {
+        low_op_header_t ah = low_op_header(c->def_form);
+        for (proven_size_t q = 0; q < ah.np && aroot < 0; q++) {
+            proven_size_t cw = ah.p[q].core;
+            if (!proven_u8str_view_eq(ah.p[q].name, k[*pos]->tok.lex)) continue;
+            if (cw + 1 < ah.p[q].te && cw + 1 < c->def_form->nkids &&
+                is_atom(c->def_form->kids[cw]) && is_atom(c->def_form->kids[cw + 1]) &&
+                veq(c->def_form->kids[cw]->tok.lex, "cap")) {
+                if (veq(c->def_form->kids[cw + 1]->tok.lex, "allocator")) aroot = 0;
+                else if (veq(c->def_form->kids[cw + 1]->tok.lex, "heap")) aroot = 1;
+            }
+        }
+    }
+    return aroot;
 }
 static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end) {
     if (*pos >= end || c->failed) { ir_emit(c, IRW_CONST, 0); return; }
@@ -1270,6 +1309,9 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 bool rf; proven_size_t rslot = ir_local_find(c, k[*pos]->tok.lex, &rf);
                 if (!rf) { ir_fail(c, "E-IR-UNDEF", "ref target is not a local/param", nd->line); return; }
                 (*pos)++;
+                // ★ W-20261227-1943 — 이미 참조인 이름을 다시 빌리면(`mut_ref w .`, `w` 는 `mut_ref T` 입력) 그 참조를 그대로 넘긴다.
+                //   전엔 «참조의 참조»를 만들어, 받은 쪽의 `field` 가 실행 때 멈췄다(검사는 통과시켰다).
+                if (rslot < 64 && ((c->isref >> rslot) & 1u)) { ir_emit(c, IRW_LOAD, (proven_i64)rslot); return; }
                 ir_emit(c, veq(nd->tok.lex, "mut_ref") ? IRW_MREF : IRW_REF, (proven_i64)rslot);
                 return;
             }
@@ -1353,8 +1395,17 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 };
                 for (proven_size_t bi = 0; bi < sizeof NB / sizeof NB[0]; bi++)
                     if (veq(nd->tok.lex, NB[bi].n)) {
+                        const low_cst_t *o0 = *pos < end ? k[*pos] : NULL;
                         for (proven_size_t k2 = 0; k2 < NB[bi].ar; k2++) ir_value(c, k, pos, end);
                         ir_emit(c, NB[bi].w, NB[bi].a);
+                        // ★ W-20261227-1943 — `f32` 의 셈은 `f32` 의 답이다(정본 §6.2.4 (2)). 이 함수들은 `f64` 로 셈하므로 답을 한 번 깎는다
+                        //   (sqrt · sin · cos · exp · log · pow. 나머지는 `f32` 입력이면 답이 이미 `f32` 의 값이다).
+                        if ((NB[bi].w == IRW_UNM && (NB[bi].a == 0 || (NB[bi].a >= 7 && NB[bi].a <= 10))) || (NB[bi].w == IRW_BINM && NB[bi].a == 3)) {
+                            while (o0 && o0->kind == LOW_CST_GROUP && o0->nkids == 1) o0 = o0->kids[0];
+                            low_tcnote_t tn;
+                            if (o0 && low_tc_notes_live() && low_tc_note_of(o0, &tn) && tn.k == 2 && tn.bits == 32 && !tn.lit)
+                                ir_emit(c, IRW_CAST, IR_CAST_F32);
+                        }
                         return;
                     }
             }
@@ -2350,39 +2401,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                             ir_emit(c, IRW_ALLOCB, (proven_i64)root); return;
                         }
                     }
-                    // ★★★★ **권한은 이름으로 가린다** (RFC-0112 D5(4) · D3). 전엔 `cap allocator` 가운데
-                    //   **첫째**만 알아봐서 둘째 권한을 대면 거절됐다(F8). 이제 그 이름이 가리키는 입력의
-                    //   종류가 답이다: `cap allocator` → 고정 창(0) · `cap heap` → 자라는 뿌리(1).
-                    int aroot = -1;
-                    // ★★★ RFC-0112 D5(3) (WO-0212) — **영역 매개변수**로도 깎는다(F7). 매개변수는 고정 창이다
-                    //   (D3(4)): 부른 쪽이 연 영역의 커서 위에서 깎고, 그 영역의 `end` 가 걷는다. 부른 op 이
-                    //   자기 안에서 같은 뿌리의 영역을 여는 경우는 검사기가 `E-ALLOC-NESTED` 로 막는다.
-                    if (*pos < end && is_atom(k[*pos]) && c->def_form) {
-                        low_op_header_t rh = low_op_header(c->def_form);
-                        for (proven_size_t q = 0; q < rh.np && aroot < 0; q++) {
-                            if (!proven_u8str_view_eq(rh.p[q].name, k[*pos]->tok.lex)) continue;
-                            for (proven_size_t z = rh.p[q].ts; z < rh.p[q].te && z < c->def_form->nkids; z++)
-                                if (is_atom(c->def_form->kids[z]) && veq(c->def_form->kids[z]->tok.lex, "region")) { aroot = 0; break; }
-                        }
-                    }
-                    // ★★★★ RFC-0112 D6 (WO-0213) — **actor 의 권한 칸**으로 깎는다(`alloc_bytes root capacity n`).
-                    if (aroot < 0 && *pos < end && is_atom(k[*pos]))
-                        for (proven_size_t q = 0; q < c->nsfield; q++)
-                            if (proven_u8str_view_eq(c->sfst->f[q].name, k[*pos]->tok.lex) && c->sfst->f[q].capkind)
-                                { aroot = (int)c->sfst->f[q].capkind - 1; break; }
-                    if (aroot < 0 && *pos < end && is_atom(k[*pos]) && c->def_form) {
-                        low_op_header_t ah = low_op_header(c->def_form);
-                        for (proven_size_t q = 0; q < ah.np && aroot < 0; q++) {
-                            proven_size_t cw = ah.p[q].core;
-                            if (!proven_u8str_view_eq(ah.p[q].name, k[*pos]->tok.lex)) continue;
-                            if (cw + 1 < ah.p[q].te && cw + 1 < c->def_form->nkids &&
-                                is_atom(c->def_form->kids[cw]) && is_atom(c->def_form->kids[cw + 1]) &&
-                                veq(c->def_form->kids[cw]->tok.lex, "cap")) {
-                                if (veq(c->def_form->kids[cw + 1]->tok.lex, "allocator")) aroot = 0;
-                                else if (veq(c->def_form->kids[cw + 1]->tok.lex, "heap")) aroot = 1;
-                            }
-                        }
-                    }
+                    int aroot = ir_root_of_name(c, k, *pos, end);
                     // ★★★ WO-0219 — 이 거절은 **프로그램이 틀렸다** 이지 «도구가 아직 못 한다» 가 아니다. 전엔 `E-IR-UNSUP` 이라
                     //   `--check` 가 «낮출 수 없는 op» 주석을 달고 **초록**을 냈다(영역 밖의 `alloc_bytes capacity 8` ·
                     //   없는 이름). RFC-0112 D8(7) 은 그것을 거절이라 적는다.
@@ -2526,6 +2545,23 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     //   시계와 같은 자리: 결정성을 깨므로 계산이 아니라 **권리**다.
                     //   ★ 재현 가능한 `rng_next` 와 **일부러 갈라 뒀다**: 시험은 재현되어야
                     //     하고 열쇠는 예측되면 안 된다. 한 낱말로는 둘 다 못 한다.
+                    // ★ RFC-0193 A — `grow_bytes <뿌리> <옛 조각> <새 길이>`: 그 뿌리가 마지막에 준 조각이면 제자리에서 늘린다. 아니면 none.
+                    if (veq(nd->tok.lex, "@grow_bytes")) {
+                        const int groot = ir_root_of_name(c, k, *pos, end);
+                        if (groot < 0) {
+                            if (ir_cap_cause(c, "allocator", k, pos, end, nd->line)) return;
+                            ir_fail(c, "E-ALLOC-NOROOT", "`grow_bytes` needs the ROOT the piece came from as its first operand, BY NAME — a "
+                                    "`cap allocator` or `cap heap` input, a region parameter, an open `region` block, or a capability field of this actor",
+                                    nd->line);
+                            return;
+                        }
+                        (*pos)++;
+                        if (*pos + 1 >= end) { ir_fail(c, "E-IR-ARITY", "grow_bytes takes the root, the piece and its new length", nd->tok.line); return; }
+                        ir_value(c, k, pos, end);
+                        ir_value(c, k, pos, end);
+                        ir_emit(c, IRW_GROWB, (proven_i64)groot);
+                        return;
+                    }
                     if (veq(nd->tok.lex, "@random_bytes")) {
                         proven_u8str_view_t rc = ir_capname_of(c->def_form, "random");
                         if (!(rc.size && *pos < end && is_atom(k[*pos]) &&
@@ -2546,12 +2582,31 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         ir_emit(c, IRW_RANDBYTES, 0);
                         return;
                     }
+                    // ★ RFC-0191 D8 — 바이트를 나르는 넷. `cap io` 면 표준 통로와 연 파일 모두, `cap file_system` 이면 연 파일만(a = 1).
+                    static const struct { const char *w; low_irw_t k; int n; } IOPS[] = {
+                        { "@io_read",  IRW_FREAD,  2 },   // (dev, dst)
+                        { "@io_write", IRW_FWRITE, 2 },   // (dev, bytes)
+                        { "@io_close", IRW_FCLOSE, 1 },   // (dev)
+                        { "@io_seek",  IRW_FSEEK,  3 },   // (dev, off, whence)
+                    };
+                    for (size_t fi = 0; fi < sizeof IOPS / sizeof IOPS[0]; fi++) {
+                        if (!veq(nd->tok.lex, IOPS[fi].w)) continue;
+                        const bool named = *pos < end && is_atom(k[*pos]);
+                        const bool byio = named && ir_names_cap(c->def_form, k[*pos]->tok.lex, "io");
+                        const bool byfs = named && !byio && ir_names_cap(c->def_form, k[*pos]->tok.lex, "file_system");
+                        if (!byio && !byfs) {
+                            if (ir_cap_cause(c, "io", k, pos, end, nd->line)) return;
+                            ir_fail(c, "E-CAP-MISSING",
+                                    "this moves bytes in or out of the program and needs the `cap io` value it received (or, for an "
+                                    "open file, `cap file_system`) as its FIRST operand (RFC-0011 · RFC-0191 D4)", nd->line);
+                            return;
+                        }
+                        (*pos)++;
+                        for (int q = 0; q < IOPS[fi].n; q++) ir_value(c, k, pos, end);
+                        ir_emit(c, IOPS[fi].k, byfs ? 1 : 0); return;
+                    }
                     static const struct { const char *w; low_irw_t k; int n; } FOPS[] = {
-                        { "@file_open",  IRW_FOPEN,  2 },   // (path, mode)
-                        { "@file_read",  IRW_FREAD,  2 },   // (fd, dst)
-                        { "@file_write", IRW_FWRITE, 2 },   // (fd, bytes)
-                        { "@file_close", IRW_FCLOSE, 1 },   // (fd)
-                        { "@file_seek",  IRW_FSEEK,  3 },   // (fd, off, whence)
+                        { "@io_open",    IRW_FOPEN,  2 },   // (path, mode) → i64
                         { "@dir_open",   IRW_DOPEN,  1 },   // (path)
                         { "@dir_read",   IRW_DREAD,  2 },   // (dh, dst)
                         { "@dir_close",  IRW_DCLOSE, 1 },   // (dh)
@@ -2728,7 +2783,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                             "this is not a builtin op. The names that stand after `call_builtin` "
                             "are a closed set (clmul_lo, clmul_hi, mul_hi, aes_round, aes_round_last, aes_ctr, "
                             "ghash, chacha20, poly1305, aes_gcm, sha256, sha384, sha512, crc32, "
-                            "hash_bytes, rng_next, chacha_poly — those that take a capability: file_*, dir_*, path_remove, path_rename, link_type, net_*, proc_*, "
+                            "hash_bytes, rng_next, chacha_poly — those that take a capability: io_*, dir_*, path_remove, path_rename, link_type, net_*, proc_*, "
                             "write_out, read_in, arg, env_get, time_*, tty_*, random_bytes, reactor_new, r_read, r_write — and the float functions: "
                             "sqrt, floor, ceil, round, sin, cos, exp, log, pow, fmod, sum_seq, sum_neumaier).", nd->line);
                     return;
@@ -3347,6 +3402,8 @@ static void ir_types_line(ir_ctx_t *c, const low_cst_t *nd) {
                 }
                 if (ir_int_lit(nd->tok.lex, &v)) { ir_emit(c, IRW_CONST, v); return; }
                 double dv = low_num_to_double(nd->tok.lex);  // ★ 구분자 `_` 를 거른다(한 벌)
+                { low_tcnote_t tn;   // ★ W-20261227-1943 — `f32` 를 받는 자리의 리터럴은 32 비트로 한 번 반올림한다(검사층이 그 마디에 적은 답)
+                  if (low_tc_notes_live() && low_tc_note_of(nd, &tn) && tn.k == 2 && tn.bits == 32 && !tn.lit) dv = (double)(float)dv; }
                 proven_i64 bits;
                 memcpy(&bits, &dv, 8);
                 ir_emit(c, IRW_FCONST, bits);

@@ -1,0 +1,11 @@
+module const_ranges .
+let H usize 8 .
+export proc f input w mut slice u8 . input n usize . output usize . effects none . do
+  guard ge len w. . 64 . else return 0 . .
+  guard lt n. 32 . else return 0 . .
+  let a mut slice u8 subslice w. 0 H. . .
+  let b mut slice u8 subslice w. H. add H. n. . . .
+  set idx a. 0 . 1 .
+  set idx b. 0 . 2 .
+  return add len a. . len b. . . .
+end .

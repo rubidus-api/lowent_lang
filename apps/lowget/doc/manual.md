@@ -6,7 +6,7 @@
 lowget <url> [-i] [-L] [--insecure] [--cafile <path>]
 ```
 
-첫 인자는 **언제나 url** 이고, 낱말들은 그 뒤에 온다(`lowget https://… -L`).
+첫 인자는 **언제나 url** 이고, 낱말들은 그 뒤에 온다(`lowget https://… -L`). 모르는 낱말은 넘기지 않고 사용법(2)으로 끝낸다.
 
 | 낱말 | 뜻 |
 |---|---|
@@ -35,10 +35,11 @@ cc -O2 -o /tmp/lowget /tmp/lowget.c -lm
 | 2 | 사용법 |
 | 3 | 연결·이름·따라갈 수 없는 자리 |
 | 4 | **인증서를 믿지 못한다** |
-| 5 | 규약 위반 |
+| 5 | 규약 위반 · 본문이 다 오지 않았다(길이를 말하지 않은 본문은 서버의 끝인사 `close_notify` 까지 와야 다 온 것이다) |
+| 70 | 버퍼(약 270 KiB)를 받지 못했다 |
 
 안쪽의 자세한 수(어디서 멈췄는가)는 **stderr 로만** 나간다: `lowget: … (step 94)`.
-종료 코드는 위의 여섯 가지뿐이다 — 부르는 쪽이 세어야 할 것을 늘리지 않는다.
+종료 코드는 위의 일곱 가지뿐이다 — 부르는 쪽이 세어야 할 것을 늘리지 않는다.
 
 ## 무엇을 확인하나
 
@@ -49,9 +50,13 @@ cc -O2 -o /tmp/lowget /tmp/lowget.c -lm
 | 체인 | 마디마다 발급자 이름이 **바이트로** 이어지고 **서명이 맞는가** |
 | CA | 서명한 쪽이 CA 라고 적혀 있는가(basicConstraints 없으면 CA 아님) |
 | 뿌리 | 체인이 신뢰 저장소 안의 인증서에 닿는가 |
+| 열쇠 | 서버가 그 인증서의 **비밀 열쇠를 쥐었는가** — 손잡기 기록에 한 서명(CertificateVerify)을 인증서의 공개 열쇠로 확인한다 |
 
 서명 알고리즘은 넷을 확인한다: RSA(PKCS#1 v1.5)·ECDSA 를 SHA-256 과 SHA-384 으로.
-**그 밖은 거절한다.**
+**그 밖은 거절한다.** 손잡기의 서명은 셋이다: RSA-PSS · ECDSA P-256(SHA-256), ECDSA P-384(SHA-384).
+이음마다 쓰는 비밀 열쇠는 운영체제의 난수에서 새로 만든다.
+
+사슬은 어느 마디에서든 신뢰 저장소와 이을 수 있다. 서버가 옛 뿌리로 이어지는 인증서를 덧붙여 보내도, 가운데 마디의 발급자를 믿으면 받는다.
 
 거절하면 **왜인지 말한다**:
 
@@ -61,6 +66,7 @@ lowget: the certificate is outside its validity dates
 lowget: the chain does not hold — a link failed (…)
 lowget: the chain does not reach a certificate in the trust store
 lowget: the server sent no certificate this build could read
+lowget: the server did not prove that it holds the certificate's private key (CertificateVerify)
 ```
 
 「인증서 오류」 한 마디는 쓰는 사람에게 아무것도 주지 못한다.

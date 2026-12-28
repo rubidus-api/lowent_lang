@@ -32,16 +32,32 @@ extern const unsigned char __lw_entry_sig[];
 
 enum { SLOT = 16, MAX = 64, INT = 0, FLOAT = 1, PTR = 2, NOCODE_EXIT = 3 };
 
-/* The record lowend hands the trap routine: u32 code, i32 exit value, u32 length, text. */
-void __lw_trap(const void *rec) {
-    const unsigned char *r = rec;
-    int32_t exit_value;
+/* The record lowend hands the trap routine: i32 distances to the reason and the file's name, u32
+ * line, i32 distance to the function's name (0: none). A reason: u32 code, i32 exit value, u32
+ * length, text; a name: u32 length, text. */
+static const unsigned char *far(const unsigned char *rec, int at) {
+    int32_t d;
+    memcpy(&d, rec + at, 4);
+    return d ? rec + d : NULL;
+}
+
+static void put(const unsigned char *lentext) {
     uint32_t len;
-    memcpy(&exit_value, r + 4, 4);
-    memcpy(&len, r + 8, 4);
+    memcpy(&len, lentext, 4);
+    fwrite(lentext + 4, 1, len, stderr);
+}
+
+void __lw_trap(const void *rec) {
+    const unsigned char *r = rec, *why = far(r, 0), *file = far(r, 4), *func = far(r, 12);
+    int32_t exit_value;
+    uint32_t line;
+    memcpy(&exit_value, why + 4, 4);
+    memcpy(&line, r + 8, 4);
     fflush(stdout);
     fputs("lowend: ", stderr);
-    fwrite(r + 12, 1, len, stderr);
+    put(why + 8);
+    if (file) fputs(" at ", stderr), put(file), fprintf(stderr, ":%lu", (unsigned long)line);
+    if (func) fputs(" in ", stderr), put(func);
     fputc('\n', stderr);
     exit(exit_value);
 }

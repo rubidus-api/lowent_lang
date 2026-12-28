@@ -1,0 +1,90 @@
+rem `f32` 자리의 실수 리터럴과 `f32` 수학 함수의 답은 `f32` 의 값이다 — W-20261227-1943. 답은 골든(f32-place)이 VM · 빠른 C · 태그 C 에서 견준다.
+module vm_f32place .
+struct m do a f32 . n u64 . end .
+fn idf input x f32 . output f64 . do return widen f64 x. . . end .
+fn raw input x f64 . output u64 . do
+  if ne x. x. . do return 7 . end .
+  return bit_cast u64 x. . .
+end .
+fn c_arg output u64 . do return raw idf 0.1 . . . end .
+fn r1 output f32 . do return 0.1 . end .
+fn c_ret output u64 . do return raw widen f64 r1 . . . . end .
+fn c_lit output u64 . do
+  let r m lit m do a 0.1 . n 1 . end . .
+  return raw widen f64 field r. a . . . .
+end .
+fn c_set output u64 . do
+  var r m lit m do a 0.0 . n 1 . end . .
+  set field r. a . 0.1 .
+  return raw widen f64 field r. a . . . .
+end .
+fn c_var output u64 . do
+  var x f32 0.0 .
+  set x. 0.1 .
+  return raw widen f64 x. . . .
+end .
+fn c_add output u64 . do
+  let y f32 1.0 .
+  return raw widen f64 add y. 0.1 . . . .
+end .
+fn c_fold output u64 . do
+  let y f32 add 0.1 0.2 . .
+  return raw widen f64 y. . . .
+end .
+fn c_foldr output f32 . do return add 0.1 0.2 . . end .
+fn c_fold2 output u64 . do return raw widen f64 c_foldr . . . . end .
+fn c_eq output bool . do
+  let y f32 0.1 .
+  return eq y. 0.1 . .
+end .
+fn o1 output option f32 . do return some 0.1 . . end .
+fn c_some output u64 . do return raw widen f64 value_or o1 . 0.3 . . . . end .
+fn o2 output option f32 . do return none . end .
+fn c_vor output u64 . do return raw widen f64 value_or o2 . 0.1 . . . . end .
+fn c_arr output u64 . do
+  let v lit array 2 f32 0.1 0.2 . .
+  return raw widen f64 idx v. 0 . . . .
+end .
+fn c_neg output u64 . do
+  let y f32 neg 0.1 . .
+  return raw widen f64 y. . . .
+end .
+fn c_negarg output u64 . do return raw idf neg 0.1 . . . . end .
+fn c_min output u64 . do
+  let y f32 1.0 .
+  return raw widen f64 min y. 0.1 . . . .
+end .
+enum er do
+  bad .
+end .
+fn ok1 output result f32 er . errors bad . do return ok 0.1 . . end .
+fn c_ok output u64 . do return raw widen f64 value_or ok1 . 0.3 . . . . end .
+fn c_expr output bool . do
+  let y f32 0.1 .
+  return expr y. eq 0.1 . .
+end .
+fn c_exprl output bool . do
+  let y f32 0.1 .
+  return expr 0.1 eq y. . .
+end .
+fn c_expra output u64 . do
+  let y f32 1.0 .
+  let z f32 expr y. + 0.1 . .
+  return raw widen f64 z. . . .
+end .
+fn c_exprb output u64 . do
+  let z f32 expr 0.1 + 0.2 . .
+  return raw widen f64 z. . . .
+end .
+fn o3 output option f64 . do return none . end .
+fn c_64 output f64 . do return value_or o3 . 0.1 . . end .
+fn c_sq output u64 . do
+  let y f32 0.1 .
+  let z f32 call_builtin sqrt y. . .
+  return raw widen f64 z. . . .
+end .
+fn c_sin output u64 . do
+  let y f32 0.1 .
+  let z f32 call_builtin sin y. . .
+  return raw widen f64 z. . . .
+end .

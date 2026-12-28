@@ -172,14 +172,19 @@ Shape rules you will hit immediately:
   `actor c do state do v u64 . end . … end .` (`struct p .` / a bare line break → `E-STMT-NODO`).
   A trait signature has no `fn`/`proc`; its `effects` line says what the op may do.
 - **Capabilities are named at the use site**: an op that needs a capability takes it as the first
-  operand (`stdio.write out. 1 s. .`, `alloc_bytes al. capacity n. .`); holding it is not enough
+  operand (`io.write_all out. 1 s. .`, `alloc_bytes al. capacity n. .`); holding it is not enough
   (`E-CAP-MISSING`). Pass the parameter you received. A capability is never bound to a local
   (`let k cap io out.` is `E-CAP-LOCAL` at that line) and never returned (`output cap io .` is
   `E-CAP-OUTPUT`): it travels from input to input only.
-- **I/O, clock, terminal, arguments and float functions live in the library**: `use stdio .` then
-  `stdio.write`; likewise `args.get`, `env.get`, `clock.now_ns`, `tty.raw`, `random.bytes`,
+- **I/O, clock, terminal, arguments and float functions live in the library**: `use io .` then
+  `io.write_all`; likewise `args.get`, `env.get`, `clock.now_ns`, `tty.raw`, `random.bytes`,
   `math.sqrt` / `math.sin` / `math.floor` …. The bare names (`write_out`, `sqrt`) are builtin ops that
   stand only after `call_builtin` and answer `E-BUILTIN-BARE` otherwise.
+- **Reading and writing go through `io`**: open with `io.open_reader 0 buf. .` / `io.open_writer 1 buf. .`, or for files
+  `files.open_reader fs. path. buf. .` / `files.create …` (a `result`). Hand over and take back: `set w. io.write k. w. s. . .`,
+  `set r. io.next_line k. r. . .` then `while io.got r. . do … io.item r. . …`. Failures are remembered and reported once by
+  `io.finish k. w. .` / `io.finish_read k. r. .`; forgetting to finish is `E-OWN-INCOMPLETE`. A one-off message is
+  `io.write_all k. 2 "…" .`. Do not loop over `files.read`/`files.write` with small pieces: each call reaches the OS.
 - **Infix arithmetic only inside `expr`** (`+ - * /`), and the island closes with its own stop:
   `expr a. + b. * 2 .`. Everywhere else it is prefix (`add sub mul div mod`). Comparisons/logic
   are always prefix words (`eq ne lt le gt ge and or not`).

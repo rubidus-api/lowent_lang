@@ -1,0 +1,3613 @@
+; low_gir_crypto.gir — **생성 파일이다. 손으로 고치지 마라.** 원본: scripts/gen-gir-crypto.py
+==sha256
+data @lw$sha_k x"982f8a4291443771cffbc0b5a5dbb5e95bc25639f111f159a4823f92d55e1cab98aa07d8015b8312be853124c37d0c55745dbe72feb1de80a706dc9b74f19bc1c1699be48647beefc69dc10fcca10c246f2ce92daa84744adca9b05cda88f97652513e986dc631a8c82703b0c77f59bff30be0c64791a7d55163ca0667292914850ab72738211b2efc6d2c4d130d385354730a65bb0a6a762ec9c281852c7292a1e8bfa24b661aa8708b4bc2a3516cc719e892d1240699d685350ef470a06a1016c1a419086c371e4c774827b5bcb034b30c1c394aaad84e4fca9c5bf36f2e68ee828f746f63a5781478c8840802c78cfaffbe90eb6c50a4f7a3f9bef27871c6" align=4
+func @lw$sha_block(%h: ptr, %p: ptr, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=256 align=8
+  %v4: i32, $t3 = load %p, $t2 align=1
+  %v5: i32 = bswap %v4
+  $t6 = store %v1, %v5, $t3 align=4
+  %v7: i64 = const 4
+  %v8: ptr = ptradd %p, %v7
+  %v10: i32, $t9 = load %v8, $t6 align=1
+  %v11: i32 = bswap %v10
+  %v12: i64 = const 4
+  %v13: ptr = ptradd %v1, %v12
+  $t14 = store %v13, %v11, $t9 align=4
+  %v15: i64 = const 8
+  %v16: ptr = ptradd %p, %v15
+  %v18: i32, $t17 = load %v16, $t14 align=1
+  %v19: i32 = bswap %v18
+  %v20: i64 = const 8
+  %v21: ptr = ptradd %v1, %v20
+  $t22 = store %v21, %v19, $t17 align=4
+  %v23: i64 = const 12
+  %v24: ptr = ptradd %p, %v23
+  %v26: i32, $t25 = load %v24, $t22 align=1
+  %v27: i32 = bswap %v26
+  %v28: i64 = const 12
+  %v29: ptr = ptradd %v1, %v28
+  $t30 = store %v29, %v27, $t25 align=4
+  %v31: i64 = const 16
+  %v32: ptr = ptradd %p, %v31
+  %v34: i32, $t33 = load %v32, $t30 align=1
+  %v35: i32 = bswap %v34
+  %v36: i64 = const 16
+  %v37: ptr = ptradd %v1, %v36
+  $t38 = store %v37, %v35, $t33 align=4
+  %v39: i64 = const 20
+  %v40: ptr = ptradd %p, %v39
+  %v42: i32, $t41 = load %v40, $t38 align=1
+  %v43: i32 = bswap %v42
+  %v44: i64 = const 20
+  %v45: ptr = ptradd %v1, %v44
+  $t46 = store %v45, %v43, $t41 align=4
+  %v47: i64 = const 24
+  %v48: ptr = ptradd %p, %v47
+  %v50: i32, $t49 = load %v48, $t46 align=1
+  %v51: i32 = bswap %v50
+  %v52: i64 = const 24
+  %v53: ptr = ptradd %v1, %v52
+  $t54 = store %v53, %v51, $t49 align=4
+  %v55: i64 = const 28
+  %v56: ptr = ptradd %p, %v55
+  %v58: i32, $t57 = load %v56, $t54 align=1
+  %v59: i32 = bswap %v58
+  %v60: i64 = const 28
+  %v61: ptr = ptradd %v1, %v60
+  $t62 = store %v61, %v59, $t57 align=4
+  %v63: i64 = const 32
+  %v64: ptr = ptradd %p, %v63
+  %v66: i32, $t65 = load %v64, $t62 align=1
+  %v67: i32 = bswap %v66
+  %v68: i64 = const 32
+  %v69: ptr = ptradd %v1, %v68
+  $t70 = store %v69, %v67, $t65 align=4
+  %v71: i64 = const 36
+  %v72: ptr = ptradd %p, %v71
+  %v74: i32, $t73 = load %v72, $t70 align=1
+  %v75: i32 = bswap %v74
+  %v76: i64 = const 36
+  %v77: ptr = ptradd %v1, %v76
+  $t78 = store %v77, %v75, $t73 align=4
+  %v79: i64 = const 40
+  %v80: ptr = ptradd %p, %v79
+  %v82: i32, $t81 = load %v80, $t78 align=1
+  %v83: i32 = bswap %v82
+  %v84: i64 = const 40
+  %v85: ptr = ptradd %v1, %v84
+  $t86 = store %v85, %v83, $t81 align=4
+  %v87: i64 = const 44
+  %v88: ptr = ptradd %p, %v87
+  %v90: i32, $t89 = load %v88, $t86 align=1
+  %v91: i32 = bswap %v90
+  %v92: i64 = const 44
+  %v93: ptr = ptradd %v1, %v92
+  $t94 = store %v93, %v91, $t89 align=4
+  %v95: i64 = const 48
+  %v96: ptr = ptradd %p, %v95
+  %v98: i32, $t97 = load %v96, $t94 align=1
+  %v99: i32 = bswap %v98
+  %v100: i64 = const 48
+  %v101: ptr = ptradd %v1, %v100
+  $t102 = store %v101, %v99, $t97 align=4
+  %v103: i64 = const 52
+  %v104: ptr = ptradd %p, %v103
+  %v106: i32, $t105 = load %v104, $t102 align=1
+  %v107: i32 = bswap %v106
+  %v108: i64 = const 52
+  %v109: ptr = ptradd %v1, %v108
+  $t110 = store %v109, %v107, $t105 align=4
+  %v111: i64 = const 56
+  %v112: ptr = ptradd %p, %v111
+  %v114: i32, $t113 = load %v112, $t110 align=1
+  %v115: i32 = bswap %v114
+  %v116: i64 = const 56
+  %v117: ptr = ptradd %v1, %v116
+  $t118 = store %v117, %v115, $t113 align=4
+  %v119: i64 = const 60
+  %v120: ptr = ptradd %p, %v119
+  %v122: i32, $t121 = load %v120, $t118 align=1
+  %v123: i32 = bswap %v122
+  %v124: i64 = const 60
+  %v125: ptr = ptradd %v1, %v124
+  $t126 = store %v125, %v123, $t121 align=4
+  %v127: i64 = const 0
+  %r128_0: i64, $t130 = loop (%p128_0: i64 = %v127, $t129 = $t126) {
+    %v131: ptr = ptradd %v1, %p128_0
+    %v132: i64 = const 4
+    %v133: ptr = ptradd %v131, %v132
+    %v135: i32, $t134 = load %v133, $t129 align=4
+    %v136: i64 = const 56
+    %v137: ptr = ptradd %v131, %v136
+    %v139: i32, $t138 = load %v137, $t134 align=4
+    %v140: i32 = const 25
+    %v141: i32 = rotl %v135, %v140
+    %v142: i32 = const 14
+    %v143: i32 = rotl %v135, %v142
+    %v144: i32 = const 3
+    %v145: i32 = shr.u %v135, %v144
+    %v146: i32 = xor %v141, %v143
+    %v147: i32 = xor %v146, %v145
+    %v148: i32 = const 15
+    %v149: i32 = rotl %v139, %v148
+    %v150: i32 = const 13
+    %v151: i32 = rotl %v139, %v150
+    %v152: i32 = const 10
+    %v153: i32 = shr.u %v139, %v152
+    %v154: i32 = xor %v149, %v151
+    %v155: i32 = xor %v154, %v153
+    %v157: i32, $t156 = load %v131, $t138 align=4
+    %v158: i32 = add %v157, %v147
+    %v159: i64 = const 36
+    %v160: ptr = ptradd %v131, %v159
+    %v162: i32, $t161 = load %v160, $t156 align=4
+    %v163: i32 = add %v162, %v155
+    %v164: i32 = add %v158, %v163
+    %v165: i64 = const 64
+    %v166: ptr = ptradd %v131, %v165
+    $t167 = store %v166, %v164, $t161 align=4
+    %v168: i64 = const 4
+    %v169: i64 = add %p128_0, %v168
+    %v170: i64 = const 192
+    %v171: i1 = icmp.ult %v169, %v170
+    if %v171 {
+      yield
+    } else {
+      exit 1, %v169, $t167
+    }
+    next %v169, $t167
+  }
+  %v172: ptr = symaddr @lw$sha_k
+  %v174: i32, $t173 = load %h, $t130 align=4
+  %v175: i64 = const 4
+  %v176: ptr = ptradd %h, %v175
+  %v178: i32, $t177 = load %v176, $t173 align=4
+  %v179: i64 = const 8
+  %v180: ptr = ptradd %h, %v179
+  %v182: i32, $t181 = load %v180, $t177 align=4
+  %v183: i64 = const 12
+  %v184: ptr = ptradd %h, %v183
+  %v186: i32, $t185 = load %v184, $t181 align=4
+  %v187: i64 = const 16
+  %v188: ptr = ptradd %h, %v187
+  %v190: i32, $t189 = load %v188, $t185 align=4
+  %v191: i64 = const 20
+  %v192: ptr = ptradd %h, %v191
+  %v194: i32, $t193 = load %v192, $t189 align=4
+  %v195: i64 = const 24
+  %v196: ptr = ptradd %h, %v195
+  %v198: i32, $t197 = load %v196, $t193 align=4
+  %v199: i64 = const 28
+  %v200: ptr = ptradd %h, %v199
+  %v202: i32, $t201 = load %v200, $t197 align=4
+  %v203: i64 = const 0
+  %r204_0: i64, %r204_1: i32, %r204_2: i32, %r204_3: i32, %r204_4: i32, %r204_5: i32, %r204_6: i32, %r204_7: i32, %r204_8: i32, $t206 = loop (%p204_0: i64 = %v203, %p204_1: i32 = %v174, %p204_2: i32 = %v178, %p204_3: i32 = %v182, %p204_4: i32 = %v186, %p204_5: i32 = %v190, %p204_6: i32 = %v194, %p204_7: i32 = %v198, %p204_8: i32 = %v202, $t205 = $t201) {
+    %v207: i32 = const 26
+    %v208: i32 = rotl %p204_5, %v207
+    %v209: i32 = const 21
+    %v210: i32 = rotl %p204_5, %v209
+    %v211: i32 = const 7
+    %v212: i32 = rotl %p204_5, %v211
+    %v213: i32 = xor %v208, %v210
+    %v214: i32 = xor %v213, %v212
+    %v215: i32 = xor %p204_6, %p204_7
+    %v216: i32 = and %p204_5, %v215
+    %v217: i32 = xor %v216, %p204_7
+    %v218: ptr = ptradd %v172, %p204_0
+    %v220: i32, $t219 = load %v218, $t205 align=4
+    %v221: ptr = ptradd %v1, %p204_0
+    %v223: i32, $t222 = load %v221, $t219 align=4
+    %v224: i32 = add %v220, %v223
+    %v225: i32 = add %p204_8, %v214
+    %v226: i32 = add %v217, %v224
+    %v227: i32 = add %v225, %v226
+    %v228: i32 = const 30
+    %v229: i32 = rotl %p204_1, %v228
+    %v230: i32 = const 19
+    %v231: i32 = rotl %p204_1, %v230
+    %v232: i32 = const 10
+    %v233: i32 = rotl %p204_1, %v232
+    %v234: i32 = xor %v229, %v231
+    %v235: i32 = xor %v234, %v233
+    %v236: i32 = and %p204_1, %p204_2
+    %v237: i32 = or %p204_1, %p204_2
+    %v238: i32 = and %p204_3, %v237
+    %v239: i32 = or %v236, %v238
+    %v240: i64 = const 4
+    %v241: i64 = add %p204_0, %v240
+    %v242: i64 = const 256
+    %v243: i1 = icmp.ult %v241, %v242
+    %v244: i32 = add %v235, %v239
+    %v245: i32 = add %v227, %v244
+    %v246: i32 = add %p204_4, %v227
+    if %v243 {
+      yield
+    } else {
+      exit 1, %v241, %v245, %p204_1, %p204_2, %p204_3, %v246, %p204_5, %p204_6, %p204_7, $t222
+    }
+    next %v241, %v245, %p204_1, %p204_2, %p204_3, %v246, %p204_5, %p204_6, %p204_7, $t222
+  }
+  %v247: i32 = add %v174, %r204_1
+  $t248 = store %h, %v247, $t206 align=4
+  %v249: i32 = add %v178, %r204_2
+  %v250: i64 = const 4
+  %v251: ptr = ptradd %h, %v250
+  $t252 = store %v251, %v249, $t248 align=4
+  %v253: i32 = add %v182, %r204_3
+  %v254: i64 = const 8
+  %v255: ptr = ptradd %h, %v254
+  $t256 = store %v255, %v253, $t252 align=4
+  %v257: i32 = add %v186, %r204_4
+  %v258: i64 = const 12
+  %v259: ptr = ptradd %h, %v258
+  $t260 = store %v259, %v257, $t256 align=4
+  %v261: i32 = add %v190, %r204_5
+  %v262: i64 = const 16
+  %v263: ptr = ptradd %h, %v262
+  $t264 = store %v263, %v261, $t260 align=4
+  %v265: i32 = add %v194, %r204_6
+  %v266: i64 = const 20
+  %v267: ptr = ptradd %h, %v266
+  $t268 = store %v267, %v265, $t264 align=4
+  %v269: i32 = add %v198, %r204_7
+  %v270: i64 = const 24
+  %v271: ptr = ptradd %h, %v270
+  $t272 = store %v271, %v269, $t268 align=4
+  %v273: i32 = add %v202, %r204_8
+  %v274: i64 = const 28
+  %v275: ptr = ptradd %h, %v274
+  $t276 = store %v275, %v273, $t272 align=4
+  return $t276
+}
+data @lw$sha256_h x"67e6096a85ae67bb72f36e3c3af54fa57f520e518c68059babd9831f19cde05b" align=4
+func @lw$sha256(%p: ptr, %n: i64, %o: ptr, %on: i64, $s) -> (i64, st) {
+  %v1: i64 = const 32
+  %v2: i1 = icmp.ult %on, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: ptr, $t5 = slot $s size=32 align=8
+  %v6: ptr, $t7 = slot $t5 size=128 align=8
+  %v8: ptr = symaddr @lw$sha256_h
+  %v9: i64 = const 32
+  $t10 = memcpy %v4, %v8, %v9, $t7
+  %v11: i64 = const 18446744073709551552
+  %v12: i64 = and %n, %v11
+  %v13: i64 = const 0
+  %v14: i1 = icmp.ne %v12, %v13
+  $t15 = if %v14 {
+    %v16: i64 = const 0
+    %r17_0: i64, $t19 = loop (%p17_0: i64 = %v16, $t18 = $t10) {
+      %v20: ptr = ptradd %p, %p17_0
+      $t21 = call @lw$sha_block(%v4, %v20, $t18)
+      %v22: i64 = const 64
+      %v23: i64 = add %p17_0, %v22
+      %v24: i1 = icmp.ult %v23, %v12
+      if %v24 {
+        yield
+      } else {
+        exit 1, %v23, $t21
+      }
+      next %v23, $t21
+    }
+    yield $t19
+  } else {
+    yield $t10
+  }
+  %v25: i64 = const 63
+  %v26: i64 = and %n, %v25
+  %v27: ptr = ptradd %p, %v12
+  $t28 = memcpy %v6, %v27, %v26, $t15
+  %v29: ptr = ptradd %v6, %v26
+  %v30: i8 = const 128
+  $t31 = store %v29, %v30, $t28 align=1
+  %v32: i64 = const 56
+  %v33: i1 = icmp.uge %v26, %v32
+  %v34: i64 = const 3
+  %v35: i64 = shl %n, %v34
+  %v36: i64 = bswap %v35
+  %v37: i64 = const 120
+  %v38: i64 = const 56
+  %v39: i64 = select %v33, %v37, %v38
+  %v40: ptr = ptradd %v6, %v39
+  $t41 = store %v40, %v36, $t31 align=8
+  $t42 = call @lw$sha_block(%v4, %v6, $t41)
+  $t43 = if %v33 {
+    %v44: i64 = const 64
+    %v45: ptr = ptradd %v6, %v44
+    $t46 = call @lw$sha_block(%v4, %v45, $t42)
+    yield $t46
+  } else {
+    yield $t42
+  }
+  %v48: i32, $t47 = load %v4, $t43 align=4
+  %v49: i32 = bswap %v48
+  $t50 = store %o, %v49, $t47 align=1
+  %v51: i64 = const 4
+  %v52: ptr = ptradd %v4, %v51
+  %v54: i32, $t53 = load %v52, $t50 align=4
+  %v55: i32 = bswap %v54
+  %v56: i64 = const 4
+  %v57: ptr = ptradd %o, %v56
+  $t58 = store %v57, %v55, $t53 align=1
+  %v59: i64 = const 8
+  %v60: ptr = ptradd %v4, %v59
+  %v62: i32, $t61 = load %v60, $t58 align=4
+  %v63: i32 = bswap %v62
+  %v64: i64 = const 8
+  %v65: ptr = ptradd %o, %v64
+  $t66 = store %v65, %v63, $t61 align=1
+  %v67: i64 = const 12
+  %v68: ptr = ptradd %v4, %v67
+  %v70: i32, $t69 = load %v68, $t66 align=4
+  %v71: i32 = bswap %v70
+  %v72: i64 = const 12
+  %v73: ptr = ptradd %o, %v72
+  $t74 = store %v73, %v71, $t69 align=1
+  %v75: i64 = const 16
+  %v76: ptr = ptradd %v4, %v75
+  %v78: i32, $t77 = load %v76, $t74 align=4
+  %v79: i32 = bswap %v78
+  %v80: i64 = const 16
+  %v81: ptr = ptradd %o, %v80
+  $t82 = store %v81, %v79, $t77 align=1
+  %v83: i64 = const 20
+  %v84: ptr = ptradd %v4, %v83
+  %v86: i32, $t85 = load %v84, $t82 align=4
+  %v87: i32 = bswap %v86
+  %v88: i64 = const 20
+  %v89: ptr = ptradd %o, %v88
+  $t90 = store %v89, %v87, $t85 align=1
+  %v91: i64 = const 24
+  %v92: ptr = ptradd %v4, %v91
+  %v94: i32, $t93 = load %v92, $t90 align=4
+  %v95: i32 = bswap %v94
+  %v96: i64 = const 24
+  %v97: ptr = ptradd %o, %v96
+  $t98 = store %v97, %v95, $t93 align=1
+  %v99: i64 = const 28
+  %v100: ptr = ptradd %v4, %v99
+  %v102: i32, $t101 = load %v100, $t98 align=4
+  %v103: i32 = bswap %v102
+  %v104: i64 = const 28
+  %v105: ptr = ptradd %o, %v104
+  $t106 = store %v105, %v103, $t101 align=1
+  %v107: i64 = const 32
+  return %v107, $t106
+}
+==sha5_block
+data @lw$sha5_k x"22ae28d7982f8a42cd65ef23914437712f3b4deccffbc0b5bcdb8981a5dbb5e938b548f35bc2563919d005b6f111f1599b4f19afa4823f9218816ddad55e1cab420203a398aa07d8be6f7045015b83128cb2e44ebe853124e2b4ffd5c37d0c556f897bf2745dbe72b196163bfeb1de803512c725a706dc9b942669cf74f19bc1d24af19ec1699be4e3254f388647beefb5d58c8bc69dc10f659cac77cca10c2475022b596f2ce92d83e4a66eaa84744ad4fb41bddca9b05cb5531183da88f976abdf66ee52513e981032b42d6dc631a83f21fb98c82703b0e40eefbec77f59bfc28fa83df30be0c625a70a934791a7d56f8203e05163ca06706e0e0a67292914fc2fd246850ab72726c9265c38211b2eed2ac45afc6d2c4ddfb3959d130d3853de63af8b54730a65a8b2773cbb0a6a76e6aeed472ec9c2813b358214852c72926403f14ca1e8bfa2013042bc4b661aa89197f8d0708b4bc230be5406a3516cc71852efd619e892d110a96555240699d62a20715785350ef4b8d1bb3270a06a10c8d0d2b816c1a41953ab4151086c371e99eb8edf4c774827a8489be1b5bcb034635ac9c5b30c1c39cb8a41e34aaad84e73e363774fca9c5ba3b8b2d6f36f2e68fcb2ef5dee828f74602f17436f63a57872abf0a11478c884ec39641a0802c78c281e6323faffbe90e9bd82deeb6c50a41579c6b2f7a3f9be2b5372e3f27871c69c6126eace3e27ca07c2c021c7b886d11eebe0cdd67ddaea78d16eee7f4f7df5ba6f1772aa67f006a698c8a2c57d630aae0df9be04983f111b471c13350b711b847d0423f577db289324c7407babca32bcbec9150abe9e3c4c0d109cc4671d43b6423ecbbed4c54c2a7e65fc9c297f59ecfad63aab6fcb5f1758474a8c19446c" align=8
+func @lw$sha5_block(%h: ptr, %p: ptr, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=640 align=8
+  %v4: i64, $t3 = load %p, $t2 align=1
+  %v5: i64 = bswap %v4
+  $t6 = store %v1, %v5, $t3 align=8
+  %v7: i64 = const 8
+  %v8: ptr = ptradd %p, %v7
+  %v10: i64, $t9 = load %v8, $t6 align=1
+  %v11: i64 = bswap %v10
+  %v12: i64 = const 8
+  %v13: ptr = ptradd %v1, %v12
+  $t14 = store %v13, %v11, $t9 align=8
+  %v15: i64 = const 16
+  %v16: ptr = ptradd %p, %v15
+  %v18: i64, $t17 = load %v16, $t14 align=1
+  %v19: i64 = bswap %v18
+  %v20: i64 = const 16
+  %v21: ptr = ptradd %v1, %v20
+  $t22 = store %v21, %v19, $t17 align=8
+  %v23: i64 = const 24
+  %v24: ptr = ptradd %p, %v23
+  %v26: i64, $t25 = load %v24, $t22 align=1
+  %v27: i64 = bswap %v26
+  %v28: i64 = const 24
+  %v29: ptr = ptradd %v1, %v28
+  $t30 = store %v29, %v27, $t25 align=8
+  %v31: i64 = const 32
+  %v32: ptr = ptradd %p, %v31
+  %v34: i64, $t33 = load %v32, $t30 align=1
+  %v35: i64 = bswap %v34
+  %v36: i64 = const 32
+  %v37: ptr = ptradd %v1, %v36
+  $t38 = store %v37, %v35, $t33 align=8
+  %v39: i64 = const 40
+  %v40: ptr = ptradd %p, %v39
+  %v42: i64, $t41 = load %v40, $t38 align=1
+  %v43: i64 = bswap %v42
+  %v44: i64 = const 40
+  %v45: ptr = ptradd %v1, %v44
+  $t46 = store %v45, %v43, $t41 align=8
+  %v47: i64 = const 48
+  %v48: ptr = ptradd %p, %v47
+  %v50: i64, $t49 = load %v48, $t46 align=1
+  %v51: i64 = bswap %v50
+  %v52: i64 = const 48
+  %v53: ptr = ptradd %v1, %v52
+  $t54 = store %v53, %v51, $t49 align=8
+  %v55: i64 = const 56
+  %v56: ptr = ptradd %p, %v55
+  %v58: i64, $t57 = load %v56, $t54 align=1
+  %v59: i64 = bswap %v58
+  %v60: i64 = const 56
+  %v61: ptr = ptradd %v1, %v60
+  $t62 = store %v61, %v59, $t57 align=8
+  %v63: i64 = const 64
+  %v64: ptr = ptradd %p, %v63
+  %v66: i64, $t65 = load %v64, $t62 align=1
+  %v67: i64 = bswap %v66
+  %v68: i64 = const 64
+  %v69: ptr = ptradd %v1, %v68
+  $t70 = store %v69, %v67, $t65 align=8
+  %v71: i64 = const 72
+  %v72: ptr = ptradd %p, %v71
+  %v74: i64, $t73 = load %v72, $t70 align=1
+  %v75: i64 = bswap %v74
+  %v76: i64 = const 72
+  %v77: ptr = ptradd %v1, %v76
+  $t78 = store %v77, %v75, $t73 align=8
+  %v79: i64 = const 80
+  %v80: ptr = ptradd %p, %v79
+  %v82: i64, $t81 = load %v80, $t78 align=1
+  %v83: i64 = bswap %v82
+  %v84: i64 = const 80
+  %v85: ptr = ptradd %v1, %v84
+  $t86 = store %v85, %v83, $t81 align=8
+  %v87: i64 = const 88
+  %v88: ptr = ptradd %p, %v87
+  %v90: i64, $t89 = load %v88, $t86 align=1
+  %v91: i64 = bswap %v90
+  %v92: i64 = const 88
+  %v93: ptr = ptradd %v1, %v92
+  $t94 = store %v93, %v91, $t89 align=8
+  %v95: i64 = const 96
+  %v96: ptr = ptradd %p, %v95
+  %v98: i64, $t97 = load %v96, $t94 align=1
+  %v99: i64 = bswap %v98
+  %v100: i64 = const 96
+  %v101: ptr = ptradd %v1, %v100
+  $t102 = store %v101, %v99, $t97 align=8
+  %v103: i64 = const 104
+  %v104: ptr = ptradd %p, %v103
+  %v106: i64, $t105 = load %v104, $t102 align=1
+  %v107: i64 = bswap %v106
+  %v108: i64 = const 104
+  %v109: ptr = ptradd %v1, %v108
+  $t110 = store %v109, %v107, $t105 align=8
+  %v111: i64 = const 112
+  %v112: ptr = ptradd %p, %v111
+  %v114: i64, $t113 = load %v112, $t110 align=1
+  %v115: i64 = bswap %v114
+  %v116: i64 = const 112
+  %v117: ptr = ptradd %v1, %v116
+  $t118 = store %v117, %v115, $t113 align=8
+  %v119: i64 = const 120
+  %v120: ptr = ptradd %p, %v119
+  %v122: i64, $t121 = load %v120, $t118 align=1
+  %v123: i64 = bswap %v122
+  %v124: i64 = const 120
+  %v125: ptr = ptradd %v1, %v124
+  $t126 = store %v125, %v123, $t121 align=8
+  %v127: i64 = const 0
+  %r128_0: i64, $t130 = loop (%p128_0: i64 = %v127, $t129 = $t126) {
+    %v131: ptr = ptradd %v1, %p128_0
+    %v132: i64 = const 8
+    %v133: ptr = ptradd %v131, %v132
+    %v135: i64, $t134 = load %v133, $t129 align=8
+    %v136: i64 = const 112
+    %v137: ptr = ptradd %v131, %v136
+    %v139: i64, $t138 = load %v137, $t134 align=8
+    %v140: i64 = const 63
+    %v141: i64 = rotl %v135, %v140
+    %v142: i64 = const 56
+    %v143: i64 = rotl %v135, %v142
+    %v144: i64 = const 7
+    %v145: i64 = shr.u %v135, %v144
+    %v146: i64 = xor %v141, %v143
+    %v147: i64 = xor %v146, %v145
+    %v148: i64 = const 45
+    %v149: i64 = rotl %v139, %v148
+    %v150: i64 = const 3
+    %v151: i64 = rotl %v139, %v150
+    %v152: i64 = const 6
+    %v153: i64 = shr.u %v139, %v152
+    %v154: i64 = xor %v149, %v151
+    %v155: i64 = xor %v154, %v153
+    %v157: i64, $t156 = load %v131, $t138 align=8
+    %v158: i64 = add %v157, %v147
+    %v159: i64 = const 72
+    %v160: ptr = ptradd %v131, %v159
+    %v162: i64, $t161 = load %v160, $t156 align=8
+    %v163: i64 = add %v162, %v155
+    %v164: i64 = add %v158, %v163
+    %v165: i64 = const 128
+    %v166: ptr = ptradd %v131, %v165
+    $t167 = store %v166, %v164, $t161 align=8
+    %v168: i64 = const 8
+    %v169: i64 = add %p128_0, %v168
+    %v170: i64 = const 512
+    %v171: i1 = icmp.ult %v169, %v170
+    if %v171 {
+      yield
+    } else {
+      exit 1, %v169, $t167
+    }
+    next %v169, $t167
+  }
+  %v172: ptr = symaddr @lw$sha5_k
+  %v174: i64, $t173 = load %h, $t130 align=8
+  %v175: i64 = const 8
+  %v176: ptr = ptradd %h, %v175
+  %v178: i64, $t177 = load %v176, $t173 align=8
+  %v179: i64 = const 16
+  %v180: ptr = ptradd %h, %v179
+  %v182: i64, $t181 = load %v180, $t177 align=8
+  %v183: i64 = const 24
+  %v184: ptr = ptradd %h, %v183
+  %v186: i64, $t185 = load %v184, $t181 align=8
+  %v187: i64 = const 32
+  %v188: ptr = ptradd %h, %v187
+  %v190: i64, $t189 = load %v188, $t185 align=8
+  %v191: i64 = const 40
+  %v192: ptr = ptradd %h, %v191
+  %v194: i64, $t193 = load %v192, $t189 align=8
+  %v195: i64 = const 48
+  %v196: ptr = ptradd %h, %v195
+  %v198: i64, $t197 = load %v196, $t193 align=8
+  %v199: i64 = const 56
+  %v200: ptr = ptradd %h, %v199
+  %v202: i64, $t201 = load %v200, $t197 align=8
+  %v203: i64 = const 0
+  %r204_0: i64, %r204_1: i64, %r204_2: i64, %r204_3: i64, %r204_4: i64, %r204_5: i64, %r204_6: i64, %r204_7: i64, %r204_8: i64, $t206 = loop (%p204_0: i64 = %v203, %p204_1: i64 = %v174, %p204_2: i64 = %v178, %p204_3: i64 = %v182, %p204_4: i64 = %v186, %p204_5: i64 = %v190, %p204_6: i64 = %v194, %p204_7: i64 = %v198, %p204_8: i64 = %v202, $t205 = $t201) {
+    %v207: i64 = const 50
+    %v208: i64 = rotl %p204_5, %v207
+    %v209: i64 = const 46
+    %v210: i64 = rotl %p204_5, %v209
+    %v211: i64 = const 23
+    %v212: i64 = rotl %p204_5, %v211
+    %v213: i64 = xor %v208, %v210
+    %v214: i64 = xor %v213, %v212
+    %v215: i64 = xor %p204_6, %p204_7
+    %v216: i64 = and %p204_5, %v215
+    %v217: i64 = xor %v216, %p204_7
+    %v218: ptr = ptradd %v172, %p204_0
+    %v220: i64, $t219 = load %v218, $t205 align=8
+    %v221: ptr = ptradd %v1, %p204_0
+    %v223: i64, $t222 = load %v221, $t219 align=8
+    %v224: i64 = add %v220, %v223
+    %v225: i64 = add %p204_8, %v214
+    %v226: i64 = add %v217, %v224
+    %v227: i64 = add %v225, %v226
+    %v228: i64 = const 36
+    %v229: i64 = rotl %p204_1, %v228
+    %v230: i64 = const 30
+    %v231: i64 = rotl %p204_1, %v230
+    %v232: i64 = const 25
+    %v233: i64 = rotl %p204_1, %v232
+    %v234: i64 = xor %v229, %v231
+    %v235: i64 = xor %v234, %v233
+    %v236: i64 = and %p204_1, %p204_2
+    %v237: i64 = or %p204_1, %p204_2
+    %v238: i64 = and %p204_3, %v237
+    %v239: i64 = or %v236, %v238
+    %v240: i64 = const 8
+    %v241: i64 = add %p204_0, %v240
+    %v242: i64 = const 640
+    %v243: i1 = icmp.ult %v241, %v242
+    %v244: i64 = add %v235, %v239
+    %v245: i64 = add %v227, %v244
+    %v246: i64 = add %p204_4, %v227
+    if %v243 {
+      yield
+    } else {
+      exit 1, %v241, %v245, %p204_1, %p204_2, %p204_3, %v246, %p204_5, %p204_6, %p204_7, $t222
+    }
+    next %v241, %v245, %p204_1, %p204_2, %p204_3, %v246, %p204_5, %p204_6, %p204_7, $t222
+  }
+  %v247: i64 = add %v174, %r204_1
+  $t248 = store %h, %v247, $t206 align=8
+  %v249: i64 = add %v178, %r204_2
+  %v250: i64 = const 8
+  %v251: ptr = ptradd %h, %v250
+  $t252 = store %v251, %v249, $t248 align=8
+  %v253: i64 = add %v182, %r204_3
+  %v254: i64 = const 16
+  %v255: ptr = ptradd %h, %v254
+  $t256 = store %v255, %v253, $t252 align=8
+  %v257: i64 = add %v186, %r204_4
+  %v258: i64 = const 24
+  %v259: ptr = ptradd %h, %v258
+  $t260 = store %v259, %v257, $t256 align=8
+  %v261: i64 = add %v190, %r204_5
+  %v262: i64 = const 32
+  %v263: ptr = ptradd %h, %v262
+  $t264 = store %v263, %v261, $t260 align=8
+  %v265: i64 = add %v194, %r204_6
+  %v266: i64 = const 40
+  %v267: ptr = ptradd %h, %v266
+  $t268 = store %v267, %v265, $t264 align=8
+  %v269: i64 = add %v198, %r204_7
+  %v270: i64 = const 48
+  %v271: ptr = ptradd %h, %v270
+  $t272 = store %v271, %v269, $t268 align=8
+  %v273: i64 = add %v202, %r204_8
+  %v274: i64 = const 56
+  %v275: ptr = ptradd %h, %v274
+  $t276 = store %v275, %v273, $t272 align=8
+  return $t276
+}
+==sha512 needs sha5_block
+data @lw$sha512_h x"08c9bcf367e6096a3ba7ca8485ae67bb2bf894fe72f36e3cf1361d5f3af54fa5d182e6ad7f520e511f6c3e2b8c68059b6bbd41fbabd9831f79217e1319cde05b" align=8
+func @lw$sha512(%p: ptr, %n: i64, %o: ptr, %on: i64, $s) -> (i64, st) {
+  %v1: i64 = const 64
+  %v2: i1 = icmp.ult %on, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: ptr, $t5 = slot $s size=64 align=8
+  %v6: ptr, $t7 = slot $t5 size=256 align=8
+  %v8: ptr = symaddr @lw$sha512_h
+  %v9: i64 = const 64
+  $t10 = memcpy %v4, %v8, %v9, $t7
+  %v11: i64 = const 18446744073709551488
+  %v12: i64 = and %n, %v11
+  %v13: i64 = const 0
+  %v14: i1 = icmp.ne %v12, %v13
+  $t15 = if %v14 {
+    %v16: i64 = const 0
+    %r17_0: i64, $t19 = loop (%p17_0: i64 = %v16, $t18 = $t10) {
+      %v20: ptr = ptradd %p, %p17_0
+      $t21 = call @lw$sha5_block(%v4, %v20, $t18)
+      %v22: i64 = const 128
+      %v23: i64 = add %p17_0, %v22
+      %v24: i1 = icmp.ult %v23, %v12
+      if %v24 {
+        yield
+      } else {
+        exit 1, %v23, $t21
+      }
+      next %v23, $t21
+    }
+    yield $t19
+  } else {
+    yield $t10
+  }
+  %v25: i64 = const 127
+  %v26: i64 = and %n, %v25
+  %v27: ptr = ptradd %p, %v12
+  $t28 = memcpy %v6, %v27, %v26, $t15
+  %v29: ptr = ptradd %v6, %v26
+  %v30: i8 = const 128
+  $t31 = store %v29, %v30, $t28 align=1
+  %v32: i64 = const 112
+  %v33: i1 = icmp.uge %v26, %v32
+  %v34: i64 = const 3
+  %v35: i64 = shl %n, %v34
+  %v36: i64 = bswap %v35
+  %v37: i64 = const 248
+  %v38: i64 = const 120
+  %v39: i64 = select %v33, %v37, %v38
+  %v40: ptr = ptradd %v6, %v39
+  $t41 = store %v40, %v36, $t31 align=8
+  $t42 = call @lw$sha5_block(%v4, %v6, $t41)
+  $t43 = if %v33 {
+    %v44: i64 = const 128
+    %v45: ptr = ptradd %v6, %v44
+    $t46 = call @lw$sha5_block(%v4, %v45, $t42)
+    yield $t46
+  } else {
+    yield $t42
+  }
+  %v48: i64, $t47 = load %v4, $t43 align=8
+  %v49: i64 = bswap %v48
+  $t50 = store %o, %v49, $t47 align=1
+  %v51: i64 = const 8
+  %v52: ptr = ptradd %v4, %v51
+  %v54: i64, $t53 = load %v52, $t50 align=8
+  %v55: i64 = bswap %v54
+  %v56: i64 = const 8
+  %v57: ptr = ptradd %o, %v56
+  $t58 = store %v57, %v55, $t53 align=1
+  %v59: i64 = const 16
+  %v60: ptr = ptradd %v4, %v59
+  %v62: i64, $t61 = load %v60, $t58 align=8
+  %v63: i64 = bswap %v62
+  %v64: i64 = const 16
+  %v65: ptr = ptradd %o, %v64
+  $t66 = store %v65, %v63, $t61 align=1
+  %v67: i64 = const 24
+  %v68: ptr = ptradd %v4, %v67
+  %v70: i64, $t69 = load %v68, $t66 align=8
+  %v71: i64 = bswap %v70
+  %v72: i64 = const 24
+  %v73: ptr = ptradd %o, %v72
+  $t74 = store %v73, %v71, $t69 align=1
+  %v75: i64 = const 32
+  %v76: ptr = ptradd %v4, %v75
+  %v78: i64, $t77 = load %v76, $t74 align=8
+  %v79: i64 = bswap %v78
+  %v80: i64 = const 32
+  %v81: ptr = ptradd %o, %v80
+  $t82 = store %v81, %v79, $t77 align=1
+  %v83: i64 = const 40
+  %v84: ptr = ptradd %v4, %v83
+  %v86: i64, $t85 = load %v84, $t82 align=8
+  %v87: i64 = bswap %v86
+  %v88: i64 = const 40
+  %v89: ptr = ptradd %o, %v88
+  $t90 = store %v89, %v87, $t85 align=1
+  %v91: i64 = const 48
+  %v92: ptr = ptradd %v4, %v91
+  %v94: i64, $t93 = load %v92, $t90 align=8
+  %v95: i64 = bswap %v94
+  %v96: i64 = const 48
+  %v97: ptr = ptradd %o, %v96
+  $t98 = store %v97, %v95, $t93 align=1
+  %v99: i64 = const 56
+  %v100: ptr = ptradd %v4, %v99
+  %v102: i64, $t101 = load %v100, $t98 align=8
+  %v103: i64 = bswap %v102
+  %v104: i64 = const 56
+  %v105: ptr = ptradd %o, %v104
+  $t106 = store %v105, %v103, $t101 align=1
+  %v107: i64 = const 64
+  return %v107, $t106
+}
+==sha384 needs sha5_block
+data @lw$sha384_h x"d89e05c15d9dbbcb07d57c362a299a6217dd70305a01599139590ef7d8ec2f15310bc0ff6726336711155868874ab48ea78ff9640d2e0cdba44ffabe1d48b547" align=8
+func @lw$sha384(%p: ptr, %n: i64, %o: ptr, %on: i64, $s) -> (i64, st) {
+  %v1: i64 = const 48
+  %v2: i1 = icmp.ult %on, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: ptr, $t5 = slot $s size=64 align=8
+  %v6: ptr, $t7 = slot $t5 size=256 align=8
+  %v8: ptr = symaddr @lw$sha384_h
+  %v9: i64 = const 64
+  $t10 = memcpy %v4, %v8, %v9, $t7
+  %v11: i64 = const 18446744073709551488
+  %v12: i64 = and %n, %v11
+  %v13: i64 = const 0
+  %v14: i1 = icmp.ne %v12, %v13
+  $t15 = if %v14 {
+    %v16: i64 = const 0
+    %r17_0: i64, $t19 = loop (%p17_0: i64 = %v16, $t18 = $t10) {
+      %v20: ptr = ptradd %p, %p17_0
+      $t21 = call @lw$sha5_block(%v4, %v20, $t18)
+      %v22: i64 = const 128
+      %v23: i64 = add %p17_0, %v22
+      %v24: i1 = icmp.ult %v23, %v12
+      if %v24 {
+        yield
+      } else {
+        exit 1, %v23, $t21
+      }
+      next %v23, $t21
+    }
+    yield $t19
+  } else {
+    yield $t10
+  }
+  %v25: i64 = const 127
+  %v26: i64 = and %n, %v25
+  %v27: ptr = ptradd %p, %v12
+  $t28 = memcpy %v6, %v27, %v26, $t15
+  %v29: ptr = ptradd %v6, %v26
+  %v30: i8 = const 128
+  $t31 = store %v29, %v30, $t28 align=1
+  %v32: i64 = const 112
+  %v33: i1 = icmp.uge %v26, %v32
+  %v34: i64 = const 3
+  %v35: i64 = shl %n, %v34
+  %v36: i64 = bswap %v35
+  %v37: i64 = const 248
+  %v38: i64 = const 120
+  %v39: i64 = select %v33, %v37, %v38
+  %v40: ptr = ptradd %v6, %v39
+  $t41 = store %v40, %v36, $t31 align=8
+  $t42 = call @lw$sha5_block(%v4, %v6, $t41)
+  $t43 = if %v33 {
+    %v44: i64 = const 128
+    %v45: ptr = ptradd %v6, %v44
+    $t46 = call @lw$sha5_block(%v4, %v45, $t42)
+    yield $t46
+  } else {
+    yield $t42
+  }
+  %v48: i64, $t47 = load %v4, $t43 align=8
+  %v49: i64 = bswap %v48
+  $t50 = store %o, %v49, $t47 align=1
+  %v51: i64 = const 8
+  %v52: ptr = ptradd %v4, %v51
+  %v54: i64, $t53 = load %v52, $t50 align=8
+  %v55: i64 = bswap %v54
+  %v56: i64 = const 8
+  %v57: ptr = ptradd %o, %v56
+  $t58 = store %v57, %v55, $t53 align=1
+  %v59: i64 = const 16
+  %v60: ptr = ptradd %v4, %v59
+  %v62: i64, $t61 = load %v60, $t58 align=8
+  %v63: i64 = bswap %v62
+  %v64: i64 = const 16
+  %v65: ptr = ptradd %o, %v64
+  $t66 = store %v65, %v63, $t61 align=1
+  %v67: i64 = const 24
+  %v68: ptr = ptradd %v4, %v67
+  %v70: i64, $t69 = load %v68, $t66 align=8
+  %v71: i64 = bswap %v70
+  %v72: i64 = const 24
+  %v73: ptr = ptradd %o, %v72
+  $t74 = store %v73, %v71, $t69 align=1
+  %v75: i64 = const 32
+  %v76: ptr = ptradd %v4, %v75
+  %v78: i64, $t77 = load %v76, $t74 align=8
+  %v79: i64 = bswap %v78
+  %v80: i64 = const 32
+  %v81: ptr = ptradd %o, %v80
+  $t82 = store %v81, %v79, $t77 align=1
+  %v83: i64 = const 40
+  %v84: ptr = ptradd %v4, %v83
+  %v86: i64, $t85 = load %v84, $t82 align=8
+  %v87: i64 = bswap %v86
+  %v88: i64 = const 40
+  %v89: ptr = ptradd %o, %v88
+  $t90 = store %v89, %v87, $t85 align=1
+  %v91: i64 = const 48
+  return %v91, $t90
+}
+==chacha20
+func @lw$chacha20(%k: ptr, %kn: i64, %c: ptr, %cn: i64, %p: ptr, %n: i64, %d: ptr, %dn: i64, $s) -> (i64, st) {
+  %v1: i64 = const 32
+  %v2: i1 = icmp.ne %kn, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: i64 = const 16
+  %v5: i1 = icmp.ne %cn, %v4
+  if %v5 {
+    %v6: i64 = const 0
+    return %v6, $s
+  } else {
+    yield
+  }
+  %v7: i1 = icmp.ult %dn, %n
+  if %v7 {
+    %v8: i64 = const 0
+    return %v8, $s
+  } else {
+    yield
+  }
+  %v9: i64 = const 0
+  %v10: i1 = icmp.eq %n, %v9
+  if %v10 {
+    %v11: i64 = const 0
+    return %v11, $s
+  } else {
+    yield
+  }
+  %v12: ptr, $t13 = slot $s size=64 align=8
+  %v14: i32 = const 1634760805
+  %v15: i32 = const 857760878
+  %v16: i32 = const 2036477234
+  %v17: i32 = const 1797285236
+  %v19: i32, $t18 = load %k, $t13 align=1
+  %v20: i64 = const 4
+  %v21: ptr = ptradd %k, %v20
+  %v23: i32, $t22 = load %v21, $t18 align=1
+  %v24: i64 = const 8
+  %v25: ptr = ptradd %k, %v24
+  %v27: i32, $t26 = load %v25, $t22 align=1
+  %v28: i64 = const 12
+  %v29: ptr = ptradd %k, %v28
+  %v31: i32, $t30 = load %v29, $t26 align=1
+  %v32: i64 = const 16
+  %v33: ptr = ptradd %k, %v32
+  %v35: i32, $t34 = load %v33, $t30 align=1
+  %v36: i64 = const 20
+  %v37: ptr = ptradd %k, %v36
+  %v39: i32, $t38 = load %v37, $t34 align=1
+  %v40: i64 = const 24
+  %v41: ptr = ptradd %k, %v40
+  %v43: i32, $t42 = load %v41, $t38 align=1
+  %v44: i64 = const 28
+  %v45: ptr = ptradd %k, %v44
+  %v47: i32, $t46 = load %v45, $t42 align=1
+  %v49: i32, $t48 = load %c, $t46 align=1
+  %v50: i64 = const 4
+  %v51: ptr = ptradd %c, %v50
+  %v53: i32, $t52 = load %v51, $t48 align=1
+  %v54: i64 = const 8
+  %v55: ptr = ptradd %c, %v54
+  %v57: i32, $t56 = load %v55, $t52 align=1
+  %v58: i64 = const 12
+  %v59: ptr = ptradd %c, %v58
+  %v61: i32, $t60 = load %v59, $t56 align=1
+  %v62: i64 = const 0
+  %r63_0: i64, %r63_1: i32, $t65 = loop (%p63_0: i64 = %v62, %p63_1: i32 = %v49, $t64 = $t60) {
+    %v66: i64 = const 0
+    %r67_0: i64, %r67_1: i32, %r67_2: i32, %r67_3: i32, %r67_4: i32, %r67_5: i32, %r67_6: i32, %r67_7: i32, %r67_8: i32, %r67_9: i32, %r67_10: i32, %r67_11: i32, %r67_12: i32, %r67_13: i32, %r67_14: i32, %r67_15: i32, %r67_16: i32, $t69 = loop (%p67_0: i64 = %v66, %p67_1: i32 = %v14, %p67_2: i32 = %v15, %p67_3: i32 = %v16, %p67_4: i32 = %v17, %p67_5: i32 = %v19, %p67_6: i32 = %v23, %p67_7: i32 = %v27, %p67_8: i32 = %v31, %p67_9: i32 = %v35, %p67_10: i32 = %v39, %p67_11: i32 = %v43, %p67_12: i32 = %v47, %p67_13: i32 = %p63_1, %p67_14: i32 = %v53, %p67_15: i32 = %v57, %p67_16: i32 = %v61, $t68 = $t64) {
+      %v70: i32 = add %p67_1, %p67_5
+      %v71: i32 = xor %p67_13, %v70
+      %v72: i32 = const 16
+      %v73: i32 = rotl %v71, %v72
+      %v74: i32 = add %p67_9, %v73
+      %v75: i32 = xor %p67_5, %v74
+      %v76: i32 = const 12
+      %v77: i32 = rotl %v75, %v76
+      %v78: i32 = add %v70, %v77
+      %v79: i32 = xor %v73, %v78
+      %v80: i32 = const 8
+      %v81: i32 = rotl %v79, %v80
+      %v82: i32 = add %v74, %v81
+      %v83: i32 = xor %v77, %v82
+      %v84: i32 = const 7
+      %v85: i32 = rotl %v83, %v84
+      %v86: i32 = add %p67_2, %p67_6
+      %v87: i32 = xor %p67_14, %v86
+      %v88: i32 = const 16
+      %v89: i32 = rotl %v87, %v88
+      %v90: i32 = add %p67_10, %v89
+      %v91: i32 = xor %p67_6, %v90
+      %v92: i32 = const 12
+      %v93: i32 = rotl %v91, %v92
+      %v94: i32 = add %v86, %v93
+      %v95: i32 = xor %v89, %v94
+      %v96: i32 = const 8
+      %v97: i32 = rotl %v95, %v96
+      %v98: i32 = add %v90, %v97
+      %v99: i32 = xor %v93, %v98
+      %v100: i32 = const 7
+      %v101: i32 = rotl %v99, %v100
+      %v102: i32 = add %p67_3, %p67_7
+      %v103: i32 = xor %p67_15, %v102
+      %v104: i32 = const 16
+      %v105: i32 = rotl %v103, %v104
+      %v106: i32 = add %p67_11, %v105
+      %v107: i32 = xor %p67_7, %v106
+      %v108: i32 = const 12
+      %v109: i32 = rotl %v107, %v108
+      %v110: i32 = add %v102, %v109
+      %v111: i32 = xor %v105, %v110
+      %v112: i32 = const 8
+      %v113: i32 = rotl %v111, %v112
+      %v114: i32 = add %v106, %v113
+      %v115: i32 = xor %v109, %v114
+      %v116: i32 = const 7
+      %v117: i32 = rotl %v115, %v116
+      %v118: i32 = add %p67_4, %p67_8
+      %v119: i32 = xor %p67_16, %v118
+      %v120: i32 = const 16
+      %v121: i32 = rotl %v119, %v120
+      %v122: i32 = add %p67_12, %v121
+      %v123: i32 = xor %p67_8, %v122
+      %v124: i32 = const 12
+      %v125: i32 = rotl %v123, %v124
+      %v126: i32 = add %v118, %v125
+      %v127: i32 = xor %v121, %v126
+      %v128: i32 = const 8
+      %v129: i32 = rotl %v127, %v128
+      %v130: i32 = add %v122, %v129
+      %v131: i32 = xor %v125, %v130
+      %v132: i32 = const 7
+      %v133: i32 = rotl %v131, %v132
+      %v134: i32 = add %v78, %v101
+      %v135: i32 = xor %v129, %v134
+      %v136: i32 = const 16
+      %v137: i32 = rotl %v135, %v136
+      %v138: i32 = add %v114, %v137
+      %v139: i32 = xor %v101, %v138
+      %v140: i32 = const 12
+      %v141: i32 = rotl %v139, %v140
+      %v142: i32 = add %v134, %v141
+      %v143: i32 = xor %v137, %v142
+      %v144: i32 = const 8
+      %v145: i32 = rotl %v143, %v144
+      %v146: i32 = add %v138, %v145
+      %v147: i32 = xor %v141, %v146
+      %v148: i32 = const 7
+      %v149: i32 = rotl %v147, %v148
+      %v150: i32 = add %v94, %v117
+      %v151: i32 = xor %v81, %v150
+      %v152: i32 = const 16
+      %v153: i32 = rotl %v151, %v152
+      %v154: i32 = add %v130, %v153
+      %v155: i32 = xor %v117, %v154
+      %v156: i32 = const 12
+      %v157: i32 = rotl %v155, %v156
+      %v158: i32 = add %v150, %v157
+      %v159: i32 = xor %v153, %v158
+      %v160: i32 = const 8
+      %v161: i32 = rotl %v159, %v160
+      %v162: i32 = add %v154, %v161
+      %v163: i32 = xor %v157, %v162
+      %v164: i32 = const 7
+      %v165: i32 = rotl %v163, %v164
+      %v166: i32 = add %v110, %v133
+      %v167: i32 = xor %v97, %v166
+      %v168: i32 = const 16
+      %v169: i32 = rotl %v167, %v168
+      %v170: i32 = add %v82, %v169
+      %v171: i32 = xor %v133, %v170
+      %v172: i32 = const 12
+      %v173: i32 = rotl %v171, %v172
+      %v174: i32 = add %v166, %v173
+      %v175: i32 = xor %v169, %v174
+      %v176: i32 = const 8
+      %v177: i32 = rotl %v175, %v176
+      %v178: i32 = add %v170, %v177
+      %v179: i32 = xor %v173, %v178
+      %v180: i32 = const 7
+      %v181: i32 = rotl %v179, %v180
+      %v182: i32 = add %v126, %v85
+      %v183: i32 = xor %v113, %v182
+      %v184: i32 = const 16
+      %v185: i32 = rotl %v183, %v184
+      %v186: i32 = add %v98, %v185
+      %v187: i32 = xor %v85, %v186
+      %v188: i32 = const 12
+      %v189: i32 = rotl %v187, %v188
+      %v190: i32 = add %v182, %v189
+      %v191: i32 = xor %v185, %v190
+      %v192: i32 = const 8
+      %v193: i32 = rotl %v191, %v192
+      %v194: i32 = add %v186, %v193
+      %v195: i32 = xor %v189, %v194
+      %v196: i32 = const 7
+      %v197: i32 = rotl %v195, %v196
+      %v198: i64 = const 1
+      %v199: i64 = add %p67_0, %v198
+      %v200: i64 = const 10
+      %v201: i1 = icmp.ult %v199, %v200
+      if %v201 {
+        yield
+      } else {
+        exit 1, %v199, %v142, %v158, %v174, %v190, %v197, %v149, %v165, %v181, %v178, %v194, %v146, %v162, %v161, %v177, %v193, %v145, $t68
+      }
+      next %v199, %v142, %v158, %v174, %v190, %v197, %v149, %v165, %v181, %v178, %v194, %v146, %v162, %v161, %v177, %v193, %v145, $t68
+    }
+    %v202: i32 = add %r67_1, %v14
+    %v203: i32 = add %r67_2, %v15
+    %v204: i32 = add %r67_3, %v16
+    %v205: i32 = add %r67_4, %v17
+    %v206: i32 = add %r67_5, %v19
+    %v207: i32 = add %r67_6, %v23
+    %v208: i32 = add %r67_7, %v27
+    %v209: i32 = add %r67_8, %v31
+    %v210: i32 = add %r67_9, %v35
+    %v211: i32 = add %r67_10, %v39
+    %v212: i32 = add %r67_11, %v43
+    %v213: i32 = add %r67_12, %v47
+    %v214: i32 = add %r67_13, %p63_1
+    %v215: i32 = add %r67_14, %v53
+    %v216: i32 = add %r67_15, %v57
+    %v217: i32 = add %r67_16, %v61
+    %v218: i64 = sub %n, %p63_0
+    %v219: i64 = const 64
+    %v220: i1 = icmp.uge %v218, %v219
+    $t221 = if %v220 {
+      %v222: ptr = ptradd %p, %p63_0
+      %v223: ptr = ptradd %d, %p63_0
+      %v225: i32, $t224 = load %v222, $t69 align=1
+      %v226: i32 = xor %v225, %v202
+      $t227 = store %v223, %v226, $t224 align=1
+      %v228: i64 = const 4
+      %v229: ptr = ptradd %v222, %v228
+      %v231: i32, $t230 = load %v229, $t227 align=1
+      %v232: i32 = xor %v231, %v203
+      %v233: i64 = const 4
+      %v234: ptr = ptradd %v223, %v233
+      $t235 = store %v234, %v232, $t230 align=1
+      %v236: i64 = const 8
+      %v237: ptr = ptradd %v222, %v236
+      %v239: i32, $t238 = load %v237, $t235 align=1
+      %v240: i32 = xor %v239, %v204
+      %v241: i64 = const 8
+      %v242: ptr = ptradd %v223, %v241
+      $t243 = store %v242, %v240, $t238 align=1
+      %v244: i64 = const 12
+      %v245: ptr = ptradd %v222, %v244
+      %v247: i32, $t246 = load %v245, $t243 align=1
+      %v248: i32 = xor %v247, %v205
+      %v249: i64 = const 12
+      %v250: ptr = ptradd %v223, %v249
+      $t251 = store %v250, %v248, $t246 align=1
+      %v252: i64 = const 16
+      %v253: ptr = ptradd %v222, %v252
+      %v255: i32, $t254 = load %v253, $t251 align=1
+      %v256: i32 = xor %v255, %v206
+      %v257: i64 = const 16
+      %v258: ptr = ptradd %v223, %v257
+      $t259 = store %v258, %v256, $t254 align=1
+      %v260: i64 = const 20
+      %v261: ptr = ptradd %v222, %v260
+      %v263: i32, $t262 = load %v261, $t259 align=1
+      %v264: i32 = xor %v263, %v207
+      %v265: i64 = const 20
+      %v266: ptr = ptradd %v223, %v265
+      $t267 = store %v266, %v264, $t262 align=1
+      %v268: i64 = const 24
+      %v269: ptr = ptradd %v222, %v268
+      %v271: i32, $t270 = load %v269, $t267 align=1
+      %v272: i32 = xor %v271, %v208
+      %v273: i64 = const 24
+      %v274: ptr = ptradd %v223, %v273
+      $t275 = store %v274, %v272, $t270 align=1
+      %v276: i64 = const 28
+      %v277: ptr = ptradd %v222, %v276
+      %v279: i32, $t278 = load %v277, $t275 align=1
+      %v280: i32 = xor %v279, %v209
+      %v281: i64 = const 28
+      %v282: ptr = ptradd %v223, %v281
+      $t283 = store %v282, %v280, $t278 align=1
+      %v284: i64 = const 32
+      %v285: ptr = ptradd %v222, %v284
+      %v287: i32, $t286 = load %v285, $t283 align=1
+      %v288: i32 = xor %v287, %v210
+      %v289: i64 = const 32
+      %v290: ptr = ptradd %v223, %v289
+      $t291 = store %v290, %v288, $t286 align=1
+      %v292: i64 = const 36
+      %v293: ptr = ptradd %v222, %v292
+      %v295: i32, $t294 = load %v293, $t291 align=1
+      %v296: i32 = xor %v295, %v211
+      %v297: i64 = const 36
+      %v298: ptr = ptradd %v223, %v297
+      $t299 = store %v298, %v296, $t294 align=1
+      %v300: i64 = const 40
+      %v301: ptr = ptradd %v222, %v300
+      %v303: i32, $t302 = load %v301, $t299 align=1
+      %v304: i32 = xor %v303, %v212
+      %v305: i64 = const 40
+      %v306: ptr = ptradd %v223, %v305
+      $t307 = store %v306, %v304, $t302 align=1
+      %v308: i64 = const 44
+      %v309: ptr = ptradd %v222, %v308
+      %v311: i32, $t310 = load %v309, $t307 align=1
+      %v312: i32 = xor %v311, %v213
+      %v313: i64 = const 44
+      %v314: ptr = ptradd %v223, %v313
+      $t315 = store %v314, %v312, $t310 align=1
+      %v316: i64 = const 48
+      %v317: ptr = ptradd %v222, %v316
+      %v319: i32, $t318 = load %v317, $t315 align=1
+      %v320: i32 = xor %v319, %v214
+      %v321: i64 = const 48
+      %v322: ptr = ptradd %v223, %v321
+      $t323 = store %v322, %v320, $t318 align=1
+      %v324: i64 = const 52
+      %v325: ptr = ptradd %v222, %v324
+      %v327: i32, $t326 = load %v325, $t323 align=1
+      %v328: i32 = xor %v327, %v215
+      %v329: i64 = const 52
+      %v330: ptr = ptradd %v223, %v329
+      $t331 = store %v330, %v328, $t326 align=1
+      %v332: i64 = const 56
+      %v333: ptr = ptradd %v222, %v332
+      %v335: i32, $t334 = load %v333, $t331 align=1
+      %v336: i32 = xor %v335, %v216
+      %v337: i64 = const 56
+      %v338: ptr = ptradd %v223, %v337
+      $t339 = store %v338, %v336, $t334 align=1
+      %v340: i64 = const 60
+      %v341: ptr = ptradd %v222, %v340
+      %v343: i32, $t342 = load %v341, $t339 align=1
+      %v344: i32 = xor %v343, %v217
+      %v345: i64 = const 60
+      %v346: ptr = ptradd %v223, %v345
+      $t347 = store %v346, %v344, $t342 align=1
+      yield $t347
+    } else {
+      $t348 = store %v12, %v202, $t69 align=4
+      %v349: i64 = const 4
+      %v350: ptr = ptradd %v12, %v349
+      $t351 = store %v350, %v203, $t348 align=4
+      %v352: i64 = const 8
+      %v353: ptr = ptradd %v12, %v352
+      $t354 = store %v353, %v204, $t351 align=4
+      %v355: i64 = const 12
+      %v356: ptr = ptradd %v12, %v355
+      $t357 = store %v356, %v205, $t354 align=4
+      %v358: i64 = const 16
+      %v359: ptr = ptradd %v12, %v358
+      $t360 = store %v359, %v206, $t357 align=4
+      %v361: i64 = const 20
+      %v362: ptr = ptradd %v12, %v361
+      $t363 = store %v362, %v207, $t360 align=4
+      %v364: i64 = const 24
+      %v365: ptr = ptradd %v12, %v364
+      $t366 = store %v365, %v208, $t363 align=4
+      %v367: i64 = const 28
+      %v368: ptr = ptradd %v12, %v367
+      $t369 = store %v368, %v209, $t366 align=4
+      %v370: i64 = const 32
+      %v371: ptr = ptradd %v12, %v370
+      $t372 = store %v371, %v210, $t369 align=4
+      %v373: i64 = const 36
+      %v374: ptr = ptradd %v12, %v373
+      $t375 = store %v374, %v211, $t372 align=4
+      %v376: i64 = const 40
+      %v377: ptr = ptradd %v12, %v376
+      $t378 = store %v377, %v212, $t375 align=4
+      %v379: i64 = const 44
+      %v380: ptr = ptradd %v12, %v379
+      $t381 = store %v380, %v213, $t378 align=4
+      %v382: i64 = const 48
+      %v383: ptr = ptradd %v12, %v382
+      $t384 = store %v383, %v214, $t381 align=4
+      %v385: i64 = const 52
+      %v386: ptr = ptradd %v12, %v385
+      $t387 = store %v386, %v215, $t384 align=4
+      %v388: i64 = const 56
+      %v389: ptr = ptradd %v12, %v388
+      $t390 = store %v389, %v216, $t387 align=4
+      %v391: i64 = const 60
+      %v392: ptr = ptradd %v12, %v391
+      $t393 = store %v392, %v217, $t390 align=4
+      %v394: ptr = ptradd %p, %p63_0
+      %v395: ptr = ptradd %d, %p63_0
+      %v396: i64 = const 0
+      %r397_0: i64, $t399 = loop (%p397_0: i64 = %v396, $t398 = $t393) {
+        %v400: ptr = ptradd %v394, %p397_0
+        %v402: i8, $t401 = load %v400, $t398 align=1
+        %v403: ptr = ptradd %v12, %p397_0
+        %v405: i8, $t404 = load %v403, $t401 align=1
+        %v406: i8 = xor %v402, %v405
+        %v407: ptr = ptradd %v395, %p397_0
+        $t408 = store %v407, %v406, $t404 align=1
+        %v409: i64 = const 1
+        %v410: i64 = add %p397_0, %v409
+        %v411: i1 = icmp.ult %v410, %v218
+        if %v411 {
+          yield
+        } else {
+          exit 1, %v410, $t408
+        }
+        next %v410, $t408
+      }
+      yield $t399
+    }
+    %v412: i64 = const 64
+    %v413: i64 = add %p63_0, %v412
+    %v414: i1 = icmp.ult %v413, %n
+    %v415: i32 = const 1
+    %v416: i32 = add %p63_1, %v415
+    if %v414 {
+      yield
+    } else {
+      exit 1, %v413, %v416, $t221
+    }
+    next %v413, %v416, $t221
+  }
+  $t417 = store %c, %r63_1, $t65 align=1
+  return %n, $t417
+}
+==poly1305
+func @lw$poly1305(%t: ptr, %tn: i64, %p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: i64 = const 10
+  %v2: i1 = icmp.ult %tn, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: ptr, $t5 = slot $s size=16 align=8
+  %v7: i64, $t6 = load %t, $t5 align=8
+  %v8: i64 = const 8
+  %v9: ptr = ptradd %t, %v8
+  %v11: i64, $t10 = load %v9, $t6 align=8
+  %v12: i64 = const 16
+  %v13: ptr = ptradd %t, %v12
+  %v15: i64, $t14 = load %v13, $t10 align=8
+  %v16: i64 = const 24
+  %v17: ptr = ptradd %t, %v16
+  %v19: i64, $t18 = load %v17, $t14 align=8
+  %v20: i64 = const 32
+  %v21: ptr = ptradd %t, %v20
+  %v23: i64, $t22 = load %v21, $t18 align=8
+  %v24: i64 = const 26
+  %v25: i64 = shl %v11, %v24
+  %v26: i64 = or %v7, %v25
+  %v27: i64 = const 26
+  %v28: i64 = shl %v19, %v27
+  %v29: i64 = or %v15, %v28
+  %v30: i64 = const 44
+  %v31: i64 = shr.u %v26, %v30
+  %v32: i64 = const 8
+  %v33: i64 = shl %v29, %v32
+  %v34: i64 = or %v31, %v33
+  %v35: i64 = const 17592186044415
+  %v36: i64 = and %v26, %v35
+  %v37: i64 = const 17592186044415
+  %v38: i64 = and %v34, %v37
+  %v39: i64 = const 44
+  %v40: i64 = shr.u %v34, %v39
+  %v41: i64 = const 16
+  %v42: i64 = shl %v23, %v41
+  %v43: i64 = or %v40, %v42
+  %v44: i64 = const 40
+  %v45: ptr = ptradd %t, %v44
+  %v47: i64, $t46 = load %v45, $t22 align=8
+  %v48: i64 = const 48
+  %v49: ptr = ptradd %t, %v48
+  %v51: i64, $t50 = load %v49, $t46 align=8
+  %v52: i64 = const 56
+  %v53: ptr = ptradd %t, %v52
+  %v55: i64, $t54 = load %v53, $t50 align=8
+  %v56: i64 = const 64
+  %v57: ptr = ptradd %t, %v56
+  %v59: i64, $t58 = load %v57, $t54 align=8
+  %v60: i64 = const 72
+  %v61: ptr = ptradd %t, %v60
+  %v63: i64, $t62 = load %v61, $t58 align=8
+  %v64: i64 = const 26
+  %v65: i64 = shl %v51, %v64
+  %v66: i64 = or %v47, %v65
+  %v67: i64 = const 26
+  %v68: i64 = shl %v59, %v67
+  %v69: i64 = or %v55, %v68
+  %v70: i64 = const 44
+  %v71: i64 = shr.u %v66, %v70
+  %v72: i64 = const 8
+  %v73: i64 = shl %v69, %v72
+  %v74: i64 = or %v71, %v73
+  %v75: i64 = const 17592186044415
+  %v76: i64 = and %v66, %v75
+  %v77: i64 = const 17592186044415
+  %v78: i64 = and %v74, %v77
+  %v79: i64 = const 44
+  %v80: i64 = shr.u %v74, %v79
+  %v81: i64 = const 16
+  %v82: i64 = shl %v63, %v81
+  %v83: i64 = or %v80, %v82
+  %v84: i64 = const 20
+  %v85: i64 = mul %v78, %v84
+  %v86: i64 = const 20
+  %v87: i64 = mul %v83, %v86
+  %v88: i64 = const 0
+  %v89: i1 = icmp.eq %n, %v88
+  if %v89 {
+    %v90: i64 = const 0
+    return %v90, $t62
+  } else {
+    yield
+  }
+  %v91: i64 = const 0
+  %r92_0: i64, %r92_1: i64, %r92_2: i64, %r92_3: i64, $t94 = loop (%p92_0: i64 = %v91, %p92_1: i64 = %v36, %p92_2: i64 = %v38, %p92_3: i64 = %v43, $t93 = $t62) {
+    %v95: i64 = sub %n, %p92_0
+    %v96: i64 = const 16
+    %v97: i1 = icmp.ult %v95, %v96
+    %v98: ptr = ptradd %p, %p92_0
+    $t99 = if %v97 {
+      %v100: i64 = const 0
+      $t101 = store %v4, %v100, $t93 align=8
+      %v102: i64 = const 0
+      %v103: i64 = const 8
+      %v104: ptr = ptradd %v4, %v103
+      $t105 = store %v104, %v102, $t101 align=8
+      $t106 = memcpy %v4, %v98, %v95, $t105
+      yield $t106
+    } else {
+      yield $t93
+    }
+    %v107: ptr = select %v97, %v4, %v98
+    %v109: i64, $t108 = load %v107, $t99 align=1
+    %v110: i64 = const 8
+    %v111: ptr = ptradd %v107, %v110
+    %v113: i64, $t112 = load %v111, $t108 align=1
+    %v114: i64 = const 17592186044415
+    %v115: i64 = and %v109, %v114
+    %v116: i64 = add %p92_1, %v115
+    %v117: i64 = const 44
+    %v118: i64 = shr.u %v109, %v117
+    %v119: i64 = const 20
+    %v120: i64 = shl %v113, %v119
+    %v121: i64 = or %v118, %v120
+    %v122: i64 = const 17592186044415
+    %v123: i64 = and %v121, %v122
+    %v124: i64 = add %p92_2, %v123
+    %v125: i64 = const 24
+    %v126: i64 = shr.u %v113, %v125
+    %v127: i64 = const 4398046511103
+    %v128: i64 = and %v126, %v127
+    %v129: i64 = const 1099511627776
+    %v130: i64 = or %v128, %v129
+    %v131: i64 = add %p92_3, %v130
+    %v132: i64 = mul %v116, %v76
+    %v133: i64 = mulhi.u %v116, %v76
+    %v134: i64 = mul %v124, %v87
+    %v135: i64 = mulhi.u %v124, %v87
+    %v136: i64 = add %v132, %v134
+    %v137: i1 = icmp.ult %v136, %v134
+    %v138: i64 = zext %v137
+    %v139: i64 = add %v133, %v135
+    %v140: i64 = add %v139, %v138
+    %v141: i64 = mul %v131, %v85
+    %v142: i64 = mulhi.u %v131, %v85
+    %v143: i64 = add %v136, %v141
+    %v144: i1 = icmp.ult %v143, %v141
+    %v145: i64 = zext %v144
+    %v146: i64 = add %v140, %v142
+    %v147: i64 = add %v146, %v145
+    %v148: i64 = mul %v116, %v78
+    %v149: i64 = mulhi.u %v116, %v78
+    %v150: i64 = mul %v124, %v76
+    %v151: i64 = mulhi.u %v124, %v76
+    %v152: i64 = add %v148, %v150
+    %v153: i1 = icmp.ult %v152, %v150
+    %v154: i64 = zext %v153
+    %v155: i64 = add %v149, %v151
+    %v156: i64 = add %v155, %v154
+    %v157: i64 = mul %v131, %v87
+    %v158: i64 = mulhi.u %v131, %v87
+    %v159: i64 = add %v152, %v157
+    %v160: i1 = icmp.ult %v159, %v157
+    %v161: i64 = zext %v160
+    %v162: i64 = add %v156, %v158
+    %v163: i64 = add %v162, %v161
+    %v164: i64 = mul %v116, %v83
+    %v165: i64 = mulhi.u %v116, %v83
+    %v166: i64 = mul %v124, %v78
+    %v167: i64 = mulhi.u %v124, %v78
+    %v168: i64 = add %v164, %v166
+    %v169: i1 = icmp.ult %v168, %v166
+    %v170: i64 = zext %v169
+    %v171: i64 = add %v165, %v167
+    %v172: i64 = add %v171, %v170
+    %v173: i64 = mul %v131, %v76
+    %v174: i64 = mulhi.u %v131, %v76
+    %v175: i64 = add %v168, %v173
+    %v176: i1 = icmp.ult %v175, %v173
+    %v177: i64 = zext %v176
+    %v178: i64 = add %v172, %v174
+    %v179: i64 = add %v178, %v177
+    %v180: i64 = const 44
+    %v181: i64 = shr.u %v143, %v180
+    %v182: i64 = const 20
+    %v183: i64 = shl %v147, %v182
+    %v184: i64 = or %v181, %v183
+    %v185: i64 = const 17592186044415
+    %v186: i64 = and %v143, %v185
+    %v187: i64 = add %v184, %v159
+    %v188: i1 = icmp.ult %v187, %v159
+    %v189: i64 = zext %v188
+    %v190: i64 = add %v189, %v163
+    %v191: i64 = const 44
+    %v192: i64 = shr.u %v187, %v191
+    %v193: i64 = const 20
+    %v194: i64 = shl %v190, %v193
+    %v195: i64 = or %v192, %v194
+    %v196: i64 = const 17592186044415
+    %v197: i64 = and %v187, %v196
+    %v198: i64 = add %v195, %v175
+    %v199: i1 = icmp.ult %v198, %v175
+    %v200: i64 = zext %v199
+    %v201: i64 = add %v200, %v179
+    %v202: i64 = const 42
+    %v203: i64 = shr.u %v198, %v202
+    %v204: i64 = const 22
+    %v205: i64 = shl %v201, %v204
+    %v206: i64 = or %v203, %v205
+    %v207: i64 = const 4398046511103
+    %v208: i64 = and %v198, %v207
+    %v209: i64 = const 5
+    %v210: i64 = mul %v206, %v209
+    %v211: i64 = add %v186, %v210
+    %v212: i64 = const 17592186044415
+    %v213: i64 = and %v211, %v212
+    %v214: i64 = const 44
+    %v215: i64 = shr.u %v211, %v214
+    %v216: i64 = add %v197, %v215
+    %v217: i64 = const 16
+    %v218: i64 = add %p92_0, %v217
+    %v219: i1 = icmp.ult %v218, %n
+    if %v219 {
+      yield
+    } else {
+      exit 1, %v218, %v213, %v216, %v208, $t112
+    }
+    next %v218, %v213, %v216, %v208, $t112
+  }
+  %v220: i64 = const 67108863
+  %v221: i64 = and %r92_1, %v220
+  %v222: i64 = const 26
+  %v223: i64 = shr.u %r92_1, %v222
+  %v224: i64 = const 18
+  %v225: i64 = shl %r92_2, %v224
+  %v226: i64 = or %v223, %v225
+  %v227: i64 = const 67108863
+  %v228: i64 = and %v226, %v227
+  %v229: i64 = const 8
+  %v230: i64 = shr.u %r92_2, %v229
+  %v231: i64 = const 67108863
+  %v232: i64 = and %v230, %v231
+  %v233: i64 = const 34
+  %v234: i64 = shr.u %r92_2, %v233
+  %v235: i64 = const 10
+  %v236: i64 = shl %r92_3, %v235
+  %v237: i64 = or %v234, %v236
+  %v238: i64 = const 67108863
+  %v239: i64 = and %v237, %v238
+  %v240: i64 = const 16
+  %v241: i64 = shr.u %r92_3, %v240
+  $t242 = store %t, %v221, $t94 align=8
+  %v243: i64 = const 8
+  %v244: ptr = ptradd %t, %v243
+  $t245 = store %v244, %v228, $t242 align=8
+  %v246: i64 = const 16
+  %v247: ptr = ptradd %t, %v246
+  $t248 = store %v247, %v232, $t245 align=8
+  %v249: i64 = const 24
+  %v250: ptr = ptradd %t, %v249
+  $t251 = store %v250, %v239, $t248 align=8
+  %v252: i64 = const 32
+  %v253: ptr = ptradd %t, %v252
+  $t254 = store %v253, %v241, $t251 align=8
+  return %n, $t254
+}
+==aes_table
+data @lw$aes_t x"c66363a5f87c7c84ee777799f67b7b8dfff2f20dd66b6bbdde6f6fb191c5c5546030305002010103ce6767a9562b2b7de7fefe19b5d7d7624dababe6ec76769a8fcaca451f82829d89c9c940fa7d7d87effafa15b25959eb8e4747c9fbf0f00b41adadecb3d4d4675fa2a2fd45afafea239c9cbf53a4a4f7e47272969bc0c05b75b7b7c2e1fdfd1c3d9393ae4c26266a6c36365a7e3f3f41f5f7f70283cccc4f6834345c51a5a5f4d1e5e534f9f1f108e2717193abd8d873623131532a15153f0804040c95c7c752462323659dc3c35e30181828379696a10a05050f2f9a9ab50e070709241212361b80809bdfe2e23dcdebeb264e2727697fb2b2cdea75759f1209091b1d83839e582c2c74341a1a2e361b1b2ddc6e6eb2b45a5aee5ba0a0fba45252f6763b3b4db7d6d6617db3b3ce5229297bdde3e33e5e2f2f7113848497a65353f5b9d1d16800000000c1eded2c40202060e3fcfc1f79b1b1c8b65b5bedd46a6abe8dcbcb4667bebed97239394b944a4ade984c4cd4b05858e885cfcf4abbd0d06bc5efef2a4faaaae5edfbfb16864343c59a4d4dd766333355118585948a4545cfe9f9f91004020206fe7f7f81a05050f0783c3c44259f9fba4ba8a8e3a25151f35da3a3fe804040c0058f8f8a3f9292ad219d9dbc70383848f1f5f50463bcbcdf77b6b6c1afdada754221216320101030e5ffff1afdf3f30ebfd2d26d81cdcd4c180c0c1426131335c3ecec2fbe5f5fe1359797a2884444cc2e17173993c4c45755a7a7f2fc7e7e827a3d3d47c86464acba5d5de73219192be6737395c06060a0198181989e4f4fd1a3dcdc7f44222266542a2a7e3b9090ab0b8888838c4646cac7eeee296bb8b8d32814143ca7dede79bc5e5ee2160b0b1daddbdb76dbe0e03b64323256743a3a4e140a0a1e924949db0c06060a4824246cb85c5ce49fc2c25dbdd3d36e43acacefc46262a6399191a8319595a4d3e4e437f279798bd5e7e7328bc8c8436e373759da6d6db7018d8d8cb1d5d5649c4e4ed249a9a9e0d86c6cb4ac5656faf3f4f407cfeaea25ca6565aff47a7a8e47aeaee9100808186fbabad5f07878884a25256f5c2e2e72381c1c2457a6a6f173b4b4c797c6c651cbe8e823a1dddd7ce874749c3e1f1f21964b4bdd61bdbddc0d8b8b860f8a8a85e07070907c3e3e4271b5b5c4cc6666aa904848d806030305f7f6f6011c0e0e12c26161a36a35355fae5757f969b9b9d01786869199c1c1583a1d1d27279e9eb9d9e1e138ebf8f8132b9898b322111133d26969bba9d9d970078e8e89339494a72d9b9bb63c1e1e2215878792c9e9e92087cece49aa5555ff50282878a5dfdf7a038c8c8f59a1a1f8098989801a0d0d1765bfbfdad7e6e631844242c6d06868b8824141c3299999b05a2d2d771e0f0f117bb0b0cba85454fc6dbbbbd62c16163a" align=4
+==aes_ctr needs aes_table
+func @lw$aes_expand(%k: ptr, %r: ptr, $s) -> (st) {
+  %v1: ptr = symaddr @lw$aes_t
+  %v3: i32, $t2 = load %k, $s align=1
+  %v4: i64 = const 4
+  %v5: ptr = ptradd %k, %v4
+  %v7: i32, $t6 = load %v5, $t2 align=1
+  %v8: i64 = const 8
+  %v9: ptr = ptradd %k, %v8
+  %v11: i32, $t10 = load %v9, $t6 align=1
+  %v12: i64 = const 12
+  %v13: ptr = ptradd %k, %v12
+  %v15: i32, $t14 = load %v13, $t10 align=1
+  $t16 = store %r, %v3, $t14 align=4
+  %v17: i64 = const 4
+  %v18: ptr = ptradd %r, %v17
+  $t19 = store %v18, %v7, $t16 align=4
+  %v20: i64 = const 8
+  %v21: ptr = ptradd %r, %v20
+  $t22 = store %v21, %v11, $t19 align=4
+  %v23: i64 = const 12
+  %v24: ptr = ptradd %r, %v23
+  $t25 = store %v24, %v15, $t22 align=4
+  %v26: i32 = const 24
+  %v27: i32 = rotl %v15, %v26
+  %v28: i32 = const 255
+  %v29: i32 = and %v27, %v28
+  %v30: i64 = zext %v29
+  %v31: i64 = const 2
+  %v32: i64 = shl %v30, %v31
+  %v33: ptr = ptradd %v1, %v32
+  %v34: i64 = const 1
+  %v35: ptr = ptradd %v33, %v34
+  %v37: i8, $t36 = load %v35, $t25 align=1
+  %v38: i32 = zext %v37
+  %v39: i32 = const 8
+  %v40: i32 = shr.u %v27, %v39
+  %v41: i32 = const 255
+  %v42: i32 = and %v40, %v41
+  %v43: i64 = zext %v42
+  %v44: i64 = const 2
+  %v45: i64 = shl %v43, %v44
+  %v46: ptr = ptradd %v1, %v45
+  %v47: i64 = const 1
+  %v48: ptr = ptradd %v46, %v47
+  %v50: i8, $t49 = load %v48, $t36 align=1
+  %v51: i32 = zext %v50
+  %v52: i32 = const 8
+  %v53: i32 = shl %v51, %v52
+  %v54: i32 = or %v38, %v53
+  %v55: i32 = const 16
+  %v56: i32 = shr.u %v27, %v55
+  %v57: i32 = const 255
+  %v58: i32 = and %v56, %v57
+  %v59: i64 = zext %v58
+  %v60: i64 = const 2
+  %v61: i64 = shl %v59, %v60
+  %v62: ptr = ptradd %v1, %v61
+  %v63: i64 = const 1
+  %v64: ptr = ptradd %v62, %v63
+  %v66: i8, $t65 = load %v64, $t49 align=1
+  %v67: i32 = zext %v66
+  %v68: i32 = const 16
+  %v69: i32 = shl %v67, %v68
+  %v70: i32 = or %v54, %v69
+  %v71: i32 = const 24
+  %v72: i32 = shr.u %v27, %v71
+  %v73: i32 = const 255
+  %v74: i32 = and %v72, %v73
+  %v75: i64 = zext %v74
+  %v76: i64 = const 2
+  %v77: i64 = shl %v75, %v76
+  %v78: ptr = ptradd %v1, %v77
+  %v79: i64 = const 1
+  %v80: ptr = ptradd %v78, %v79
+  %v82: i8, $t81 = load %v80, $t65 align=1
+  %v83: i32 = zext %v82
+  %v84: i32 = const 24
+  %v85: i32 = shl %v83, %v84
+  %v86: i32 = or %v70, %v85
+  %v87: i32 = const 1
+  %v88: i32 = xor %v86, %v87
+  %v89: i32 = xor %v3, %v88
+  %v90: i32 = xor %v7, %v89
+  %v91: i32 = xor %v11, %v90
+  %v92: i32 = xor %v15, %v91
+  %v93: i64 = const 16
+  %v94: ptr = ptradd %r, %v93
+  $t95 = store %v94, %v89, $t81 align=4
+  %v96: i64 = const 20
+  %v97: ptr = ptradd %r, %v96
+  $t98 = store %v97, %v90, $t95 align=4
+  %v99: i64 = const 24
+  %v100: ptr = ptradd %r, %v99
+  $t101 = store %v100, %v91, $t98 align=4
+  %v102: i64 = const 28
+  %v103: ptr = ptradd %r, %v102
+  $t104 = store %v103, %v92, $t101 align=4
+  %v105: i32 = const 24
+  %v106: i32 = rotl %v92, %v105
+  %v107: i32 = const 255
+  %v108: i32 = and %v106, %v107
+  %v109: i64 = zext %v108
+  %v110: i64 = const 2
+  %v111: i64 = shl %v109, %v110
+  %v112: ptr = ptradd %v1, %v111
+  %v113: i64 = const 1
+  %v114: ptr = ptradd %v112, %v113
+  %v116: i8, $t115 = load %v114, $t104 align=1
+  %v117: i32 = zext %v116
+  %v118: i32 = const 8
+  %v119: i32 = shr.u %v106, %v118
+  %v120: i32 = const 255
+  %v121: i32 = and %v119, %v120
+  %v122: i64 = zext %v121
+  %v123: i64 = const 2
+  %v124: i64 = shl %v122, %v123
+  %v125: ptr = ptradd %v1, %v124
+  %v126: i64 = const 1
+  %v127: ptr = ptradd %v125, %v126
+  %v129: i8, $t128 = load %v127, $t115 align=1
+  %v130: i32 = zext %v129
+  %v131: i32 = const 8
+  %v132: i32 = shl %v130, %v131
+  %v133: i32 = or %v117, %v132
+  %v134: i32 = const 16
+  %v135: i32 = shr.u %v106, %v134
+  %v136: i32 = const 255
+  %v137: i32 = and %v135, %v136
+  %v138: i64 = zext %v137
+  %v139: i64 = const 2
+  %v140: i64 = shl %v138, %v139
+  %v141: ptr = ptradd %v1, %v140
+  %v142: i64 = const 1
+  %v143: ptr = ptradd %v141, %v142
+  %v145: i8, $t144 = load %v143, $t128 align=1
+  %v146: i32 = zext %v145
+  %v147: i32 = const 16
+  %v148: i32 = shl %v146, %v147
+  %v149: i32 = or %v133, %v148
+  %v150: i32 = const 24
+  %v151: i32 = shr.u %v106, %v150
+  %v152: i32 = const 255
+  %v153: i32 = and %v151, %v152
+  %v154: i64 = zext %v153
+  %v155: i64 = const 2
+  %v156: i64 = shl %v154, %v155
+  %v157: ptr = ptradd %v1, %v156
+  %v158: i64 = const 1
+  %v159: ptr = ptradd %v157, %v158
+  %v161: i8, $t160 = load %v159, $t144 align=1
+  %v162: i32 = zext %v161
+  %v163: i32 = const 24
+  %v164: i32 = shl %v162, %v163
+  %v165: i32 = or %v149, %v164
+  %v166: i32 = const 2
+  %v167: i32 = xor %v165, %v166
+  %v168: i32 = xor %v89, %v167
+  %v169: i32 = xor %v90, %v168
+  %v170: i32 = xor %v91, %v169
+  %v171: i32 = xor %v92, %v170
+  %v172: i64 = const 32
+  %v173: ptr = ptradd %r, %v172
+  $t174 = store %v173, %v168, $t160 align=4
+  %v175: i64 = const 36
+  %v176: ptr = ptradd %r, %v175
+  $t177 = store %v176, %v169, $t174 align=4
+  %v178: i64 = const 40
+  %v179: ptr = ptradd %r, %v178
+  $t180 = store %v179, %v170, $t177 align=4
+  %v181: i64 = const 44
+  %v182: ptr = ptradd %r, %v181
+  $t183 = store %v182, %v171, $t180 align=4
+  %v184: i32 = const 24
+  %v185: i32 = rotl %v171, %v184
+  %v186: i32 = const 255
+  %v187: i32 = and %v185, %v186
+  %v188: i64 = zext %v187
+  %v189: i64 = const 2
+  %v190: i64 = shl %v188, %v189
+  %v191: ptr = ptradd %v1, %v190
+  %v192: i64 = const 1
+  %v193: ptr = ptradd %v191, %v192
+  %v195: i8, $t194 = load %v193, $t183 align=1
+  %v196: i32 = zext %v195
+  %v197: i32 = const 8
+  %v198: i32 = shr.u %v185, %v197
+  %v199: i32 = const 255
+  %v200: i32 = and %v198, %v199
+  %v201: i64 = zext %v200
+  %v202: i64 = const 2
+  %v203: i64 = shl %v201, %v202
+  %v204: ptr = ptradd %v1, %v203
+  %v205: i64 = const 1
+  %v206: ptr = ptradd %v204, %v205
+  %v208: i8, $t207 = load %v206, $t194 align=1
+  %v209: i32 = zext %v208
+  %v210: i32 = const 8
+  %v211: i32 = shl %v209, %v210
+  %v212: i32 = or %v196, %v211
+  %v213: i32 = const 16
+  %v214: i32 = shr.u %v185, %v213
+  %v215: i32 = const 255
+  %v216: i32 = and %v214, %v215
+  %v217: i64 = zext %v216
+  %v218: i64 = const 2
+  %v219: i64 = shl %v217, %v218
+  %v220: ptr = ptradd %v1, %v219
+  %v221: i64 = const 1
+  %v222: ptr = ptradd %v220, %v221
+  %v224: i8, $t223 = load %v222, $t207 align=1
+  %v225: i32 = zext %v224
+  %v226: i32 = const 16
+  %v227: i32 = shl %v225, %v226
+  %v228: i32 = or %v212, %v227
+  %v229: i32 = const 24
+  %v230: i32 = shr.u %v185, %v229
+  %v231: i32 = const 255
+  %v232: i32 = and %v230, %v231
+  %v233: i64 = zext %v232
+  %v234: i64 = const 2
+  %v235: i64 = shl %v233, %v234
+  %v236: ptr = ptradd %v1, %v235
+  %v237: i64 = const 1
+  %v238: ptr = ptradd %v236, %v237
+  %v240: i8, $t239 = load %v238, $t223 align=1
+  %v241: i32 = zext %v240
+  %v242: i32 = const 24
+  %v243: i32 = shl %v241, %v242
+  %v244: i32 = or %v228, %v243
+  %v245: i32 = const 4
+  %v246: i32 = xor %v244, %v245
+  %v247: i32 = xor %v168, %v246
+  %v248: i32 = xor %v169, %v247
+  %v249: i32 = xor %v170, %v248
+  %v250: i32 = xor %v171, %v249
+  %v251: i64 = const 48
+  %v252: ptr = ptradd %r, %v251
+  $t253 = store %v252, %v247, $t239 align=4
+  %v254: i64 = const 52
+  %v255: ptr = ptradd %r, %v254
+  $t256 = store %v255, %v248, $t253 align=4
+  %v257: i64 = const 56
+  %v258: ptr = ptradd %r, %v257
+  $t259 = store %v258, %v249, $t256 align=4
+  %v260: i64 = const 60
+  %v261: ptr = ptradd %r, %v260
+  $t262 = store %v261, %v250, $t259 align=4
+  %v263: i32 = const 24
+  %v264: i32 = rotl %v250, %v263
+  %v265: i32 = const 255
+  %v266: i32 = and %v264, %v265
+  %v267: i64 = zext %v266
+  %v268: i64 = const 2
+  %v269: i64 = shl %v267, %v268
+  %v270: ptr = ptradd %v1, %v269
+  %v271: i64 = const 1
+  %v272: ptr = ptradd %v270, %v271
+  %v274: i8, $t273 = load %v272, $t262 align=1
+  %v275: i32 = zext %v274
+  %v276: i32 = const 8
+  %v277: i32 = shr.u %v264, %v276
+  %v278: i32 = const 255
+  %v279: i32 = and %v277, %v278
+  %v280: i64 = zext %v279
+  %v281: i64 = const 2
+  %v282: i64 = shl %v280, %v281
+  %v283: ptr = ptradd %v1, %v282
+  %v284: i64 = const 1
+  %v285: ptr = ptradd %v283, %v284
+  %v287: i8, $t286 = load %v285, $t273 align=1
+  %v288: i32 = zext %v287
+  %v289: i32 = const 8
+  %v290: i32 = shl %v288, %v289
+  %v291: i32 = or %v275, %v290
+  %v292: i32 = const 16
+  %v293: i32 = shr.u %v264, %v292
+  %v294: i32 = const 255
+  %v295: i32 = and %v293, %v294
+  %v296: i64 = zext %v295
+  %v297: i64 = const 2
+  %v298: i64 = shl %v296, %v297
+  %v299: ptr = ptradd %v1, %v298
+  %v300: i64 = const 1
+  %v301: ptr = ptradd %v299, %v300
+  %v303: i8, $t302 = load %v301, $t286 align=1
+  %v304: i32 = zext %v303
+  %v305: i32 = const 16
+  %v306: i32 = shl %v304, %v305
+  %v307: i32 = or %v291, %v306
+  %v308: i32 = const 24
+  %v309: i32 = shr.u %v264, %v308
+  %v310: i32 = const 255
+  %v311: i32 = and %v309, %v310
+  %v312: i64 = zext %v311
+  %v313: i64 = const 2
+  %v314: i64 = shl %v312, %v313
+  %v315: ptr = ptradd %v1, %v314
+  %v316: i64 = const 1
+  %v317: ptr = ptradd %v315, %v316
+  %v319: i8, $t318 = load %v317, $t302 align=1
+  %v320: i32 = zext %v319
+  %v321: i32 = const 24
+  %v322: i32 = shl %v320, %v321
+  %v323: i32 = or %v307, %v322
+  %v324: i32 = const 8
+  %v325: i32 = xor %v323, %v324
+  %v326: i32 = xor %v247, %v325
+  %v327: i32 = xor %v248, %v326
+  %v328: i32 = xor %v249, %v327
+  %v329: i32 = xor %v250, %v328
+  %v330: i64 = const 64
+  %v331: ptr = ptradd %r, %v330
+  $t332 = store %v331, %v326, $t318 align=4
+  %v333: i64 = const 68
+  %v334: ptr = ptradd %r, %v333
+  $t335 = store %v334, %v327, $t332 align=4
+  %v336: i64 = const 72
+  %v337: ptr = ptradd %r, %v336
+  $t338 = store %v337, %v328, $t335 align=4
+  %v339: i64 = const 76
+  %v340: ptr = ptradd %r, %v339
+  $t341 = store %v340, %v329, $t338 align=4
+  %v342: i32 = const 24
+  %v343: i32 = rotl %v329, %v342
+  %v344: i32 = const 255
+  %v345: i32 = and %v343, %v344
+  %v346: i64 = zext %v345
+  %v347: i64 = const 2
+  %v348: i64 = shl %v346, %v347
+  %v349: ptr = ptradd %v1, %v348
+  %v350: i64 = const 1
+  %v351: ptr = ptradd %v349, %v350
+  %v353: i8, $t352 = load %v351, $t341 align=1
+  %v354: i32 = zext %v353
+  %v355: i32 = const 8
+  %v356: i32 = shr.u %v343, %v355
+  %v357: i32 = const 255
+  %v358: i32 = and %v356, %v357
+  %v359: i64 = zext %v358
+  %v360: i64 = const 2
+  %v361: i64 = shl %v359, %v360
+  %v362: ptr = ptradd %v1, %v361
+  %v363: i64 = const 1
+  %v364: ptr = ptradd %v362, %v363
+  %v366: i8, $t365 = load %v364, $t352 align=1
+  %v367: i32 = zext %v366
+  %v368: i32 = const 8
+  %v369: i32 = shl %v367, %v368
+  %v370: i32 = or %v354, %v369
+  %v371: i32 = const 16
+  %v372: i32 = shr.u %v343, %v371
+  %v373: i32 = const 255
+  %v374: i32 = and %v372, %v373
+  %v375: i64 = zext %v374
+  %v376: i64 = const 2
+  %v377: i64 = shl %v375, %v376
+  %v378: ptr = ptradd %v1, %v377
+  %v379: i64 = const 1
+  %v380: ptr = ptradd %v378, %v379
+  %v382: i8, $t381 = load %v380, $t365 align=1
+  %v383: i32 = zext %v382
+  %v384: i32 = const 16
+  %v385: i32 = shl %v383, %v384
+  %v386: i32 = or %v370, %v385
+  %v387: i32 = const 24
+  %v388: i32 = shr.u %v343, %v387
+  %v389: i32 = const 255
+  %v390: i32 = and %v388, %v389
+  %v391: i64 = zext %v390
+  %v392: i64 = const 2
+  %v393: i64 = shl %v391, %v392
+  %v394: ptr = ptradd %v1, %v393
+  %v395: i64 = const 1
+  %v396: ptr = ptradd %v394, %v395
+  %v398: i8, $t397 = load %v396, $t381 align=1
+  %v399: i32 = zext %v398
+  %v400: i32 = const 24
+  %v401: i32 = shl %v399, %v400
+  %v402: i32 = or %v386, %v401
+  %v403: i32 = const 16
+  %v404: i32 = xor %v402, %v403
+  %v405: i32 = xor %v326, %v404
+  %v406: i32 = xor %v327, %v405
+  %v407: i32 = xor %v328, %v406
+  %v408: i32 = xor %v329, %v407
+  %v409: i64 = const 80
+  %v410: ptr = ptradd %r, %v409
+  $t411 = store %v410, %v405, $t397 align=4
+  %v412: i64 = const 84
+  %v413: ptr = ptradd %r, %v412
+  $t414 = store %v413, %v406, $t411 align=4
+  %v415: i64 = const 88
+  %v416: ptr = ptradd %r, %v415
+  $t417 = store %v416, %v407, $t414 align=4
+  %v418: i64 = const 92
+  %v419: ptr = ptradd %r, %v418
+  $t420 = store %v419, %v408, $t417 align=4
+  %v421: i32 = const 24
+  %v422: i32 = rotl %v408, %v421
+  %v423: i32 = const 255
+  %v424: i32 = and %v422, %v423
+  %v425: i64 = zext %v424
+  %v426: i64 = const 2
+  %v427: i64 = shl %v425, %v426
+  %v428: ptr = ptradd %v1, %v427
+  %v429: i64 = const 1
+  %v430: ptr = ptradd %v428, %v429
+  %v432: i8, $t431 = load %v430, $t420 align=1
+  %v433: i32 = zext %v432
+  %v434: i32 = const 8
+  %v435: i32 = shr.u %v422, %v434
+  %v436: i32 = const 255
+  %v437: i32 = and %v435, %v436
+  %v438: i64 = zext %v437
+  %v439: i64 = const 2
+  %v440: i64 = shl %v438, %v439
+  %v441: ptr = ptradd %v1, %v440
+  %v442: i64 = const 1
+  %v443: ptr = ptradd %v441, %v442
+  %v445: i8, $t444 = load %v443, $t431 align=1
+  %v446: i32 = zext %v445
+  %v447: i32 = const 8
+  %v448: i32 = shl %v446, %v447
+  %v449: i32 = or %v433, %v448
+  %v450: i32 = const 16
+  %v451: i32 = shr.u %v422, %v450
+  %v452: i32 = const 255
+  %v453: i32 = and %v451, %v452
+  %v454: i64 = zext %v453
+  %v455: i64 = const 2
+  %v456: i64 = shl %v454, %v455
+  %v457: ptr = ptradd %v1, %v456
+  %v458: i64 = const 1
+  %v459: ptr = ptradd %v457, %v458
+  %v461: i8, $t460 = load %v459, $t444 align=1
+  %v462: i32 = zext %v461
+  %v463: i32 = const 16
+  %v464: i32 = shl %v462, %v463
+  %v465: i32 = or %v449, %v464
+  %v466: i32 = const 24
+  %v467: i32 = shr.u %v422, %v466
+  %v468: i32 = const 255
+  %v469: i32 = and %v467, %v468
+  %v470: i64 = zext %v469
+  %v471: i64 = const 2
+  %v472: i64 = shl %v470, %v471
+  %v473: ptr = ptradd %v1, %v472
+  %v474: i64 = const 1
+  %v475: ptr = ptradd %v473, %v474
+  %v477: i8, $t476 = load %v475, $t460 align=1
+  %v478: i32 = zext %v477
+  %v479: i32 = const 24
+  %v480: i32 = shl %v478, %v479
+  %v481: i32 = or %v465, %v480
+  %v482: i32 = const 32
+  %v483: i32 = xor %v481, %v482
+  %v484: i32 = xor %v405, %v483
+  %v485: i32 = xor %v406, %v484
+  %v486: i32 = xor %v407, %v485
+  %v487: i32 = xor %v408, %v486
+  %v488: i64 = const 96
+  %v489: ptr = ptradd %r, %v488
+  $t490 = store %v489, %v484, $t476 align=4
+  %v491: i64 = const 100
+  %v492: ptr = ptradd %r, %v491
+  $t493 = store %v492, %v485, $t490 align=4
+  %v494: i64 = const 104
+  %v495: ptr = ptradd %r, %v494
+  $t496 = store %v495, %v486, $t493 align=4
+  %v497: i64 = const 108
+  %v498: ptr = ptradd %r, %v497
+  $t499 = store %v498, %v487, $t496 align=4
+  %v500: i32 = const 24
+  %v501: i32 = rotl %v487, %v500
+  %v502: i32 = const 255
+  %v503: i32 = and %v501, %v502
+  %v504: i64 = zext %v503
+  %v505: i64 = const 2
+  %v506: i64 = shl %v504, %v505
+  %v507: ptr = ptradd %v1, %v506
+  %v508: i64 = const 1
+  %v509: ptr = ptradd %v507, %v508
+  %v511: i8, $t510 = load %v509, $t499 align=1
+  %v512: i32 = zext %v511
+  %v513: i32 = const 8
+  %v514: i32 = shr.u %v501, %v513
+  %v515: i32 = const 255
+  %v516: i32 = and %v514, %v515
+  %v517: i64 = zext %v516
+  %v518: i64 = const 2
+  %v519: i64 = shl %v517, %v518
+  %v520: ptr = ptradd %v1, %v519
+  %v521: i64 = const 1
+  %v522: ptr = ptradd %v520, %v521
+  %v524: i8, $t523 = load %v522, $t510 align=1
+  %v525: i32 = zext %v524
+  %v526: i32 = const 8
+  %v527: i32 = shl %v525, %v526
+  %v528: i32 = or %v512, %v527
+  %v529: i32 = const 16
+  %v530: i32 = shr.u %v501, %v529
+  %v531: i32 = const 255
+  %v532: i32 = and %v530, %v531
+  %v533: i64 = zext %v532
+  %v534: i64 = const 2
+  %v535: i64 = shl %v533, %v534
+  %v536: ptr = ptradd %v1, %v535
+  %v537: i64 = const 1
+  %v538: ptr = ptradd %v536, %v537
+  %v540: i8, $t539 = load %v538, $t523 align=1
+  %v541: i32 = zext %v540
+  %v542: i32 = const 16
+  %v543: i32 = shl %v541, %v542
+  %v544: i32 = or %v528, %v543
+  %v545: i32 = const 24
+  %v546: i32 = shr.u %v501, %v545
+  %v547: i32 = const 255
+  %v548: i32 = and %v546, %v547
+  %v549: i64 = zext %v548
+  %v550: i64 = const 2
+  %v551: i64 = shl %v549, %v550
+  %v552: ptr = ptradd %v1, %v551
+  %v553: i64 = const 1
+  %v554: ptr = ptradd %v552, %v553
+  %v556: i8, $t555 = load %v554, $t539 align=1
+  %v557: i32 = zext %v556
+  %v558: i32 = const 24
+  %v559: i32 = shl %v557, %v558
+  %v560: i32 = or %v544, %v559
+  %v561: i32 = const 64
+  %v562: i32 = xor %v560, %v561
+  %v563: i32 = xor %v484, %v562
+  %v564: i32 = xor %v485, %v563
+  %v565: i32 = xor %v486, %v564
+  %v566: i32 = xor %v487, %v565
+  %v567: i64 = const 112
+  %v568: ptr = ptradd %r, %v567
+  $t569 = store %v568, %v563, $t555 align=4
+  %v570: i64 = const 116
+  %v571: ptr = ptradd %r, %v570
+  $t572 = store %v571, %v564, $t569 align=4
+  %v573: i64 = const 120
+  %v574: ptr = ptradd %r, %v573
+  $t575 = store %v574, %v565, $t572 align=4
+  %v576: i64 = const 124
+  %v577: ptr = ptradd %r, %v576
+  $t578 = store %v577, %v566, $t575 align=4
+  %v579: i32 = const 24
+  %v580: i32 = rotl %v566, %v579
+  %v581: i32 = const 255
+  %v582: i32 = and %v580, %v581
+  %v583: i64 = zext %v582
+  %v584: i64 = const 2
+  %v585: i64 = shl %v583, %v584
+  %v586: ptr = ptradd %v1, %v585
+  %v587: i64 = const 1
+  %v588: ptr = ptradd %v586, %v587
+  %v590: i8, $t589 = load %v588, $t578 align=1
+  %v591: i32 = zext %v590
+  %v592: i32 = const 8
+  %v593: i32 = shr.u %v580, %v592
+  %v594: i32 = const 255
+  %v595: i32 = and %v593, %v594
+  %v596: i64 = zext %v595
+  %v597: i64 = const 2
+  %v598: i64 = shl %v596, %v597
+  %v599: ptr = ptradd %v1, %v598
+  %v600: i64 = const 1
+  %v601: ptr = ptradd %v599, %v600
+  %v603: i8, $t602 = load %v601, $t589 align=1
+  %v604: i32 = zext %v603
+  %v605: i32 = const 8
+  %v606: i32 = shl %v604, %v605
+  %v607: i32 = or %v591, %v606
+  %v608: i32 = const 16
+  %v609: i32 = shr.u %v580, %v608
+  %v610: i32 = const 255
+  %v611: i32 = and %v609, %v610
+  %v612: i64 = zext %v611
+  %v613: i64 = const 2
+  %v614: i64 = shl %v612, %v613
+  %v615: ptr = ptradd %v1, %v614
+  %v616: i64 = const 1
+  %v617: ptr = ptradd %v615, %v616
+  %v619: i8, $t618 = load %v617, $t602 align=1
+  %v620: i32 = zext %v619
+  %v621: i32 = const 16
+  %v622: i32 = shl %v620, %v621
+  %v623: i32 = or %v607, %v622
+  %v624: i32 = const 24
+  %v625: i32 = shr.u %v580, %v624
+  %v626: i32 = const 255
+  %v627: i32 = and %v625, %v626
+  %v628: i64 = zext %v627
+  %v629: i64 = const 2
+  %v630: i64 = shl %v628, %v629
+  %v631: ptr = ptradd %v1, %v630
+  %v632: i64 = const 1
+  %v633: ptr = ptradd %v631, %v632
+  %v635: i8, $t634 = load %v633, $t618 align=1
+  %v636: i32 = zext %v635
+  %v637: i32 = const 24
+  %v638: i32 = shl %v636, %v637
+  %v639: i32 = or %v623, %v638
+  %v640: i32 = const 128
+  %v641: i32 = xor %v639, %v640
+  %v642: i32 = xor %v563, %v641
+  %v643: i32 = xor %v564, %v642
+  %v644: i32 = xor %v565, %v643
+  %v645: i32 = xor %v566, %v644
+  %v646: i64 = const 128
+  %v647: ptr = ptradd %r, %v646
+  $t648 = store %v647, %v642, $t634 align=4
+  %v649: i64 = const 132
+  %v650: ptr = ptradd %r, %v649
+  $t651 = store %v650, %v643, $t648 align=4
+  %v652: i64 = const 136
+  %v653: ptr = ptradd %r, %v652
+  $t654 = store %v653, %v644, $t651 align=4
+  %v655: i64 = const 140
+  %v656: ptr = ptradd %r, %v655
+  $t657 = store %v656, %v645, $t654 align=4
+  %v658: i32 = const 24
+  %v659: i32 = rotl %v645, %v658
+  %v660: i32 = const 255
+  %v661: i32 = and %v659, %v660
+  %v662: i64 = zext %v661
+  %v663: i64 = const 2
+  %v664: i64 = shl %v662, %v663
+  %v665: ptr = ptradd %v1, %v664
+  %v666: i64 = const 1
+  %v667: ptr = ptradd %v665, %v666
+  %v669: i8, $t668 = load %v667, $t657 align=1
+  %v670: i32 = zext %v669
+  %v671: i32 = const 8
+  %v672: i32 = shr.u %v659, %v671
+  %v673: i32 = const 255
+  %v674: i32 = and %v672, %v673
+  %v675: i64 = zext %v674
+  %v676: i64 = const 2
+  %v677: i64 = shl %v675, %v676
+  %v678: ptr = ptradd %v1, %v677
+  %v679: i64 = const 1
+  %v680: ptr = ptradd %v678, %v679
+  %v682: i8, $t681 = load %v680, $t668 align=1
+  %v683: i32 = zext %v682
+  %v684: i32 = const 8
+  %v685: i32 = shl %v683, %v684
+  %v686: i32 = or %v670, %v685
+  %v687: i32 = const 16
+  %v688: i32 = shr.u %v659, %v687
+  %v689: i32 = const 255
+  %v690: i32 = and %v688, %v689
+  %v691: i64 = zext %v690
+  %v692: i64 = const 2
+  %v693: i64 = shl %v691, %v692
+  %v694: ptr = ptradd %v1, %v693
+  %v695: i64 = const 1
+  %v696: ptr = ptradd %v694, %v695
+  %v698: i8, $t697 = load %v696, $t681 align=1
+  %v699: i32 = zext %v698
+  %v700: i32 = const 16
+  %v701: i32 = shl %v699, %v700
+  %v702: i32 = or %v686, %v701
+  %v703: i32 = const 24
+  %v704: i32 = shr.u %v659, %v703
+  %v705: i32 = const 255
+  %v706: i32 = and %v704, %v705
+  %v707: i64 = zext %v706
+  %v708: i64 = const 2
+  %v709: i64 = shl %v707, %v708
+  %v710: ptr = ptradd %v1, %v709
+  %v711: i64 = const 1
+  %v712: ptr = ptradd %v710, %v711
+  %v714: i8, $t713 = load %v712, $t697 align=1
+  %v715: i32 = zext %v714
+  %v716: i32 = const 24
+  %v717: i32 = shl %v715, %v716
+  %v718: i32 = or %v702, %v717
+  %v719: i32 = const 27
+  %v720: i32 = xor %v718, %v719
+  %v721: i32 = xor %v642, %v720
+  %v722: i32 = xor %v643, %v721
+  %v723: i32 = xor %v644, %v722
+  %v724: i32 = xor %v645, %v723
+  %v725: i64 = const 144
+  %v726: ptr = ptradd %r, %v725
+  $t727 = store %v726, %v721, $t713 align=4
+  %v728: i64 = const 148
+  %v729: ptr = ptradd %r, %v728
+  $t730 = store %v729, %v722, $t727 align=4
+  %v731: i64 = const 152
+  %v732: ptr = ptradd %r, %v731
+  $t733 = store %v732, %v723, $t730 align=4
+  %v734: i64 = const 156
+  %v735: ptr = ptradd %r, %v734
+  $t736 = store %v735, %v724, $t733 align=4
+  %v737: i32 = const 24
+  %v738: i32 = rotl %v724, %v737
+  %v739: i32 = const 255
+  %v740: i32 = and %v738, %v739
+  %v741: i64 = zext %v740
+  %v742: i64 = const 2
+  %v743: i64 = shl %v741, %v742
+  %v744: ptr = ptradd %v1, %v743
+  %v745: i64 = const 1
+  %v746: ptr = ptradd %v744, %v745
+  %v748: i8, $t747 = load %v746, $t736 align=1
+  %v749: i32 = zext %v748
+  %v750: i32 = const 8
+  %v751: i32 = shr.u %v738, %v750
+  %v752: i32 = const 255
+  %v753: i32 = and %v751, %v752
+  %v754: i64 = zext %v753
+  %v755: i64 = const 2
+  %v756: i64 = shl %v754, %v755
+  %v757: ptr = ptradd %v1, %v756
+  %v758: i64 = const 1
+  %v759: ptr = ptradd %v757, %v758
+  %v761: i8, $t760 = load %v759, $t747 align=1
+  %v762: i32 = zext %v761
+  %v763: i32 = const 8
+  %v764: i32 = shl %v762, %v763
+  %v765: i32 = or %v749, %v764
+  %v766: i32 = const 16
+  %v767: i32 = shr.u %v738, %v766
+  %v768: i32 = const 255
+  %v769: i32 = and %v767, %v768
+  %v770: i64 = zext %v769
+  %v771: i64 = const 2
+  %v772: i64 = shl %v770, %v771
+  %v773: ptr = ptradd %v1, %v772
+  %v774: i64 = const 1
+  %v775: ptr = ptradd %v773, %v774
+  %v777: i8, $t776 = load %v775, $t760 align=1
+  %v778: i32 = zext %v777
+  %v779: i32 = const 16
+  %v780: i32 = shl %v778, %v779
+  %v781: i32 = or %v765, %v780
+  %v782: i32 = const 24
+  %v783: i32 = shr.u %v738, %v782
+  %v784: i32 = const 255
+  %v785: i32 = and %v783, %v784
+  %v786: i64 = zext %v785
+  %v787: i64 = const 2
+  %v788: i64 = shl %v786, %v787
+  %v789: ptr = ptradd %v1, %v788
+  %v790: i64 = const 1
+  %v791: ptr = ptradd %v789, %v790
+  %v793: i8, $t792 = load %v791, $t776 align=1
+  %v794: i32 = zext %v793
+  %v795: i32 = const 24
+  %v796: i32 = shl %v794, %v795
+  %v797: i32 = or %v781, %v796
+  %v798: i32 = const 54
+  %v799: i32 = xor %v797, %v798
+  %v800: i32 = xor %v721, %v799
+  %v801: i32 = xor %v722, %v800
+  %v802: i32 = xor %v723, %v801
+  %v803: i32 = xor %v724, %v802
+  %v804: i64 = const 160
+  %v805: ptr = ptradd %r, %v804
+  $t806 = store %v805, %v800, $t792 align=4
+  %v807: i64 = const 164
+  %v808: ptr = ptradd %r, %v807
+  $t809 = store %v808, %v801, $t806 align=4
+  %v810: i64 = const 168
+  %v811: ptr = ptradd %r, %v810
+  $t812 = store %v811, %v802, $t809 align=4
+  %v813: i64 = const 172
+  %v814: ptr = ptradd %r, %v813
+  $t815 = store %v814, %v803, $t812 align=4
+  return $t815
+}
+func @lw$aes_block(%r: ptr, %a: i32, %b: i32, %c: i32, %d: i32, $s) -> (i32, i32, i32, i32, st) {
+  %v1: ptr = symaddr @lw$aes_t
+  %v3: i32, $t2 = load %r, $s align=4
+  %v4: i32 = xor %a, %v3
+  %v5: i64 = const 4
+  %v6: ptr = ptradd %r, %v5
+  %v8: i32, $t7 = load %v6, $t2 align=4
+  %v9: i32 = xor %b, %v8
+  %v10: i64 = const 8
+  %v11: ptr = ptradd %r, %v10
+  %v13: i32, $t12 = load %v11, $t7 align=4
+  %v14: i32 = xor %c, %v13
+  %v15: i64 = const 12
+  %v16: ptr = ptradd %r, %v15
+  %v18: i32, $t17 = load %v16, $t12 align=4
+  %v19: i32 = xor %d, %v18
+  %v20: i64 = const 16
+  %r21_0: i64, %r21_1: i32, %r21_2: i32, %r21_3: i32, %r21_4: i32, $t23 = loop (%p21_0: i64 = %v20, %p21_1: i32 = %v4, %p21_2: i32 = %v9, %p21_3: i32 = %v14, %p21_4: i32 = %v19, $t22 = $t17) {
+    %v24: i32 = const 255
+    %v25: i32 = and %p21_1, %v24
+    %v26: i64 = zext %v25
+    %v27: i64 = const 2
+    %v28: i64 = shl %v26, %v27
+    %v29: ptr = ptradd %v1, %v28
+    %v31: i32, $t30 = load %v29, $t22 align=4
+    %v32: i32 = const 8
+    %v33: i32 = shr.u %p21_2, %v32
+    %v34: i32 = const 255
+    %v35: i32 = and %v33, %v34
+    %v36: i64 = zext %v35
+    %v37: i64 = const 2
+    %v38: i64 = shl %v36, %v37
+    %v39: ptr = ptradd %v1, %v38
+    %v41: i32, $t40 = load %v39, $t30 align=4
+    %v42: i32 = const 8
+    %v43: i32 = rotl %v41, %v42
+    %v44: i32 = xor %v31, %v43
+    %v45: i32 = const 16
+    %v46: i32 = shr.u %p21_3, %v45
+    %v47: i32 = const 255
+    %v48: i32 = and %v46, %v47
+    %v49: i64 = zext %v48
+    %v50: i64 = const 2
+    %v51: i64 = shl %v49, %v50
+    %v52: ptr = ptradd %v1, %v51
+    %v54: i32, $t53 = load %v52, $t40 align=4
+    %v55: i32 = const 16
+    %v56: i32 = rotl %v54, %v55
+    %v57: i32 = xor %v44, %v56
+    %v58: i32 = const 24
+    %v59: i32 = shr.u %p21_4, %v58
+    %v60: i32 = const 255
+    %v61: i32 = and %v59, %v60
+    %v62: i64 = zext %v61
+    %v63: i64 = const 2
+    %v64: i64 = shl %v62, %v63
+    %v65: ptr = ptradd %v1, %v64
+    %v67: i32, $t66 = load %v65, $t53 align=4
+    %v68: i32 = const 24
+    %v69: i32 = rotl %v67, %v68
+    %v70: i32 = xor %v57, %v69
+    %v71: i32 = const 255
+    %v72: i32 = and %p21_2, %v71
+    %v73: i64 = zext %v72
+    %v74: i64 = const 2
+    %v75: i64 = shl %v73, %v74
+    %v76: ptr = ptradd %v1, %v75
+    %v78: i32, $t77 = load %v76, $t66 align=4
+    %v79: i32 = const 8
+    %v80: i32 = shr.u %p21_3, %v79
+    %v81: i32 = const 255
+    %v82: i32 = and %v80, %v81
+    %v83: i64 = zext %v82
+    %v84: i64 = const 2
+    %v85: i64 = shl %v83, %v84
+    %v86: ptr = ptradd %v1, %v85
+    %v88: i32, $t87 = load %v86, $t77 align=4
+    %v89: i32 = const 8
+    %v90: i32 = rotl %v88, %v89
+    %v91: i32 = xor %v78, %v90
+    %v92: i32 = const 16
+    %v93: i32 = shr.u %p21_4, %v92
+    %v94: i32 = const 255
+    %v95: i32 = and %v93, %v94
+    %v96: i64 = zext %v95
+    %v97: i64 = const 2
+    %v98: i64 = shl %v96, %v97
+    %v99: ptr = ptradd %v1, %v98
+    %v101: i32, $t100 = load %v99, $t87 align=4
+    %v102: i32 = const 16
+    %v103: i32 = rotl %v101, %v102
+    %v104: i32 = xor %v91, %v103
+    %v105: i32 = const 24
+    %v106: i32 = shr.u %p21_1, %v105
+    %v107: i32 = const 255
+    %v108: i32 = and %v106, %v107
+    %v109: i64 = zext %v108
+    %v110: i64 = const 2
+    %v111: i64 = shl %v109, %v110
+    %v112: ptr = ptradd %v1, %v111
+    %v114: i32, $t113 = load %v112, $t100 align=4
+    %v115: i32 = const 24
+    %v116: i32 = rotl %v114, %v115
+    %v117: i32 = xor %v104, %v116
+    %v118: i32 = const 255
+    %v119: i32 = and %p21_3, %v118
+    %v120: i64 = zext %v119
+    %v121: i64 = const 2
+    %v122: i64 = shl %v120, %v121
+    %v123: ptr = ptradd %v1, %v122
+    %v125: i32, $t124 = load %v123, $t113 align=4
+    %v126: i32 = const 8
+    %v127: i32 = shr.u %p21_4, %v126
+    %v128: i32 = const 255
+    %v129: i32 = and %v127, %v128
+    %v130: i64 = zext %v129
+    %v131: i64 = const 2
+    %v132: i64 = shl %v130, %v131
+    %v133: ptr = ptradd %v1, %v132
+    %v135: i32, $t134 = load %v133, $t124 align=4
+    %v136: i32 = const 8
+    %v137: i32 = rotl %v135, %v136
+    %v138: i32 = xor %v125, %v137
+    %v139: i32 = const 16
+    %v140: i32 = shr.u %p21_1, %v139
+    %v141: i32 = const 255
+    %v142: i32 = and %v140, %v141
+    %v143: i64 = zext %v142
+    %v144: i64 = const 2
+    %v145: i64 = shl %v143, %v144
+    %v146: ptr = ptradd %v1, %v145
+    %v148: i32, $t147 = load %v146, $t134 align=4
+    %v149: i32 = const 16
+    %v150: i32 = rotl %v148, %v149
+    %v151: i32 = xor %v138, %v150
+    %v152: i32 = const 24
+    %v153: i32 = shr.u %p21_2, %v152
+    %v154: i32 = const 255
+    %v155: i32 = and %v153, %v154
+    %v156: i64 = zext %v155
+    %v157: i64 = const 2
+    %v158: i64 = shl %v156, %v157
+    %v159: ptr = ptradd %v1, %v158
+    %v161: i32, $t160 = load %v159, $t147 align=4
+    %v162: i32 = const 24
+    %v163: i32 = rotl %v161, %v162
+    %v164: i32 = xor %v151, %v163
+    %v165: i32 = const 255
+    %v166: i32 = and %p21_4, %v165
+    %v167: i64 = zext %v166
+    %v168: i64 = const 2
+    %v169: i64 = shl %v167, %v168
+    %v170: ptr = ptradd %v1, %v169
+    %v172: i32, $t171 = load %v170, $t160 align=4
+    %v173: i32 = const 8
+    %v174: i32 = shr.u %p21_1, %v173
+    %v175: i32 = const 255
+    %v176: i32 = and %v174, %v175
+    %v177: i64 = zext %v176
+    %v178: i64 = const 2
+    %v179: i64 = shl %v177, %v178
+    %v180: ptr = ptradd %v1, %v179
+    %v182: i32, $t181 = load %v180, $t171 align=4
+    %v183: i32 = const 8
+    %v184: i32 = rotl %v182, %v183
+    %v185: i32 = xor %v172, %v184
+    %v186: i32 = const 16
+    %v187: i32 = shr.u %p21_2, %v186
+    %v188: i32 = const 255
+    %v189: i32 = and %v187, %v188
+    %v190: i64 = zext %v189
+    %v191: i64 = const 2
+    %v192: i64 = shl %v190, %v191
+    %v193: ptr = ptradd %v1, %v192
+    %v195: i32, $t194 = load %v193, $t181 align=4
+    %v196: i32 = const 16
+    %v197: i32 = rotl %v195, %v196
+    %v198: i32 = xor %v185, %v197
+    %v199: i32 = const 24
+    %v200: i32 = shr.u %p21_3, %v199
+    %v201: i32 = const 255
+    %v202: i32 = and %v200, %v201
+    %v203: i64 = zext %v202
+    %v204: i64 = const 2
+    %v205: i64 = shl %v203, %v204
+    %v206: ptr = ptradd %v1, %v205
+    %v208: i32, $t207 = load %v206, $t194 align=4
+    %v209: i32 = const 24
+    %v210: i32 = rotl %v208, %v209
+    %v211: i32 = xor %v198, %v210
+    %v212: ptr = ptradd %r, %p21_0
+    %v213: i64 = const 16
+    %v214: i64 = add %p21_0, %v213
+    %v215: i64 = const 160
+    %v216: i1 = icmp.ult %v214, %v215
+    %v218: i32, $t217 = load %v212, $t207 align=4
+    %v219: i32 = xor %v70, %v218
+    %v220: i64 = const 4
+    %v221: ptr = ptradd %v212, %v220
+    %v223: i32, $t222 = load %v221, $t217 align=4
+    %v224: i32 = xor %v117, %v223
+    %v225: i64 = const 8
+    %v226: ptr = ptradd %v212, %v225
+    %v228: i32, $t227 = load %v226, $t222 align=4
+    %v229: i32 = xor %v164, %v228
+    %v230: i64 = const 12
+    %v231: ptr = ptradd %v212, %v230
+    %v233: i32, $t232 = load %v231, $t227 align=4
+    %v234: i32 = xor %v211, %v233
+    if %v216 {
+      yield
+    } else {
+      exit 1, %v214, %v219, %v224, %v229, %v234, $t232
+    }
+    next %v214, %v219, %v224, %v229, %v234, $t232
+  }
+  %v235: i32 = const 255
+  %v236: i32 = and %r21_1, %v235
+  %v237: i64 = zext %v236
+  %v238: i64 = const 2
+  %v239: i64 = shl %v237, %v238
+  %v240: ptr = ptradd %v1, %v239
+  %v241: i64 = const 1
+  %v242: ptr = ptradd %v240, %v241
+  %v244: i8, $t243 = load %v242, $t23 align=1
+  %v245: i32 = zext %v244
+  %v246: i32 = const 8
+  %v247: i32 = shr.u %r21_2, %v246
+  %v248: i32 = const 255
+  %v249: i32 = and %v247, %v248
+  %v250: i64 = zext %v249
+  %v251: i64 = const 2
+  %v252: i64 = shl %v250, %v251
+  %v253: ptr = ptradd %v1, %v252
+  %v254: i64 = const 1
+  %v255: ptr = ptradd %v253, %v254
+  %v257: i8, $t256 = load %v255, $t243 align=1
+  %v258: i32 = zext %v257
+  %v259: i32 = const 8
+  %v260: i32 = shl %v258, %v259
+  %v261: i32 = xor %v245, %v260
+  %v262: i32 = const 16
+  %v263: i32 = shr.u %r21_3, %v262
+  %v264: i32 = const 255
+  %v265: i32 = and %v263, %v264
+  %v266: i64 = zext %v265
+  %v267: i64 = const 2
+  %v268: i64 = shl %v266, %v267
+  %v269: ptr = ptradd %v1, %v268
+  %v270: i64 = const 1
+  %v271: ptr = ptradd %v269, %v270
+  %v273: i8, $t272 = load %v271, $t256 align=1
+  %v274: i32 = zext %v273
+  %v275: i32 = const 16
+  %v276: i32 = shl %v274, %v275
+  %v277: i32 = xor %v261, %v276
+  %v278: i32 = const 24
+  %v279: i32 = shr.u %r21_4, %v278
+  %v280: i32 = const 255
+  %v281: i32 = and %v279, %v280
+  %v282: i64 = zext %v281
+  %v283: i64 = const 2
+  %v284: i64 = shl %v282, %v283
+  %v285: ptr = ptradd %v1, %v284
+  %v286: i64 = const 1
+  %v287: ptr = ptradd %v285, %v286
+  %v289: i8, $t288 = load %v287, $t272 align=1
+  %v290: i32 = zext %v289
+  %v291: i32 = const 24
+  %v292: i32 = shl %v290, %v291
+  %v293: i32 = xor %v277, %v292
+  %v294: i32 = const 255
+  %v295: i32 = and %r21_2, %v294
+  %v296: i64 = zext %v295
+  %v297: i64 = const 2
+  %v298: i64 = shl %v296, %v297
+  %v299: ptr = ptradd %v1, %v298
+  %v300: i64 = const 1
+  %v301: ptr = ptradd %v299, %v300
+  %v303: i8, $t302 = load %v301, $t288 align=1
+  %v304: i32 = zext %v303
+  %v305: i32 = const 8
+  %v306: i32 = shr.u %r21_3, %v305
+  %v307: i32 = const 255
+  %v308: i32 = and %v306, %v307
+  %v309: i64 = zext %v308
+  %v310: i64 = const 2
+  %v311: i64 = shl %v309, %v310
+  %v312: ptr = ptradd %v1, %v311
+  %v313: i64 = const 1
+  %v314: ptr = ptradd %v312, %v313
+  %v316: i8, $t315 = load %v314, $t302 align=1
+  %v317: i32 = zext %v316
+  %v318: i32 = const 8
+  %v319: i32 = shl %v317, %v318
+  %v320: i32 = xor %v304, %v319
+  %v321: i32 = const 16
+  %v322: i32 = shr.u %r21_4, %v321
+  %v323: i32 = const 255
+  %v324: i32 = and %v322, %v323
+  %v325: i64 = zext %v324
+  %v326: i64 = const 2
+  %v327: i64 = shl %v325, %v326
+  %v328: ptr = ptradd %v1, %v327
+  %v329: i64 = const 1
+  %v330: ptr = ptradd %v328, %v329
+  %v332: i8, $t331 = load %v330, $t315 align=1
+  %v333: i32 = zext %v332
+  %v334: i32 = const 16
+  %v335: i32 = shl %v333, %v334
+  %v336: i32 = xor %v320, %v335
+  %v337: i32 = const 24
+  %v338: i32 = shr.u %r21_1, %v337
+  %v339: i32 = const 255
+  %v340: i32 = and %v338, %v339
+  %v341: i64 = zext %v340
+  %v342: i64 = const 2
+  %v343: i64 = shl %v341, %v342
+  %v344: ptr = ptradd %v1, %v343
+  %v345: i64 = const 1
+  %v346: ptr = ptradd %v344, %v345
+  %v348: i8, $t347 = load %v346, $t331 align=1
+  %v349: i32 = zext %v348
+  %v350: i32 = const 24
+  %v351: i32 = shl %v349, %v350
+  %v352: i32 = xor %v336, %v351
+  %v353: i32 = const 255
+  %v354: i32 = and %r21_3, %v353
+  %v355: i64 = zext %v354
+  %v356: i64 = const 2
+  %v357: i64 = shl %v355, %v356
+  %v358: ptr = ptradd %v1, %v357
+  %v359: i64 = const 1
+  %v360: ptr = ptradd %v358, %v359
+  %v362: i8, $t361 = load %v360, $t347 align=1
+  %v363: i32 = zext %v362
+  %v364: i32 = const 8
+  %v365: i32 = shr.u %r21_4, %v364
+  %v366: i32 = const 255
+  %v367: i32 = and %v365, %v366
+  %v368: i64 = zext %v367
+  %v369: i64 = const 2
+  %v370: i64 = shl %v368, %v369
+  %v371: ptr = ptradd %v1, %v370
+  %v372: i64 = const 1
+  %v373: ptr = ptradd %v371, %v372
+  %v375: i8, $t374 = load %v373, $t361 align=1
+  %v376: i32 = zext %v375
+  %v377: i32 = const 8
+  %v378: i32 = shl %v376, %v377
+  %v379: i32 = xor %v363, %v378
+  %v380: i32 = const 16
+  %v381: i32 = shr.u %r21_1, %v380
+  %v382: i32 = const 255
+  %v383: i32 = and %v381, %v382
+  %v384: i64 = zext %v383
+  %v385: i64 = const 2
+  %v386: i64 = shl %v384, %v385
+  %v387: ptr = ptradd %v1, %v386
+  %v388: i64 = const 1
+  %v389: ptr = ptradd %v387, %v388
+  %v391: i8, $t390 = load %v389, $t374 align=1
+  %v392: i32 = zext %v391
+  %v393: i32 = const 16
+  %v394: i32 = shl %v392, %v393
+  %v395: i32 = xor %v379, %v394
+  %v396: i32 = const 24
+  %v397: i32 = shr.u %r21_2, %v396
+  %v398: i32 = const 255
+  %v399: i32 = and %v397, %v398
+  %v400: i64 = zext %v399
+  %v401: i64 = const 2
+  %v402: i64 = shl %v400, %v401
+  %v403: ptr = ptradd %v1, %v402
+  %v404: i64 = const 1
+  %v405: ptr = ptradd %v403, %v404
+  %v407: i8, $t406 = load %v405, $t390 align=1
+  %v408: i32 = zext %v407
+  %v409: i32 = const 24
+  %v410: i32 = shl %v408, %v409
+  %v411: i32 = xor %v395, %v410
+  %v412: i32 = const 255
+  %v413: i32 = and %r21_4, %v412
+  %v414: i64 = zext %v413
+  %v415: i64 = const 2
+  %v416: i64 = shl %v414, %v415
+  %v417: ptr = ptradd %v1, %v416
+  %v418: i64 = const 1
+  %v419: ptr = ptradd %v417, %v418
+  %v421: i8, $t420 = load %v419, $t406 align=1
+  %v422: i32 = zext %v421
+  %v423: i32 = const 8
+  %v424: i32 = shr.u %r21_1, %v423
+  %v425: i32 = const 255
+  %v426: i32 = and %v424, %v425
+  %v427: i64 = zext %v426
+  %v428: i64 = const 2
+  %v429: i64 = shl %v427, %v428
+  %v430: ptr = ptradd %v1, %v429
+  %v431: i64 = const 1
+  %v432: ptr = ptradd %v430, %v431
+  %v434: i8, $t433 = load %v432, $t420 align=1
+  %v435: i32 = zext %v434
+  %v436: i32 = const 8
+  %v437: i32 = shl %v435, %v436
+  %v438: i32 = xor %v422, %v437
+  %v439: i32 = const 16
+  %v440: i32 = shr.u %r21_2, %v439
+  %v441: i32 = const 255
+  %v442: i32 = and %v440, %v441
+  %v443: i64 = zext %v442
+  %v444: i64 = const 2
+  %v445: i64 = shl %v443, %v444
+  %v446: ptr = ptradd %v1, %v445
+  %v447: i64 = const 1
+  %v448: ptr = ptradd %v446, %v447
+  %v450: i8, $t449 = load %v448, $t433 align=1
+  %v451: i32 = zext %v450
+  %v452: i32 = const 16
+  %v453: i32 = shl %v451, %v452
+  %v454: i32 = xor %v438, %v453
+  %v455: i32 = const 24
+  %v456: i32 = shr.u %r21_3, %v455
+  %v457: i32 = const 255
+  %v458: i32 = and %v456, %v457
+  %v459: i64 = zext %v458
+  %v460: i64 = const 2
+  %v461: i64 = shl %v459, %v460
+  %v462: ptr = ptradd %v1, %v461
+  %v463: i64 = const 1
+  %v464: ptr = ptradd %v462, %v463
+  %v466: i8, $t465 = load %v464, $t449 align=1
+  %v467: i32 = zext %v466
+  %v468: i32 = const 24
+  %v469: i32 = shl %v467, %v468
+  %v470: i32 = xor %v454, %v469
+  %v471: i64 = const 160
+  %v472: ptr = ptradd %r, %v471
+  %v474: i32, $t473 = load %v472, $t465 align=4
+  %v475: i32 = xor %v293, %v474
+  %v476: i64 = const 164
+  %v477: ptr = ptradd %r, %v476
+  %v479: i32, $t478 = load %v477, $t473 align=4
+  %v480: i32 = xor %v352, %v479
+  %v481: i64 = const 168
+  %v482: ptr = ptradd %r, %v481
+  %v484: i32, $t483 = load %v482, $t478 align=4
+  %v485: i32 = xor %v411, %v484
+  %v486: i64 = const 172
+  %v487: ptr = ptradd %r, %v486
+  %v489: i32, $t488 = load %v487, $t483 align=4
+  %v490: i32 = xor %v470, %v489
+  return %v475, %v480, %v485, %v490, $t488
+}
+func @lw$aes_ctr(%k: ptr, %kn: i64, %c: ptr, %cn: i64, %p: ptr, %n: i64, %d: ptr, %dn: i64, $s) -> (i64, st) {
+  %v1: i64 = const 16
+  %v2: i1 = icmp.ne %kn, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: i64 = const 16
+  %v5: i1 = icmp.ne %cn, %v4
+  if %v5 {
+    %v6: i64 = const 0
+    return %v6, $s
+  } else {
+    yield
+  }
+  %v7: i1 = icmp.ult %dn, %n
+  if %v7 {
+    %v8: i64 = const 0
+    return %v8, $s
+  } else {
+    yield
+  }
+  %v9: i64 = const 0
+  %v10: i1 = icmp.eq %n, %v9
+  if %v10 {
+    %v11: i64 = const 0
+    return %v11, $s
+  } else {
+    yield
+  }
+  %v12: ptr, $t13 = slot $s size=176 align=8
+  %v14: ptr, $t15 = slot $t13 size=16 align=8
+  $t16 = call @lw$aes_expand(%k, %v12, $t15)
+  %v18: i32, $t17 = load %c, $t16 align=1
+  %v19: i64 = const 4
+  %v20: ptr = ptradd %c, %v19
+  %v22: i32, $t21 = load %v20, $t17 align=1
+  %v23: i64 = const 8
+  %v24: ptr = ptradd %c, %v23
+  %v26: i32, $t25 = load %v24, $t21 align=1
+  %v27: i64 = const 12
+  %v28: ptr = ptradd %c, %v27
+  %v30: i32, $t29 = load %v28, $t25 align=1
+  %v31: i32 = bswap %v30
+  %v32: i64 = const 0
+  %r33_0: i64, %r33_1: i32, $t35 = loop (%p33_0: i64 = %v32, %p33_1: i32 = %v31, $t34 = $t29) {
+    %v38: i32 = bswap %p33_1
+    %b36_0: i32, %b36_1: i32, %b36_2: i32, %b36_3: i32, $t37 = call @lw$aes_block(%v12, %v18, %v22, %v26, %v38, $t34)
+    %v39: i64 = sub %n, %p33_0
+    %v41: i64 = const 16
+    %v42: i1 = icmp.uge %v39, %v41
+    $t40 = if %v42 {
+      %v43: ptr = ptradd %p, %p33_0
+      %v44: ptr = ptradd %d, %p33_0
+      %v46: i32, $t45 = load %v43, $t37 align=1
+      %v47: i32 = xor %v46, %b36_0
+      $t48 = store %v44, %v47, $t45 align=1
+      %v49: i64 = const 4
+      %v50: ptr = ptradd %v43, %v49
+      %v52: i32, $t51 = load %v50, $t48 align=1
+      %v53: i32 = xor %v52, %b36_1
+      %v54: i64 = const 4
+      %v55: ptr = ptradd %v44, %v54
+      $t56 = store %v55, %v53, $t51 align=1
+      %v57: i64 = const 8
+      %v58: ptr = ptradd %v43, %v57
+      %v60: i32, $t59 = load %v58, $t56 align=1
+      %v61: i32 = xor %v60, %b36_2
+      %v62: i64 = const 8
+      %v63: ptr = ptradd %v44, %v62
+      $t64 = store %v63, %v61, $t59 align=1
+      %v65: i64 = const 12
+      %v66: ptr = ptradd %v43, %v65
+      %v68: i32, $t67 = load %v66, $t64 align=1
+      %v69: i32 = xor %v68, %b36_3
+      %v70: i64 = const 12
+      %v71: ptr = ptradd %v44, %v70
+      $t72 = store %v71, %v69, $t67 align=1
+      yield $t72
+    } else {
+      $t73 = store %v14, %b36_0, $t37 align=4
+      %v74: i64 = const 4
+      %v75: ptr = ptradd %v14, %v74
+      $t76 = store %v75, %b36_1, $t73 align=4
+      %v77: i64 = const 8
+      %v78: ptr = ptradd %v14, %v77
+      $t79 = store %v78, %b36_2, $t76 align=4
+      %v80: i64 = const 12
+      %v81: ptr = ptradd %v14, %v80
+      $t82 = store %v81, %b36_3, $t79 align=4
+      %v83: ptr = ptradd %p, %p33_0
+      %v84: ptr = ptradd %d, %p33_0
+      %v85: i64 = const 0
+      %r86_0: i64, $t88 = loop (%p86_0: i64 = %v85, $t87 = $t82) {
+        %v89: ptr = ptradd %v83, %p86_0
+        %v91: i8, $t90 = load %v89, $t87 align=1
+        %v92: ptr = ptradd %v14, %p86_0
+        %v94: i8, $t93 = load %v92, $t90 align=1
+        %v95: i8 = xor %v91, %v94
+        %v96: ptr = ptradd %v84, %p86_0
+        $t97 = store %v96, %v95, $t93 align=1
+        %v98: i64 = const 1
+        %v99: i64 = add %p86_0, %v98
+        %v100: i1 = icmp.ult %v99, %v39
+        if %v100 {
+          yield
+        } else {
+          exit 1, %v99, $t97
+        }
+        next %v99, $t97
+      }
+      yield $t88
+    }
+    %v101: i64 = const 16
+    %v102: i64 = add %p33_0, %v101
+    %v103: i1 = icmp.ult %v102, %n
+    %v104: i32 = const 1
+    %v105: i32 = add %p33_1, %v104
+    if %v103 {
+      yield
+    } else {
+      exit 1, %v102, %v105, $t40
+    }
+    next %v102, %v105, $t40
+  }
+  %v106: i32 = bswap %r33_1
+  %v107: i64 = const 12
+  %v108: ptr = ptradd %c, %v107
+  $t109 = store %v108, %v106, $t35 align=1
+  return %n, $t109
+}
+==aes_round needs aes_table
+func @lw$aes_round(%p: ptr, %n: i64, %k: ptr, %kn: i64, $s) -> (i64, st) {
+  %v1: i64 = const 16
+  %v2: i1 = icmp.ult %n, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: i64 = const 16
+  %v5: i1 = icmp.ult %kn, %v4
+  if %v5 {
+    %v6: i64 = const 0
+    return %v6, $s
+  } else {
+    yield
+  }
+  %v7: ptr = symaddr @lw$aes_t
+  %v9: i32, $t8 = load %p, $s align=1
+  %v10: i64 = const 4
+  %v11: ptr = ptradd %p, %v10
+  %v13: i32, $t12 = load %v11, $t8 align=1
+  %v14: i64 = const 8
+  %v15: ptr = ptradd %p, %v14
+  %v17: i32, $t16 = load %v15, $t12 align=1
+  %v18: i64 = const 12
+  %v19: ptr = ptradd %p, %v18
+  %v21: i32, $t20 = load %v19, $t16 align=1
+  %v23: i32, $t22 = load %k, $t20 align=1
+  %v24: i64 = const 4
+  %v25: ptr = ptradd %k, %v24
+  %v27: i32, $t26 = load %v25, $t22 align=1
+  %v28: i64 = const 8
+  %v29: ptr = ptradd %k, %v28
+  %v31: i32, $t30 = load %v29, $t26 align=1
+  %v32: i64 = const 12
+  %v33: ptr = ptradd %k, %v32
+  %v35: i32, $t34 = load %v33, $t30 align=1
+  %v36: i32 = const 255
+  %v37: i32 = and %v9, %v36
+  %v38: i64 = zext %v37
+  %v39: i64 = const 2
+  %v40: i64 = shl %v38, %v39
+  %v41: ptr = ptradd %v7, %v40
+  %v43: i32, $t42 = load %v41, $t34 align=4
+  %v44: i32 = const 8
+  %v45: i32 = shr.u %v13, %v44
+  %v46: i32 = const 255
+  %v47: i32 = and %v45, %v46
+  %v48: i64 = zext %v47
+  %v49: i64 = const 2
+  %v50: i64 = shl %v48, %v49
+  %v51: ptr = ptradd %v7, %v50
+  %v53: i32, $t52 = load %v51, $t42 align=4
+  %v54: i32 = const 8
+  %v55: i32 = rotl %v53, %v54
+  %v56: i32 = xor %v43, %v55
+  %v57: i32 = const 16
+  %v58: i32 = shr.u %v17, %v57
+  %v59: i32 = const 255
+  %v60: i32 = and %v58, %v59
+  %v61: i64 = zext %v60
+  %v62: i64 = const 2
+  %v63: i64 = shl %v61, %v62
+  %v64: ptr = ptradd %v7, %v63
+  %v66: i32, $t65 = load %v64, $t52 align=4
+  %v67: i32 = const 16
+  %v68: i32 = rotl %v66, %v67
+  %v69: i32 = xor %v56, %v68
+  %v70: i32 = const 24
+  %v71: i32 = shr.u %v21, %v70
+  %v72: i32 = const 255
+  %v73: i32 = and %v71, %v72
+  %v74: i64 = zext %v73
+  %v75: i64 = const 2
+  %v76: i64 = shl %v74, %v75
+  %v77: ptr = ptradd %v7, %v76
+  %v79: i32, $t78 = load %v77, $t65 align=4
+  %v80: i32 = const 24
+  %v81: i32 = rotl %v79, %v80
+  %v82: i32 = xor %v69, %v81
+  %v83: i32 = const 255
+  %v84: i32 = and %v13, %v83
+  %v85: i64 = zext %v84
+  %v86: i64 = const 2
+  %v87: i64 = shl %v85, %v86
+  %v88: ptr = ptradd %v7, %v87
+  %v90: i32, $t89 = load %v88, $t78 align=4
+  %v91: i32 = const 8
+  %v92: i32 = shr.u %v17, %v91
+  %v93: i32 = const 255
+  %v94: i32 = and %v92, %v93
+  %v95: i64 = zext %v94
+  %v96: i64 = const 2
+  %v97: i64 = shl %v95, %v96
+  %v98: ptr = ptradd %v7, %v97
+  %v100: i32, $t99 = load %v98, $t89 align=4
+  %v101: i32 = const 8
+  %v102: i32 = rotl %v100, %v101
+  %v103: i32 = xor %v90, %v102
+  %v104: i32 = const 16
+  %v105: i32 = shr.u %v21, %v104
+  %v106: i32 = const 255
+  %v107: i32 = and %v105, %v106
+  %v108: i64 = zext %v107
+  %v109: i64 = const 2
+  %v110: i64 = shl %v108, %v109
+  %v111: ptr = ptradd %v7, %v110
+  %v113: i32, $t112 = load %v111, $t99 align=4
+  %v114: i32 = const 16
+  %v115: i32 = rotl %v113, %v114
+  %v116: i32 = xor %v103, %v115
+  %v117: i32 = const 24
+  %v118: i32 = shr.u %v9, %v117
+  %v119: i32 = const 255
+  %v120: i32 = and %v118, %v119
+  %v121: i64 = zext %v120
+  %v122: i64 = const 2
+  %v123: i64 = shl %v121, %v122
+  %v124: ptr = ptradd %v7, %v123
+  %v126: i32, $t125 = load %v124, $t112 align=4
+  %v127: i32 = const 24
+  %v128: i32 = rotl %v126, %v127
+  %v129: i32 = xor %v116, %v128
+  %v130: i32 = const 255
+  %v131: i32 = and %v17, %v130
+  %v132: i64 = zext %v131
+  %v133: i64 = const 2
+  %v134: i64 = shl %v132, %v133
+  %v135: ptr = ptradd %v7, %v134
+  %v137: i32, $t136 = load %v135, $t125 align=4
+  %v138: i32 = const 8
+  %v139: i32 = shr.u %v21, %v138
+  %v140: i32 = const 255
+  %v141: i32 = and %v139, %v140
+  %v142: i64 = zext %v141
+  %v143: i64 = const 2
+  %v144: i64 = shl %v142, %v143
+  %v145: ptr = ptradd %v7, %v144
+  %v147: i32, $t146 = load %v145, $t136 align=4
+  %v148: i32 = const 8
+  %v149: i32 = rotl %v147, %v148
+  %v150: i32 = xor %v137, %v149
+  %v151: i32 = const 16
+  %v152: i32 = shr.u %v9, %v151
+  %v153: i32 = const 255
+  %v154: i32 = and %v152, %v153
+  %v155: i64 = zext %v154
+  %v156: i64 = const 2
+  %v157: i64 = shl %v155, %v156
+  %v158: ptr = ptradd %v7, %v157
+  %v160: i32, $t159 = load %v158, $t146 align=4
+  %v161: i32 = const 16
+  %v162: i32 = rotl %v160, %v161
+  %v163: i32 = xor %v150, %v162
+  %v164: i32 = const 24
+  %v165: i32 = shr.u %v13, %v164
+  %v166: i32 = const 255
+  %v167: i32 = and %v165, %v166
+  %v168: i64 = zext %v167
+  %v169: i64 = const 2
+  %v170: i64 = shl %v168, %v169
+  %v171: ptr = ptradd %v7, %v170
+  %v173: i32, $t172 = load %v171, $t159 align=4
+  %v174: i32 = const 24
+  %v175: i32 = rotl %v173, %v174
+  %v176: i32 = xor %v163, %v175
+  %v177: i32 = const 255
+  %v178: i32 = and %v21, %v177
+  %v179: i64 = zext %v178
+  %v180: i64 = const 2
+  %v181: i64 = shl %v179, %v180
+  %v182: ptr = ptradd %v7, %v181
+  %v184: i32, $t183 = load %v182, $t172 align=4
+  %v185: i32 = const 8
+  %v186: i32 = shr.u %v9, %v185
+  %v187: i32 = const 255
+  %v188: i32 = and %v186, %v187
+  %v189: i64 = zext %v188
+  %v190: i64 = const 2
+  %v191: i64 = shl %v189, %v190
+  %v192: ptr = ptradd %v7, %v191
+  %v194: i32, $t193 = load %v192, $t183 align=4
+  %v195: i32 = const 8
+  %v196: i32 = rotl %v194, %v195
+  %v197: i32 = xor %v184, %v196
+  %v198: i32 = const 16
+  %v199: i32 = shr.u %v13, %v198
+  %v200: i32 = const 255
+  %v201: i32 = and %v199, %v200
+  %v202: i64 = zext %v201
+  %v203: i64 = const 2
+  %v204: i64 = shl %v202, %v203
+  %v205: ptr = ptradd %v7, %v204
+  %v207: i32, $t206 = load %v205, $t193 align=4
+  %v208: i32 = const 16
+  %v209: i32 = rotl %v207, %v208
+  %v210: i32 = xor %v197, %v209
+  %v211: i32 = const 24
+  %v212: i32 = shr.u %v17, %v211
+  %v213: i32 = const 255
+  %v214: i32 = and %v212, %v213
+  %v215: i64 = zext %v214
+  %v216: i64 = const 2
+  %v217: i64 = shl %v215, %v216
+  %v218: ptr = ptradd %v7, %v217
+  %v220: i32, $t219 = load %v218, $t206 align=4
+  %v221: i32 = const 24
+  %v222: i32 = rotl %v220, %v221
+  %v223: i32 = xor %v210, %v222
+  %v224: i32 = xor %v82, %v23
+  $t225 = store %p, %v224, $t219 align=1
+  %v226: i32 = xor %v129, %v27
+  %v227: i64 = const 4
+  %v228: ptr = ptradd %p, %v227
+  $t229 = store %v228, %v226, $t225 align=1
+  %v230: i32 = xor %v176, %v31
+  %v231: i64 = const 8
+  %v232: ptr = ptradd %p, %v231
+  $t233 = store %v232, %v230, $t229 align=1
+  %v234: i32 = xor %v223, %v35
+  %v235: i64 = const 12
+  %v236: ptr = ptradd %p, %v235
+  $t237 = store %v236, %v234, $t233 align=1
+  %v238: i64 = const 16
+  return %v238, $t237
+}
+==aes_last needs aes_table
+func @lw$aes_last(%p: ptr, %n: i64, %k: ptr, %kn: i64, $s) -> (i64, st) {
+  %v1: i64 = const 16
+  %v2: i1 = icmp.ult %n, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: i64 = const 16
+  %v5: i1 = icmp.ult %kn, %v4
+  if %v5 {
+    %v6: i64 = const 0
+    return %v6, $s
+  } else {
+    yield
+  }
+  %v7: ptr = symaddr @lw$aes_t
+  %v9: i32, $t8 = load %p, $s align=1
+  %v10: i64 = const 4
+  %v11: ptr = ptradd %p, %v10
+  %v13: i32, $t12 = load %v11, $t8 align=1
+  %v14: i64 = const 8
+  %v15: ptr = ptradd %p, %v14
+  %v17: i32, $t16 = load %v15, $t12 align=1
+  %v18: i64 = const 12
+  %v19: ptr = ptradd %p, %v18
+  %v21: i32, $t20 = load %v19, $t16 align=1
+  %v23: i32, $t22 = load %k, $t20 align=1
+  %v24: i64 = const 4
+  %v25: ptr = ptradd %k, %v24
+  %v27: i32, $t26 = load %v25, $t22 align=1
+  %v28: i64 = const 8
+  %v29: ptr = ptradd %k, %v28
+  %v31: i32, $t30 = load %v29, $t26 align=1
+  %v32: i64 = const 12
+  %v33: ptr = ptradd %k, %v32
+  %v35: i32, $t34 = load %v33, $t30 align=1
+  %v36: i32 = const 255
+  %v37: i32 = and %v9, %v36
+  %v38: i64 = zext %v37
+  %v39: i64 = const 2
+  %v40: i64 = shl %v38, %v39
+  %v41: ptr = ptradd %v7, %v40
+  %v42: i64 = const 1
+  %v43: ptr = ptradd %v41, %v42
+  %v45: i8, $t44 = load %v43, $t34 align=1
+  %v46: i32 = zext %v45
+  %v47: i32 = const 8
+  %v48: i32 = shr.u %v13, %v47
+  %v49: i32 = const 255
+  %v50: i32 = and %v48, %v49
+  %v51: i64 = zext %v50
+  %v52: i64 = const 2
+  %v53: i64 = shl %v51, %v52
+  %v54: ptr = ptradd %v7, %v53
+  %v55: i64 = const 1
+  %v56: ptr = ptradd %v54, %v55
+  %v58: i8, $t57 = load %v56, $t44 align=1
+  %v59: i32 = zext %v58
+  %v60: i32 = const 8
+  %v61: i32 = shl %v59, %v60
+  %v62: i32 = xor %v46, %v61
+  %v63: i32 = const 16
+  %v64: i32 = shr.u %v17, %v63
+  %v65: i32 = const 255
+  %v66: i32 = and %v64, %v65
+  %v67: i64 = zext %v66
+  %v68: i64 = const 2
+  %v69: i64 = shl %v67, %v68
+  %v70: ptr = ptradd %v7, %v69
+  %v71: i64 = const 1
+  %v72: ptr = ptradd %v70, %v71
+  %v74: i8, $t73 = load %v72, $t57 align=1
+  %v75: i32 = zext %v74
+  %v76: i32 = const 16
+  %v77: i32 = shl %v75, %v76
+  %v78: i32 = xor %v62, %v77
+  %v79: i32 = const 24
+  %v80: i32 = shr.u %v21, %v79
+  %v81: i32 = const 255
+  %v82: i32 = and %v80, %v81
+  %v83: i64 = zext %v82
+  %v84: i64 = const 2
+  %v85: i64 = shl %v83, %v84
+  %v86: ptr = ptradd %v7, %v85
+  %v87: i64 = const 1
+  %v88: ptr = ptradd %v86, %v87
+  %v90: i8, $t89 = load %v88, $t73 align=1
+  %v91: i32 = zext %v90
+  %v92: i32 = const 24
+  %v93: i32 = shl %v91, %v92
+  %v94: i32 = xor %v78, %v93
+  %v95: i32 = const 255
+  %v96: i32 = and %v13, %v95
+  %v97: i64 = zext %v96
+  %v98: i64 = const 2
+  %v99: i64 = shl %v97, %v98
+  %v100: ptr = ptradd %v7, %v99
+  %v101: i64 = const 1
+  %v102: ptr = ptradd %v100, %v101
+  %v104: i8, $t103 = load %v102, $t89 align=1
+  %v105: i32 = zext %v104
+  %v106: i32 = const 8
+  %v107: i32 = shr.u %v17, %v106
+  %v108: i32 = const 255
+  %v109: i32 = and %v107, %v108
+  %v110: i64 = zext %v109
+  %v111: i64 = const 2
+  %v112: i64 = shl %v110, %v111
+  %v113: ptr = ptradd %v7, %v112
+  %v114: i64 = const 1
+  %v115: ptr = ptradd %v113, %v114
+  %v117: i8, $t116 = load %v115, $t103 align=1
+  %v118: i32 = zext %v117
+  %v119: i32 = const 8
+  %v120: i32 = shl %v118, %v119
+  %v121: i32 = xor %v105, %v120
+  %v122: i32 = const 16
+  %v123: i32 = shr.u %v21, %v122
+  %v124: i32 = const 255
+  %v125: i32 = and %v123, %v124
+  %v126: i64 = zext %v125
+  %v127: i64 = const 2
+  %v128: i64 = shl %v126, %v127
+  %v129: ptr = ptradd %v7, %v128
+  %v130: i64 = const 1
+  %v131: ptr = ptradd %v129, %v130
+  %v133: i8, $t132 = load %v131, $t116 align=1
+  %v134: i32 = zext %v133
+  %v135: i32 = const 16
+  %v136: i32 = shl %v134, %v135
+  %v137: i32 = xor %v121, %v136
+  %v138: i32 = const 24
+  %v139: i32 = shr.u %v9, %v138
+  %v140: i32 = const 255
+  %v141: i32 = and %v139, %v140
+  %v142: i64 = zext %v141
+  %v143: i64 = const 2
+  %v144: i64 = shl %v142, %v143
+  %v145: ptr = ptradd %v7, %v144
+  %v146: i64 = const 1
+  %v147: ptr = ptradd %v145, %v146
+  %v149: i8, $t148 = load %v147, $t132 align=1
+  %v150: i32 = zext %v149
+  %v151: i32 = const 24
+  %v152: i32 = shl %v150, %v151
+  %v153: i32 = xor %v137, %v152
+  %v154: i32 = const 255
+  %v155: i32 = and %v17, %v154
+  %v156: i64 = zext %v155
+  %v157: i64 = const 2
+  %v158: i64 = shl %v156, %v157
+  %v159: ptr = ptradd %v7, %v158
+  %v160: i64 = const 1
+  %v161: ptr = ptradd %v159, %v160
+  %v163: i8, $t162 = load %v161, $t148 align=1
+  %v164: i32 = zext %v163
+  %v165: i32 = const 8
+  %v166: i32 = shr.u %v21, %v165
+  %v167: i32 = const 255
+  %v168: i32 = and %v166, %v167
+  %v169: i64 = zext %v168
+  %v170: i64 = const 2
+  %v171: i64 = shl %v169, %v170
+  %v172: ptr = ptradd %v7, %v171
+  %v173: i64 = const 1
+  %v174: ptr = ptradd %v172, %v173
+  %v176: i8, $t175 = load %v174, $t162 align=1
+  %v177: i32 = zext %v176
+  %v178: i32 = const 8
+  %v179: i32 = shl %v177, %v178
+  %v180: i32 = xor %v164, %v179
+  %v181: i32 = const 16
+  %v182: i32 = shr.u %v9, %v181
+  %v183: i32 = const 255
+  %v184: i32 = and %v182, %v183
+  %v185: i64 = zext %v184
+  %v186: i64 = const 2
+  %v187: i64 = shl %v185, %v186
+  %v188: ptr = ptradd %v7, %v187
+  %v189: i64 = const 1
+  %v190: ptr = ptradd %v188, %v189
+  %v192: i8, $t191 = load %v190, $t175 align=1
+  %v193: i32 = zext %v192
+  %v194: i32 = const 16
+  %v195: i32 = shl %v193, %v194
+  %v196: i32 = xor %v180, %v195
+  %v197: i32 = const 24
+  %v198: i32 = shr.u %v13, %v197
+  %v199: i32 = const 255
+  %v200: i32 = and %v198, %v199
+  %v201: i64 = zext %v200
+  %v202: i64 = const 2
+  %v203: i64 = shl %v201, %v202
+  %v204: ptr = ptradd %v7, %v203
+  %v205: i64 = const 1
+  %v206: ptr = ptradd %v204, %v205
+  %v208: i8, $t207 = load %v206, $t191 align=1
+  %v209: i32 = zext %v208
+  %v210: i32 = const 24
+  %v211: i32 = shl %v209, %v210
+  %v212: i32 = xor %v196, %v211
+  %v213: i32 = const 255
+  %v214: i32 = and %v21, %v213
+  %v215: i64 = zext %v214
+  %v216: i64 = const 2
+  %v217: i64 = shl %v215, %v216
+  %v218: ptr = ptradd %v7, %v217
+  %v219: i64 = const 1
+  %v220: ptr = ptradd %v218, %v219
+  %v222: i8, $t221 = load %v220, $t207 align=1
+  %v223: i32 = zext %v222
+  %v224: i32 = const 8
+  %v225: i32 = shr.u %v9, %v224
+  %v226: i32 = const 255
+  %v227: i32 = and %v225, %v226
+  %v228: i64 = zext %v227
+  %v229: i64 = const 2
+  %v230: i64 = shl %v228, %v229
+  %v231: ptr = ptradd %v7, %v230
+  %v232: i64 = const 1
+  %v233: ptr = ptradd %v231, %v232
+  %v235: i8, $t234 = load %v233, $t221 align=1
+  %v236: i32 = zext %v235
+  %v237: i32 = const 8
+  %v238: i32 = shl %v236, %v237
+  %v239: i32 = xor %v223, %v238
+  %v240: i32 = const 16
+  %v241: i32 = shr.u %v13, %v240
+  %v242: i32 = const 255
+  %v243: i32 = and %v241, %v242
+  %v244: i64 = zext %v243
+  %v245: i64 = const 2
+  %v246: i64 = shl %v244, %v245
+  %v247: ptr = ptradd %v7, %v246
+  %v248: i64 = const 1
+  %v249: ptr = ptradd %v247, %v248
+  %v251: i8, $t250 = load %v249, $t234 align=1
+  %v252: i32 = zext %v251
+  %v253: i32 = const 16
+  %v254: i32 = shl %v252, %v253
+  %v255: i32 = xor %v239, %v254
+  %v256: i32 = const 24
+  %v257: i32 = shr.u %v17, %v256
+  %v258: i32 = const 255
+  %v259: i32 = and %v257, %v258
+  %v260: i64 = zext %v259
+  %v261: i64 = const 2
+  %v262: i64 = shl %v260, %v261
+  %v263: ptr = ptradd %v7, %v262
+  %v264: i64 = const 1
+  %v265: ptr = ptradd %v263, %v264
+  %v267: i8, $t266 = load %v265, $t250 align=1
+  %v268: i32 = zext %v267
+  %v269: i32 = const 24
+  %v270: i32 = shl %v268, %v269
+  %v271: i32 = xor %v255, %v270
+  %v272: i32 = xor %v94, %v23
+  $t273 = store %p, %v272, $t266 align=1
+  %v274: i32 = xor %v153, %v27
+  %v275: i64 = const 4
+  %v276: ptr = ptradd %p, %v275
+  $t277 = store %v276, %v274, $t273 align=1
+  %v278: i32 = xor %v212, %v31
+  %v279: i64 = const 8
+  %v280: ptr = ptradd %p, %v279
+  $t281 = store %v280, %v278, $t277 align=1
+  %v282: i32 = xor %v271, %v35
+  %v283: i64 = const 12
+  %v284: ptr = ptradd %p, %v283
+  $t285 = store %v284, %v282, $t281 align=1
+  %v286: i64 = const 16
+  return %v286, $t285
+}
+==ghash
+func @lw$ghash(%h: ptr, %hn: i64, %z: ptr, %zn: i64, %p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: i64 = const 16
+  %v2: i1 = icmp.ne %hn, %v1
+  if %v2 {
+    %v3: i64 = const 0
+    return %v3, $s
+  } else {
+    yield
+  }
+  %v4: i64 = const 16
+  %v5: i1 = icmp.ne %zn, %v4
+  if %v5 {
+    %v6: i64 = const 0
+    return %v6, $s
+  } else {
+    yield
+  }
+  %v7: i64 = const 0
+  %v8: i1 = icmp.eq %n, %v7
+  if %v8 {
+    %v9: i64 = const 0
+    return %v9, $s
+  } else {
+    yield
+  }
+  %v11: i64, $t10 = load %h, $s align=1
+  %v12: i64 = bswap %v11
+  %v13: i64 = const 8
+  %v14: ptr = ptradd %h, %v13
+  %v16: i64, $t15 = load %v14, $t10 align=1
+  %v17: i64 = bswap %v16
+  %v19: i64, $t18 = load %z, $t15 align=1
+  %v20: i64 = bswap %v19
+  %v21: i64 = const 8
+  %v22: ptr = ptradd %z, %v21
+  %v24: i64, $t23 = load %v22, $t18 align=1
+  %v25: i64 = bswap %v24
+  %v26: ptr, $t27 = slot $t23 size=16 align=8
+  %v28: i64 = const 0
+  %r29_0: i64, %r29_1: i64, %r29_2: i64, $t31 = loop (%p29_0: i64 = %v28, %p29_1: i64 = %v20, %p29_2: i64 = %v25, $t30 = $t27) {
+    %v32: i64 = sub %n, %p29_0
+    %v33: i64 = const 16
+    %v34: i1 = icmp.ult %v32, %v33
+    %v35: ptr = ptradd %p, %p29_0
+    $t36 = if %v34 {
+      %v37: i64 = const 0
+      $t38 = store %v26, %v37, $t30 align=8
+      %v39: i64 = const 0
+      %v40: i64 = const 8
+      %v41: ptr = ptradd %v26, %v40
+      $t42 = store %v41, %v39, $t38 align=8
+      $t43 = memcpy %v26, %v35, %v32, $t42
+      yield $t43
+    } else {
+      yield $t30
+    }
+    %v44: ptr = select %v34, %v26, %v35
+    %v46: i64, $t45 = load %v44, $t36 align=1
+    %v47: i64 = bswap %v46
+    %v48: i64 = xor %p29_1, %v47
+    %v49: i64 = const 8
+    %v50: ptr = ptradd %v44, %v49
+    %v52: i64, $t51 = load %v50, $t45 align=1
+    %v53: i64 = bswap %v52
+    %v54: i64 = xor %p29_2, %v53
+    %v55: i64 = const 0
+    %v56: i64 = const 0
+    %v57: i64 = const 0
+    %r58_0: i64, %r58_1: i64, %r58_2: i64, %r58_3: i64, %r58_4: i64, %r58_5: i64, $t60 = loop (%p58_0: i64 = %v57, %p58_1: i64 = %v48, %p58_2: i64 = %v12, %p58_3: i64 = %v17, %p58_4: i64 = %v55, %p58_5: i64 = %v56, $t59 = $t51) {
+      %v61: i64 = const 63
+      %v62: i64 = shr.s %p58_1, %v61
+      %v63: i64 = and %p58_2, %v62
+      %v64: i64 = xor %p58_4, %v63
+      %v65: i64 = and %p58_3, %v62
+      %v66: i64 = xor %p58_5, %v65
+      %v67: i64 = const 0
+      %v68: i64 = const 1
+      %v69: i64 = and %p58_3, %v68
+      %v70: i64 = sub %v67, %v69
+      %v71: i64 = const 1
+      %v72: i64 = shr.u %p58_3, %v71
+      %v73: i64 = const 63
+      %v74: i64 = shl %p58_2, %v73
+      %v75: i64 = or %v72, %v74
+      %v76: i64 = const 1
+      %v77: i64 = shr.u %p58_2, %v76
+      %v78: i64 = const 16212958658533785600
+      %v79: i64 = and %v70, %v78
+      %v80: i64 = xor %v77, %v79
+      %v81: i64 = const 1
+      %v82: i64 = add %p58_0, %v81
+      %v83: i64 = const 64
+      %v84: i1 = icmp.ult %v82, %v83
+      %v85: i64 = const 1
+      %v86: i64 = shl %p58_1, %v85
+      if %v84 {
+        yield
+      } else {
+        exit 1, %v82, %v86, %v80, %v75, %v64, %v66, $t59
+      }
+      next %v82, %v86, %v80, %v75, %v64, %v66, $t59
+    }
+    %v87: i64 = const 0
+    %r88_0: i64, %r88_1: i64, %r88_2: i64, %r88_3: i64, %r88_4: i64, %r88_5: i64, $t90 = loop (%p88_0: i64 = %v87, %p88_1: i64 = %v54, %p88_2: i64 = %r58_2, %p88_3: i64 = %r58_3, %p88_4: i64 = %r58_4, %p88_5: i64 = %r58_5, $t89 = $t60) {
+      %v91: i64 = const 63
+      %v92: i64 = shr.s %p88_1, %v91
+      %v93: i64 = and %p88_2, %v92
+      %v94: i64 = xor %p88_4, %v93
+      %v95: i64 = and %p88_3, %v92
+      %v96: i64 = xor %p88_5, %v95
+      %v97: i64 = const 0
+      %v98: i64 = const 1
+      %v99: i64 = and %p88_3, %v98
+      %v100: i64 = sub %v97, %v99
+      %v101: i64 = const 1
+      %v102: i64 = shr.u %p88_3, %v101
+      %v103: i64 = const 63
+      %v104: i64 = shl %p88_2, %v103
+      %v105: i64 = or %v102, %v104
+      %v106: i64 = const 1
+      %v107: i64 = shr.u %p88_2, %v106
+      %v108: i64 = const 16212958658533785600
+      %v109: i64 = and %v100, %v108
+      %v110: i64 = xor %v107, %v109
+      %v111: i64 = const 1
+      %v112: i64 = add %p88_0, %v111
+      %v113: i64 = const 64
+      %v114: i1 = icmp.ult %v112, %v113
+      %v115: i64 = const 1
+      %v116: i64 = shl %p88_1, %v115
+      if %v114 {
+        yield
+      } else {
+        exit 1, %v112, %v116, %v110, %v105, %v94, %v96, $t89
+      }
+      next %v112, %v116, %v110, %v105, %v94, %v96, $t89
+    }
+    %v117: i64 = const 16
+    %v118: i64 = add %p29_0, %v117
+    %v119: i1 = icmp.ult %v118, %n
+    if %v119 {
+      yield
+    } else {
+      exit 1, %v118, %r88_4, %r88_5, $t90
+    }
+    next %v118, %r88_4, %r88_5, $t90
+  }
+  %v120: i64 = bswap %r29_1
+  $t121 = store %z, %v120, $t31 align=1
+  %v122: i64 = bswap %r29_2
+  %v123: i64 = const 8
+  %v124: ptr = ptradd %z, %v123
+  $t125 = store %v124, %v122, $t121 align=1
+  return %n, $t125
+}
+==aes_gcm needs aes_ctr ghash
+func @lw$aes_gcm(%k: ptr, %kn: i64, %c: ptr, %cn: i64, %h: ptr, %hn: i64, %z: ptr, %zn: i64, %p: ptr, %n: i64, %d: ptr, %dn: i64, $s) -> (i64, st) {
+  %r: i64, $0 = call @lw$aes_ctr(%k, %kn, %c, %cn, %p, %n, %d, %dn, $s)
+  %no: i64 = const 0
+  %bad: i1 = icmp.ne %r, %n
+  if %bad {
+    return %no, $0
+  } else {
+    yield
+  }
+  %q: i64, $1 = call @lw$ghash(%h, %hn, %z, %zn, %d, %n, $0)
+  %bad2: i1 = icmp.ne %q, %n
+  %a: i64 = select %bad2, %no, %n
+  return %a, $1
+}
+==chacha_poly needs chacha20 poly1305
+func @lw$chacha_poly(%k: ptr, %kn: i64, %c: ptr, %cn: i64, %t: ptr, %tn: i64, %p: ptr, %n: i64, %d: ptr, %dn: i64, $s) -> (i64, st) {
+  %r: i64, $0 = call @lw$chacha20(%k, %kn, %c, %cn, %p, %n, %d, %dn, $s)
+  %no: i64 = const 0
+  %bad: i1 = icmp.ne %r, %n
+  if %bad {
+    return %no, $0
+  } else {
+    yield
+  }
+  %q: i64, $1 = call @lw$poly1305(%t, %tn, %d, %n, $0)
+  %bad2: i1 = icmp.ne %q, %n
+  %a: i64 = select %bad2, %no, %n
+  return %a, $1
+}

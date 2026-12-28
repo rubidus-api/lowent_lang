@@ -59,6 +59,8 @@ void low_check_set_flat(bool on);
 //   `low_check` 안에서만 돌던 때, `--run` 은 좁혀지지 않은 `case M.v` 를 «이름 묶기»로 읽어
 //   그 갈래가 모든 값을 잡았다. 한 나무를 두 층이 다르게 읽으면 그중 하나는 틀린다.
 void low_narrow_qualified(const low_parse_result_t *pr);
+/* 값을 내는 op 의 몸이 모든 갈래가 돌려주는 `match` 로 끝나는가 — 하강이 «닿지 않는 끝» 을 멈춤으로 낸다. */
+bool low_op_ends_in_match(const low_cst_t *f, const low_cst_t *body);
 
 // 버린 낱말이면 그 까닭(정적 문자열), 아니면 NULL.
 const char *low_removed_word_why(proven_u8str_view_t w);

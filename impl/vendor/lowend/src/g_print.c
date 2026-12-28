@@ -43,6 +43,7 @@ typedef struct {
     g_sink *s;
     uint32_t *num;   /* module value -> text number, G_NONE before the text defines it */
     uint32_t next;   /* next text number in this function */
+    const g_syminfo *fn; /* the function being written */
     uint32_t *fnum;  /* module file -> text file number, G_NONE when no node uses it */
 } printer;
 
@@ -154,6 +155,10 @@ static void put_loc(printer *p, const g_nodeinfo *n) {
     g_put_u64(p->s, l->file < p->m->files.len ? p->fnum[l->file] : 0);
     g_put(p->s, ":");
     g_put_u64(p->s, l->line);
+    const g_name *fn = g_mod_loc_fn(p->m, n->loc);
+    if (!fn || (fn->len == p->fn->len && memcmp(fn->s, p->fn->name, fn->len) == 0)) return;
+    g_put(p->s, " ");
+    g_text_put_sym(p->s, fn->s, fn->len);
 }
 
 /* Before an operand: a space before the first, a comma between the others. */
@@ -368,6 +373,7 @@ static void print_func(printer *p, const g_syminfo *si, uint32_t sym) {
     const g_mod *m = p->m;
     for (uint32_t v = 0; v < m->vals.len; v++) p->num[v] = G_NONE;
     p->next = 0;
+    p->fn = si;
     g_put(p->s, "func ");
     put_sym(p, sym);
     g_put(p->s, "(");

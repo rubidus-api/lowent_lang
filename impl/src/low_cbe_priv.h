@@ -15,6 +15,7 @@
 #include "low_blake3.h"
 #include "low_version.h"
 #include "low_hostfault_blob.h"
+#include "low_hostio_blob.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -157,5 +158,7 @@ void cbe_scalar_body(const low_ir_t *ir, const low_ir_def_t *d, low_out_t *out);
 
 /* ── low_cbe_tagged.c ────────────────────────────────────────────────────── */
 int cbe_emit_impl(const low_ir_t *ir, low_out_t *out);
+extern proven_size_t g_prog_at;   // 나온 글에서 프로그램이 시작하는 자리(그 앞은 앞머리)
+void cbe_prune_write(const char *b, proven_size_t n, proven_size_t prog, low_out_t *out);   // low_cbe_prune.c
 
 #endif /* LOW_CBE_PRIV_H */

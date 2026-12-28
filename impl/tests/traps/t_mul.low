@@ -1,0 +1,9 @@
+module t_mul .
+rem -
+
+proc work input a u8 . input b u8 . output u8 . effects none . do
+  return mul a. b. . .
+end .
+proc main output u8 . effects none . do
+  return work 99 99 . .
+end .

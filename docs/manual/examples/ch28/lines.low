@@ -2,7 +2,7 @@ module lines .
 rem run: main
 
 use files .
-use stdio .
+use io .
 
 fn is_newline input c u8 . output bool .
 do
@@ -18,7 +18,7 @@ do
   let buf mut slice u8 some_value g. . .
   let r result usize files.file_error files.slurp fs. "notes.txt" buf. . .
   guard not is_error r. . . else do
-    let e usize stdio.write out. 1 "cannot read notes.txt\n" . .
+    let e bool is_ok io.write_all out. 1 "cannot read notes.txt\n" . . .
     return 2 .
   end .
   let body slice u8 subslice buf. 0 ok_value r. . . .
@@ -26,6 +26,6 @@ do
     filter is_newline .
     count .
   end . .
-  let w usize stdio.write out. 1 body. . .
+  let w bool is_ok io.write_all out. 1 body. . . .
   return narrow u8 n. . .
 end .

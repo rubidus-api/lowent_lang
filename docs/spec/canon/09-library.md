@@ -111,7 +111,7 @@ end .
 ```도해: 세 층 — 파일 하나를 읽을 때
  library   files.open, files.read, files.slurp   Lowent code: owned handle, result
     |
- leaf      file_open, file_read, file_close      from the processor, needs cap file_system
+ leaf      io_open, io_read, io_close            from the processor, needs a capability
     |
  OS        open, read, close                     the kernel
  language  add, len, idx, narrow ...           fixed words (6.3.3), used at every layer

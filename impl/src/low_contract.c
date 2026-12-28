@@ -30,7 +30,8 @@ typedef struct {
     const low_parse_result_t *pr;   // ★ `try` 가 부른 op 의 errors 절을 보러 간다
     const low_cst_t *self_enum;     // ★ 이 op 의 오류 enum 블록(절이 없을 때의 기준)
     bool            self_result;    // ★ 이 op 의 출력이 `result` 인가 (try 를 쓸 자격 — §6.5.8(2))
-    const low_cst_t *cur_form;      // ★ 지금 보는 op — 진단에 **파일 이름**을 싣는다(결함 노트 #48)
+    const low_cst_t *cur_form;
+    proven_u8str_view_t curmod;   // 지금 op 이 든 모듈      // ★ 지금 보는 op — 진단에 **파일 이름**을 싣는다(결함 노트 #48)
     proven_u32      self_line;
     // per-op scratch
     proven_u8str_view_t declared[CT_MAX];  proven_size_t ndeclared;
@@ -98,34 +99,47 @@ static proven_size_t ct_op_errors(const low_cst_t *g, proven_u8str_view_t *out, 
     return n;
 }
 static low_formidx_t g_ct_fx;   // ★ W-20261209-1712 — 이름 → 폼 번호들(low_contract 가 끝에서 푼다)
-static const low_cst_t *ct_find_op(const low_parse_result_t *pr, proven_u8str_view_t name) {
-    if (!pr) return NULL;
+// ★ W-20261227-1943 — **같은 이름이 여러 모듈에 있다**(`io.finish` · `outbuf.finish`, `io.io_error` · `outbuf.io_error`). 전엔 첫 일치를
+//   집어, 파일 순서에 따라 남의 `errors` 절 · 남의 enum 과 맞댔다. 고르는 차례: 한정자가 가리키는 모듈 → 적힌 자리의 모듈 → 첫 일치.
+static proven_u8str_view_t ct_form_mod(const low_parse_result_t *pr, proven_size_t i) {   // forms[i] 가 든 모듈
+    while (i-- > 0) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[0]->kind == LOW_CST_ATOM &&
+            f->kids[0]->tok.kw == LOW_KW_MODULE && f->kids[1]->kind == LOW_CST_ATOM) return f->kids[1]->tok.lex;
+    }
+    return (proven_u8str_view_t){ 0 };
+}
+static int ct_mod_rank(proven_u8str_view_t mod, proven_u8str_view_t qual, proven_u8str_view_t cur) {
+    if (qual.size) return proven_u8str_view_eq(mod, qual) ? 2 : 0;
+    return mod.size == cur.size && (!mod.size || proven_u8str_view_eq(mod, cur)) ? 2 : 1;
+}
+static bool ct_is_op(const low_cst_t *g, proven_u8str_view_t name) {
+    if (g->kind != LOW_CST_FORM || g->nkids < 2 || g->kids[0]->kind != LOW_CST_ATOM) return false;
+    if (g->kids[0]->tok.kw != LOW_KW_FN && g->kids[0]->tok.kw != LOW_KW_PROC) return false;
+    return g->kids[1]->kind == LOW_CST_ATOM && proven_u8str_view_eq(g->kids[1]->tok.lex, name);
+}
+static const low_cst_t *ct_find_op(const low_parse_result_t *pr, const low_cst_t *at, proven_u8str_view_t cur) {
+    if (!pr || !at) return NULL;
+    const proven_u8str_view_t name = at->tok.lex, qual = at->qual_mod;
     const low_nidx_t *ix = name.size ? low_formidx(&g_ct_fx, (low_cst_t *const *)pr->forms, pr->nforms) : NULL;
-    if (ix) {   // 같은 이름의 폼만 차례로 — 조건은 아래 훑기와 같다
-        for (int64_t i = low_nidx_first(ix, name); i >= 0; i = low_nidx_next(ix, i)) {
-            const low_cst_t *g = pr->forms[i];
-            if (g->kind != LOW_CST_FORM || g->nkids < 2 || g->kids[0]->kind != LOW_CST_ATOM) continue;
-            if (g->kids[0]->tok.kw != LOW_KW_FN && g->kids[0]->tok.kw != LOW_KW_PROC) continue;
-            if (g->kids[1]->kind == LOW_CST_ATOM && proven_u8str_view_eq(g->kids[1]->tok.lex, name)) return g;
-        }
-        return NULL;
-    }
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
+    const low_cst_t *best = NULL; int br = -1;
+    for (int64_t i = ix ? low_nidx_first(ix, name) : 0; ix ? i >= 0 : (proven_size_t)i < pr->nforms; i = ix ? low_nidx_next(ix, i) : i + 1) {
         const low_cst_t *g = pr->forms[i];
-        if (g->kind != LOW_CST_FORM || g->nkids < 2 || g->kids[0]->kind != LOW_CST_ATOM) continue;
-        if (g->kids[0]->tok.kw != LOW_KW_FN && g->kids[0]->tok.kw != LOW_KW_PROC) continue;
-        if (g->kids[1]->kind == LOW_CST_ATOM && proven_u8str_view_eq(g->kids[1]->tok.lex, name)) return g;
+        if (!ct_is_op(g, name)) continue;
+        const int r = ct_mod_rank(ct_form_mod(pr, (proven_size_t)i), qual, cur);
+        if (r > br) { best = g; br = r; }
+        if (br == 2) break;
     }
-    return NULL;
+    return best;
 }
 // `try` 뒤에서 **불린 op 의 이름**을 집는다 — `try p` · `try p x` · `try (p x)` 셋 다.
-static proven_u8str_view_t ct_try_callee(const low_cst_t *nd, proven_size_t j) {
+static const low_cst_t *ct_try_callee(const low_cst_t *nd, proven_size_t j) {
     const low_cst_t *k = (j + 1 < nd->nkids) ? nd->kids[j + 1] : NULL;
     while (k && k->kind == LOW_CST_GROUP && k->nkids) k = k->kids[0];
     if (k && k->kind == LOW_CST_FORM && k->nkids && k->kids[0]->kind == LOW_CST_ATOM) k = k->kids[0];
     if (k && k->kind == LOW_CST_ATOM && k->tok.kind == LOW_TOK_IDENT && k->tok.kw == LOW_KW_NONE)
-        return k->tok.lex;
-    return (proven_u8str_view_t){ .ptr = NULL, .size = 0 };
+        return k;
+    return NULL;
 }
 
 // ★★★ 2026-09-25 (소유자 선택 ⓐ) — **부른 op 이 낼 수 있는 오류**: `errors` 절이 있으면 그 절,
@@ -213,9 +227,9 @@ static void ct_walk_errors_in(ct_ctx_t *c, const low_cst_t *nd, bool consumed) {
                     "`value_or` / a `case error` arm)", nd->kids[j]->line);
             continue;
         }
-        proven_u8str_view_t callee = ct_try_callee(nd, j);
-        if (!callee.size) continue;
-        const low_cst_t *g = ct_find_op(c->pr, callee);
+        const low_cst_t *callee = ct_try_callee(nd, j);
+        if (!callee || !callee->tok.lex.size) continue;
+        const low_cst_t *g = ct_find_op(c->pr, callee, c->curmod);
         if (!g) continue;                       // 모르는 이름(내장·외부) — 보수적으로 넘어간다
         proven_u8str_view_t es[CT_MAX];
         proven_size_t ne = ct_callee_errors(c, g, es, CT_MAX);
@@ -242,9 +256,9 @@ static void ct_walk_errors_in(ct_ctx_t *c, const low_cst_t *nd, bool consumed) {
     if (c->self_result)
         for (proven_size_t j = 0; j + 1 < nd->nkids; j++) {
             if (nd->kids[j]->kind != LOW_CST_ATOM || nd->kids[j]->tok.kw != LOW_KW_RETURN) continue;
-            proven_u8str_view_t callee = ct_try_callee(nd, j);
-            if (!callee.size) continue;
-            const low_cst_t *g = ct_find_op(c->pr, callee);
+            const low_cst_t *callee = ct_try_callee(nd, j);
+            if (!callee || !callee->tok.lex.size) continue;
+            const low_cst_t *g = ct_find_op(c->pr, callee, c->curmod);
             if (!g || !ct_err_enum(c->pr, g)) continue;   // 모르는 op · result 가 아닌 op — 보수적으로 넘어간다
             proven_u8str_view_t es[CT_MAX];
             proven_size_t ne = ct_callee_errors(c, g, es, CT_MAX);
@@ -359,17 +373,22 @@ static bool ct_seq_eq(const low_cst_t *const *k, proven_size_t a0, proven_size_t
 //   `errors ghost .` 처럼 enum 에 없는 이름을 걸어도 조용히 통과했다.
 // 이름이 **특정 enum** 의 변형인가. (enum 을 못 찾으면 NULL 을 돌려준다 — 그 경우 검사하지 않는다:
 //  `output result u8 small .` 처럼 **enum 없이 오류 이름을 바로 쓰는 형태**도 언어가 허용한다.)
-static const low_cst_t *ct_enum_of(const low_parse_result_t *pr, proven_u8str_view_t ename) {
+static const low_cst_t *ct_enum_of(const low_parse_result_t *pr, const low_cst_t *at, const low_cst_t *op) {
+    const low_cst_t *best = NULL; int br = -1;
+    proven_u8str_view_t cur = { 0 };       // `op` 이 적힌 모듈
+    for (proven_size_t i = 0; i < pr->nforms; i++) if (pr->forms[i] == op) { cur = ct_form_mod(pr, i); break; }
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 3 || f->kids[0]->kind != LOW_CST_ATOM) continue;
         if (f->kids[0]->tok.kw != LOW_KW_ENUM) continue;
         if (f->kids[1]->kind != LOW_CST_ATOM) continue;
-        if (!proven_u8str_view_eq(f->kids[1]->tok.lex, ename)) continue;
+        if (!proven_u8str_view_eq(f->kids[1]->tok.lex, at->tok.lex)) continue;
         const low_cst_t *blk = f->kids[f->nkids - 1];
-        return (blk->kind == LOW_CST_BLOCK) ? blk : NULL;
+        const int r = ct_mod_rank(ct_form_mod(pr, i), at->qual_mod, cur);
+        if (r > br) { best = blk->kind == LOW_CST_BLOCK ? blk : NULL; br = r; }
+        if (br == 2) break;
     }
-    return NULL;
+    return best;
 }
 static bool ct_in_enum(const low_cst_t *blk, proven_u8str_view_t name) {
     for (proven_size_t j = 0; j < blk->nkids; j++) {
@@ -388,7 +407,7 @@ static const low_cst_t *ct_err_enum(const low_parse_result_t *pr, const low_cst_
         // result <payload> <error> — 오류 이름은 payload 다음 원자
         proven_size_t q = j + 3;
         if (q >= f->nkids || f->kids[q]->kind != LOW_CST_ATOM) return NULL;
-        return ct_enum_of(pr, f->kids[q]->tok.lex);
+        return ct_enum_of(pr, f->kids[q], f);
     }
     return NULL;
 }
@@ -475,7 +494,7 @@ static void ct_static_calls(ct_ctx_t *c, const low_cst_t *nd) {
         const low_cst_t *a = nd->kids[i];
         if (!a || a->kind != LOW_CST_ATOM || a->tok.kind != LOW_TOK_IDENT ||
             a->tok.kw != LOW_KW_NONE) continue;
-        const low_cst_t *g = ct_find_op(c->pr, a->tok.lex);
+        const low_cst_t *g = ct_find_op(c->pr, a, c->curmod);
         if (!g) continue;
         low_op_header_t h = low_op_header(g);
         if (!h.np) continue;
@@ -554,6 +573,7 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
         if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
         const low_cst_t *body = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) ? f->kids[f->nkids - 1] : NULL;
 
+        c.curmod = ct_form_mod(pr, i);
         // collect declared errors + params (input NAME), seed names with params + op names
         c.ndeclared = 0; c.nnames = 0;
         // ★★★★★ **순서가 뜻이다 — 자기 매개변수를 먼저 넣는다** (2026-08-11).

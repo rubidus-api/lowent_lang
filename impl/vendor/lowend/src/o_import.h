@@ -1,4 +1,4 @@
-/* o_import.h - the import library through which a Windows program finds the C library.
+/* o_import.h - the import library through which a Windows program finds the C library and kernel32.dll.
  *
  * Internal header. Windows programs name the functions they take from a DLL, and a linker learns
  * the names from an import library. lowend makes those of the C library itself - of the Universal CRT, which
@@ -25,6 +25,9 @@ typedef struct {
 extern const o_dll o_ucrt[];
 extern const size_t o_ucrt_count;
 extern const o_dll o_msvcrt;
+
+/* The lowest DLL whose functions Microsoft promises: all that a program without a C library has. */
+extern const o_dll o_kernel32;
 
 /* The members of the import library of d, in the arena: d->n + 3 of them. */
 [[nodiscard]] g_err o_import_members(const o_dll *d, g_arena *a, o_member **out);

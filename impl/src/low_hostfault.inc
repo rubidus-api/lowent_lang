@@ -1,6 +1,6 @@
 /* low_hostfault.inc — 호스트 잎의 실패를 **결정적으로 주입한다** (RFC-0075 S5 · 2026-08-15)
  *
- * ★★★ 왜 있어야 하나. `file_read` 가 짧게 읽는 경우, 쓰기가 실패하는 경우, 여는 데 실패하는
+ * ★★★ 왜 있어야 하나. `io_read` 가 짧게 읽는 경우, 쓰기가 실패하는 경우, 여는 데 실패하는
  *   경우는 이 저장소에서 **한 번도 실행된 적이 없는 경로**였다. 라이브러리(`lib/file.low`·
  *   `lib/out.low`)는 그 경로를 다루는 코드를 갖고 있는데, 그 코드가 옳은지 아무도 못 봤다.
  *   실패를 **불러올 수 없으면** 실패 처리는 주장일 뿐이다.
@@ -18,10 +18,12 @@
  *
  *     LOW_HOST_FAULT="<leaf>:<what>[@<nth>][=<k>][,…]"
  *
- *     leaf  = open | read | write | close | out          (file · 표준출력)
+ *     leaf  = open | read | write | close | out | in     (file · 표준출력 · 표준입력)
  *           | connect | accept | send | recv               (net)
  *           | random | env                                  (그 밖의 잎)
  *     what  = err    잎이 **none 을 답한다**(트랩이 아니다 — 실패는 값이다, RFC-0043 D5)
+ *           | full   자리가 없다(꽉 찬 디스크) — `io_*` 잎(RFC-0191)만
+ *           | pipe   받는 쪽이 끊겼다 — `io_*` 잎만
  *           | short  옮기는 바이트를 **k 개로 자른다**(기본 1). 부분 읽기/쓰기.
  *     @nth  = 1부터 세는 **호출 번호**. 없으면 **매번**.
  *     =k    = short 의 바이트 수.
@@ -40,7 +42,7 @@
  *   ⇒ 표를 두고 **온 이름**을 맞댄다. 새 잎을 더하는 값도 그만큼 싸진다: 표에 한 줄이다.
  */
 
-#define LW_HF_NLEAF 11
+#define LW_HF_NLEAF 12
 
 static int  lw_hf_ready;
 static const char *lw_hf_spec;
@@ -49,7 +51,7 @@ static unsigned long lw_hf_calls[LW_HF_NLEAF];
 static const char *const lw_hf_leaves[LW_HF_NLEAF] = {
     "open", "read", "write", "close", "out",
     "connect", "accept", "send", "recv",
-    "random", "env"
+    "random", "env", "in"
 };
 
 static int lw_hf_leaf_index(const char *leaf) {
@@ -81,6 +83,8 @@ static int lw_hf_probe(const char *leaf, unsigned long *kout) {
         p++;
         if (p[0] == 'e') { what = 1; while (*p && *p != '@' && *p != '=' && *p != ',') p++; }
         else if (p[0] == 's') { what = 2; while (*p && *p != '@' && *p != '=' && *p != ',') p++; }
+        else if (p[0] == 'f') { what = 3; while (*p && *p != '@' && *p != '=' && *p != ',') p++; }
+        else if (p[0] == 'p') { what = 4; while (*p && *p != '@' && *p != '=' && *p != ',') p++; }
         else { while (*p && *p != ',') p++; if (*p) p++; continue; }
         if (*p == '@') { p++; want_nth = strtoul(p, (char **)&p, 10); }
         if (*p == '=') { p++; k = strtoul(p, (char **)&p, 10); }

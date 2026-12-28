@@ -402,6 +402,75 @@ static bool ck_name_is_variant(const low_parse_result_t *pr, proven_u8str_view_t
 typedef struct { proven_i64 lo, hi; } ck_iv_t;
 static proven_u8str_view_t *g_ckm_seen, *g_ckm_lit, *g_ckm_nst; static ck_iv_t *g_ckm_iv;
 static proven_size_t g_ckm_seen_cap, g_ckm_lit_cap, g_ckm_iv_cap, g_ckm_nst_cap;
+// ★ W-20261227-1943 — **적힌 갈래들의 enum 을 고른다.** 전엔 첫 갈래의 이름을 가진 첫 enum 을 집었다: 두 모듈의 오류 enum 이 변형 이름을
+//   나누면(`io.io_error` · `files.open_error` 의 `failed`) 남의 변형까지 적으라고 요구하거나, 빠진 갈래를 못 봤다. 이제 적힌 이름을 모두 가진
+//   enum 만 후보이고, 여럿이면 `match` 가 보는 값의 타입(부른 op 의 `output`, 이름의 선언)에 적힌 것을 고른다.
+static bool ck_enum_has(const low_cst_t *b, proven_u8str_view_t name) {
+    for (proven_size_t v = 0; v < b->nkids; v++) {
+        const low_cst_t *vn = b->kids[v];
+        if (vn->kind == LOW_CST_FORM && vn->nkids) vn = vn->kids[0];
+        if (vn->kind == LOW_CST_ATOM && proven_u8str_view_eq(vn->tok.lex, name)) return true;
+    }
+    return false;
+}
+static bool ck_says_type(const low_cst_t *f, proven_u8str_view_t ty, proven_u8str_view_t mod) {   // 머리(블록 밖)에 이 타입 이름이 있나
+    if (!f || f->kind == LOW_CST_BLOCK) return false;
+    if (f->kind == LOW_CST_ATOM) return proven_u8str_view_eq(f->tok.lex, ty) && (!f->qual_mod.size || proven_u8str_view_eq(f->qual_mod, mod));
+    for (proven_size_t i = 0; i < f->nkids; i++) if (ck_says_type(f->kids[i], ty, mod)) return true;
+    return false;
+}
+static const low_cst_t *ck_binding_of(const low_cst_t *nd, proven_u8str_view_t name) {
+    if (!nd || nd->kind == LOW_CST_ATOM) return NULL;
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 3 && ck_atom(nd->kids[0]) && ck_atom(nd->kids[1]) &&
+        (nd->kids[0]->tok.kw == LOW_KW_LET || nd->kids[0]->tok.kw == LOW_KW_VAR) && proven_u8str_view_eq(nd->kids[1]->tok.lex, name)) return nd;
+    for (proven_size_t i = 0; i < nd->nkids; i++) { const low_cst_t *r = ck_binding_of(nd->kids[i], name); if (r) return r; }
+    return NULL;
+}
+// 적은 변형을 모두 가진 `nth` 번째 enum 선언과 그 모듈(없으면 NULL). `names` 하나만 가진 것도 찾으려면 n = 1.
+static const low_cst_t *ck_enum_nth(const low_parse_result_t *pr, const proven_u8str_view_t *names, proven_size_t n, proven_size_t nth, proven_u8str_view_t *mod) {
+    *mod = (proven_u8str_view_t){ 0 };
+    for (proven_size_t q = 0; q < pr->nforms; q++) {
+        const low_cst_t *e = pr->forms[q];
+        if (e->kind != LOW_CST_FORM || e->nkids < 2 || !ck_atom(e->kids[0]) || !ck_atom(e->kids[1])) continue;
+        if (e->kids[0]->tok.kw == LOW_KW_MODULE) { *mod = e->kids[1]->tok.lex; continue; }
+        const low_cst_t *b = e->kids[e->nkids - 1];
+        if (e->kids[0]->tok.kw != LOW_KW_ENUM || b->kind != LOW_CST_BLOCK) continue;
+        bool all = true;
+        for (proven_size_t k = 0; k < n && all; k++) all = ck_enum_has(b, names[k]);
+        if (all && nth-- == 0) return e;
+    }
+    return NULL;
+}
+static const low_cst_t *ck_enum_of_arms(const low_parse_result_t *pr, const proven_u8str_view_t *names, proven_size_t n,
+                                        const low_cst_t *m, const low_cst_t *op) {
+    proven_u8str_view_t cm;
+    const low_cst_t *e0 = ck_enum_nth(pr, names, n, 0, &cm);
+    if (!e0) e0 = ck_enum_nth(pr, names, 1, 0, &cm);
+    const low_cst_t *cand0 = e0 ? e0->kids[e0->nkids - 1] : NULL;
+    if (!ck_enum_nth(pr, names, n, 1, &cm)) return cand0;      // 하나뿐이면 볼 것이 없다
+    const low_cst_t *v = m->kids[1];
+    while (v && v->kind == LOW_CST_GROUP && v->nkids == 1) v = v->kids[0];
+    const low_cst_t *h = v && v->kind == LOW_CST_FORM && v->nkids ? v->kids[0] : v;
+    if (!h || !ck_atom(h)) return cand0;
+    const low_cst_t *b0 = h == v ? ck_binding_of(op, h->tok.lex) : NULL;
+    const low_cst_t *e;
+    for (proven_size_t c = 0; (e = ck_enum_nth(pr, names, n, c, &cm)) != NULL; c++) {
+        const proven_u8str_view_t ty = e->kids[1]->tok.lex;
+        if (b0) { if (ck_says_type(b0, ty, cm)) return e->kids[e->nkids - 1]; continue; }
+        proven_u8str_view_t fm = { 0 };
+        for (proven_size_t q = 0; q < pr->nforms; q++) {
+            const low_cst_t *g = pr->forms[q];
+            if (g->kind != LOW_CST_FORM || g->nkids < 2 || !ck_atom(g->kids[0]) || !ck_atom(g->kids[1])) continue;
+            const low_kw_t k = g->kids[0]->tok.kw;
+            if (k == LOW_KW_MODULE) { fm = g->kids[1]->tok.lex; continue; }
+            if ((k != LOW_KW_FN && k != LOW_KW_PROC) || !proven_u8str_view_eq(g->kids[1]->tok.lex, h->tok.lex)) continue;
+            if (h->qual_mod.size && !proven_u8str_view_eq(h->qual_mod, fm)) continue;
+            // 그 op 이 적은 이름은 그 op 의 모듈에서 읽는다 — 한정이 없으면 제 모듈의 enum 이어야 한다
+            if (ck_says_type(g, ty, cm) && proven_u8str_view_eq(fm, cm)) return e->kids[e->nkids - 1];
+        }
+    }
+    return cand0;
+}
 void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
                      const low_cst_t *blk, const low_cst_t *op) {
     if (!blk) return;
@@ -689,22 +758,8 @@ void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
         for (proven_size_t oi = 0; oi < 4; oi++) {
             bool full = nst[oi].wild || (nst[oi].some && nst[oi].none);
             if (!full && nst[oi].nvar) {
-                // 첫 갈래가 속한 열거를 찾아 **그 갈래를 다 적었는가** 를 본다.
-                const low_cst_t *eb2 = NULL;
-                for (proven_size_t z = 0; z < pr->nforms && !eb2; z++) {
-                    const low_cst_t *e2 = pr->forms[z];
-                    if (e2->kind != LOW_CST_FORM || e2->nkids < 3 ||
-                        e2->kids[0]->kind != LOW_CST_ATOM || e2->kids[0]->tok.kw != LOW_KW_ENUM) continue;
-                    const low_cst_t *bb = e2->kids[e2->nkids - 1];
-                    if (bb->kind != LOW_CST_BLOCK) continue;
-                    for (proven_size_t v = 0; v < bb->nkids; v++) {
-                        const low_cst_t *vn = bb->kids[v];
-                        proven_u8str_view_t nm = (vn->kind == LOW_CST_ATOM) ? vn->tok.lex
-                            : (vn->kind == LOW_CST_FORM && vn->nkids && vn->kids[0]->kind == LOW_CST_ATOM)
-                                ? vn->kids[0]->tok.lex : (proven_u8str_view_t){ 0 };
-                        if (nm.size && proven_u8str_view_eq(nm, nst[oi].var[0])) { eb2 = bb; break; }
-                    }
-                }
+                // 갈래들이 속한 열거를 찾아 **그 갈래를 다 적었는가** 를 본다.
+                const low_cst_t *eb2 = ck_enum_of_arms(pr, nst[oi].var, nst[oi].nvar, m, op);
                 if (eb2) {
                     bool all = true;
                     for (proven_size_t v = 0; v < eb2->nkids && all; v++) {
@@ -805,22 +860,8 @@ void ck_match(low_check_result_t *out, const low_parse_result_t *pr,
         }
         if (!nseen) continue;   // 순수 `_`(변형 없음) = 무엇에나 붙는 망라 catch-all — 검사할 enum 없음
 
-        // 그 변형들이 속한 enum 을 찾는다(첫 변형으로)
-        const low_cst_t *eb = NULL;
-        for (proven_size_t q = 0; q < pr->nforms && !eb; q++) {
-            const low_cst_t *e = pr->forms[q];
-            if (e->kind != LOW_CST_FORM || e->nkids < 3 || e->kids[0]->kind != LOW_CST_ATOM) continue;
-            if (e->kids[0]->tok.kw != LOW_KW_ENUM) continue;
-            const low_cst_t *b2 = e->kids[e->nkids - 1];
-            if (b2->kind != LOW_CST_BLOCK) continue;
-            for (proven_size_t v = 0; v < b2->nkids; v++) {
-                const low_cst_t *vn = b2->kids[v];
-                proven_u8str_view_t nm = (vn->kind == LOW_CST_ATOM) ? vn->tok.lex
-                    : (vn->kind == LOW_CST_FORM && vn->nkids && vn->kids[0]->kind == LOW_CST_ATOM)
-                        ? vn->kids[0]->tok.lex : (proven_u8str_view_t){ 0 };
-                if (nm.size && proven_u8str_view_eq(nm, seen[0])) { eb = b2; break; }
-            }
-        }
+        // 그 변형들이 속한 enum 을 찾는다
+        const low_cst_t *eb = ck_enum_of_arms(pr, seen, nseen, m, op);
         if (!eb) {
             /* ★ 첫 갈래 이름으로 **열거를 못 찾았다.** 그것이 오타일 수도 있고,
              *   짜임 해체(`case point x a y b .`)일 수도 있다 — 뒤엣것은 열거가 아니므로
@@ -1558,6 +1599,30 @@ bool ck_struct_exists(proven_u8str_view_t ty) {
     }
     return false;
 }
+static bool ck_enum_exists(proven_u8str_view_t ty) {   // 열거의 변형이 드는 값은 낱말 하나짜리 타입뿐이다(조각을 못 든다)
+    if (!g_ck_pr) return false;
+    ty = low_view_after_last(ty, '.');
+    bool found = false;
+    for (proven_size_t i = 0; i < g_ck_pr->nforms; i++) {
+        const low_cst_t *f = g_ck_pr->forms[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0]) || !ck_atom(f->kids[1]) || !proven_u8str_view_eq(f->kids[1]->tok.lex, ty)) continue;
+        if (f->kids[0]->tok.kw == LOW_KW_STRUCT || f->kids[0]->tok.kw == LOW_KW_TYPE) return false;   // 같은 이름의 구조체도 있다 — 모른다
+        if (f->kids[0]->tok.kw == LOW_KW_ENUM) found = true;
+    }
+    return found;
+}
+// ★ W-20261227-1943 — 이 타입이 **바이트를 들 수 없는가**: 수 · 열거 · `void`, 그리고 그것만 담은 `result` · `option`. 그런 값은 버퍼를
+//   따라가지 않는다 — `return why error_value o. . . .` 의 답은 `o` 의 버퍼와 무관하고, `io.finish` 의 답도 `w` 의 버퍼와 무관하다.
+static bool ck_words_plain(const low_cst_t *f, proven_size_t a, proven_size_t b) {
+    if (a >= b) return false;
+    for (proven_size_t i = a; i < b && i < f->nkids; i++) {
+        const low_cst_t *k = f->kids[i];
+        if (!ck_atom(k)) { if (!ck_words_plain(k, 0, k->nkids)) return false; continue; }
+        if (!(veq(k->tok.lex, "result") || veq(k->tok.lex, "option") || veq(k->tok.lex, "void") ||
+              ck_type_word_scalar(k->tok.lex) || ck_enum_exists(k->tok.lex))) return false;
+    }
+    return true;
+}
 static int lc_carry(const lc_t *x, const low_cst_t *nd) {
     if (!nd) return 0;
     // 구조체 값 `lit T do <칸> <값> . … end` — 배열 칸에 주는 값은 레코드의 바이트로 베껴지므로 아무것도 들고 가지 않는다
@@ -1658,14 +1723,17 @@ static int lc_call(const lc_t *x, low_cst_t *const *k, proven_size_t n) {
             // 스칼라를 돌려주는 op 은 바이트를 들고 나갈 수 없다(영역 검사와 같은 가름)
             if (op->form && hc.out_e == hc.out_s + 1 && hc.out_s < op->form->nkids && ck_atom(op->form->kids[hc.out_s]) &&
                 ck_type_word_scalar(op->form->kids[hc.out_s]->tok.lex)) return 0;
+            if (op->form && ck_words_plain(op->form, hc.out_s, hc.out_e)) return 0;
             unsigned long long all = ~0ull;
             bool sum = ck_r1_flow_mask(op, &all);
             int r = 0;
             for (proven_size_t q = 1; q < n; q++) {
+                if (op->form && q - 1 < hc.np && ck_words_plain(op->form, hc.p[q - 1].ts, hc.p[q - 1].te)) continue;
                 int dq = lc_carry(x, k[q]);
                 const low_cst_t *lq = ck_lc_list(k[q]);
                 if (lq && op->form && q - 1 < hc.np && ck_param_mutq(op->form, &hc, q - 1)) dq = LC_INF;   // `mut` 에 넘긴 나열 = ⓒ
                 if (sum && q - 1 < 64 && !((all >> (q - 1)) & 1ull)) continue;                             // 결과로 안 흐른다
+                if (op->form && ck_noflow_by_type(g_ck_pr, op->form, &hc, q - 1)) continue;                // 타입이 막는다
                 if (dq > r) r = dq;
             }
             return r;
@@ -1893,9 +1961,9 @@ static void li_walk(low_check_result_t *out, li_t *x, const low_cst_t *nd) {
         if (ro && x->nn < LI_MAX) x->n[x->nn++] = nd->kids[1]->tok.lex;
     }
     for (proven_size_t j = 0; j + 2 < nd->nkids; j++) {
-        if (!ck_atom(nd->kids[j]) || !veq(nd->kids[j]->tok.lex, "same_slice")) continue;
+        if (!ck_atom(nd->kids[j]) || !(veq(nd->kids[j]->tok.lex, "same_slice") || veq(nd->kids[j]->tok.lex, "offset_in"))) continue;
         if (li_ro(x, nd->kids[j + 1]) && li_ro(x, nd->kids[j + 2]))
-            emit(out, "E-LIT-IDENTITY", "both sides of this `same_slice` come from read-only literals — whether two equal "
+            emit(out, "E-LIT-IDENTITY", "both sides of this place question (`same_slice` · `offset_in`) come from read-only literals — whether two equal "
                  "literals share one place is deliberately left open (RFC-0132 §13.3), so the answer could differ between "
                  "translators, optimisation levels and the VM and native builds. Compare the CONTENTS instead", nd->kids[j]->tok.line);
     }

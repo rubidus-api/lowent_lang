@@ -1,0 +1,82 @@
+module own_flow .
+rem 넘겨주고 되받는 꼴에서 검사가 옳은 글을 거절하던 자리들(골든 own-flow). 전에는 이 파일에서 일곱 자리가 거절됐다.
+use own_flow_b .
+export enum cause do lost . broke . end .
+export struct st do b mut slice u8 . a u64 . end .
+export fn mk input b mut slice u8 . output owned st . do return lit st do b b. . a 1 . end . . end .
+fn put input w0 owned st . input s slice u8 . output owned st . do
+  var w owned st w0. .
+  set field w. a . add field w. a . cast u64 len s. . . . .
+  return w. .
+end .
+proc tally input w0 owned st . input c mut slice u64 . output owned st . effects none . do
+  var w owned st w0. .
+  set idx c. 0 . field w. a . .
+  return w. .
+end .
+export fn finish input w owned st . output result u64 cause . errors broke . do
+  let n u64 field w. a . .
+  drop w. .
+  if eq n. 0 . do return error broke . . end .
+  return ok n. . .
+end .
+fn use_if input b mut slice u8 . output u64 . do
+  var w owned st mk b. . .
+  if is_ok finish w. . . do return 1 . end .
+  return 2 .
+end .
+fn use_guard input b mut slice u8 . output u64 . do
+  var w owned st mk b. . .
+  guard is_ok finish w. . . else return 1 . .
+  return 2 .
+end .
+fn word input e cause . output slice u8 . do
+  match e. do
+    case lost do return "lost" . end .
+    case broke do return "broke" . end .
+  end .
+end .
+fn local_bytes input b mut slice u8 . output owned st . do
+  let t lit array 4 u8 1 2 3 4 . .
+  var w owned st mk b. . .
+  set w. put w. t. . .
+  return w. .
+end .
+fn local_word input b mut slice u8 . output slice u8 . do
+  let r result u64 cause finish mk b. . . .
+  if is_error r. . do return word error_value r. . . . end .
+  return "ok" .
+end .
+proc codes input b mut slice u8 . output u64 . effects none . do
+  var c lit array 2 u64 0 0 . .
+  var w owned st mk b. . .
+  set w. tally w. c. . .
+  set idx c. 1 . 5 .
+  set w. put w. "ab" . .
+  let n u64 value_or finish w. . 0 . .
+  return add n. add idx c. 0 . idx c. 1 . . . .
+end .
+proc branches input b mut slice u8 . input k u64 . output usize . effects none . do
+  if eq k. 1 . do let v mut slice u8 subslice b. 0 1 . . set idx v. 0 . 1 . return len v. . . end .
+  set idx b. 0 . 3 .
+  if eq k. 2 . do let v mut slice u8 subslice b. 0 2 . . set idx v. 0 . 1 . return len v. . . end .
+  return len b. . .
+end .
+export actor seen do
+  state do last u64 0 . end .
+  proc tell input x u64 . output u64 . effects state . do let was u64 last. . set last. x. . return was. . end .
+end .
+export proc all output u64 . effects state . do
+  var m lit array 8 u8 _ . .
+  var s seen spawn actor seen . .
+  let z u64 send s. tell 7 . .
+  var w owned st local_bytes m. . .
+  var n u64 value_or finish w. . 0 . .
+  set n. add n. codes m. . . .
+  set n. add n. use_if m. . . .
+  set n. add n. use_guard m. . . .
+  set n. add n. cast u64 len local_word m. . . . . .
+  set n. add n. cast u64 branches m. 1 . . . .
+  set n. add n. send s. tell 8 . . .
+  return n. .
+end .

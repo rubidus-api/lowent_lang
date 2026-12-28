@@ -11,11 +11,13 @@ module fastio .
 
 use files from "../../../lib/file.low" .
 use env from "../../../lib/env.low" .
-use stdio from "../../../lib/stdio.low" .
+use io from "../../../lib/io.low" .
 
-rem 잎을 바로 부르는 읽기 — option 하나를 그대로 돌려준다(빠른 경로의 (태그, 값) 쌍).
+rem 잎을 바로 부르는 읽기 — 실패를 option 으로 옮긴다(빠른 경로의 (태그, 값) 쌍).
 proc rd input fs cap file_system . input h files.handle . input buf mut slice u8 . output option usize . effects io . do
-  return call_builtin file_read fs. field h. fd . buf. . .
+  let n i64 call_builtin io_read fs. field h. fd . buf. . .
+  guard ge n. 0 . else return none . .
+  return some cast usize n. . . .
 end .
 
 proc main
@@ -116,6 +118,6 @@ do
   guard is_some ev. . else return 93 . .
   guard eq len some_value ev. . . 2 . else return 94 . .
   guard eq is_some env.get e. "LOWENT_FIO_NONE" . . false . else return 95 . .
-  guard eq stdio.write io. 1 "fastio ok\n" . 10 . else return 96 . .
+  guard is_ok io.write_all io. 1 "fastio ok\n" . . else return 96 . .
   return 42 .
 end .

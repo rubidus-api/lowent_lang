@@ -27,7 +27,7 @@ g_err m_mod_sym(m_mod *m, const char *name, size_t len, m_symkind kind, uint32_t
     g_err e = g_arena_alloc(&m->arena, len + 1, 1, &p);
     if (e != G_OK) return e;
     if (len > 0) memcpy(p, name, len);
-    m_sym s = {p, (uint32_t)len, (uint8_t)kind, false, nullptr, 0, 0};
+    m_sym s = {p, (uint32_t)len, (uint8_t)kind, false, nullptr, 0, 0, nullptr, 0};
     return g_vec_push(&m->syms, &m->arena, &s, out);
 }
 
@@ -46,6 +46,24 @@ g_err m_mod_data(m_mod *m, const char *name, size_t len, const void *bytes, uint
     m_sym *s = g_vec_at(&m->syms, k);
     s->local = true, s->bytes = p, s->nbytes = n, s->align = align;
     *out = k;
+    return G_OK;
+}
+
+g_err m_mod_dist(m_mod *m, uint32_t sym, const m_dist *d, uint32_t n) {
+    if (m == nullptr || sym >= m->syms.len || (n > 0 && d == nullptr)) return G_ERR_INVALID_ARG;
+    m_sym *s = g_vec_at(&m->syms, sym);
+    if (!s->local) return G_ERR_INVALID_ARG;
+    for (uint32_t k = 0; k < n; k++)
+        if (d[k].at % 4 || s->nbytes < 4 || d[k].at > s->nbytes - 4 || (k && d[k].at <= d[k - 1].at) || d[k].to >= sym ||
+            !((const m_sym *)g_vec_at(&m->syms, d[k].to))->local)
+            return G_ERR_INVALID_ARG;
+    void *p = nullptr;
+    if (n > 0) {
+        g_err e = g_arena_alloc(&m->arena, n * sizeof *d, alignof(m_dist), &p);
+        if (e != G_OK) return e;
+        memcpy(p, d, n * sizeof *d);
+    }
+    s->dist = p, s->ndist = n;
     return G_OK;
 }
 

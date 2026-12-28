@@ -270,7 +270,21 @@ static bool ck_op_yields_value(const low_cst_t *f) {
     return false;
 }
 
-
+// ★ W-20261227-1943 — 값을 내는 op 의 몸이 **`match` 로 끝나는가**(`if … else` 의 갈래 끝도 본다). 그런 op 은 모든 갈래가 이미 돌려줬으므로
+//   (`E-RETURN-PARTIAL`) 몸의 끝에 닿지 않는다. 하강이 그 자리에 «0 을 돌려준다» 를 내면 뒤끝은 종류가 다른 돌려주기로 읽고 느린 경로로 보낸다.
+static bool ck_tail_match(const low_cst_t *f) {
+    if (!f || !f->nkids) return false;
+    if (f->kind == LOW_CST_BLOCK) return ck_tail_match(f->kids[f->nkids - 1]);
+    if (f->kind != LOW_CST_FORM || !ck_atom(f->kids[0])) return false;
+    if (f->kids[0]->tok.kw == LOW_KW_MATCH) return true;
+    if (f->kids[0]->tok.kw != LOW_KW_IF) return false;
+    for (proven_size_t i = 1; i < f->nkids; i++)
+        if (f->kids[i]->kind != LOW_CST_ATOM && ck_tail_match(f->kids[i])) return true;
+    return false;
+}
+bool low_op_ends_in_match(const low_cst_t *f, const low_cst_t *body) {
+    return body && ck_op_yields_value(f) && ck_tail_match(body) && ck_blk_returns(body);
+}
 
 // ★★★ **한 op 의 이름들을 본다** — 최상위 op 만 보던 것을 함수로 뽑아 **액터 안까지** 부른다.
 //   ☞ 실측(2026-08-24, WO-0074): `actor` 안의 `fn`/`proc` 은 이 검사들이 **아예 안 보고 있었다**
@@ -1615,6 +1629,14 @@ static void ck_loc_collect(const low_cst_t *nd) {
     for (proven_size_t i = 0; i + 1 < nd->nkids; i++)
         if (ck_atom(nd->kids[i]) && veq(nd->kids[i]->tok.lex, "input") && ck_atom(nd->kids[i + 1]))
             ck_loc_add(nd->kids[i + 1]->tok.lex);
+    // ★ W-20261227-1943 — **액터의 상태 칸**도 그 액터 안에서는 제 이름이다(`state do got usize . end`). 전엔 빠져 있어, 한 단위의 다른
+    //   모듈이 같은 이름의 op 을 내보내면(`io.got`) 제 상태를 읽는 자리가 «남의 것을 맨이름으로 불렀다» 로 거절됐다.
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && ck_atom(nd->kids[0]) && veq(nd->kids[0]->tok.lex, "state") &&
+        nd->kids[nd->nkids - 1]->kind == LOW_CST_BLOCK) {
+        const low_cst_t *b = nd->kids[nd->nkids - 1];
+        for (proven_size_t i = 0; i < b->nkids; i++)
+            if (b->kids[i]->kind == LOW_CST_FORM && b->kids[i]->nkids >= 2 && ck_atom(b->kids[i]->kids[0])) ck_loc_add(b->kids[i]->kids[0]->tok.lex);
+    }
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_loc_collect(nd->kids[i]);
 }
 // ★★★ 2026-10-23 — **`method <받는 값> <마디>* <op 이름>.` 의 마디와 op 이름은 모듈 이름공간의 것이 아니다** (결함 method-name-bare-op).
@@ -1890,6 +1912,47 @@ void ck_use_aliased(low_check_result_t *out, const low_parse_result_t *pr) {
         ck_alias_walk(out, f, old, nw, n);
     }
 }
+// ★ W-20261227-1943 — **제 모듈의 op 을 부르는 맨이름에도 모듈을 적어 둔다.** 맨이름은 늘 제 모듈을 가리킨다(남의 것은 한정해야 닿는다).
+//   그런데 이름만으로 찾는 검사들은 단위의 첫 일치를 집어, `io.verdict` 의 부름을 앱의 `verdict` 로 읽고 «`errors` 를 내지 않는다» 고 알렸다.
+//   같은 이름의 op 이 **다른 모듈에도 있을 때만** 적는다 — 그 밖의 나무는 한 글자도 바뀌지 않는다.
+static void ck_own_walk(const low_cst_t *nd, const low_nidx_t *ix, const proven_u8str_view_t *omod, proven_u8str_view_t cur) {
+    if (!nd) return;
+    if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && ck_atom(nd->kids[0]) && nd->kids[0]->tok.kind == LOW_TOK_IDENT &&
+        nd->kids[0]->tok.kw == LOW_KW_NONE && !nd->kids[0]->qual_mod.size) {
+        bool mine = false, other = false;
+        for (int64_t i = low_nidx_first(ix, nd->kids[0]->tok.lex); i >= 0; i = low_nidx_next(ix, i)) {
+            if (proven_u8str_view_eq(omod[i], cur)) mine = true; else other = true;
+        }
+        if (mine && other) ((low_cst_t *)nd->kids[0])->qual_mod = cur;
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++) ck_own_walk(nd->kids[i], ix, omod, cur);
+}
+static void ck_own_names(const low_parse_result_t *pr) {
+    proven_u8str_view_t *omod = low_zalloc(pr->nforms ? pr->nforms : 1, sizeof *omod);
+    if (!omod) return;
+    low_nidx_t ix = { 0 };
+    proven_u8str_view_t cur = { 0 };
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0]) || !ck_atom(f->kids[1])) continue;
+        const low_kw_t k = f->kids[0]->tok.kw;
+        if (k == LOW_KW_MODULE) { cur = f->kids[1]->tok.lex; continue; }
+        if (k != LOW_KW_FN && k != LOW_KW_PROC) continue;
+        omod[i] = cur; (void)low_nidx_add(&ix, f->kids[1]->tok.lex, (uint32_t)i);
+    }
+    if (low_nidx_usable(&ix)) {
+        cur = (proven_u8str_view_t){ 0 };
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
+            if (f->kids[0]->tok.kw == LOW_KW_MODULE && ck_atom(f->kids[1])) { cur = f->kids[1]->tok.lex; continue; }
+            if (cur.size && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK && (f->kids[0]->tok.kw == LOW_KW_FN || f->kids[0]->tok.kw == LOW_KW_PROC))
+                ck_own_walk(f->kids[f->nkids - 1], &ix, omod, cur);
+        }
+    }
+    low_nidx_free(&ix);
+    low_free(omod);
+}
 void ck_narrow_qual(const low_parse_result_t *pr) {
     proven_u8str_view_t mods[256]; proven_size_t nmods = 0;
     for (proven_size_t i = 0; i < pr->nforms && nmods < 256; i++) {
@@ -1899,6 +1962,7 @@ void ck_narrow_qual(const low_parse_result_t *pr) {
             mods[nmods++] = f->kids[1]->tok.lex;
     }
     if (nmods) for (proven_size_t i = 0; i < pr->nforms; i++) ck_narrow_walk(pr->forms[i], mods, nmods);
+    if (nmods > 1) ck_own_names(pr);
 }
 
 // ★★★★★ **좁히기는 검사기만의 일이 아니다** (결함 노트 #77, 2026-09-16).

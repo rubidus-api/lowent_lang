@@ -501,6 +501,8 @@ void low_ir_print_targets(low_out_t *f) {
 }
  bool g_smt_on = true;
 void low_ir_set_smt(bool on) { g_smt_on = on; }
+ bool g_rng_on = false;
+void low_ir_set_ranges(bool on) { g_rng_on = on; }
 
 // ★★★ **질의를 표준 형식으로도 낸다** (`--emit-smt`, 후속 M).
 //   왜 필요한가: 우리 절차가 *"모순이다"* 라고 말할 때, **다른 솔버도 같은 말을 하는가**를
@@ -700,7 +702,11 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
                 "and names exactly what would open the rest (a Win32 rewrite of these leaves)",
                 0);
     // 타입 그림자 스택 갱신 — 이항 수치 op 에는 부호를 실어 준다(S2).
-    int ar = ir_word_arity(c->out, w, a);
+    // ★ 2026-12-28 (known-defects/type-shadow-lost) — 값을 내는데도 `ir_word_arity` 가 -1 인 낱말(시각 · 난수 · 스택 꺼내기 · C 부름)이 있다: 그 답은
+    //   def_hash 가 쓰므로 고치지 않고, 그림자는 표의 수를 따른다. 전엔 문장 경계로 보고 그림자를 비워서, 그 뒤의 셈이 모자란 칸을 꺼내다
+    //   추적을 포기했다 — 그 op 의 나머지 전체에서 넘침 검사가 사라졌다(`add x. 100` 이 u8 에서 300 을 냈다).
+    int ar = w == IRW_EXTERN ? (int)((a >> 16) ? (a >> 16) : (proven_i64)c->out->defs[a & 0xffff].nparams)
+           : w == IRW_TIMENOW || w == IRW_TIMELOCAL ? 0 : w == IRW_TIMESLEEP || w == IRW_RANDBYTES || w == IRW_SPOP ? 1 : ir_word_arity(c->out, w, a);
     ityp_t res = ITY_UNK;
     if (ar >= 0) {
         ityp_t ops[3] = { ITY_UNK, ITY_UNK, ITY_UNK };
@@ -816,6 +822,14 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
             case IRW_CHACHA20: case IRW_POLY1305: case IRW_AESGCM: case IRW_CHAPOLY: case IRW_AESROUND: case IRW_AESLAST:
                 res = (ityp_t){ true, low_ir_target()->addr_bits, false, false, false, 0, 0 };
                 break;
+            case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FCLOSE: case IRW_FSEEK:   // 바이트 수 · 번호, 또는 음수의 까닭(RFC-0191 D8)
+                res = (ityp_t){ true, 64, true, false, false, 0, 0 };
+                break;
+            case IRW_RANDBYTES:                  // 채운 바이트 수
+            case IRW_FINDBYTE: case IRW_OFFIN:   // 자리 = `usize` (RFC-0191 D9)
+                res = (ityp_t){ true, low_ir_target()->addr_bits, false, false, false, 0, 0 };
+                break;
+            case IRW_TIMENOW: case IRW_TIMESLEEP: case IRW_TIMELOCAL:   // ns · ms · 묶은 시각 — 모두 `u64`
             case IRW_HASH64:
                 res = (ityp_t){ true, 64, false, false, false, 0, 0 };
                 break;
@@ -856,9 +870,9 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
             //   `div`·`gt` 가 **부호 있는** 연산으로 낮아졌다: `div (top) 2 = 0` ·
             //   `gt (top) 9223372036854775807 = false`(VM·네이티브 같이 틀렸다).
             //   선언된 출력 타입이 곧 답이다 — 표에 이미 있다(`out_tyname`).
-            case IRW_CALL:
+            case IRW_CALL: case IRW_EXTERN:
                 if (c->out) {
-                    proven_size_t ci_ = (proven_size_t)IR_CALL_IDX(a);
+                    proven_size_t ci_ = w == IRW_EXTERN ? (proven_size_t)(a & 0xffff) : (proven_size_t)IR_CALL_IDX(a);
                     if (ci_ < c->out->ndefs) {
                         res = ity_of_word(c->out->defs[ci_].out_tyname);
                         // ★ 출력 타입이 스칼라 별칭이면 바탕의 폭이다(RFC-0147 §7.2) — 전에는 «모른다» 가 되어 넘침 검사가 서지 않았다.
@@ -878,6 +892,11 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
         //   미상을 냈으면 그 낱말이 **빈틈의 출처**다. 한 줄: `UNTYPED <셈> <출처> <op> <줄>` / 폭을 안 것은 `TYPED <셈>`.
         bool w_lit = false;
         if (ir_list_untyped < 0) ir_list_untyped = getenv("LOWENT_LIST_UNTYPED") ? 1 : 0;
+        if (ir_list_untyped && c->tstk_bad && !c->failed && (w == IRW_ADD || w == IRW_SUB || w == IRW_MUL || w == IRW_DIV || w == IRW_MOD || w == IRW_NEG || w == IRW_SHL || w == IRW_SHR)) {
+            proven_u8str_view_t dn = c->def_form ? low_op_header(c->def_form).name : (proven_u8str_view_t){ 0 };
+            low_fpf(low_stderr(), "UNTYPED\t{}\tshadow-lost\t{}\t{}\n", proven_arg_cstr(low_irw_name(w)), low_sv((const char *)dn.ptr, (int)dn.size),
+                    PROVEN_ARG((unsigned)((c->cur_form && c->cur_form->nkids) ? (unsigned)c->cur_form->kids[0]->tok.line : 0u)));
+        }
         if (ir_list_untyped && !c->tstk_bad &&
             (w == IRW_ADD || w == IRW_SUB || w == IRW_MUL || w == IRW_DIV || w == IRW_MOD || w == IRW_NEG ||
              w == IRW_SHL || w == IRW_SHR || w == IRW_BAND || w == IRW_BOR || w == IRW_BXOR || w == IRW_BNOT)) {
@@ -905,7 +924,9 @@ static bool ir_leaf_needs_posix(low_irw_t w) {
         if (c->tsp < 64) { ir_tsrc[c->tsp] = w_lit ? IRW_CONST : w; c->tnam[c->tsp] = rnam; }
         ir_tpush(c, res);
     } else {
-        c->tsp = 0;   // 문장 경계 — 스택이 비는 지점
+        // 저장 · 버림 · 갈림은 꼭대기 하나만 먹는다 — 식 가운데에도 나온다(숨은 지역 · `value_or`). 그 아래 칸은 남는다.
+        if (w == IRW_STORE || w == IRW_DROP || w == IRW_BRZ || w == IRW_SWITCH) { if (c->tsp) c->tsp--; }
+        else c->tsp = 0;   // 문장 경계 — 스택이 비는 지점
     }
     // ★ 자리표는 **문장의 것**이다: `c->cur_form` 이 이미 지금 낮추는 문장을 가리킨다
     //   (수리 id 를 고르려고 두었던 칸이 여기서 두 번째 쓸모를 얻는다).
@@ -1308,9 +1329,12 @@ const char *low_ir_leaf_cap_kind(proven_u8str_view_t name) {
     static const struct { const char *w; const char *kind; } LEAF_CAP[] = {
         { "@tty_raw", "tty" }, { "@tty_read", "tty" }, { "@tty_size", "tty" },
         { "@time_now", "clock" }, { "@time_sleep", "clock" }, { "@time_local", "clock" },
-        { "@file_open", "file_system" }, { "@file_read", "file_system" },
-        { "@file_write", "file_system" }, { "@file_close", "file_system" },
-        { "@file_seek", "file_system" }, { "@file_type", "file_system" }, { "@link_type", "file_system" },
+        { "@io_open", "file_system" },
+        // ★ RFC-0191 D4 — 연 뒤의 읽기 · 쓰기 · 닫기는 `cap io` 로 한다(파일을 여는 데 `cap file_system` 이 이미 들었다).
+        //   `cap file_system` 을 대도 되고, 그때는 파일만 만진다(표준 통로는 아니다) — `low_ir_leaf_cap_alt`.
+        { "@io_read", "io" }, { "@io_write", "io" }, { "@io_close", "io" }, { "@io_seek", "io" },
+        { "@write_out", "io" }, { "@read_in", "io" },
+        { "@file_type", "file_system" }, { "@link_type", "file_system" },
         { "@dir_open", "file_system" }, { "@dir_read", "file_system" }, { "@dir_close", "file_system" },
         { "@dir_make", "file_system" }, { "@path_remove", "file_system" }, { "@path_rename", "file_system" },
         { "@net_pair", "net" }, { "@net_send", "net" }, { "@net_recv", "net" }, { "@net_close", "net" },
@@ -1320,11 +1344,15 @@ const char *low_ir_leaf_cap_kind(proven_u8str_view_t name) {
         { "@proc_wait", "process" }, { "@proc_kill", "process" },
         { "@random_bytes", "random" },
         { "@env_get", "env" },
-        { "alloc_bytes", "allocator" },
+        { "alloc_bytes", "allocator" }, { "@grow_bytes", "allocator" },
     };
     for (size_t i = 0; i < sizeof LEAF_CAP / sizeof LEAF_CAP[0]; i++)
         if (veq(name, LEAF_CAP[i].w)) return LEAF_CAP[i].kind;
     return 0;
+}
+// 그 잎이 받아 주는 둘째 권한(없으면 NULL)
+const char *low_ir_leaf_cap_alt(proven_u8str_view_t name) {
+    return veq(name, "@io_read") || veq(name, "@io_write") || veq(name, "@io_close") || veq(name, "@io_seek") ? "file_system" : NULL;
 }
 proven_u8str_view_t ir_capname_of(const low_cst_t *def_form, const char *kind) {
     proven_u8str_view_t none = { 0 };
@@ -1663,7 +1691,7 @@ bool ir_widen_units(ir_ctx_t *c, proven_u8str_view_t utf8, proven_i32 w,
 //   `E-BUILTIN-BARE` 가 읽는다: 맨 이름으로 부른 사람에게 `call_builtin` 이 아니라 **라이브러리의 이름**을 먼저 댄다.
 const char *low_builtin_wrapper(proven_u8str_view_t name) {
     static const struct { const char *w; const char *lib; } WR[] = {
-        { "write_out", "stdio.write" }, { "read_in", "stdio.read" },
+        { "write_out", "io.write_all" }, { "read_in", "io.read_all" }, { "io_read", "io.next_chunk" }, { "io_write", "io.write_all" }, { "io_open", "files.open_reader" }, { "find_byte", "strings.find_byte" },
         { "arg", "args.get" }, { "env_get", "env.get" },
         { "time_now", "clock.now_ns" }, { "time_local", "clock.local_packed" }, { "time_sleep", "clock.sleep_ms" },
         { "tty_raw", "tty.raw" }, { "tty_read", "tty.read" }, { "tty_size", "tty.size" },

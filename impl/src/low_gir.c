@@ -7,6 +7,8 @@
  * `slice bool` 매개변수의 원소는 입구에서 0 · 1 을 잰다. 가지를 건너 스택에 슬라이스를 들고 있는 몸은 내지 않는다.
  * `option` · `result`: 값 둘 — 함수의 결과로는 `(태그, 알맹이)` 차례, 태그는 some 1 · none 2 · ok 3 · error 4. 오류의 알맹이는 오류 번호(`; error N 이름` 주석).
  * 잘못 꺼내면 트랩 16 · 17 · 18, `try` 는 오류면 그 자리에서 돌려준다.
+ * 구조체: 값 하나 — 선언된 바이트 배치의 **주소**. 지역마다 · 구조체를 짓는 명령마다 자리(slot) 하나를 들머리에서 잡고, 담기는 바이트 복사다.
+ * 결과가 구조체면 부르는 쪽이 준 첫 주소(깊이 다음)에 채운다. 구조체의 `mut_ref` 입력은 부르는 쪽 자리의 주소 그대로다. `void` 결과는 0.
  * 나눗셈 · 시프트 · `requires`/`ensures` · `panic` 의 트랩도 낸다(VM 의 판정 그대로). 그 밖은 내지 않고 `; skipped <이름>: <까닭>` 한 줄을 적는다 — 조용히 빠뜨리지 않는다.
  * 정수 폭: 값은 모두 i64 에 «그 타입의 꼴»(부호 없으면 0 확장, 있으면 부호 확장)로 둔다. 좁은 덧 · 뺄 · 곱은 64 비트 넘침이거나 타입
  * 범위 밖이면 트랩, `wrap_*` 은 그 폭으로 자른다. `narrow` · `cast` 는 VM 의 «들어가는가» 와 같은 셈.
@@ -21,6 +23,30 @@
  *   · 변수 = 지역 · 스택 자리. 영역 밖으로는 **가는 곳에서 살아 있는 것 전부**를 결과로 나른다(B7-1 이 줄인다) + 상태 하나.
  *   · 루프 = `loop (머리에서 살아 있는 것) { block { 몸 } next }` — 되돌아가기는 그 block 을 나가는 것이다. */
 #include <string.h>
+#include <math.h>
+#include "low_gir_io.h"
+#include "low_gir_rt_blob.h"
+#define GIR_RT_N (sizeof GIR_RT / sizeof GIR_RT[0])
+/* 실행 때 조각이 C 에서 빌리는 함수의 꼴 */
+static const struct { const char *name, *decl; } GIR_CFN[] = {
+    {"write", "(i32, ptr, i64, st) -> (i64, st)"}, {"strlen", "(ptr, st) -> (i64, st)"}, {"fflush", "(ptr, st) -> (i32, st)"},
+    {"memmove", "(ptr, ptr, i64, st) -> (ptr, st)"}, {"__errno_location", "(st) -> (ptr, st)"}, {"poll", "(ptr, i64, i32, st) -> (i32, st)"},
+    {"read", "(i32, ptr, i64, st) -> (i64, st)"}, {"open", "(ptr, i32, i32, st) -> (i32, st)"}, {"close", "(i32, st) -> (i32, st)"},
+    {"lseek", "(i32, i64, i32, st) -> (i64, st)"}, {"calloc", "(i64, i64, st) -> (ptr, st)"}, {"free", "(ptr, st) -> (st)"},
+    {"opendir", "(ptr, st) -> (ptr, st)"}, {"readdir", "(ptr, st) -> (ptr, st)"}, {"closedir", "(ptr, st) -> (i32, st)"},
+    {"statx", "(i32, ptr, i32, i32, ptr, st) -> (i32, st)"}, {"mkdir", "(ptr, i32, st) -> (i32, st)"}, {"remove", "(ptr, st) -> (i32, st)"},
+    {"rename", "(ptr, ptr, st) -> (i32, st)"}, {"clock_gettime", "(i32, ptr, st) -> (i32, st)"}, {"nanosleep", "(ptr, ptr, st) -> (i32, st)"},
+    {"localtime_r", "(ptr, ptr, st) -> (ptr, st)"},
+    {"socketpair", "(i32, i32, i32, ptr, st) -> (i32, st)"}, {"send", "(i32, ptr, i64, i32, st) -> (i64, st)"}, {"getrandom", "(ptr, i64, i32, st) -> (i64, st)"}, {"recv", "(i32, ptr, i64, i32, st) -> (i64, st)"},
+    {"socket", "(i32, i32, i32, st) -> (i32, st)"}, {"setsockopt", "(i32, i32, i32, ptr, i32, st) -> (i32, st)"}, {"bind", "(i32, ptr, i32, st) -> (i32, st)"},
+    {"listen", "(i32, i32, st) -> (i32, st)"}, {"getsockname", "(i32, ptr, ptr, st) -> (i32, st)"}, {"connect", "(i32, ptr, i32, st) -> (i32, st)"},
+    {"accept", "(i32, ptr, ptr, st) -> (i32, st)"}, {"getaddrinfo", "(ptr, ptr, ptr, ptr, st) -> (i32, st)"}, {"freeaddrinfo", "(ptr, st) -> (st)"},
+    {"pipe", "(ptr, st) -> (i32, st)"}, {"posix_spawn_file_actions_init", "(ptr, st) -> (i32, st)"}, {"posix_spawn_file_actions_destroy", "(ptr, st) -> (i32, st)"},
+    {"posix_spawn_file_actions_addopen", "(ptr, i32, ptr, i32, i32, st) -> (i32, st)"}, {"posix_spawn_file_actions_adddup2", "(ptr, i32, i32, st) -> (i32, st)"},
+    {"posix_spawn_file_actions_addclose", "(ptr, i32, st) -> (i32, st)"}, {"posix_spawnp", "(ptr, ptr, ptr, ptr, ptr, ptr, st) -> (i32, st)"},
+    {"fcntl", "(i32, i32, i32, st) -> (i32, st)"}, {"waitpid", "(i32, ptr, i32, st) -> (i32, st)"}, {"kill", "(i32, i32, st) -> (i32, st)"},   /* `fcntl` 은 가변인자다 — `open` 과 같은 까닭으로 옳다(low_gir_io.h) */
+};
+#define GIR_CFN_N (sizeof GIR_CFN / sizeof GIR_CFN[0])
 #include "low_mem.h"
 #include "low_fmt.h"
 #include "low_ir.h"
@@ -28,6 +54,8 @@
 #include "low_live.h"
 #include "low_struct.h"
 #include "low_depth.h"
+#include "low_kind.h"
+#include "low_cbe_priv.h"      /* 도구가 넣은 멈춤의 글 */
 
 /* 타입이 **낱말 하나**인 정수 · 참거짓인가 — `slice u64` · `u64 range …` 는 아니다. */
 static bool gir_scalar(const low_cst_t *f, proven_size_t s, proven_size_t e) {
@@ -44,19 +72,59 @@ static bool gir_scalar(const low_cst_t *f, proven_size_t s, proven_size_t e) {
 #define GIR_KSZ(k) ((unsigned)(k) & 15u)
 /* 구조체 값의 꼴 — 선언된 바이트 배치를 가리키는 **주소 하나**. 0x100 + 구조체 번호. */
 #define GIR_ST(si) (0x100 + (int)(si))
-#define GIR_OPT 0x40
-static bool gir_is_struct(int k) { return k >= 0x100; }
-static bool gir_is_slice(int k) { return k > 0 && k < GIR_OPT; }
-/* `option` · `result` — 값 둘: 알맹이(i64)와 **태그**(i64). 태그는 VM · C 와 같다: some 1 · none 2 · ok 3 · error 4. */
-static bool gir_is_opt(int k) { return k == GIR_OPT; }
-/* 조각을 담은 `option`(`alloc_bytes` · `args.get` 의 결과) — 조각과 같은 값 둘(길이 · 주소)이고 **길이 -1 이 none** 이다.
- * 지역에만 선다: op 의 매개변수 · 결과로는 아직 안 나른다. */
-#define GIR_OSL(k) (0x80 | (k))
-static bool gir_is_osl(int k) { return k >= 0x80 && k < 0x100; }
-static bool gir_is_pair(int k) { return gir_is_slice(k) || gir_is_opt(k) || gir_is_osl(k); }
+#define GIR_OPT  0x40        /* 정수 · 빈 값을 담은 `option` · `result` — 값 둘: 알맹이와 **태그**. 태그는 VM · C 와 같다: some 1 · none 2 · ok 3 · error 4 */
+#define GIR_ROPT 0x41        /* `result (option 정수)` — 같은 값 둘, 태그는 error 4 · ok(none) 5 · ok(some) 6 (안의 태그 = 7 - 태그) */
+#define GIR_FLT  0x42        /* 실수 — `f32` 도 값은 f64 로 나르고(VM 과 같다) 셈마다 f32 로 깎는다 */
+#define GIR_OPTF 0x43        /* 실수를 담은 `option` · `result` — GIR_OPT 와 같되 알맹이가 f64 의 비트다 */
+#define GIR_OSL(k) (0x80 | (k))   /* 조각을 담은 `option` · `result` — 조각과 같은 값 둘(길이 · 주소). 길이 -1 = none, `result` 의 오류 e 는 -1 - e */
+#define GIR_RSL(k) (0xC0 | (k))
+#define GIR_OST(si) (0x100000 + (int)(si))   /* 구조체를 담은 `option` · `result` — 0(있다) · -1(none) · -1 - e 하나와, 구조체처럼 제 자리(slot)의 주소 */
+#define GIR_RST(si) (0x200000 + (int)(si))
+static bool gir_is_struct(int k) { return k >= 0x100 && k < 0x100000; }   /* 지역의 구조체는 **그 지역의 자리**(슬롯)에 산다 — 담기는 바이트 복사다. 주소는 바뀌지 않는다 */
+#define GIR_SST(si) (0x400000 + (int)(si))   /* 구조체의 조각 — 원소는 그 자리의 주소다 */
+#define GIR_SRW(rb, k) (0x10000000 | ((int)(rb) << 6) | (k))   /* 줄(배열)의 조각 — 줄의 바이트 수와 칸의 꼴. 원소는 그 줄의 조각이다 */
+static bool gir_is_sst(int k) { return k >= 0x400000 && k < 0x10000000; }
+static bool gir_is_srw(int k) { return k >= 0x10000000; }
+static bool gir_is_slice(int k) { return (k > 0 && k < GIR_OPT) || k >= 0x400000; }
+static bool gir_is_opt(int k) { return k == GIR_OPT || k == GIR_OPTF; }
+static bool gir_is_tag(int k) { return gir_is_opt(k) || k == GIR_ROPT; }
+static bool gir_is_osl(int k) { return k >= 0x80 && k < 0xC0; }
+static bool gir_is_rsl(int k) { return k >= 0xC0 && k < 0x100; }
+static bool gir_is_len(int k) { return gir_is_slice(k) || (k >= 0x80 && k < 0x100); }   /* (길이, 주소) */
+static bool gir_is_boxst(int k) { return k >= 0x100000 && k < 0x400000; }
+static proven_size_t gir_sidx(int k) { return (proven_size_t)(k & 0xfffff) - (k < 0x100000 ? 0x100 : 0); }
+static bool gir_is_pair(int k) { return k > 0 && k != GIR_FLT && !gir_is_struct(k) && !gir_is_boxst(k); }   /* 가지를 건너 나를 때 값이 둘인가 */
+static const char *gir_k1ty(int k) { return gir_is_struct(k) ? "ptr" : k == GIR_FLT ? "f64" : "i64"; }   /* 첫 값의 타입 */
+static const char *gir_k2ty(int k) { return gir_is_tag(k) ? "i64" : "ptr"; }
+/* 알맹이 꼴 → 그것을 담은 `option`(ok 거짓) · `result` 의 꼴, 이 단계가 못 나르면 -2 */
+static int gir_wrapk(int k, bool ok) {
+    if (k == -1) return -1;
+    if (k == 0) return GIR_OPT;
+    if (k == GIR_FLT) return GIR_OPTF;
+    if (gir_is_slice(k) && k < GIR_OPT) return ok ? GIR_RSL(k) : GIR_OSL(k);
+    if (gir_is_struct(k)) return ok ? GIR_RST(gir_sidx(k)) : GIR_OST(gir_sidx(k));
+    return ok && k == GIR_OPT ? GIR_ROPT : -2;
+}
+/* 꺼낸 것의 꼴 — `ok` 는 `result` 에서, 아니면 `option` 에서 */
+static int gir_unwrapk(int k, bool ok) {
+    if (k == -1) return -1;
+    if (k == GIR_OPT) return 0;
+    if (k == GIR_OPTF) return GIR_FLT;
+    if (ok ? gir_is_rsl(k) : gir_is_osl(k)) return k & 0x3f;
+    if (gir_is_boxst(k) && (k >= 0x200000) == ok) return GIR_ST(gir_sidx(k));
+    return ok && k == GIR_ROPT ? GIR_OPT : -2;
+}
 
 /* 받는 구조체인가: 모든 칸이 크기 있는 값이고 그림자가 아닌 것 */
-static bool gir_struct_ok(const low_ir_t *ir, proven_size_t si) { return si < ir->nstructs && ir->structs[si].viewable && !ir->structs[si].is_shadow; }
+static bool gir_viewable(const low_ir_t *ir, proven_size_t si) { return si < ir->nstructs && ir->structs[si].viewable && !ir->structs[si].is_shadow; }
+/* 바이트 배치가 없는 구조체(슬라이스 · `option` · 열거 칸이 있는 것)에는 이 뒤끝의 배치를 준다: 칸마다 8 의 배수 자리, 값 둘인 꼴은 두 낱말.
+ * 프로그램은 이 배치를 볼 수 없다(`view` 도 `encode` 도 되지 않는다). 칸 하나라도 못 나르면 그 구조체를 통째로 나르지 않는다. */
+typedef struct { signed char st; unsigned total; unsigned *off; int *kind; } gir_lay;   /* st: 0 안 봤다 · 1 된다 · -1 안 된다 · 2 보는 중 */
+static gir_lay *g_lay;
+static const low_parse_result_t *g_lay_pr;
+static const gir_lay *gir_native(const low_ir_t *ir, proven_size_t si);
+static bool gir_struct_ok(const low_ir_t *ir, proven_size_t si) { return gir_viewable(ir, si) || gir_native(ir, si); }
+static unsigned gir_total(const low_ir_t *ir, proven_size_t si) { const gir_lay *l = gir_native(ir, si); return l ? l->total : ir->structs[si].total; }
 /* 읽을 수 있는 칸: 1·2·4·8 바이트 정수와 bool, 안에 든 구조체. 그 밖이면 NULL. */
 static const low_ir_sfield_t *gir_field(const low_ir_t *ir, proven_size_t si, proven_u8str_view_t name) {
     static const char *const ok[] = { "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "usize", "idiff", "bool" };
@@ -64,8 +132,10 @@ static const low_ir_sfield_t *gir_field(const low_ir_t *ir, proven_size_t si, pr
     for (proven_size_t i = 0; i < g->nf; i++) {
         const low_ir_sfield_t *f = &g->f[i];
         if (!proven_u8str_view_eq(f->name, name)) continue;
-        if (f->flt || f->boxed || f->arrn || f->slmeta || f->bxself || f->ename.size || f->perm == FP_WO) return NULL;
+        if (gir_native(ir, si)) return f;
+        if (f->boxed || f->arrn || f->slmeta || f->bxself || f->ename.size || f->perm == FP_WO) return NULL;
         if (f->sidx >= 0) return gir_struct_ok(ir, (proven_size_t)f->sidx) ? f : NULL;
+        if (f->flt) return !f->be && (f->size == 4 || f->size == 8) ? f : NULL;
         if (f->size != 1 && f->size != 2 && f->size != 4 && f->size != 8) return NULL;
         for (size_t k = 0; k < sizeof ok / sizeof ok[0]; k++)
             if (f->cname.size == strlen(ok[k]) && !memcmp(f->cname.ptr, ok[k], f->cname.size)) return f;
@@ -73,33 +143,164 @@ static const low_ir_sfield_t *gir_field(const low_ir_t *ir, proven_size_t si, pr
     }
     return NULL;
 }
+/* 조각의 원소: 바이트 수와, 읽은 것의 꼴 */
+static unsigned gir_esz(const low_ir_t *ir, int k) {
+    return gir_is_sst(k) ? (unsigned)ir->structs[k - 0x400000].total : gir_is_srw(k) ? (unsigned)(k >> 6) & 0x3fffffu : GIR_KSZ(k);
+}
+static int gir_ekind(int k) { return gir_is_sst(k) ? GIR_ST(k - 0x400000) : gir_is_srw(k) ? k & 0x3f : (k & 32) ? GIR_FLT : 0; }
+static int gir_fkind(const low_ir_t *ir, proven_size_t si, const low_ir_sfield_t *f) {
+    const gir_lay *l = gir_native(ir, si);
+    if (l) return l->kind[f - ir->structs[si].f];
+    return f->sidx >= 0 ? GIR_ST(f->sidx) : f->flt ? GIR_FLT : 0;
+}   /* 칸의 값의 꼴 */
+static unsigned gir_foff(const low_ir_t *ir, proven_size_t si, const low_ir_sfield_t *f) {
+    const gir_lay *l = gir_native(ir, si);
+    return l ? l->off[f - ir->structs[si].f] : f->off;
+}
+/* 타입 보기(`IRW_VARRAY`)가 말하는 조각의 꼴, 이 단계가 못 나르면 -2 */
+static int gir_viewk(const low_ir_t *ir, proven_i64 a) {
+    const int esz = (int)(a & 0xff), k = esz | ((a & IR_FLT_BIT) ? 32 : (a & IR_SGN_BIT) ? 16 : 0);
+    if (a & IR_ROW_BIT) {
+        const long long rb = (long long)(((proven_u64)a >> 32) & 0xffffffu);
+        return (a & IR_ROWSUB_MASK) || rb < 1 || rb >= 0x200000 || (esz != 1 && esz != 2 && esz != 4 && esz != 8) ? -2 : GIR_SRW(rb, k);
+    }
+    if (a & IR_STRUCT_BIT) {
+        const proven_size_t si = (proven_size_t)((a >> 20) & IR_SIDX_MASK);
+        return gir_viewable(ir, si) && ir->structs[si].total ? GIR_SST(si) : -2;
+    }
+    return esz == 1 || esz == 2 || esz == 4 || esz == 8 ? k : -2;
+}
 static bool gir_field_bool(const low_ir_sfield_t *f) { return f->cname.size == 4 && !memcmp(f->cname.ptr, "bool", 4); }
 
-/* 머리의 타입이 `[mut] slice [mut] <정수·bool 또는 그 별칭>` 이면 그 꼴, 아니면 0. */
-static int gir_slice_head(const low_parse_result_t *pr, const low_cst_t *f, proven_size_t s, proven_size_t e) {
-    static const struct { const char *w; int k; } el[] = { {"u8",1}, {"bool",1}, {"u16",2}, {"u32",4}, {"u64",8}, {"usize",8},
-        {"i8",1|16}, {"i16",2|16}, {"i32",4|16}, {"i64",8|16}, {"idiff",8|16} };
-    proven_u8str_view_t w[2]; int n = 0;
-    for (proven_size_t i = s; i < e && i < f->nkids; i++) {
-        if (f->kids[i]->kind != LOW_CST_ATOM) return 0;
-        const proven_u8str_view_t t = f->kids[i]->tok.lex;
-        if (t.size == 3 && !memcmp(t.ptr, "mut", 3)) continue;
-        if (n == 2) return 0;
-        w[n++] = t;
+/* 타입 낱말이 이 단계가 나르는 구조체면 그 번호, 아니면 -1. 같은 이름이 둘이면 고르지 않는다. */
+static int gir_struct_named(const low_ir_t *ir, proven_u8str_view_t w) {
+    for (int pass = 0; pass < 2; pass++) {      /* 적힌 이름 그대로, 없으면 모듈 이름을 뗀 것 */
+        int hit = -1;
+        for (proven_size_t i = 0; i < ir->nstructs; i++)
+            if (!ir->structs[i].is_shadow && proven_u8str_view_eq(ir->structs[i].name, w)) { if (hit >= 0) return -1; hit = (int)i; }
+        if (hit >= 0) return gir_struct_ok(ir, (proven_size_t)hit) && !ir->structs[hit].is_mmio ? hit : -1;
+        proven_size_t dot = w.size;
+        while (dot && w.ptr[dot - 1] != '.') dot--;
+        if (!dot) return -1;
+        w = (proven_u8str_view_t){ .ptr = w.ptr + dot, .size = w.size - dot };
     }
-    if (n != 2 || w[0].size != 5 || memcmp(w[0].ptr, "slice", 5)) return 0;
-    const proven_u8str_view_t b = ir_base_word(pr, w[1]);
-    for (size_t i = 0; i < sizeof el / sizeof el[0]; i++)
-        if (b.size == strlen(el[i].w) && !memcmp(b.ptr, el[i].w, b.size)) return el[i].k;
-    return 0;
+    return -1;
 }
 
-/* 결과가 `option T` · `result T E` 이고 T 가 정수 · `bool` 낱말인가 */
-static bool gir_opt_head(const low_cst_t *f, proven_size_t s, proven_size_t e) {
-    if (e < s + 2 || e > s + 3 || e > f->nkids || f->kids[s]->kind != LOW_CST_ATOM) return false;
-    const proven_u8str_view_t w = f->kids[s]->tok.lex;
-    const bool opt = w.size == 6 && !memcmp(w.ptr, "option", 6), res = w.size == 6 && !memcmp(w.ptr, "result", 6);
-    return ((opt && e == s + 2) || (res && e == s + 3)) && gir_scalar(f, s + 1, s + 2);
+/* 머리에 적힌 타입 → 꼴. 못 나르면 -2. 괄호는 편다 — 머리 낱말이 묶음을 정한다. */
+enum { GIR_TYW = 10 };
+static bool gir_tywords(const low_cst_t *n, proven_u8str_view_t *w, int *k) {
+    if (n->kind == LOW_CST_ATOM) { if (*k >= GIR_TYW) return false; w[(*k)++] = n->tok.lex; return true; }
+    if (n->kind != LOW_CST_GROUP && n->kind != LOW_CST_FORM) return false;
+    for (proven_size_t i = 0; i < n->nkids; i++) if (!gir_tywords(n->kids[i], w, k)) return false;
+    return true;
+}
+static bool gir_is(proven_u8str_view_t w, const char *t) { return w.size == strlen(t) && !memcmp(w.ptr, t, w.size); }
+/* 짐 없는 열거의 이름인가 — 값은 갈래의 순번 하나다. 같은 이름의 선언이 둘이면 둘 다 그래야 한다. */
+static bool gir_enum_named(const low_parse_result_t *pr, proven_u8str_view_t w) {
+    proven_size_t dot = w.size;
+    while (dot && w.ptr[dot - 1] != '.') dot--;
+    const proven_u8str_view_t leaf = { .ptr = w.ptr + dot, .size = w.size - dot };
+    bool hit = false;
+    for (proven_size_t i = 0; pr && i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        proven_size_t h = f && f->kind == LOW_CST_FORM && f->nkids && f->kids[0]->kind == LOW_CST_ATOM && gir_is(f->kids[0]->tok.lex, "export");
+        if (!f || f->kind != LOW_CST_FORM || f->nkids < h + 3 || f->kids[h]->kind != LOW_CST_ATOM || !gir_is(f->kids[h]->tok.lex, "enum") ||
+            f->kids[h + 1]->kind != LOW_CST_ATOM || !proven_u8str_view_eq(f->kids[h + 1]->tok.lex, leaf)) continue;
+        const low_cst_t *b = f->kids[f->nkids - 1];
+        if (b->kind != LOW_CST_BLOCK) return false;
+        for (proven_size_t q = 0; q < b->nkids; q++)
+            if (b->kids[q]->kind != LOW_CST_FORM || b->kids[q]->nkids != 1 || b->kids[q]->kids[0]->kind != LOW_CST_ATOM) return false;
+        hit = true;
+    }
+    return hit;
+}
+static int gir_tykind(const low_parse_result_t *pr, const low_ir_t *ir, const proven_u8str_view_t *w, int n, int *at) {
+    static const struct { const char *w; int k; } el[] = { {"u8",1}, {"bool",1}, {"u16",2}, {"u32",4}, {"u64",8}, {"usize",8},
+        {"i8",1|16}, {"i16",2|16}, {"i32",4|16}, {"i64",8|16}, {"idiff",8|16}, {"f32",4|32}, {"f64",8|32} };
+    while (*at < n && gir_is(w[*at], "owned")) (*at)++;
+    if (*at < n && gir_is(w[*at], "mut") && *at + 1 < n && gir_is(w[*at + 1], "slice")) (*at)++;
+    if (*at >= n) return -2;
+    const proven_u8str_view_t h = w[(*at)++];
+    if (gir_is(h, "option")) return gir_wrapk(gir_tykind(pr, ir, w, n, at), false);
+    if (gir_is(h, "result")) {
+        int k;
+        if (*at < n && gir_is(w[*at], "void")) { (*at)++; k = 0; }
+        else k = gir_tykind(pr, ir, w, n, at);
+        if (*at >= n) return -2;
+        (*at)++;                                /* 오류의 이름 */
+        return gir_wrapk(k, true);
+    }
+    const bool sl = gir_is(h, "slice");
+    if (sl && *at < n && gir_is(w[*at], "mut")) (*at)++;
+    if (sl && *at >= n) return -2;
+    long long row = 0;                          /* `slice array N T` · `slice array T N` — N 이 수로 적힌 한 겹만 */
+    if (sl && gir_is(w[*at], "array") && *at + 2 < n) {
+        const bool first = w[*at + 1].size && w[*at + 1].ptr[0] >= '0' && w[*at + 1].ptr[0] <= '9';
+        const proven_u8str_view_t num = w[*at + (first ? 1 : 2)], e = ir_base_word(pr, w[*at + (first ? 2 : 1)]);
+        *at += 3;
+        for (proven_size_t i = 0; i < num.size; i++) { const int c = num.ptr[i]; if (c < '0' || c > '9' || row > 0xffff) return -2; row = row * 10 + (c - '0'); }
+        for (size_t i = 0; row && i < sizeof el / sizeof el[0]; i++) if (gir_is(e, el[i].w)) return row * GIR_KSZ(el[i].k) < 0x200000 ? GIR_SRW(row * GIR_KSZ(el[i].k), el[i].k) : -2;
+        return -2;
+    }
+    const proven_u8str_view_t h2 = sl ? w[(*at)++] : h, b = ir_base_word(pr, h2);
+    for (size_t i = 0; i < sizeof el / sizeof el[0]; i++) if (gir_is(b, el[i].w)) return sl ? el[i].k : (el[i].k & 32) ? GIR_FLT : 0;
+    if (!sl && gir_enum_named(pr, h2)) return 0;
+    const int si = gir_struct_named(ir, h2);
+    return si < 0 ? -2 : !sl ? GIR_ST(si) : gir_viewable(ir, (proven_size_t)si) && ir->structs[si].total ? GIR_SST(si) : -2;
+}
+static int gir_type(const low_parse_result_t *pr, const low_ir_t *ir, const low_cst_t *f, proven_size_t s, proven_size_t e) {
+    proven_u8str_view_t w[GIR_TYW];
+    int n = 0, at = 0;
+    for (proven_size_t i = s; i < e && i < f->nkids; i++) if (!gir_tywords(f->kids[i], w, &n)) return -2;
+    const int k = gir_tykind(pr, ir, w, n, &at);
+    return at == n ? k : -2;
+}
+
+static unsigned gir_ksize(const low_ir_t *ir, int k) {   /* 그 꼴의 값이 배치에서 차지하는 바이트(8 의 배수) */
+    if (gir_is_struct(k)) return (gir_total(ir, gir_sidx(k)) + 7u) & ~7u;
+    if (gir_is_boxst(k)) return 8u + ((gir_total(ir, gir_sidx(k)) + 7u) & ~7u);
+    return gir_is_pair(k) ? 16u : 8u;
+}
+static const gir_lay *gir_native(const low_ir_t *ir, proven_size_t si) {
+    if (!g_lay || si >= ir->nstructs) return NULL;
+    gir_lay *l = &g_lay[si];
+    if (l->st == 1) return l;
+    if (l->st) return NULL;
+    const low_ir_struct_t *g = &ir->structs[si];
+    l->st = -1;
+    if (g->viewable || g->is_shadow || g->is_mmio || g->is_reserve || g->is_penum || g->canon || !g->nf) return NULL;
+    const low_cst_t *decl = NULL;               /* 칸의 타입 글은 선언에만 있다. 같은 이름의 선언이 둘이면 고르지 않는다 */
+    for (proven_size_t i = 0; g_lay_pr && i < g_lay_pr->nforms; i++) {
+        const low_cst_t *f = g_lay_pr->forms[i];
+        proven_size_t h = f && f->kind == LOW_CST_FORM && f->nkids && f->kids[0]->kind == LOW_CST_ATOM && gir_is(f->kids[0]->tok.lex, "export");
+        if (!f || f->kind != LOW_CST_FORM || f->nkids < h + 3 || f->kids[h]->kind != LOW_CST_ATOM || !gir_is(f->kids[h]->tok.lex, "struct") ||
+            f->kids[h + 1]->kind != LOW_CST_ATOM || !proven_u8str_view_eq(f->kids[h + 1]->tok.lex, g->name)) continue;
+        if (decl) return NULL;
+        decl = f;
+    }
+    if (!decl || decl->kids[decl->nkids - 1]->kind != LOW_CST_BLOCK) return NULL;
+    const low_cst_t *body = decl->kids[decl->nkids - 1];
+    l->st = 2;
+    if (!l->off) l->off = (unsigned *)low_zalloc((size_t)g->nf, sizeof *l->off);
+    if (!l->kind) l->kind = (int *)low_zalloc((size_t)g->nf, sizeof *l->kind);
+    bool ok = l->off && l->kind;
+    unsigned at = 0;
+    for (proven_size_t q = 0; ok && q < g->nf; q++) {
+        const low_ir_sfield_t *sf = &g->f[q];
+        const low_cst_t *ff = NULL;
+        for (proven_size_t i = 0; i < body->nkids && !ff; i++) {
+            const low_cst_t *c = body->kids[i];
+            if (c->kind == LOW_CST_FORM && c->nkids >= 2 && c->kids[0]->kind == LOW_CST_ATOM && proven_u8str_view_eq(c->kids[0]->tok.lex, sf->name)) ff = c;
+        }
+        const int k = !ff || sf->arrn || sf->bxself || sf->capkind ? -2 : gir_type(g_lay_pr, ir, ff, 1, ff->nkids);
+        if (k < 0 || ((gir_is_struct(k) || gir_is_boxst(k)) && ir->structs[gir_sidx(k)].is_actor_state)) { ok = false; break; }   /* 액터 칸은 값이 아니라 그 액터를 가리킨다 */
+        l->kind[q] = k; l->off[q] = at;
+        at += gir_ksize(ir, k);
+    }
+    l->total = at;
+    l->st = ok ? 1 : -1;
+    return ok ? l : NULL;
 }
 
 /* 이 def 의 머리 — 이름과 **모듈**이 같은 `fn`·`proc`. 둘 이상이면 NULL(어느 서명인지 모른다). */
@@ -147,15 +348,66 @@ typedef struct {
     low_struct_t    s;
     bool            twice;        /* 같은 이름의 op 이 또 있다 */
     uint32_t        pk[LOW_MAX_PARAMS];  /* 매개변수의 꼴 */
+    uint64_t        pmut;         /* `mut T` 로 받은 구조체 매개변수 — 부른 쪽의 자리를 그대로 고친다 */
     uint32_t       *kind;         /* 지역 → 꼴 (LOW_LIVE_STACK0 칸) */
-    bool            ret_opt;      /* 결과가 option · result — `(태그, 알맹이)` 두 값 */
-    int             ret_osl;      /* 결과가 `option slice …` — `(길이, 주소)` 두 값. 0 이 아니면 그 조각의 꼴 */
+    int            *bk;           /* 블록 × 스택 자리 → 그 블록에 들어올 때의 꼴 (`gir_kinds` 가 채운다) */
+    int             rk;           /* 결과의 꼴: 0 정수(`void` 는 0) · 태그 꼴은 `(태그, 알맹이)` · 조각 꼴은 `(길이, 주소)` · 구조체(담은 것도)는 부르는 쪽이 준 첫 주소에 채운다 */
+    bool            is_void;
+    int            *wk;           /* `none` · `error` 를 짓는 명령 → 그 값의 꼴 (`gir_kinds` 가 채운다) */
+    uint32_t       *fst;          /* 구조체를 구조체 칸에 쓰는 명령 → 그 구조체 번호 + 1 (`gir_kinds` 가 채운다) */
 } gir_op;
+/* `low_gir_rt.gir` 에 적힌 청크의 수 — `low_ir.h` 가 바뀌면 그 파일도 고친다 */
+static_assert(LOW_HEAP_CHUNK == 65536 && LOW_HEAP_CHUNK_MAX == 67108864 && LOW_FIXED_BYTES == 65536, "low_gir_rt.gir repeats these numbers");
 /* 낸 몸이 쓰는 실행 때 조각 — 끝에 그것만 덧붙인다. */
 typedef struct {
-    bool argc, strlen_, write, lwwrite, lwarg, alloc0, cffi;   /* cffi = C 함수를 부른다 */
+    bool argc, strlen_, write, lwwrite, lwarg, cffi, iofile, ioread, iowrite, ioopen, ioclose, ioseek, sbytes, memmove_, find;   /* cffi = C 함수를 부른다 */
+    bool part[GIR_RT_N], cfn[GIR_CFN_N];   /* 쓰인 조각 · C 함수 */
     bool *str;                    /* 쓰인 글 리터럴 */
+    uint32_t ncert;               /* 적은 사실의 수 — `fact` 의 `cert` 번호 */
 } gir_rt;
+/* 빈칸으로 나뉜 이름마다 */
+static void gir_rt_cfn(gir_rt *rt, const char *names) {
+    for (const char *p = names; *p; ) {
+        const size_t n = strcspn(p, " ");
+        for (size_t i = 0; i < GIR_CFN_N; i++) if (strlen(GIR_CFN[i].name) == n && !memcmp(GIR_CFN[i].name, p, n)) rt->cfn[i] = true;
+        p += n + (p[n] == ' ');
+    }
+}
+static void gir_rt_part(gir_rt *rt, const char *names) {
+    for (const char *p = names; *p; ) {
+        const size_t n = strcspn(p, " ");
+        for (size_t i = 0; i < GIR_RT_N; i++) {
+            if (rt->part[i] || strlen(GIR_RT[i].name) != n || memcmp(GIR_RT[i].name, p, n)) continue;
+            rt->part[i] = true;
+            gir_rt_cfn(rt, GIR_RT[i].cfn);
+            gir_rt_part(rt, GIR_RT[i].needs);
+        }
+        p += n + (p[n] == ' ');
+    }
+}
+/* 도우미를 부르기만 하는 낱말. in: `b` 바이트 조각 · `w` 8 바이트 수의 조각 · `i` 수 · `r` 뿌리의 번호(명령에 적힌 것). out: `i` 수 · `o` 수의 option · `s` 바이트 조각의 option · `v` 없음.
+ * fn 이 없으면 조각의 이름과 같다. */
+typedef struct { low_irw_t w; const char *in, *part, *fn; char out; } gir_leaf;
+static const gir_leaf GIR_LEAF[] = {
+    {IRW_ALLOCB, "ri", "take", NULL, 's'}, {IRW_GROWB, "rbi", "grow", NULL, 's'}, {IRW_OFFIN, "bb", "offin", NULL, 'i'},
+    {IRW_RMARK, "r", "region", "open", 'i'}, {IRW_RRESET, "ri", "region", "reset", 'v'},
+    {IRW_DOPEN, "b", "dopen", NULL, 'o'}, {IRW_DREAD, "ib", "dread", NULL, 'o'}, {IRW_DCLOSE, "i", "dclose", NULL, 'i'},
+    {IRW_FTYPE, "b", "ftype_f", NULL, 'o'}, {IRW_LTYPE, "b", "ftype_l", NULL, 'o'}, {IRW_DMAKE, "b", "dmake", NULL, 'i'},
+    {IRW_PREMOVE, "b", "premove", NULL, 'i'}, {IRW_PRENAME, "bb", "prename", NULL, 'i'},
+    {IRW_TIMENOW, "", "now", NULL, 'i'}, {IRW_TIMESLEEP, "i", "sleep", NULL, 'i'}, {IRW_TIMELOCAL, "", "local", NULL, 'i'},
+    {IRW_NPAIR, "", "npair", NULL, 'o'}, {IRW_NSEND, "ib", "nsend", NULL, 'o'}, {IRW_NRECV, "ib", "nrecv", NULL, 'o'}, {IRW_NCLOSE, "i", "nclose", NULL, 'i'},
+    {IRW_NLISTEN, "i", "nlisten", NULL, 'o'}, {IRW_NPORT, "i", "nport", NULL, 'o'}, {IRW_NCONNECT, "ii", "nconnect", NULL, 'o'},
+    {IRW_NACCEPT, "i", "naccept", NULL, 'o'}, {IRW_NRESOLVE, "b", "nresolve", NULL, 'o'},
+    {IRW_PSPAWN, "b", "pspawn", NULL, 'o'}, {IRW_PREAD, "ib", "pread", NULL, 'o'}, {IRW_PPOLL, "i", "ppoll", NULL, 'o'}, {IRW_PWAIT, "i", "pwait", NULL, 'o'},
+    {IRW_PKILL, "i", "pkill", NULL, 'i'}, {IRW_RANDBYTES, "b", "randb", NULL, 'i'},
+    {IRW_SHA256, "bb", "sha256", NULL, 'i'}, {IRW_SHA384, "bb", "sha384", NULL, 'i'}, {IRW_SHA512, "bb", "sha512", NULL, 'i'}, {IRW_CHACHA20, "bbbb", "chacha20", NULL, 'i'}, {IRW_POLY1305, "wb", "poly1305", NULL, 'i'},
+    {IRW_AESCTR, "bbbb", "aes_ctr", NULL, 'i'}, {IRW_GHASH, "bbb", "ghash", NULL, 'i'}, {IRW_AESGCM, "bbbbbb", "aes_gcm", NULL, 'i'},
+    {IRW_CHAPOLY, "bbwbb", "chacha_poly", NULL, 'i'},  {IRW_AESROUND, "bb", "aes_round", NULL, 'i'}, {IRW_AESLAST, "bb", "aes_last", NULL, 'i'},
+};
+static const gir_leaf *gir_leaf_of(low_irw_t w) {
+    for (size_t i = 0; i < sizeof GIR_LEAF / sizeof GIR_LEAF[0]; i++) if (GIR_LEAF[i].w == w) return &GIR_LEAF[i];
+    return NULL;
+}
 typedef struct { const low_ir_t *ir; gir_op *op; bool *depth; gir_rt *rt; } gir_unit;
 
 /* C 를 부를 때의 폭 — C 뒤끝의 원형(`cbe_ctype` · `cbe_ret_ctype`)과 같다. 8 · 16 · 32 면 그 폭(부호는 16 을 더한다), 그 밖은 64. */
@@ -239,7 +491,7 @@ static bool gir_typed(const low_ir_def_t *d, proven_size_t q) {
 }
 static bool gir_ranged(const low_ir_def_t *d) {
     if (d->param_boolel || d->param_struct) return true;   /* `slice bool` · 구조체의 bool 칸 — 입구가 잰다 */
-    for (proven_size_t q = 0; q < d->nparams && q < LOW_MAX_PARAMS; q++) if (gir_typed(d, q) || d->prng[q].has_rng) return true;
+    for (proven_size_t q = 0; q < d->nparams && q < LOW_MAX_PARAMS; q++) if (d->param_selem[q] || gir_typed(d, q) || d->prng[q].has_rng) return true;
     return false;
 }
 /* 안쪽 판의 꼬리 — "" 면 입구와 몸이 하나다. */
@@ -247,6 +499,31 @@ static const char *gir_tail(const gir_unit *u, proven_size_t di) { return u->dep
 
 /* 폭을 모르는 덧 · 뺄 · 곱(예: 0 에서 시작하지 않는 `match` 의 자리 빼기) — VM 은 64비트에서 돌린다(wrap). */
 static bool gir_untyped(const low_ir_ins_t *in) { return !(in->a & (IR_TY_KNOWN | IR_TY_FLT | IR_POL_SAT | IR_POL_PROVEN)); }
+
+/* 넘침을 값으로 내놓는(`option`) 셈 · 변환인가 — `chk_add` · `narrow_try` */
+static bool gir_checked(const low_ir_ins_t *in) {
+    if (!(in->a & IR_POL_CHK)) return false;
+    return in->w == IRW_CAST || ((in->w == IRW_ADD || in->w == IRW_SUB || in->w == IRW_MUL) && (in->a & IR_TY_KNOWN));
+}
+
+/* 스택에서 꺼내는 수 — 명령의 한 표(low_ir_ops.def)가 안다. */
+static int gir_pops(low_irw_t w) {
+    static const signed char n[] = {
+#define IRW_OP(id, name, pops, pushes, trap, backends, flags) [id] = (signed char)(pops),
+#include "low_ir_ops.def"
+#undef IRW_OP
+    };
+    return (unsigned)w < sizeof n ? n[w] : -1;
+}
+/* 받지 않는 낱말의 까닭 — **그 낱말의 이름**을 싣는다(`--ir` 이 찍는 이름과 같다). */
+static const char *gir_word_why(low_irw_t w) {
+#define IRW_OP(id, name, pops, pushes, trap, backends, flags) [id] = "the word `" name "` is outside this stage",
+    static const char *const why[IRW_OP_COUNT] = {
+#include "low_ir_ops.def"
+    };
+#undef IRW_OP
+    return (unsigned)w < (unsigned)IRW_OP_COUNT && why[w] ? why[w] : "a word outside this stage";
+}
 
 /* 낱말 하나가 받을 수 있는 것인가. 못 받으면 까닭. */
 static const char *gir_word(const low_ir_ins_t *in) {
@@ -257,43 +534,53 @@ static const char *gir_word(const low_ir_ins_t *in) {
     case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR: case IRW_SOMEVAL: case IRW_OKVAL: case IRW_ERRVAL: case IRW_VALOR: case IRW_HASVAL:
         return NULL;
     case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
-        if (in->a & (IR_TY_FLT | IR_POL_SAT)) return "a float comparison";
+        if (in->a & IR_TY_FLT) return NULL;
         if ((in->a & IR_TY_KNOWN) && (in->a & 0xff) > 64) return "a comparison wider than 64 bits";
         return NULL;
     case IRW_ADD: case IRW_SUB: case IRW_MUL:
-        if (gir_untyped(in)) return NULL;
-        if (!(in->a & IR_TY_KNOWN) || (in->a & (IR_TY_FLT | IR_POL_SAT | IR_POL_CHK)) ||
+        if (gir_untyped(in) || (in->a & IR_TY_FLT)) return NULL;
+        if (!(in->a & IR_TY_KNOWN) ||
             ((in->a & 0xff) != 8 && (in->a & 0xff) != 16 && (in->a & 0xff) != 32 && (in->a & 0xff) != 64))
             return "arithmetic that is not a plain integer op of 8 to 64 bits";
         return NULL;
     case IRW_CAST: {       /* 아래 8 비트 = 대상의 바이트 수 (0 = 부동) */
         const long long bytes = in->a & 0xff;
-        if (bytes != 1 && bytes != 2 && bytes != 4 && bytes != 8) return "a conversion to a float or a 128-bit integer";
-        if (in->a & (IR_POL_CHK | IR_POL_SAT | IR_CAST_F32)) return "a saturating or checked conversion";
+        if (bytes > 8 || (bytes & (bytes - 1))) return "a conversion to a 128-bit integer";
         return NULL;
+    }
+    case IRW_NEG: {
+        const unsigned bits = (in->a & IR_TY_KNOWN) ? (unsigned)(in->a & 0xff) : 0;
+        return !(in->a & IR_TY_FLT) && bits && bits != 8 && bits != 16 && bits != 32 && bits != 64 ? "arithmetic that is not a plain integer op of 8 to 64 bits" : NULL;
     }
     case IRW_DIV: case IRW_MOD: case IRW_SHL: case IRW_SHR: case IRW_WSHL: case IRW_WSHR: case IRW_BNOT: {
         const unsigned bits = (in->a & IR_TY_KNOWN) ? (unsigned)(in->a & 0xff) : 0;
+        if (in->w == IRW_DIV && (in->a & IR_TY_FLT)) return NULL;
         if ((in->a & (IR_TY_FLT | IR_POL_SAT | IR_POL_CHK)) || (bits && bits != 8 && bits != 16 && bits != 32 && bits != 64))
             return "arithmetic that is not a plain integer op of 8 to 64 bits";
         return NULL;
     }
     case IRW_ASSERT:
         return (in->a & 4) ? "an `expect` of a test" : NULL;
-    case IRW_FIELD: case IRW_XCHK:
+    case IRW_FIELD: case IRW_XCHK: case IRW_MAKE: case IRW_FSTORE: case IRW_MREF:
     case IRW_LEN: case IRW_INDEX: case IRW_ISTORE: case IRW_SUBSLICE: case IRW_VARRAY:   /* 꼴은 `gir_kinds` 가 본다 */
+    case IRW_FCONST: case IRW_BITCAST:
+    case IRW_UNM: case IRW_BINM:                          /* 갈래는 `gir_kinds` 가 본다 */
     case IRW_STR: case IRW_ARGC: case IRW_ARGV: case IRW_WRITE:   /* 글 리터럴 · 명령줄 인자(cap args) · 표준 출력(cap io) */
+    case IRW_LBUF: case IRW_LBUFC: case IRW_BFILL: case IRW_SCOPY: case IRW_FINDBYTE:   /* 틀 안 나열 · 할당기 바이트 채우기 · 조각 베끼기 · 바이트 찾기 */
+    case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FCLOSE: case IRW_FSEEK:   /* 바이트를 읽고 쓰는 부름 — `low_gir_io.h` */
     case IRW_EXTERN:      /* C 함수 부름 — 받는 꼴은 `gir_extern_head` 가 본다 */
         return NULL;
-    case IRW_ALLOCB:
-        return (long long)in->a == 0 ? NULL : "an allocation from the growing root (`cap heap`)";
+    case IRW_CLZ: case IRW_CTZ: case IRW_POPCNT: case IRW_BSWAP: case IRW_MULHI: {
+        const unsigned bits = (in->a & IR_TY_KNOWN) && (in->a & 0xff) ? (unsigned)(in->a & 0xff) : 64;
+        return bits > 64 || (bits & (bits - 1)) || (in->w == IRW_MULHI && (bits != 64 || (in->a & IR_TY_SIGNED))) ? "a bit operation of a width this stage does not carry" : NULL;
+    }
     case IRW_PANIC:
-        return (long long)in->a >= 0x7fff0000 ? "a stop the tool inserts for a container or an enum" : NULL;
+        return NULL;
     case IRW_CALL:
         if (in->a & (IR_CALL_TRY | IR_CALL_PD | IR_CALL_PDOPEN | IR_CALL_PDCLOSE)) return "an actor or parallel call";
         return NULL;
     default:
-        return "a word outside this stage (struct building, containers, host leaves other than args and stdout, …)";
+        return gir_leaf_of(in->w) ? NULL : gir_word_why(in->w);
     }
 }
 
@@ -311,6 +598,7 @@ typedef struct {                  /* 열린 영역 하나 */
 typedef struct {
     low_out_t           *out;
     const low_ir_def_t  *d;
+    proven_size_t        di;
     const low_cfgraph_t *g;
     const low_live_t    *l;
     uint32_t             next;    /* 다음 값 번호 */
@@ -321,27 +609,81 @@ typedef struct {
     uint32_t            *sk;      /* 스택 자리의 꼴 — 슬라이스를 쓰는 낱말만 본다 */
     uint32_t             top;     /* 마지막 CODE 뒤의 스택 꼭대기 — brz · switch · ret 이 꺼내는 값 */
     uint32_t             top2;    /* 그것이 option · result 면 태그 */
-    bool                 ret_opt;
-    bool                 ret_osl;
+    int                  rk;      /* 결과의 꼴(gir_op.rk) */
+    const uint64_t      *set;     /* 블록 → 그리로 가는 영역 안에서 저장되는 지역(`gir_mark_set`) */
+    uint32_t             ret;     /* 구조체 결과를 채울 주소 */
+    uint32_t             nowhere; /* 읽히지 않는 주소 — none · 오류의 조각과 구조체 자리 */
+    uint32_t            *tmp;     /* 명령 → 그 자리가 짓는 구조체의 슬롯(`make` · 구조체를 돌려주는 부름 · 구조체 칸 쓰기) */
     uint32_t             depth;   /* 이 함수의 깊이 + 1 (세지 않으면 GIR_UNDEF) */
     const gir_unit      *u;
     const char          *bad;
     unsigned             indent;
+    low_out_t           *mem;                 /* 자리를 적는 모드: `out` 은 여기를 가리키고, 줄이 끝난 글을 `real` 로 옮기며 자리를 단다 */
+    low_out_t           *real;
+    proven_size_t        moved;               /* `mem` 에서 이미 옮긴 바이트 */
+    uint32_t             pline; uint16_t pfile, hfile;   /* hfile = 이 op 의 파일 · 아직 안 옮긴 글이 온 소스의 줄 · 파일 */
+    uint32_t             fact_from;           /* 들머리의 `requires` 를 다 잰 자리 — 그 앞에서는 범위를 사실로 적지 않는다 */
+    uint32_t             fact_of; low_ir_rng_t fact_r; uint32_t fact_pc;   /* 마지막에 적은 사실(같은 줄을 또 적지 않는다) */
+    uint32_t             sbold, lbuf;         /* 들어오기 전의 틀 바이트 합(0 = 안 센다) · 틀 안 나열의 자리 */
 } gir_w;
 
+static bool g_gir_places;                     /* 자리를 적는가 — C 뒤끝과 같은 모드(`debug` · `test`) */
+/* 자리에 실제로 적힌 파일만 1 부터 빈틈없이 번호를 받는다 — 쓰이지 않는 `file` 줄은 읽는 쪽(lowend)이 거절한다. */
+static uint32_t *g_gir_fno, *g_gir_ford;      /* 처리기의 파일 번호 → 글의 번호(0 = 아직) · 그 거꾸로 */
+static uint32_t g_gir_nf;
+static unsigned gir_fileno(uint16_t f) {
+    if (!g_gir_fno[f]) { g_gir_ford[g_gir_nf] = f; g_gir_fno[f] = ++g_gir_nf; }
+    return (unsigned)g_gir_fno[f];
+}
+/* 모아 둔 글을 내보낸다. 문장 줄(영역을 여닫지 않는 줄)마다 ` !파일:줄` 을 단다. G-IR 의 이름이 소스의 이름과 다른 함수면 ` @이름` 도. */
+static void gir_place(gir_w *w) {
+    if (!w->mem) return;
+    const proven_u8str_view_t v = low_out_mem_view(w->mem);
+    const char *p = (const char *)v.ptr;
+    while (w->moved < v.size) {
+        proven_size_t e = w->moved;
+        while (e < v.size && p[e] != '\n') e++;
+        low_write(w->real, p + w->moved, e - w->moved);
+        if (e > w->moved && w->pline && w->pfile && p[e - 1] != '{' && p[e - 1] != '}') {
+            low_fpf(w->real, " !{}:{}", PROVEN_ARG(gir_fileno(w->pfile)), PROVEN_ARG((unsigned)w->pline));
+            if (*gir_tail(w->u, w->di) || w->u->op[w->di].twice || w->d->name.ptr == g_gir_entry_name) {
+                const void *const keep = g_gir_entry_name;
+                g_gir_entry_name = NULL;
+                low_putc(w->real, ' ');
+                gir_symbol(w->real, w->d->name, 0, false, "");
+                g_gir_entry_name = keep;
+            }
+        }
+        low_putc(w->real, '\n');
+        w->moved = e + 1;
+    }
+}
+static void gir_at(gir_w *w, const low_ir_ins_t *in) {   /* 이제부터 나오는 글은 `in` 의 것이다 */
+    if (!w->mem || !in->line) return;
+    const uint16_t f = in->fileid ? in->fileid : w->hfile;     /* 계약에서 온 명령은 파일을 비워 둔다 */
+    if (w->pline == in->line && w->pfile == f) return;
+    gir_place(w);
+    w->pline = in->line; w->pfile = f;
+}
 static void gir_pad(gir_w *w) { for (unsigned i = 0; i < w->indent; i++) low_puts(w->out, "  "); }
-static bool gir_live(const gir_w *w, uint32_t block, uint32_t var) { return low_live_bit(w->l->in, w->l, block, var); }
+static bool gir_live(const gir_w *w, uint32_t block, uint32_t var) {
+    if (var < LOW_LIVE_STACK0 && gir_is_struct((int)w->kind[var])) return false;   /* 주소가 함수 내내 하나다 — 나를 것이 없다 */
+    /* 그 영역 안에서 저장되지 않는 지역은 바깥의 이름을 그대로 쓴다. 스택 자리는 늘 나른다. */
+    if (var < LOW_LIVE_STACK0 && !((w->set[block] >> var) & 1u)) return false;
+    return low_live_bit(w->l->in, w->l, block, var);
+}
 
 /* 블록 t 에서 살아 있는 것의 새 이름을 `%a: i64, …, $n` 꼴의 왼쪽 값으로 쓴다. 첫 번호를 돌려준다. */
-static bool gir_ispair(const gir_w *w, uint32_t v) { return v < LOW_LIVE_STACK0 && gir_is_pair((int)w->kind[v]); }
-static const char *gir_v2ty(const gir_w *w, uint32_t v) { return gir_is_slice((int)w->kind[v]) || gir_is_osl((int)w->kind[v]) ? "ptr" : "i64"; }
-static const char *gir_vty(const gir_w *w, uint32_t v) { return v < LOW_LIVE_STACK0 && gir_is_struct((int)w->kind[v]) ? "ptr" : "i64"; }
+static int gir_vkind(const gir_w *w, uint32_t t, uint32_t v) { return v < LOW_LIVE_STACK0 ? (int)w->kind[v] : w->u->op[w->di].bk[t * (w->l->nvars - LOW_LIVE_STACK0 + 1) + v - LOW_LIVE_STACK0]; }
+static bool gir_ispair(const gir_w *w, uint32_t t, uint32_t v) { return gir_is_pair(gir_vkind(w, t, v)); }
+static const char *gir_v2ty(const gir_w *w, uint32_t t, uint32_t v) { return gir_k2ty(gir_vkind(w, t, v)); }
+static const char *gir_vty(const gir_w *w, uint32_t t, uint32_t v) { return gir_k1ty(gir_vkind(w, t, v)); }
 static uint32_t gir_results(gir_w *w, uint32_t t) {
     uint32_t first = w->next;
     for (uint32_t v = 0; v < w->l->nvars; v++)
         if (gir_live(w, t, v)) {
-            low_fpf(w->out, "%{}: {}, ", PROVEN_ARG((unsigned)w->next++), proven_arg_cstr(gir_vty(w, v)));
-            if (gir_ispair(w, v)) low_fpf(w->out, "%{}: {}, ", PROVEN_ARG((unsigned)w->next++), proven_arg_cstr(gir_v2ty(w, v)));
+            low_fpf(w->out, "%{}: {}, ", PROVEN_ARG((unsigned)w->next++), proven_arg_cstr(gir_vty(w, t, v)));
+            if (gir_ispair(w, t, v)) low_fpf(w->out, "%{}: {}, ", PROVEN_ARG((unsigned)w->next++), proven_arg_cstr(gir_v2ty(w, t, v)));
         }
     low_fpf(w->out, "${}", PROVEN_ARG((unsigned)w->next++));
     return first;
@@ -352,7 +694,7 @@ static void gir_pass(gir_w *w, uint32_t t, bool lead) {
     for (uint32_t v = 0; v < w->l->nvars; v++)
         if (gir_live(w, t, v)) {
             low_fpf(w->out, "{}%{}", proven_arg_cstr(first ? " " : ", "), PROVEN_ARG((unsigned)w->val[v]));
-            if (gir_ispair(w, v)) low_fpf(w->out, ", %{}", PROVEN_ARG((unsigned)w->val[w->l->nvars + v]));
+            if (gir_ispair(w, t, v)) low_fpf(w->out, ", %{}", PROVEN_ARG((unsigned)w->val[w->l->nvars + v]));
             first = false;
         }
     low_fpf(w->out, "{}${}", proven_arg_cstr(first ? " " : ", "), PROVEN_ARG((unsigned)w->state));
@@ -362,7 +704,7 @@ static void gir_bind(gir_w *w, uint32_t t, uint32_t first) {
     for (uint32_t v = 0; v < w->l->nvars; v++)
         if (gir_live(w, t, v)) {
             w->val[v] = first++;
-            if (gir_ispair(w, v)) w->val[w->l->nvars + v] = first++;
+            if (gir_ispair(w, t, v)) w->val[w->l->nvars + v] = first++;
         }
     w->state = first;
 }
@@ -391,6 +733,11 @@ static uint32_t gir_cmp1(gir_w *w, const char *pred, uint32_t a, uint32_t b) {  
     low_fpf(w->out, "%{}: i1 = icmp.{} %{}, %{}\n", PROVEN_ARG((unsigned)w->next), proven_arg_cstr(pred), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
     return w->next++;
 }
+static uint32_t gir_wide(gir_w *w, uint32_t c) {   /* i1 → i64 */
+    gir_pad(w);
+    low_fpf(w->out, "%{}: i64 = zext %{}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)c));
+    return w->next++;
+}
 static uint32_t gir_or1(gir_w *w, uint32_t a, uint32_t b) {
     gir_pad(w);
     low_fpf(w->out, "%{}: i1 = or %{}, %{}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
@@ -401,11 +748,12 @@ static uint32_t gir_and1(gir_w *w, uint32_t a, uint32_t b) {
     low_fpf(w->out, "%{}: i1 = and %{}, %{}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
     return w->next++;
 }
-static uint32_t gir_select(gir_w *w, uint32_t c, uint32_t a, uint32_t b) {
+static uint32_t gir_selty(gir_w *w, const char *ty, uint32_t c, uint32_t a, uint32_t b) {
     gir_pad(w);
-    low_fpf(w->out, "%{}: i64 = select %{}, %{}, %{}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)c), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
+    low_fpf(w->out, "%{}: {} = select %{}, %{}, %{}\n", PROVEN_ARG((unsigned)w->next), proven_arg_cstr(ty), PROVEN_ARG((unsigned)c), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
     return w->next++;
 }
+static uint32_t gir_select(gir_w *w, uint32_t c, uint32_t a, uint32_t b) { return gir_selty(w, "i64", c, a, b); }
 static void gir_trapif(gir_w *w, uint32_t cond, unsigned code) {
     gir_pad(w);
     low_fpf(w->out, "${} = trapif %{}, ${} code={}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)cond), PROVEN_ARG((unsigned)w->state), PROVEN_ARG(code));
@@ -428,20 +776,97 @@ static uint32_t gir_wrap(gir_w *w, uint32_t v, unsigned bits, bool sg) {
     low_fpf(w->out, "%{}: i64 = {} %{}\n", PROVEN_ARG((unsigned)r), proven_arg_cstr(sg ? "sext" : "zext"), PROVEN_ARG((unsigned)t));
     return r;
 }
-/* `narrow` · `cast` — VM 의 IRW_CAST 와 같은 «들어가는가». 안 들어가면 wrap 은 자르고, 증명됐으면 그대로, 아니면 트랩. */
-static uint32_t gir_convert(gir_w *w, uint32_t v, proven_i64 meta) {
+/* `narrow` · `cast` — VM 의 IRW_CAST 와 같은 «들어가는가». 안 들어가면 `narrow_try` 는 none(태그를 `tag` 에), wrap 은 자르고,
+   증명됐으면 그대로, sat 는 끝값, 아니면 트랩. */
+static uint32_t gir_convert(gir_w *w, uint32_t v, proven_i64 meta, uint32_t *tag) {
     const unsigned bits = (unsigned)(meta & 0xff) * 8;
-    const bool sg = (meta & IR_SGN_BIT) != 0, from_u = (meta & IR_SRC_UNS) != 0, from_s = (meta & IR_SRC_SGN) != 0;
-    if (meta & IR_POL_WRAP) return gir_wrap(w, v, bits, sg);
-    if (meta & IR_POL_PROVEN) return v;
-    if (bits < 64) {
-        uint32_t out = gir_outside(w, v, gir_lo(bits, sg), gir_hi(bits, sg));
-        if (from_u && sg) out = gir_or1(w, out, gir_cmp1(w, "slt", v, w->zero));   /* 음수로 보이는 것은 2^63 이상이다 */
-        gir_trapif(w, out, 5);
-    } else if ((from_u && sg) || (from_s && !sg)) {
-        gir_trapif(w, gir_cmp1(w, "slt", v, w->zero), 5);
+    const bool sg = (meta & IR_SGN_BIT) != 0, from_u = (meta & IR_SRC_UNS) != 0, from_s = (meta & IR_SRC_SGN) != 0, chk = (meta & IR_POL_CHK) != 0;
+    if (!chk && (meta & IR_POL_WRAP)) return gir_wrap(w, v, bits, sg);
+    if (!chk && (meta & IR_POL_PROVEN)) return v;
+    const bool sat = !chk && (meta & IR_POL_SAT);
+    if (sat) {
+        const uint32_t hi = gir_const(w, bits < 64 ? gir_hi(bits, sg) : sg ? INT64_MAX : -1), lo = gir_const(w, bits < 64 ? gir_lo(bits, sg) : 0);
+        const uint32_t neg = gir_cmp1(w, "slt", v, w->zero);
+        if (bits >= 64) return from_u && sg ? gir_select(w, neg, hi, v) : from_s && !sg ? gir_select(w, neg, lo, v) : v;
+        uint32_t r = gir_select(w, gir_cmp1(w, "sgt", v, hi), hi, v);
+        r = gir_select(w, gir_cmp1(w, "slt", v, lo), lo, r);
+        return from_u ? gir_select(w, neg, hi, r) : r;          /* 음수로 보이는 부호 없는 원천은 2^63 이상이다 */
     }
+    uint32_t out = GIR_UNDEF;
+    if (bits < 64) {
+        out = gir_outside(w, v, gir_lo(bits, sg), gir_hi(bits, sg));
+        if (from_u && sg) out = gir_or1(w, out, gir_cmp1(w, "slt", v, w->zero));   /* 음수로 보이는 것은 2^63 이상이다 */
+    } else if ((from_u && sg) || (from_s && !sg)) out = gir_cmp1(w, "slt", v, w->zero);
+    if (chk) {
+        *tag = out == GIR_UNDEF ? gir_const(w, 1) : gir_select(w, out, gir_const(w, 2), gir_const(w, 1));
+        return out == GIR_UNDEF ? v : gir_select(w, out, w->zero, v);
+    }
+    if (out != GIR_UNDEF) gir_trapif(w, out, 5);
     return v;
+}
+
+/* 실수 — 값은 늘 f64 */
+static uint32_t gir_op1(gir_w *w, const char *op, const char *ty, uint32_t a) {
+    gir_pad(w);
+    low_fpf(w->out, "%{}: {} = {} %{}\n", PROVEN_ARG((unsigned)w->next), proven_arg_cstr(ty), proven_arg_cstr(op), PROVEN_ARG((unsigned)a));
+    return w->next++;
+}
+static uint32_t gir_op2(gir_w *w, const char *op, const char *ty, uint32_t a, uint32_t b) {
+    gir_pad(w);
+    low_fpf(w->out, "%{}: {} = {} %{}, %{}\n", PROVEN_ARG((unsigned)w->next), proven_arg_cstr(ty), proven_arg_cstr(op), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
+    return w->next++;
+}
+static uint32_t gir_f32(gir_w *w, uint32_t v) { return gir_op1(w, "fext", "f64", gir_op1(w, "ftrunc", "f32", v)); }   /* f32 로 깎는다 */
+static uint32_t gir_fbits(gir_w *w, uint32_t v) { return gir_op1(w, "bitcast", "i64", v); }
+static uint32_t gir_bitsf(gir_w *w, uint32_t v) { return gir_op1(w, "bitcast", "f64", v); }
+static uint32_t gir_fconst(gir_w *w, double x) { long long b; memcpy(&b, &x, sizeof b); return gir_bitsf(w, gir_const(w, b)); }
+/* 정수 · 실수 → 실수 (VM 의 IRW_CAST, 대상 폭 0) */
+static uint32_t gir_tofloat(gir_w *w, uint32_t v, bool isf, proven_i64 meta) {
+    const bool to32 = (meta & IR_CAST_F32) != 0;
+    uint32_t r;
+    if (isf) r = to32 ? gir_f32(w, v) : v;
+    else {
+        r = gir_op1(w, (meta & IR_SRC_UNS) ? "itof.u" : "itof.s", to32 ? "f32" : "f64", v);      /* 한 번에 f32 로 — 두 번 깎지 않는다 */
+        if (to32) r = gir_op1(w, "fext", "f64", r);
+    }
+    if (meta & IR_CAST_NARROW) {      /* 유한한 값이 무한대가 되면 멈춘다 */
+        const uint32_t inf = gir_fconst(w, HUGE_VAL);
+        uint32_t bad = gir_op2(w, "fcmp.oeq", "i1", gir_op1(w, "fabs", "f64", r), inf);
+        if (isf) bad = gir_and1(w, bad, gir_op2(w, "fcmp.une", "i1", gir_op1(w, "fabs", "f64", v), inf));
+        gir_trapif(w, bad, 5);
+    }
+    return r;
+}
+/* 실수 → 정수: 소수부를 버린 값이 대상에 드는가를 실수의 참값으로 잰다. NaN 은 어디에도 안 든다. */
+static uint32_t gir_fromfloat(gir_w *w, uint32_t v, proven_i64 meta, uint32_t *tag) {
+    const int bits = (int)(meta & 0xff) * 8;
+    const bool sg = (meta & IR_SGN_BIT) != 0, chk = (meta & IR_POL_CHK) != 0, sat = !chk && (meta & IR_POL_SAT);
+    const uint32_t hi = gir_fconst(w, ldexp(1.0, sg ? bits - 1 : bits));
+    const uint32_t lo = gir_fconst(w, !sg ? -1.0 : bits == 64 ? -ldexp(1.0, 63) : -ldexp(1.0, bits - 1) - 1.0);
+    const uint32_t under = gir_op2(w, "fcmp.olt", "i1", v, hi), over = gir_op2(w, sg && bits == 64 ? "fcmp.oge" : "fcmp.ogt", "i1", v, lo);
+    const uint32_t fit = gir_and1(w, under, over);
+    if (!chk && !sat) gir_trapif(w, gir_cmp1(w, "eq", gir_wide(w, fit), w->zero), 5);
+    const uint32_t safe = chk || sat ? gir_selty(w, "f64", fit, v, gir_fconst(w, 0.0)) : v, r = w->next++, ns = w->next++;
+    gir_pad(w);
+    low_fpf(w->out, "%{}: i64, ${} = fcvt.{} %{}, ${}\n", PROVEN_ARG((unsigned)r), PROVEN_ARG((unsigned)ns), proven_arg_cstr(sg ? "s" : "u"), PROVEN_ARG((unsigned)safe), PROVEN_ARG((unsigned)w->state));
+    w->state = ns;
+    if (chk) { *tag = gir_select(w, fit, gir_const(w, 1), gir_const(w, 2)); return r; }
+    if (!sat) return r;
+    const uint32_t top = gir_const(w, bits < 64 ? gir_hi((unsigned)bits, sg) : sg ? INT64_MAX : -1), bot = gir_const(w, bits < 64 ? gir_lo((unsigned)bits, sg) : sg ? INT64_MIN : 0);
+    const uint32_t x = gir_select(w, gir_op2(w, "fcmp.oge", "i1", v, hi), top, r);
+    return gir_select(w, gir_op2(w, sg && bits == 64 ? "fcmp.olt" : "fcmp.ole", "i1", v, lo), bot, x);
+}
+/* `bit_cast` — 같은 비트, 다른 해석 */
+static uint32_t gir_bitcast(gir_w *w, uint32_t v, bool isf, proven_i64 meta) {
+    const unsigned sz = (unsigned)(meta & 0xff);
+    const bool flt = (meta & IR_FLT_BIT) != 0, sg = (meta & IR_SGN_BIT) != 0;
+    if (isf) {
+        if (sz == 8) { if (flt) return v; return gir_fbits(w, v); }
+        const uint32_t f = gir_op1(w, "ftrunc", "f32", v);
+        return flt ? gir_op1(w, "fext", "f64", f) : gir_op1(w, sg ? "sext" : "zext", "i64", gir_op1(w, "bitcast", "i32", f));
+    }
+    if (!flt) return gir_wrap(w, v, sz * 8, sg);
+    return sz == 8 ? gir_bitsf(w, v) : gir_op1(w, "fext", "f64", gir_op1(w, "bitcast", "f32", gir_op1(w, "trunc", "i32", v)));
 }
 
 /* `p + i * esz` */
@@ -464,15 +889,24 @@ static uint32_t gir_load(gir_w *w, uint32_t a, unsigned esz, bool sg) {
     return w->next++;
 }
 
-static uint32_t gir_wide(gir_w *w, uint32_t c) {   /* i1 → i64 */
+static uint32_t gir_fload(gir_w *w, uint32_t a, unsigned esz) {
+    const uint32_t x = w->next++, ns = w->next++;
     gir_pad(w);
-    low_fpf(w->out, "%{}: i64 = zext %{}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)c));
-    return w->next++;
+    low_fpf(w->out, "%{}: {}, ${} = load %{}, ${} align=1\n", PROVEN_ARG((unsigned)x), proven_arg_cstr(esz == 4 ? "f32" : "f64"), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)w->state));
+    w->state = ns;
+    return esz == 4 ? gir_op1(w, "fext", "f64", x) : x;
+}
+static void gir_fstore(gir_w *w, uint32_t a, uint32_t v, unsigned esz) {
+    if (esz == 4) v = gir_op1(w, "ftrunc", "f32", v);
+    gir_pad(w);
+    low_fpf(w->out, "${} = store %{}, %{}, ${} align=1\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)v), PROVEN_ARG((unsigned)w->state));
+    w->state = w->next++;
 }
 /* 구조체 칸 하나 — `be` 칸은 읽고 바이트 차례를 뒤집는다 */
 static uint32_t gir_load_field(gir_w *w, uint32_t a, const low_ir_sfield_t *f) {
     const unsigned esz = f->size;
     const bool sg = low_sfield_sgn(f);
+    if (f->flt) return gir_fload(w, a, esz);
     if (!f->be || esz == 1) return gir_load(w, a, esz, sg);
     const uint32_t x = w->next++, ns = w->next++, y = w->next++;
     gir_pad(w);
@@ -487,32 +921,258 @@ static uint32_t gir_load_field(gir_w *w, uint32_t a, const low_ir_sfield_t *f) {
     return w->next++;
 }
 
+static void gir_store(gir_w *w, uint32_t a, uint32_t v, unsigned esz) {   /* i64 꼴의 값을 esz 바이트로 */
+    if (esz < 8) {
+        const uint32_t t = w->next++;
+        gir_pad(w); low_fpf(w->out, "%{}: i{} = trunc %{}\n", PROVEN_ARG((unsigned)t), PROVEN_ARG(esz * 8), PROVEN_ARG((unsigned)v));
+        v = t;
+    }
+    gir_pad(w);
+    low_fpf(w->out, "${} = store %{}, %{}, ${} align=1\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)v), PROVEN_ARG((unsigned)w->state));
+    w->state = w->next++;
+}
+static void gir_copy(gir_w *w, uint32_t to, uint32_t from, unsigned bytes) {
+    if (to == from || !bytes) return;
+    const uint32_t n = gir_const(w, bytes);
+    gir_pad(w);
+    low_fpf(w->out, "${} = memcpy %{}, %{}, %{}, ${}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)to), PROVEN_ARG((unsigned)from), PROVEN_ARG((unsigned)n), PROVEN_ARG((unsigned)w->state));
+    w->state = w->next++;
+}
+/* 담은 구조체: 값이 있을 때(코드 0)만 바이트를 옮긴다 */
+static void gir_copy_if(gir_w *w, uint32_t to, uint32_t from, uint32_t code, unsigned bytes) {
+    if (to == from || !bytes) return;
+    const uint32_t n = gir_select(w, gir_cmp1(w, "eq", code, w->zero), gir_const(w, bytes), w->zero);
+    gir_pad(w);
+    low_fpf(w->out, "${} = memcpy %{}, %{}, %{}, ${}\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)to), PROVEN_ARG((unsigned)from), PROVEN_ARG((unsigned)n), PROVEN_ARG((unsigned)w->state));
+    w->state = w->next++;
+}
+/* `option` · `result` 의 값 둘(a = 알맹이 · 길이 · 코드, b = 태그 · 주소) */
+static void gir_empty(gir_w *w, int k, bool err, uint32_t code, uint32_t *a, uint32_t *b) {   /* none · error code(값 번호) */
+    if (gir_is_tag(k)) { *b = gir_const(w, err ? 4 : 2); *a = err ? code : w->zero; return; }
+    *a = gir_const(w, -1);
+    if (err) { const uint32_t r = w->next++; gir_bin(w, "sub", r, *a, code); *a = r; }
+    *b = w->nowhere;
+}
+static uint32_t gir_iserr(gir_w *w, int k, uint32_t a, uint32_t b) { return gir_is_tag(k) ? gir_cmp1(w, "eq", b, gir_const(w, 4)) : gir_cmp1(w, "slt", a, w->zero); }
+static uint32_t gir_errcode(gir_w *w, int k, uint32_t a) {
+    if (gir_is_tag(k)) return a;
+    const uint32_t m = gir_const(w, -1), r = w->next++;
+    gir_bin(w, "sub", r, m, a);
+    return r;
+}
+/* 구조체 칸 하나를 쓴다. 안에 든 구조체는 바이트째 — 값은 이 칸과 겹치지 않는 자리에 있어야 한다. */
+static void gir_storep(gir_w *w, uint32_t a, uint32_t v) {      /* 주소를 한 낱말로 */
+    gir_pad(w);
+    low_fpf(w->out, "${} = store %{}, %{}, ${} align=8\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)v), PROVEN_ARG((unsigned)w->state));
+    w->state = w->next++;
+}
+static uint32_t gir_loadp(gir_w *w, uint32_t a) {
+    const uint32_t x = w->next++, ns = w->next++;
+    gir_pad(w);
+    low_fpf(w->out, "%{}: ptr, ${} = load %{}, ${} align=8\n", PROVEN_ARG((unsigned)x), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)w->state));
+    w->state = ns;
+    return x;
+}
+/* v · v2 는 꼴의 값 둘 */
+static void gir_store_field(gir_w *w, uint32_t base, proven_size_t si, const low_ir_sfield_t *f, uint32_t v, uint32_t v2) {
+    const low_ir_t *ir = w->u->ir;
+    const uint32_t a = gir_elem(w, base, gir_const(w, gir_foff(ir, si, f)), 1);
+    if (gir_native(ir, si)) {
+        const int k = gir_fkind(ir, si, f);
+        if (gir_is_struct(k)) { gir_copy(w, a, v, gir_total(ir, gir_sidx(k))); return; }
+        if (k == GIR_FLT) { gir_fstore(w, a, v, 8); return; }
+        gir_store(w, a, v, 8);
+        if (!gir_is_pair(k)) return;
+        const uint32_t b = gir_elem(w, a, gir_const(w, 8), 1);
+        if (gir_is_boxst(k)) gir_copy_if(w, b, v2, v, gir_total(ir, gir_sidx(k)));
+        else if (gir_is_tag(k)) gir_store(w, b, v2, 8);
+        else gir_storep(w, b, v2);
+        return;
+    }
+    if (f->sidx >= 0) { gir_copy(w, a, v, gir_total(ir, (proven_size_t)f->sidx)); return; }
+    if (f->flt) { gir_fstore(w, a, v, f->size); return; }
+    if (f->be && f->size > 1) {
+        const unsigned bits = f->size * 8u;
+        uint32_t t = v;
+        if (bits < 64) { t = w->next++; gir_pad(w); low_fpf(w->out, "%{}: i{} = trunc %{}\n", PROVEN_ARG((unsigned)t), PROVEN_ARG(bits), PROVEN_ARG((unsigned)v)); }
+        const uint32_t y = w->next++;
+        gir_pad(w); low_fpf(w->out, "%{}: i{} = bswap %{}\n", PROVEN_ARG((unsigned)y), PROVEN_ARG(bits), PROVEN_ARG((unsigned)t));
+        gir_pad(w); low_fpf(w->out, "${} = store %{}, %{}, ${} align=1\n", PROVEN_ARG((unsigned)w->next), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)y), PROVEN_ARG((unsigned)w->state));
+        w->state = w->next++;
+        return;
+    }
+    gir_store(w, a, v, f->size);
+}
+/* `make` 자리의 배치 — 모든 칸을 이름대로 채우고, 이 단계가 쓸 수 있는 칸뿐일 때만. 아니면 -1. */
+static int gir_make_struct(const low_ir_t *ir, proven_i64 mk) {
+    const int si = cbe_make_sidx(ir, mk);
+    if (si < 0 || !gir_struct_ok(ir, (proven_size_t)si) || ir->makes[mk].nfields != ir->structs[si].nf) return -1;
+    for (proven_size_t q = 0; q < ir->makes[mk].nfields; q++) if (!gir_field(ir, (proven_size_t)si, ir->makes[mk].fields[q])) return -1;
+    return si;
+}
+
+/* 결과를 돌려준다 — a · b 는 꼴의 값 둘 */
+static void gir_return(gir_w *w, uint32_t a, uint32_t b) {
+    if (w->sbold) {      /* 틀 안 나열이 차지했던 만큼 돌려놓는다 */
+        const uint32_t p = w->next++, ns = w->next++;
+        gir_pad(w); low_fpf(w->out, "%{}: ptr = symaddr @lw$sbytes\n", PROVEN_ARG((unsigned)p));
+        gir_pad(w); low_fpf(w->out, "${} = store %{}, %{}, ${} align=8\n", PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)w->sbold), PROVEN_ARG((unsigned)w->state));
+        w->state = ns;
+    }
+    if (gir_is_struct(w->rk)) gir_copy(w, w->ret, a, gir_total(w->u->ir, gir_sidx(w->rk)));
+    if (gir_is_boxst(w->rk)) gir_copy_if(w, w->ret, b, a, gir_total(w->u->ir, gir_sidx(w->rk)));
+    gir_pad(w); low_puts(w->out, "return ");
+    if (gir_is_tag(w->rk)) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)b));
+    if (!gir_is_struct(w->rk)) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)a));
+    if (gir_is_len(w->rk)) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)b));
+    low_fpf(w->out, "${}\n", PROVEN_ARG((unsigned)w->state));
+}
+/* n 바이트를 채운다: 글 si 의 바이트로, si 가 음수면 0 으로 */
+static void gir_fill(gir_w *w, uint32_t p, long long si, uint32_t n) {
+    uint32_t v;
+    if (si >= 0) {
+        v = w->next++; w->u->rt->str[si] = true;
+        gir_pad(w); low_fpf(w->out, "%{}: ptr = symaddr @lw$s{}\n", PROVEN_ARG((unsigned)v), PROVEN_ARG((size_t)si));
+    } else { v = w->next++; gir_pad(w); low_fpf(w->out, "%{}: i8 = const 0\n", PROVEN_ARG((unsigned)v)); }
+    const uint32_t ns = w->next++;
+    gir_pad(w); low_fpf(w->out, "${} = {} %{}, %{}, %{}, ${}\n", PROVEN_ARG((unsigned)ns), proven_arg_cstr(si >= 0 ? "memcpy" : "memset"),
+                        PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)v), PROVEN_ARG((unsigned)n), PROVEN_ARG((unsigned)w->state));
+    w->state = ns;
+}
+/* 스택 자리 i 의 조각의 바이트 수 */
+static uint32_t gir_nbytes(gir_w *w, uint32_t i) {
+    const uint32_t n = w->val[LOW_LIVE_STACK0 + i];
+    const unsigned e = gir_esz(w->u->ir, (int)w->sk[i]);
+    if (e == 1) return n;
+    const uint32_t c = gir_const(w, (long long)e), r = w->next++;
+    gir_bin(w, "mul", r, n, c);
+    return r;
+}
+/* 스택 자리 i 의 `option` · `result` 를 알맹이로 바꾼다(값이 있는 것은 이미 봤다) */
+static void gir_take(gir_w *w, uint32_t i, bool ok) {
+    uint32_t *st = w->val + LOW_LIVE_STACK0, *st2 = st + w->l->nvars;
+    const int k = (int)w->sk[i];
+    if (k == GIR_ROPT) { const uint32_t c = gir_const(w, 7), r = w->next++; gir_bin(w, "sub", r, c, st2[i]); st2[i] = r; }
+    if (gir_is_boxst(k)) st[i] = st2[i];
+    if (k == GIR_OPTF) st[i] = gir_bitsf(w, st[i]);
+    w->sk[i] = (uint32_t)gir_unwrapk(k, ok);
+}
+
+/* 내놓는 것이 언제나 정수인 낱말 — 나머지는 제 자리에서 꼴을 적는다 */
+static bool gir_makes_int(low_irw_t w) {
+    switch (w) {
+    case IRW_NEG: case IRW_CONST: case IRW_NOT: case IRW_AND: case IRW_OR: case IRW_BAND: case IRW_BOR: case IRW_BXOR: case IRW_BNOT:
+    case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE: case IRW_CAST:
+    case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_DIV: case IRW_MOD: case IRW_SHL: case IRW_SHR: case IRW_WSHL: case IRW_WSHR: return true;
+    default: return false;
+    }
+}
+
+/* 실수의 셈 · 견줌 · 부호 뒤집기 — f32 로 적힌 셈은 답을 f32 로 깎는다 */
+static void gir_farith(gir_w *w, const low_ir_ins_t *in, uint32_t *psp) {
+    uint32_t *st = w->val + LOW_LIVE_STACK0, sp = *psp;
+    if (in->w == IRW_NEG) { st[sp - 1] = gir_op1(w, "fneg", "f64", st[sp - 1]); return; }
+    const uint32_t b = st[--sp], a = st[sp - 1];
+    *psp = sp;
+    const char *cmp = in->w == IRW_EQ ? "fcmp.oeq" : in->w == IRW_NE ? "fcmp.une" : in->w == IRW_LT ? "fcmp.olt" : in->w == IRW_LE ? "fcmp.ole"
+                    : in->w == IRW_GT ? "fcmp.ogt" : in->w == IRW_GE ? "fcmp.oge" : NULL;
+    if (cmp) { st[sp - 1] = gir_wide(w, gir_op2(w, cmp, "i1", a, b)); w->sk[sp - 1] = 0; return; }
+    const uint32_t r = gir_op2(w, in->w == IRW_ADD ? "fadd" : in->w == IRW_SUB ? "fsub" : in->w == IRW_MUL ? "fmul" : "fdiv", "f64", a, b);
+    st[sp - 1] = (in->a & IR_TY_KNOWN) && (in->a & IR_TY_FLT) && (in->a & 0xff) == 32 ? gir_f32(w, r) : r;
+    w->sk[sp - 1] = GIR_FLT;
+}
+
+/* 증명한 범위를 사실로 적는다(lowend 의 요청 2026-12-28). `fact` 는 적힌 자리부터 참이다 — `lowend run` 이 거짓이면 멈춘다.
+ * 들머리의 `requires` 를 재기 전에는 적지 않는다: 구간 분석은 그것을 처음부터 참으로 두지만, 재기 전에는 아직 사실이 아니다. */
+static void gir_fact(gir_w *w, const low_ir_ins_t *in, uint32_t pc, uint32_t v) {
+    if (!in->rng || in->gct || pc < w->fact_from || in->rng > w->d->nrng) return;
+    const low_ir_rng_t r = w->d->rng[in->rng - 1];
+    if (w->fact_of == v && w->fact_r.lo == r.lo && w->fact_r.hi == r.hi && w->fact_pc <= pc) return;
+    gir_pad(w);
+    low_fpf(w->out, "fact %{} lo={} hi={} cert={}\n", PROVEN_ARG((unsigned)v), PROVEN_ARG((unsigned long long)r.lo), PROVEN_ARG((unsigned long long)r.hi),
+            PROVEN_ARG((unsigned)(w->u->rt->ncert++ + 1)));
+    w->fact_of = v; w->fact_r = r; w->fact_pc = pc;
+}
+
 /* CFG 블록 하나의 명령(분기 낱말은 구조가 맡는다). 스택은 «바닥에서 k 번째» 변수다. */
 static void gir_code(gir_w *w, uint32_t blk) {
     const low_cfg_block *k = &w->g->blocks[blk];
     uint32_t *st = w->val + LOW_LIVE_STACK0, *st2 = st + w->l->nvars, sp = w->l->depth[blk];
     uint32_t *const val2 = w->val + w->l->nvars;
+    for (uint32_t i = 0; i < sp; i++) w->sk[i] = (uint32_t)gir_vkind(w, blk, LOW_LIVE_STACK0 + i);
+    w->fact_of = GIR_UNDEF;
     for (uint32_t pc = k->first; pc < k->end; pc++) {
         const low_ir_ins_t *in = &w->d->code[pc];
+        gir_at(w, in);
+        const bool flt = gir_makes_int(in->w) && in->w != IRW_CONST && (w->sk[sp - 1] == GIR_FLT || (in->w == IRW_CAST && !(in->a & 0xff)));   /* 실수가 드는 셈 */
+        if (flt) {
+            if (in->w != IRW_CAST) { gir_farith(w, in, &sp); continue; }
+            const bool isf = w->sk[sp - 1] == GIR_FLT, tof = !(in->a & 0xff);
+            st[sp - 1] = tof ? gir_tofloat(w, st[sp - 1], isf, in->a) : gir_fromfloat(w, st[sp - 1], in->a, &st2[sp - 1]);
+            w->sk[sp - 1] = tof ? GIR_FLT : gir_checked(in) ? GIR_OPT : 0;
+            continue;
+        }
         switch (in->w) {
-        case IRW_LOAD:  st[sp] = w->val[in->a]; st2[sp] = val2[in->a]; w->sk[sp] = w->kind[in->a]; sp++; break;
-        case IRW_STORE: --sp; w->val[in->a] = st[sp]; val2[in->a] = st2[sp]; break;
-        case IRW_VARRAY: break;       /* 진입의 타입 보기 — 꼴은 이미 안다 */
-        case IRW_LEN: w->sk[sp - 1] = 0; break;   /* [sp-1] 은 이미 원소 수다 */
+        case IRW_LOAD:  st[sp] = w->val[in->a]; st2[sp] = val2[in->a]; w->sk[sp] = w->kind[in->a]; sp++; if (!w->sk[sp - 1]) gir_fact(w, in, pc, st[sp - 1]); break;
+        case IRW_STORE:
+            --sp;
+            if (gir_is_boxst((int)w->kind[in->a])) gir_copy_if(w, val2[in->a], st2[sp], st[sp], gir_total(w->u->ir, gir_sidx((int)w->kind[in->a]))), st2[sp] = val2[in->a];
+            if (gir_is_struct((int)w->kind[in->a])) { gir_copy(w, w->val[in->a], st[sp], gir_total(w->u->ir, gir_sidx((int)w->kind[in->a]))); break; }
+            w->val[in->a] = st[sp]; val2[in->a] = st2[sp];
+            break;
+        case IRW_MREF: st[sp] = w->val[in->a]; w->sk[sp] = w->kind[in->a]; sp++; break;   /* 구조체 지역만(`gir_kinds`) — 그 자리의 주소 */
+        case IRW_MAKE: {
+            const low_ir_make_t *mk = &w->u->ir->makes[in->a];
+            const int si = gir_make_struct(w->u->ir, in->a);
+            sp -= (uint32_t)mk->nfields;
+            for (proven_size_t q = 0; q < mk->nfields; q++) gir_store_field(w, w->tmp[pc], (proven_size_t)si, gir_field(w->u->ir, (proven_size_t)si, mk->fields[q]), st[sp + q], st2[sp + q]);
+            st[sp] = w->tmp[pc]; w->sk[sp++] = (uint32_t)GIR_ST(si);
+            break;
+        }
+        case IRW_FSTORE: {
+            uint32_t v = st[--sp], v2 = st2[sp];
+            const uint32_t base = st[--sp];
+            const proven_size_t si = w->sk[sp] - 0x100;
+            const low_ir_sfield_t *f = gir_field(w->u->ir, w->sk[sp] - 0x100, w->u->ir->fields[in->a]);
+            const int fk = gir_fkind(w->u->ir, si, f);
+            if (gir_is_struct(fk)) { gir_copy(w, w->tmp[pc], v, gir_total(w->u->ir, gir_sidx(fk))); v = w->tmp[pc]; }   /* 제 칸을 제 칸에 — 겹친 memcpy 가 되지 않게 */
+            if (gir_is_boxst(fk)) { gir_copy_if(w, w->tmp[pc], v2, v, gir_total(w->u->ir, gir_sidx(fk))); v2 = w->tmp[pc]; }
+            gir_store_field(w, base, si, f, v, v2);
+            break;
+        }
+        case IRW_VARRAY: {      /* 진입의 타입 보기는 꼴이 이미 같다. 바이트를 새로 보면 길이가 맞아떨어져야 한다 */
+            const int k_ = gir_viewk(w->u->ir, in->a);
+            if (k_ == (int)w->sk[sp - 1]) break;
+            const uint32_t n = st[sp - 1], e = gir_const(w, gir_esz(w->u->ir, k_)), q = w->next++, m = w->next++;
+            gir_pad(w); low_fpf(w->out, "%{}: i64 = div.u.nt %{}, %{}\n", PROVEN_ARG((unsigned)q), PROVEN_ARG((unsigned)n), PROVEN_ARG((unsigned)e));
+            gir_bin(w, "mul", m, q, e);
+            gir_trapif(w, gir_cmp1(w, "ne", m, n), 20);
+            st[sp - 1] = q; w->sk[sp - 1] = (uint32_t)k_;
+            break;
+        }
+        case IRW_LEN: w->sk[sp - 1] = 0; gir_fact(w, in, pc, st[sp - 1]); break;   /* [sp-1] 은 이미 원소 수다 */
         case IRW_INDEX: {
             const uint32_t i = st[--sp], n = st[sp - 1], p = st2[sp - 1];
             const int ek = w->sk[sp - 1];
             if (!(in->a & IR_POL_PROVEN)) gir_trapif(w, gir_cmp1(w, "uge", i, n), 13);
-            st[sp - 1] = gir_load(w, gir_elem(w, p, i, GIR_KSZ(ek)), GIR_KSZ(ek), (ek & 16) != 0);
-            w->sk[sp - 1] = 0;
+            const unsigned esz = gir_esz(w->u->ir, ek);
+            const uint32_t a = gir_elem(w, p, i, esz);
+            const int e_ = gir_ekind(ek);
+            w->sk[sp - 1] = (uint32_t)e_;
+            if (gir_is_struct(e_)) st[sp - 1] = a;
+            else if (gir_is_slice(e_)) { st2[sp - 1] = a; st[sp - 1] = gir_const(w, esz / GIR_KSZ(e_)); }
+            else st[sp - 1] = e_ ? gir_fload(w, a, esz) : gir_load(w, a, esz, (ek & 16) != 0);
             break;
         }
         case IRW_ISTORE: {
             uint32_t v = st[--sp];
             const uint32_t i = st[--sp], n = st[--sp], p = st2[sp];
-            const unsigned esz = GIR_KSZ(w->sk[sp]);
+            const unsigned esz = gir_esz(w->u->ir, (int)w->sk[sp]);
+            const int e_ = gir_ekind((int)w->sk[sp]);
             if (!(in->a & IR_POL_PROVEN)) gir_trapif(w, gir_cmp1(w, "uge", i, n), 13);
             const uint32_t a = gir_elem(w, p, i, esz);
+            if (gir_is_struct(e_)) { gir_copy(w, w->tmp[pc], v, esz); gir_copy(w, a, w->tmp[pc], esz); break; }   /* 같은 조각의 두 자리일 수 있다 — 겹친 memcpy 가 되지 않게 */
+            if (e_) { gir_fstore(w, a, v, esz); break; }
             if (esz < 8) {
                 const uint32_t t = w->next++;
                 gir_pad(w);
@@ -527,7 +1187,7 @@ static void gir_code(gir_w *w, uint32_t blk) {
         }
         case IRW_SUBSLICE: {
             const uint32_t hi = st[--sp], lo = st[--sp], n = st[sp - 1], p = st2[sp - 1];
-            const unsigned esz = GIR_KSZ(w->sk[sp - 1]);
+            const unsigned esz = gir_esz(w->u->ir, (int)w->sk[sp - 1]);
             const uint32_t neg = gir_cmp1(w, "slt", lo, w->zero), back = gir_cmp1(w, "slt", hi, lo), past = gir_cmp1(w, "sgt", hi, n);
             gir_trapif(w, gir_or1(w, gir_or1(w, neg, back), past), 14);
             st2[sp - 1] = gir_elem(w, p, lo, esz);
@@ -538,12 +1198,46 @@ static void gir_code(gir_w *w, uint32_t blk) {
         }
         case IRW_FIELD: {
             const low_ir_t *ir = w->u->ir;
-            const low_ir_sfield_t *f = gir_field(ir, w->sk[sp - 1] - 0x100, ir->fields[in->a]);
+            const proven_size_t si = w->sk[sp - 1] - 0x100;
+            const low_ir_sfield_t *f = gir_field(ir, si, ir->fields[in->a]);
             if (!f) { w->bad = "a field this stage cannot read"; break; }
-            const uint32_t a = gir_elem(w, st[sp - 1], gir_const(w, f->off), 1);
+            const uint32_t a = gir_elem(w, st[sp - 1], gir_const(w, gir_foff(ir, si, f)), 1);
+            if (gir_native(ir, si)) {
+                const int fk = gir_fkind(ir, si, f);
+                w->sk[sp - 1] = (uint32_t)fk;
+                if (gir_is_struct(fk)) { st[sp - 1] = a; break; }
+                if (fk == GIR_FLT) { st[sp - 1] = gir_fload(w, a, 8); break; }
+                st[sp - 1] = gir_load(w, a, 8, false);
+                if (!gir_is_pair(fk)) break;
+                const uint32_t b = gir_elem(w, a, gir_const(w, 8), 1);
+                st2[sp - 1] = gir_is_boxst(fk) ? b : gir_is_tag(fk) ? gir_load(w, b, 8, false) : gir_loadp(w, b);
+                break;
+            }
             if (f->sidx >= 0) { st[sp - 1] = a; w->sk[sp - 1] = (uint32_t)GIR_ST(f->sidx); break; }
             st[sp - 1] = gir_load_field(w, a, f);
-            w->sk[sp - 1] = 0;
+            w->sk[sp - 1] = (uint32_t)gir_fkind(ir, si, f);
+            break;
+        }
+        case IRW_FCONST: st[sp] = gir_bitsf(w, gir_const(w, (long long)in->a)); w->sk[sp++] = GIR_FLT; break;
+        case IRW_BITCAST: st[sp - 1] = gir_bitcast(w, st[sp - 1], w->sk[sp - 1] == GIR_FLT, in->a); w->sk[sp - 1] = (in->a & IR_FLT_BIT) ? GIR_FLT : 0; break;
+        case IRW_UNM: {          /* sqrt · abs — 정수의 abs 는 폭의 가장 작은 수에서 멈춘다 */
+            const uint32_t x = st[sp - 1];
+            if (w->sk[sp - 1] == GIR_FLT) { st[sp - 1] = gir_op1(w, (in->a & 0xf) ? "fabs" : "fsqrt", "f64", x); break; }
+            const unsigned bits = (unsigned)((in->a >> 24) & 0xff);
+            if ((in->a & 0x200000) && (in->a & 0x400000) && bits) gir_trapif(w, gir_cmp1(w, "eq", x, gir_const(w, bits < 64 ? gir_lo(bits, true) : INT64_MIN)), 1);
+            const uint32_t r = w->next++;
+            gir_bin(w, "sub", r, w->zero, x);
+            st[sp - 1] = gir_select(w, gir_cmp1(w, "slt", x, w->zero), r, x);
+            break;
+        }
+        case IRW_BINM: {         /* min · max — VM 의 `x < y ? x : y` 그대로(NaN 이 끼면 둘째) */
+            const uint32_t b = st[--sp], a = st[sp - 1];
+            const bool f = w->sk[sp - 1] == GIR_FLT, min = (in->a & 0xff) == 1;
+            if (f) st[sp - 1] = gir_selty(w, "f64", gir_op2(w, min ? "fcmp.olt" : "fcmp.ogt", "i1", a, b), a, b);
+            else {
+                const uint32_t lt = gir_cmp1(w, (in->a & IR_BINM_UNS) ? "ult" : "slt", a, b);
+                st[sp - 1] = min ? gir_select(w, lt, a, b) : gir_select(w, lt, b, a);
+            }
             break;
         }
         case IRW_XCHK: {   /* `lw_xchk_b` 와 같은 뜻: 빈 조각은 안 겹치고, 「제자리」 짝은 같은 구간이면 된다. 트랩 15 */
@@ -552,8 +1246,8 @@ static void gir_code(gir_w *w, uint32_t blk) {
             for (int z = 0; z < 2; z++) {
                 const int sk_ = (int)w->sk[sp + z];
                 a[z] = gir_is_struct(sk_) ? st[sp + z] : st2[sp + z];
-                if (gir_is_struct(sk_)) len[z] = gir_const(w, (long long)w->u->ir->structs[sk_ - 0x100].total);
-                else if (GIR_KSZ(sk_) > 1) { const uint32_t n = gir_const(w, GIR_KSZ(sk_)), m = w->next++; gir_bin(w, "mul", m, st[sp + z], n); len[z] = m; }
+                if (gir_is_struct(sk_)) len[z] = gir_const(w, (long long)gir_total(w->u->ir, (proven_size_t)(sk_ - 0x100)));
+                else if (gir_esz(w->u->ir, sk_) > 1) { const uint32_t n = gir_const(w, gir_esz(w->u->ir, sk_)), m = w->next++; gir_bin(w, "mul", m, st[sp + z], n); len[z] = m; }
                 else len[z] = st[sp + z];
             }
             const uint32_t e0 = gir_elem(w, a[0], len[0], 1), e1 = gir_elem(w, a[1], len[1], 1);
@@ -571,19 +1265,22 @@ static void gir_code(gir_w *w, uint32_t blk) {
             break;
         }
         case IRW_DROP:  sp--; break;
-        case IRW_WRAP_SOME: case IRW_WRAP_OK:
-            if (in->w == IRW_WRAP_SOME && w->ret_osl) { w->sk[sp - 1] = GIR_OSL(w->sk[sp - 1]); break; }
-            st2[sp - 1] = gir_const(w, in->w == IRW_WRAP_SOME ? 1 : 3); w->sk[sp - 1] = GIR_OPT;
+        case IRW_WRAP_SOME: case IRW_WRAP_OK: {
+            const int p = (int)w->sk[sp - 1];
+            if (p == GIR_FLT) st[sp - 1] = gir_fbits(w, st[sp - 1]);
+            if (p == 0 || p == GIR_FLT) st2[sp - 1] = gir_const(w, in->w == IRW_WRAP_SOME ? 1 : 3);
+            else if (p == GIR_OPT) { const uint32_t c = gir_const(w, 7), r = w->next++; gir_bin(w, "sub", r, c, st2[sp - 1]); st2[sp - 1] = r; }
+            else if (gir_is_struct(p)) { st2[sp - 1] = st[sp - 1]; st[sp - 1] = w->zero; }
+            w->sk[sp - 1] = (uint32_t)gir_wrapk(p, in->w == IRW_WRAP_OK);
             break;
-        case IRW_WRAP_NONE: case IRW_WRAP_ERR:
-            if (in->w == IRW_WRAP_NONE && w->ret_osl) {      /* 길이 -1. 주소는 읽히지 않는다 */
-                st[sp] = gir_const(w, -1); st2[sp] = w->val[w->l->nvars]; w->sk[sp] = GIR_OSL(GIR_K(1, 0)); sp++;
-                break;
-            }
-            st2[sp] = gir_const(w, in->w == IRW_WRAP_NONE ? 2 : 4);
-            st[sp] = in->w == IRW_WRAP_NONE ? w->zero : gir_const(w, (long long)in->a);
-            w->sk[sp++] = GIR_OPT;
+        }
+        case IRW_WRAP_NONE: case IRW_WRAP_ERR: {
+            const int k_ = w->u->op[w->di].wk[pc];
+            const bool err = in->w == IRW_WRAP_ERR;
+            gir_empty(w, k_, err, err ? gir_const(w, (long long)in->a) : 0, &st[sp], &st2[sp]);
+            w->sk[sp++] = (uint32_t)k_;
             break;
+        }
         case IRW_STR: {
             const proven_size_t i = (proven_size_t)in->a;
             const uint32_t p = w->next++, n = w->next++;
@@ -634,14 +1331,101 @@ static void gir_code(gir_w *w, uint32_t blk) {
             st[sp] = x; w->sk[sp++] = 0;
             break;
         }
-        case IRW_ARGV: case IRW_ALLOCB: {      /* 둘 다 `(길이, 주소)` 를 내는 도우미 — 길이 -1 = none */
+        case IRW_ARGV: {      /*  `(길이, 주소)` 를 내는 도우미 — 길이 -1 = none */
             const uint32_t len = w->next++, p = w->next++, ns = w->next++;
             gir_pad(w); low_fpf(w->out, "%{}: i64, %{}: ptr, ${} = call @lw$", PROVEN_ARG((unsigned)len), PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)ns));
-            if (in->w == IRW_ARGV) { low_puts(w->out, "arg"); w->u->rt->lwarg = w->u->rt->argc = w->u->rt->strlen_ = true; }
-            else { low_puts(w->out, "fixed"); w->u->rt->alloc0 = true; }
+            low_puts(w->out, "arg"); w->u->rt->lwarg = w->u->rt->argc = w->u->rt->strlen_ = true;
             low_fpf(w->out, "(%{}, ${})\n", PROVEN_ARG((unsigned)st[sp - 1]), PROVEN_ARG((unsigned)w->state));
             w->state = ns;
             st[sp - 1] = len; st2[sp - 1] = p; w->sk[sp - 1] = GIR_OSL(GIR_K(1, 0));
+            break;
+        }
+        case IRW_LBUF: case IRW_LBUFC: {
+            const unsigned long long off = (unsigned long long)in->a & 0xffffffffull, hi = (unsigned long long)in->a >> 32;
+            const unsigned long long len = in->w == IRW_LBUF ? hi : (unsigned long long)w->u->ir->strs[hi].size;
+            const uint32_t n = gir_const(w, (long long)len), o = gir_const(w, (long long)off), p = w->next++;
+            gir_pad(w); low_fpf(w->out, "%{}: ptr = ptradd %{}, %{}\n", PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)w->lbuf), PROVEN_ARG((unsigned)o));
+            gir_fill(w, p, in->w == IRW_LBUF ? -1 : (long long)hi, n);
+            st[sp] = n; st2[sp] = p; w->sk[sp++] = GIR_K(1, 0);
+            break;
+        }
+        case IRW_BFILL: {      /* 할당기가 준 바이트를 나열의 본으로 — 모자라면 멈춘다 */
+            const unsigned long long len = (unsigned long long)in->a >> 32, si1 = (unsigned long long)in->a & 0xffffffffull;
+            const uint32_t n = gir_const(w, (long long)len);
+            gir_trapif(w, gir_cmp1(w, "ult", st[sp - 1], n), 29);
+            gir_fill(w, st2[sp - 1], (long long)si1 - 1, n);
+            st[sp - 1] = n; w->sk[sp - 1] = GIR_K(1, 0);
+            break;
+        }
+        case IRW_SCOPY: {      /* 겹쳐도 옳게 — 두 조각의 바이트 수가 다르면 멈춘다 */
+            const uint32_t db = gir_nbytes(w, sp - 2), sb = gir_nbytes(w, sp - 1), r = w->next++, ns = w->next++;
+            gir_trapif(w, gir_cmp1(w, "ne", db, sb), 30);
+            gir_pad(w); low_fpf(w->out, "%{}: ptr, ${} = call @memmove(%{}, %{}, %{}, ${})\n", PROVEN_ARG((unsigned)r), PROVEN_ARG((unsigned)ns),
+                                PROVEN_ARG((unsigned)st2[sp - 2]), PROVEN_ARG((unsigned)st2[sp - 1]), PROVEN_ARG((unsigned)db), PROVEN_ARG((unsigned)w->state));
+            w->state = ns; w->u->rt->memmove_ = true; sp -= 2;
+            st[sp] = w->zero; w->sk[sp++] = 0;
+            break;
+        }
+        case IRW_FINDBYTE: {
+            const uint32_t r = w->next++, ns = w->next++;
+            gir_pad(w); low_fpf(w->out, "%{}: i64, ${} = call @lw$find(%{}, %{}, %{}, ${})\n", PROVEN_ARG((unsigned)r), PROVEN_ARG((unsigned)ns),
+                                PROVEN_ARG((unsigned)st2[sp - 2]), PROVEN_ARG((unsigned)st[sp - 2]), PROVEN_ARG((unsigned)st[sp - 1]), PROVEN_ARG((unsigned)w->state));
+            w->state = ns; w->u->rt->find = true; sp -= 2;
+            st[sp] = r; w->sk[sp++] = 0;
+            break;
+        }
+        case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: case IRW_FCLOSE: case IRW_FSEEK: {
+            gir_rt *rt = w->u->rt;
+            if (rt->cffi && in->w == IRW_FWRITE) {
+                const uint32_t f = w->next++;
+                gir_pad(w); low_fpf(w->out, "${} = call @lw$flush(${})\n", PROVEN_ARG((unsigned)f), PROVEN_ARG((unsigned)w->state));
+                w->state = f;
+            }
+            const uint32_t n = in->w == IRW_FSEEK ? 3 : in->w == IRW_FCLOSE ? 1 : 2;
+            uint32_t dev = st[sp - n];
+            if (in->w != IRW_FOPEN && in->a) {      /* `cap file_system` 으로 부른 자리 */
+                const uint32_t v = w->next++, ns = w->next++;
+                gir_pad(w); low_fpf(w->out, "%{}: i64, ${} = call @lw$io_file(%{}, ${})\n", PROVEN_ARG((unsigned)v), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)dev), PROVEN_ARG((unsigned)w->state));
+                dev = v; w->state = ns; rt->iofile = true;
+            }
+            const uint32_t r = w->next++, ns = w->next++;
+            gir_pad(w); low_fpf(w->out, "%{}: i64, ${} = call @lw$io_{}(", PROVEN_ARG((unsigned)r), PROVEN_ARG((unsigned)ns),
+                                proven_arg_cstr(in->w == IRW_FOPEN ? "open" : in->w == IRW_FREAD ? "read" : in->w == IRW_FWRITE ? "write" : in->w == IRW_FCLOSE ? "close" : "seek"));
+            if (in->w == IRW_FOPEN) low_fpf(w->out, "%{}, %{}, %{}, ", PROVEN_ARG((unsigned)st2[sp - 2]), PROVEN_ARG((unsigned)st[sp - 2]), PROVEN_ARG((unsigned)st[sp - 1]));
+            else low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)dev));
+            if (in->w == IRW_FREAD || in->w == IRW_FWRITE) low_fpf(w->out, "%{}, %{}, ", PROVEN_ARG((unsigned)st2[sp - 1]), PROVEN_ARG((unsigned)st[sp - 1]));
+            if (in->w == IRW_FSEEK) low_fpf(w->out, "%{}, %{}, ", PROVEN_ARG((unsigned)st[sp - 2]), PROVEN_ARG((unsigned)st[sp - 1]));
+            low_fpf(w->out, "${})\n", PROVEN_ARG((unsigned)w->state));
+            *(in->w == IRW_FOPEN ? &rt->ioopen : in->w == IRW_FREAD ? &rt->ioread : in->w == IRW_FWRITE ? &rt->iowrite : in->w == IRW_FCLOSE ? &rt->ioclose : &rt->ioseek) = true;
+            if (in->w == IRW_FWRITE) rt->write = true;
+            w->state = ns; sp -= n;
+            st[sp] = r; w->sk[sp++] = 0;
+            break;
+        }
+        default: {      /* 도우미를 부르기만 하는 낱말 — 표가 안다 */
+            const gir_leaf *lf = gir_leaf_of(in->w);
+            if (!lf) break;      /* br · brz · switch · ret — 구조의 토큰이 낸다 */
+            const uint32_t root = lf->in[0] == 'r' ? gir_const(w, in->a ? 1 : 0) : 0;
+            const uint32_t r = lf->out == 'v' ? 0 : w->next++, r2 = lf->out == 's' || lf->out == 'o' ? w->next++ : 0, ns = w->next++;
+            uint32_t n = 0;
+            for (const char *c = lf->in; *c; c++) n += *c != 'r';
+            sp -= n;
+            gir_pad(w);
+            if (lf->out != 'v') low_fpf(w->out, "%{}: i64, ", PROVEN_ARG((unsigned)r));
+            if (r2) low_fpf(w->out, "%{}: {}, ", PROVEN_ARG((unsigned)r2), proven_arg_cstr(lf->out == 's' ? "ptr" : "i64"));
+            low_fpf(w->out, "${} = call @lw${}(", PROVEN_ARG((unsigned)ns), proven_arg_cstr(lf->fn ? lf->fn : lf->part));
+            uint32_t at = sp;
+            for (const char *c = lf->in; *c; c++) {
+                if (*c == 'r') low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)root));
+                else if (*c == 'b' || *c == 'w') { low_fpf(w->out, "%{}, %{}, ", PROVEN_ARG((unsigned)st2[at]), PROVEN_ARG((unsigned)st[at])); at++; }
+                else low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)st[at++]));
+            }
+            low_fpf(w->out, "${})\n", PROVEN_ARG((unsigned)w->state));
+            w->state = ns;
+            gir_rt_part(w->u->rt, lf->part);
+            if (in->w == IRW_PSPAWN) w->u->rt->argc = true;      /* 환경은 인자 목록의 바로 뒤에 있다 */
+            if (lf->out == 'v') break;
+            st[sp] = r; st2[sp] = r2; w->sk[sp++] = lf->out == 's' ? (uint32_t)GIR_OSL(GIR_K(1, 0)) : lf->out == 'o' ? GIR_OPT : 0;
             break;
         }
         case IRW_WRITE: {
@@ -658,55 +1442,74 @@ static void gir_code(gir_w *w, uint32_t blk) {
             st[sp] = r; w->sk[sp++] = 0;
             break;
         }
-        case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR:
-            if (gir_is_osl((int)w->sk[sp - 1])) {
-                st[sp - 1] = gir_cmp(w, "ne", st[sp - 1], gir_const(w, -1));
-                w->sk[sp - 1] = 0;
-                break;
-            }
-            st[sp - 1] = gir_cmp(w, "eq", st2[sp - 1], gir_const(w, in->w == IRW_ISSOME ? 1 : in->w == IRW_ISOK ? 3 : 4));
+        case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR: {
+            const int k_ = (int)w->sk[sp - 1];
+            if (gir_is_opt(k_)) st[sp - 1] = gir_cmp(w, "eq", st2[sp - 1], gir_const(w, in->w == IRW_ISSOME ? 1 : in->w == IRW_ISOK ? 3 : 4));
+            else if (k_ == GIR_ROPT) st[sp - 1] = gir_cmp(w, in->w == IRW_ISOK ? "ne" : "eq", st2[sp - 1], gir_const(w, 4));
+            else st[sp - 1] = gir_cmp(w, in->w == IRW_ISERR ? "slt" : "sge", st[sp - 1], w->zero);
             w->sk[sp - 1] = 0;
             break;
+        }
         case IRW_HASVAL:    /* `value_or` 가 먼저 묻는 것 — 값이 있는 갈래인가 */
         case IRW_VALOR: {
-            const uint32_t dflt = in->w == IRW_VALOR ? st[--sp] : 0, tag = st2[sp - 1];
-            const uint32_t has = gir_or1(w, gir_cmp1(w, "eq", tag, gir_const(w, 1)), gir_cmp1(w, "eq", tag, gir_const(w, 3)));
-            st[sp - 1] = in->w == IRW_VALOR ? gir_select(w, has, st[sp - 1], dflt) : gir_wide(w, has);
-            w->sk[sp - 1] = 0;
+            if (in->w == IRW_VALOR) sp--;
+            const int k_ = (int)w->sk[sp - 1];
+            const uint32_t d1 = in->w == IRW_VALOR && w->sk[sp] == GIR_FLT ? gir_fbits(w, st[sp]) : st[sp], d2 = st2[sp];
+            const uint32_t has = gir_is_opt(k_) ? gir_or1(w, gir_cmp1(w, "eq", st2[sp - 1], gir_const(w, 1)), gir_cmp1(w, "eq", st2[sp - 1], gir_const(w, 3)))
+                                               : gir_cmp1(w, "sge", st[sp - 1], w->zero);
+            if (in->w == IRW_HASVAL) { st[sp - 1] = gir_wide(w, has); w->sk[sp - 1] = 0; break; }
+            st[sp - 1] = gir_select(w, has, st[sp - 1], d1);
+            if (gir_is_len(k_)) st2[sp - 1] = gir_selty(w, "ptr", has, st2[sp - 1], d2);
+            if (k_ == GIR_OPTF) st[sp - 1] = gir_bitsf(w, st[sp - 1]);
+            w->sk[sp - 1] = k_ == GIR_OPTF ? GIR_FLT : k_ == GIR_OPT ? 0 : (uint32_t)(k_ & 0x3f);
             break;
         }
         case IRW_SOMEVAL: case IRW_OKVAL: case IRW_ERRVAL: {   /* VM 과 같이: 다른 갈래면 멈춘다 */
-            const long long want = in->w == IRW_SOMEVAL ? 1 : in->w == IRW_OKVAL ? 3 : 4;
-            if (gir_is_osl((int)w->sk[sp - 1])) {
-                gir_trapif(w, gir_cmp1(w, "eq", st[sp - 1], gir_const(w, -1)), 16);
-                w->sk[sp - 1] &= 0x3f;
-                break;
-            }
-            gir_trapif(w, gir_cmp1(w, "ne", st2[sp - 1], gir_const(w, want)), in->w == IRW_SOMEVAL ? 16 : in->w == IRW_OKVAL ? 17 : 18);
-            w->sk[sp - 1] = 0;
+            const int k_ = (int)w->sk[sp - 1];
+            const uint32_t a = st[sp - 1], b = st2[sp - 1];
+            const unsigned code = in->w == IRW_SOMEVAL ? 16 : in->w == IRW_OKVAL ? 17 : 18;
+            if (gir_is_opt(k_)) gir_trapif(w, gir_cmp1(w, "ne", b, gir_const(w, in->w == IRW_SOMEVAL ? 1 : in->w == IRW_OKVAL ? 3 : 4)), code);
+            else if (k_ == GIR_ROPT) gir_trapif(w, gir_cmp1(w, in->w == IRW_OKVAL ? "eq" : "ne", b, gir_const(w, 4)), code);
+            else gir_trapif(w, gir_cmp1(w, in->w == IRW_ERRVAL ? "sge" : "slt", a, w->zero), code);
+            if (in->w == IRW_ERRVAL) { st[sp - 1] = gir_errcode(w, k_, a); w->sk[sp - 1] = 0; break; }
+            gir_take(w, sp - 1, in->w == IRW_OKVAL);
             break;
         }
-        case IRW_TRY: {   /* 오류면 여기서 그대로 돌려준다(VM 의 «propagate»), 아니면 알맹이 */
-            if (!w->ret_opt) { w->bad = "`try` in an op that does not return an option or a result"; break; }
-            const uint32_t c = gir_cmp1(w, "eq", st2[sp - 1], gir_const(w, 4));
+        case IRW_TRY: {   /* 오류면 여기서 그 오류를 돌려준다(VM 의 «propagate»), 아니면 알맹이 */
+            const int k_ = (int)w->sk[sp - 1];
+            const uint32_t c = gir_iserr(w, k_, st[sp - 1], st2[sp - 1]);
             gir_pad(w); low_fpf(w->out, "if %{} {{\n", PROVEN_ARG((unsigned)c));
-            gir_pad(w); low_fpf(w->out, "  return %{}, %{}, ${}\n", PROVEN_ARG((unsigned)st2[sp - 1]), PROVEN_ARG((unsigned)st[sp - 1]), PROVEN_ARG((unsigned)w->state));
+            w->indent++;
+            uint32_t a, b;
+            const uint32_t before = w->state;       /* 돌아가는 갈래가 만든 상태는 그 갈래 밖에 없다 */
+            gir_empty(w, w->rk, true, gir_errcode(w, k_, st[sp - 1]), &a, &b);
+            gir_return(w, a, b);
+            w->state = before;
+            w->indent--;
             gir_pad(w); low_puts(w->out, "} else {\n");
             gir_pad(w); low_puts(w->out, "  yield\n");
             gir_pad(w); low_puts(w->out, "}\n");
-            w->sk[sp - 1] = 0;
+            gir_take(w, sp - 1, true);
             break;
         }
-        case IRW_ELSE_NONE: {   /* 오류를 버린다: error → none, ok → some */
-            const uint32_t e = gir_cmp1(w, "eq", st2[sp - 1], gir_const(w, 4));
-            st2[sp - 1] = gir_select(w, e, gir_const(w, 2), gir_const(w, 1));
-            st[sp - 1] = gir_select(w, e, w->zero, st[sp - 1]);
+        case IRW_ELSE_NONE: {  /* 오류를 버린다: error → none, ok → some */
+            const int k_ = (int)w->sk[sp - 1];
+            const uint32_t e = gir_iserr(w, k_, st[sp - 1], st2[sp - 1]);
+            if (gir_is_opt(k_)) {
+                st2[sp - 1] = gir_select(w, e, gir_const(w, 2), gir_const(w, 1));
+                st[sp - 1] = gir_select(w, e, w->zero, st[sp - 1]);
+            } else st[sp - 1] = gir_select(w, e, gir_const(w, -1), st[sp - 1]);
+            w->sk[sp - 1] = (uint32_t)gir_wrapk(gir_unwrapk(k_, true), false);
             break;
         }
         case IRW_ELSE_ERR: {    /* 없음에 이름을 준다: none → error, some → ok */
-            const uint32_t e = gir_cmp1(w, "eq", st2[sp - 1], gir_const(w, 2));
-            st2[sp - 1] = gir_select(w, e, gir_const(w, 4), gir_const(w, 3));
-            st[sp - 1] = gir_select(w, e, gir_const(w, (long long)in->a), st[sp - 1]);
+            const int k_ = (int)w->sk[sp - 1];
+            if (gir_is_opt(k_)) {
+                const uint32_t e = gir_cmp1(w, "eq", st2[sp - 1], gir_const(w, 2));
+                st2[sp - 1] = gir_select(w, e, gir_const(w, 4), gir_const(w, 3));
+                st[sp - 1] = gir_select(w, e, gir_const(w, (long long)in->a), st[sp - 1]);
+            } else st[sp - 1] = gir_select(w, gir_cmp1(w, "slt", st[sp - 1], w->zero), gir_const(w, -1 - (long long)in->a), st[sp - 1]);
+            w->sk[sp - 1] = (uint32_t)gir_wrapk(gir_unwrapk(k_, false), true);
             break;
         }
         case IRW_CONST:
@@ -781,6 +1584,20 @@ static void gir_code(gir_w *w, uint32_t blk) {
             st[sp++] = gir_wrap(w, r, bits, sg);
             break;
         }
+        case IRW_CLZ: case IRW_CTZ: case IRW_POPCNT: case IRW_BSWAP: {
+            const unsigned bits = (in->a & IR_TY_KNOWN) && (in->a & 0xff) ? (unsigned)(in->a & 0xff) : 64;
+            uint32_t a = st[sp - 1];
+            if (in->w == IRW_BSWAP && bits == 8) break;
+            const char *op = in->w == IRW_CLZ ? "clz" : in->w == IRW_CTZ ? "ctz" : in->w == IRW_POPCNT ? "popcnt" : "bswap";
+            if (bits < 64) { const uint32_t t = w->next++; gir_pad(w); low_fpf(w->out, "%{}: i{} = trunc %{}\n", PROVEN_ARG((unsigned)t), PROVEN_ARG(bits), PROVEN_ARG((unsigned)a)); a = t; }
+            uint32_t r = w->next++;
+            gir_pad(w); low_fpf(w->out, "%{}: i{} = {} %{}\n", PROVEN_ARG((unsigned)r), PROVEN_ARG(bits), proven_arg_cstr(op), PROVEN_ARG((unsigned)a));
+            if (bits < 64) { const uint32_t x = w->next++; gir_pad(w); low_fpf(w->out, "%{}: i64 = {} %{}\n", PROVEN_ARG((unsigned)x),
+                                proven_arg_cstr(in->w == IRW_BSWAP && (in->a & IR_TY_SIGNED) ? "sext" : "zext"), PROVEN_ARG((unsigned)r)); r = x; }
+            st[sp - 1] = r;
+            break;
+        }
+        case IRW_MULHI: { const uint32_t b = st[--sp], a = st[--sp], r = w->next++; gir_bin(w, "mulhi.u", r, a, b); st[sp++] = r; break; }
         case IRW_BNOT: {
             const bool sg = (in->a & IR_TY_SIGNED) != 0;
             const unsigned bits = (in->a & IR_TY_KNOWN) && (in->a & 0xff) ? (unsigned)(in->a & 0xff) : 64;
@@ -802,7 +1619,8 @@ static void gir_code(gir_w *w, uint32_t blk) {
             uint32_t b = st[--sp], a = st[--sp];
             const unsigned bits = gir_untyped(in) ? 64 : (unsigned)(in->a & 0xff);
             const bool sign = (in->a & IR_TY_SIGNED) != 0, wrap = (in->a & IR_POL_WRAP) != 0;
-            if (gir_untyped(in) || wrap || (in->a & IR_POL_PROVEN)) {      /* 검사 없는 자리 */
+            const bool chk = gir_checked(in), sat = !chk && !wrap && (in->a & IR_POL_SAT);
+            if (!chk && (gir_untyped(in) || wrap || (in->a & IR_POL_PROVEN))) {      /* 검사 없는 자리 */
                 uint32_t r = w->next++;
                 gir_bin(w, m, r, a, b);
                 st[sp++] = wrap ? gir_wrap(w, r, bits, sign) : r;
@@ -813,12 +1631,34 @@ static void gir_code(gir_w *w, uint32_t blk) {
                 low_fpf(w->out, "%{}: i64, %{}: i1 = {}o.{} %{}, %{}\n", PROVEN_ARG((unsigned)r), PROVEN_ARG((unsigned)ov),
                         proven_arg_cstr(m), proven_arg_cstr(bits < 64 ? "s" : sg), PROVEN_ARG((unsigned)a), PROVEN_ARG((unsigned)b));
                 if (bits < 64) ov = gir_or1(w, ov, gir_outside(w, r, gir_lo(bits, sign), gir_hi(bits, sign)));
-                gir_trapif(w, ov, 1);
+                if (chk) {
+                    st2[sp] = gir_select(w, ov, gir_const(w, 2), gir_const(w, 1));
+                    r = gir_select(w, ov, w->zero, r);
+                } else if (sat) {        /* 끝값은 VM 과 같은 식으로 고른다 */
+                    const uint32_t hi = gir_const(w, bits < 64 ? gir_hi(bits, sign) : sign ? INT64_MAX : -1), lo = gir_const(w, bits < 64 ? gir_lo(bits, sign) : sign ? INT64_MIN : 0);
+                    uint32_t end = in->w == IRW_SUB ? lo : hi;
+                    if (sign) {
+                        if (in->w == IRW_ADD) end = gir_select(w, gir_cmp1(w, "sgt", a, w->zero), hi, lo);
+                        else if (in->w == IRW_SUB) end = gir_select(w, gir_cmp1(w, "slt", a, b), lo, hi);
+                        else { const uint32_t x = w->next++; gir_bin(w, "xor", x, a, b); end = gir_select(w, gir_cmp1(w, "slt", x, w->zero), lo, hi); }
+                    }
+                    r = gir_select(w, ov, end, r);
+                } else gir_trapif(w, ov, 1);
                 st[sp++] = r;
             }
             break;
         }
-        case IRW_CAST: { uint32_t a = st[--sp]; st[sp++] = gir_convert(w, a, in->a); break; }
+        case IRW_CAST: st[sp - 1] = gir_convert(w, st[sp - 1], in->a, &st2[sp - 1]); break;
+        case IRW_NEG: {          /* 0 - x, 폭에 안 들면 트랩 */
+            const bool known = (in->a & IR_TY_KNOWN) != 0, sign = !known || (in->a & IR_TY_SIGNED);
+            const unsigned bits = known && (in->a & 0xff) ? (unsigned)(in->a & 0xff) : 64;
+            const uint32_t x = st[sp - 1];
+            gir_trapif(w, sign ? gir_cmp1(w, "eq", x, gir_const(w, bits < 64 ? gir_lo(bits, true) : INT64_MIN)) : gir_cmp1(w, "ne", x, w->zero), 1);
+            const uint32_t r = w->next++;
+            gir_bin(w, "sub", r, w->zero, x);
+            st[sp - 1] = r;
+            break;
+        }
         case IRW_CALL: {
             const proven_size_t c = IR_CALL_IDX(in->a);
             const low_ir_def_t *t = &w->u->ir->defs[c];
@@ -828,32 +1668,30 @@ static void gir_code(gir_w *w, uint32_t blk) {
             const uint32_t *tk = w->u->op[c].pk;
             if (!(in->a & IR_POL_PROVEN))      /* 증명되지 않은 부름 — 타입 범위를 여기서 잰다(VM 과 같은 자리) */
                 for (proven_size_t q = 0; q < t->nparams && q < LOW_MAX_PARAMS; q++)
-                    if (t->prng[q].has_rng) gir_trapif(w, gir_outside(w, st[sp + q], t->prng[q].rlo, t->prng[q].rhi), 4);
-            const bool pair = w->u->op[c].ret_opt;
-            const int osl = w->u->op[c].ret_osl;
-            const uint32_t tag = pair ? w->next++ : 0, r = w->next++, ptr_ = osl ? w->next++ : 0, ns = w->next++;
+                    if (t->prng[q].has_rng && !tk[q]) gir_trapif(w, gir_outside(w, st[sp + q], t->prng[q].rlo, t->prng[q].rhi), 4);
+            const int rk = w->u->op[c].rk;
+            const uint32_t tag = gir_is_tag(rk) ? w->next++ : 0, r = gir_is_struct(rk) ? w->tmp[pc] : w->next++, ptr_ = gir_is_len(rk) ? w->next++ : 0, ns = w->next++;
             gir_pad(w);
-            if (pair) low_fpf(w->out, "%{}: i64, ", PROVEN_ARG((unsigned)tag));
-            low_fpf(w->out, "%{}: i64, ", PROVEN_ARG((unsigned)r));
-            if (osl) low_fpf(w->out, "%{}: ptr, ", PROVEN_ARG((unsigned)ptr_));
+            if (tag) low_fpf(w->out, "%{}: i64, ", PROVEN_ARG((unsigned)tag));
+            if (!gir_is_struct(rk)) low_fpf(w->out, "%{}: {}, ", PROVEN_ARG((unsigned)r), proven_arg_cstr(gir_k1ty(rk)));
+            if (ptr_) low_fpf(w->out, "%{}: ptr, ", PROVEN_ARG((unsigned)ptr_));
             low_fpf(w->out, "${} = call ", PROVEN_ARG((unsigned)ns));
             gir_symbol(w->out, t->name, c, w->u->op[c].twice, gir_tail(w->u, c));
             low_putc(w->out, '(');
             if (counted) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)w->depth));
+            if (gir_is_struct(rk) || gir_is_boxst(rk)) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)w->tmp[pc]));
             for (proven_size_t q = 0; q < t->nparams; q++) {
-                if (q < LOW_MAX_PARAMS && gir_is_slice((int)tk[q])) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)st2[sp + q]));
+                if (q < LOW_MAX_PARAMS && gir_is_pair((int)tk[q])) low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)st2[sp + q]));
                 low_fpf(w->out, "%{}, ", PROVEN_ARG((unsigned)st[sp + q]));
             }
             low_fpf(w->out, "${})\n", PROVEN_ARG((unsigned)w->state));
             w->state = ns;
-            if (pair) { st2[sp] = tag; w->sk[sp] = GIR_OPT; }
-            else if (osl) { st2[sp] = ptr_; w->sk[sp] = GIR_OSL(osl); }
-            else w->sk[sp] = 0;
+            st2[sp] = tag ? tag : gir_is_boxst(rk) ? w->tmp[pc] : ptr_; w->sk[sp] = (uint32_t)rk;
             st[sp++] = r;
             break;
         }
-        default: break;   /* br · brz · switch · ret — 구조의 토큰이 낸다 */
         }
+        if (gir_makes_int(in->w)) w->sk[sp - 1] = gir_checked(in) ? GIR_OPT : 0;
     }
     if (sp) { w->top = st[sp - 1]; w->top2 = st2[sp - 1]; }
 }
@@ -862,15 +1700,15 @@ static void gir_code(gir_w *w, uint32_t blk) {
 static uint32_t gir_params(low_out_t *out, const low_ir_def_t *d, const uint32_t *pk, uint32_t first, uint32_t *len, uint32_t *ptr) {
     for (proven_size_t q = 0; q < d->nparams; q++) {
         if (q < LOW_MAX_PARAMS && gir_is_struct((int)pk[q])) { low_fpf(out, "%{}: ptr, ", PROVEN_ARG((unsigned)first)); len[q] = first++; continue; }
-        if (q < LOW_MAX_PARAMS && pk[q]) { low_fpf(out, "%{}: ptr, ", PROVEN_ARG((unsigned)first)); ptr[q] = first++; }
-        low_fpf(out, "%{}: i64, ", PROVEN_ARG((unsigned)first));
+        if (q < LOW_MAX_PARAMS && gir_is_pair((int)pk[q])) { low_fpf(out, "%{}: {}, ", PROVEN_ARG((unsigned)first), proven_arg_cstr(gir_k2ty((int)pk[q]))); ptr[q] = first++; }
+        low_fpf(out, "%{}: {}, ", PROVEN_ARG((unsigned)first), proven_arg_cstr(gir_k1ty(q < LOW_MAX_PARAMS ? (int)pk[q] : 0)));
         len[q] = first++;
     }
     return first;
 }
 
-/* `slice bool` 의 원소는 0 · 1 — 입구의 반복 */
-static void gir_bool_bytes(gir_w *w, uint32_t p, uint32_t n) {
+/* `slice bool` 의 원소(와 구조체 조각의 `bool` 칸, 원소 안의 자리 off)는 0 · 1 — 입구의 반복 */
+static void gir_bool_bytes(gir_w *w, uint32_t p, uint32_t n, unsigned esz, unsigned off) {
     const uint32_t zero = gir_const(w, 0), one = gir_const(w, 1), out = w->next++, i = w->next++, s = w->next++;
     gir_pad(w);
     low_fpf(w->out, "${} = loop (%{}: i64 = %{}, ${} = ${}) {{\n", PROVEN_ARG((unsigned)out), PROVEN_ARG((unsigned)i), PROVEN_ARG((unsigned)zero),
@@ -883,8 +1721,9 @@ static void gir_bool_bytes(gir_w *w, uint32_t p, uint32_t n) {
     gir_pad(w); low_puts(w->out, "} else {\n");
     w->indent++; gir_pad(w); low_puts(w->out, "yield\n"); w->indent--;
     gir_pad(w); low_puts(w->out, "}\n");
-    const uint32_t x = gir_load(w, gir_elem(w, p, i, 1), 1, false);
-    gir_trapif(w, gir_cmp1(w, "ugt", x, one), 4);
+    uint32_t at = gir_elem(w, p, i, esz);
+    if (off) at = gir_elem(w, at, gir_const(w, off), 1);
+    gir_trapif(w, gir_cmp1(w, "ugt", gir_load(w, at, 1, false), one), 4);
     const uint32_t j = w->next++;
     gir_bin(w, "add", j, i, one);
     gir_pad(w); low_fpf(w->out, "next %{}, ${}\n", PROVEN_ARG((unsigned)j), PROVEN_ARG((unsigned)w->state));
@@ -906,6 +1745,11 @@ static void gir_bool_fields(gir_w *w, const low_ir_t *ir, proven_size_t si, uint
     }
 }
 
+/* 서명의 결과 자리 */
+static const char *gir_rtypes(int rk) {
+    return gir_is_struct(rk) ? "" : gir_is_tag(rk) ? "i64, i64, " : gir_is_len(rk) ? "i64, ptr, " : rk == GIR_FLT ? "f64, " : "i64, ";
+}
+
 /* 밖에서 부르는 이름 — 타입 범위를 재고, 깊이 0 으로 안쪽 판을 부른다. */
 static void gir_entry(const gir_unit *u, proven_size_t di, low_out_t *out) {
     const low_ir_def_t *d = &u->ir->defs[di];
@@ -915,35 +1759,92 @@ static void gir_entry(const gir_unit *u, proven_size_t di, low_out_t *out) {
     low_puts(out, "\nfunc ");
     gir_symbol(out, d->name, di, u->op[di].twice, "");
     low_putc(out, '(');
-    const uint32_t st = gir_params(out, d, pk, 0, len, ptr);
+    const int rk = u->op[di].rk;
+    const bool pair = gir_is_tag(rk), osl = gir_is_len(rk), none = gir_is_struct(rk), sret = none || gir_is_boxst(rk);
+    if (sret) low_puts(out, "%0: ptr, ");
+    const uint32_t st = gir_params(out, d, pk, sret ? 1 : 0, len, ptr);
     gir_w w = { .out = out, .indent = 1, .state = st, .next = st + 1 };
-    const bool pair = u->op[di].ret_opt, osl = u->op[di].ret_osl != 0;
-    low_fpf(out, "${}) -> ({}i64, {}st) {{\n", PROVEN_ARG((unsigned)st), proven_arg_cstr(pair ? "i64, " : ""), proven_arg_cstr(osl ? "ptr, " : ""));
+    low_fpf(out, "${}) -> ({}st) {{\n", PROVEN_ARG((unsigned)st), proven_arg_cstr(gir_rtypes(rk)));
     for (uint32_t q = 0; q < n && q < LOW_MAX_PARAMS; q++) {
         if (gir_is_struct((int)pk[q])) { gir_bool_fields(&w, u->ir, pk[q] - 0x100, len[q]); continue; }
-        if (pk[q]) { if ((d->param_boolel >> q) & 1u) gir_bool_bytes(&w, ptr[q], len[q]); continue; }
+        if (gir_is_sst((int)pk[q])) {
+            const proven_size_t si = pk[q] - 0x400000u;
+            low_ir_cfield_t cf[64];
+            const proven_size_t nc = low_ir_struct_cfields(u->ir, si, cf, 64);
+            for (proven_size_t c = 0; c < nc; c++) if (cf[c].isbool) gir_bool_bytes(&w, ptr[q], len[q], (unsigned)u->ir->structs[si].total, cf[c].off);
+            continue;
+        }
+        if (pk[q]) { if ((d->param_boolel >> q) & 1u) gir_bool_bytes(&w, ptr[q], len[q], 1, 0); continue; }
         if (gir_typed(d, q)) gir_trapif(&w, gir_outside(&w, len[q], d->ptype[q].rlo, d->ptype[q].rhi), 4);
         if (d->prng[q].has_rng) gir_trapif(&w, gir_outside(&w, len[q], d->prng[q].rlo, d->prng[q].rhi), 4);
     }
-    const uint32_t zero = u->depth[di] ? gir_const(&w, 0) : 0, tag = pair ? w.next++ : 0, r = w.next++, rp = osl ? w.next++ : 0, ns = w.next++;
+    const uint32_t zero = u->depth[di] ? gir_const(&w, 0) : 0, tag = pair ? w.next++ : 0, r = none ? 0 : w.next++, rp = osl ? w.next++ : 0, ns = w.next++;
     gir_pad(&w);
     if (pair) low_fpf(out, "%{}: i64, ", PROVEN_ARG((unsigned)tag));
-    low_fpf(out, "%{}: i64, ", PROVEN_ARG((unsigned)r));
+    if (!none) low_fpf(out, "%{}: {}, ", PROVEN_ARG((unsigned)r), proven_arg_cstr(gir_k1ty(rk)));
     if (osl) low_fpf(out, "%{}: ptr, ", PROVEN_ARG((unsigned)rp));
     low_fpf(out, "${} = call ", PROVEN_ARG((unsigned)ns));
     gir_symbol(out, d->name, di, u->op[di].twice, gir_tail(u, di));
     low_putc(out, '(');
     if (u->depth[di]) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)zero));
+    if (sret) low_puts(out, "%0, ");
     for (uint32_t q = 0; q < n; q++) {
-        if (q < LOW_MAX_PARAMS && gir_is_slice((int)pk[q])) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)ptr[q]));
+        if (q < LOW_MAX_PARAMS && gir_is_pair((int)pk[q])) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)ptr[q]));
         low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)len[q]));
     }
     low_fpf(out, "${})\n  return ", PROVEN_ARG((unsigned)w.state));
     if (pair) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)tag));
-    low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)r));
+    if (!none) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)r));
     if (osl) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)rp));
     low_fpf(out, "${}\n", PROVEN_ARG((unsigned)ns));
     low_puts(out, "}\n");
+}
+
+bool cbe_sb_leaf(const low_ir_def_t *d);   /* low_cbe.c — 다른 op 을 안 부르는 op */
+static uint32_t gir_slot(gir_w *w, proven_size_t si) {
+    const low_ir_struct_t *g = &w->u->ir->structs[si];
+    const unsigned tot = gir_total(w->u->ir, si);
+    const uint32_t p = w->next++, ns = w->next++;
+    gir_pad(w);
+    low_fpf(w->out, "%{}: ptr, ${} = slot ${} size={} align={}\n", PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)w->state),
+            PROVEN_ARG(tot ? tot : 1u), PROVEN_ARG((unsigned)(g->align > 8 ? g->align : 8)));
+    w->state = ns;
+    return p;
+}
+/* 이 명령이 제 자리에 짓는 구조체 — 없으면 -1 */
+static int gir_builds(const gir_unit *u, proven_size_t di, uint32_t pc) {
+    const low_ir_ins_t *in = &u->ir->defs[di].code[pc];
+    if (in->w == IRW_MAKE) return gir_make_struct(u->ir, in->a);
+    if (in->w == IRW_CALL) { const int rk = u->op[IR_CALL_IDX(in->a)].rk; return gir_is_struct(rk) || gir_is_boxst(rk) ? (int)gir_sidx(rk) : -1; }
+    if (in->w == IRW_FSTORE || in->w == IRW_ISTORE) return (int)u->op[di].fst[pc] - 1;
+    return -1;
+}
+
+/* 가는 곳마다, 그리로 나가는 영역(과 그 블록이 머리인 루프) 안에서 저장되는 지역의 모임. 같은 곳으로 가는 영역이 여럿이면 합친다 —
+ * 매개변수 · `next` · 결과 · 나가는 값이 모두 이 표 하나로 정해져야 목록이 같다. */
+static bool gir_mark_set(const low_ir_def_t *d, const low_cfgraph_t *g, const low_struct_t *s, uint64_t *set) {
+    uint32_t *open = (uint32_t *)low_alloc(((size_t)s->n + 1) * sizeof *open), n = 0;
+    if (!open) return false;
+    for (uint32_t i = 0; i < s->n; i++) {
+        const low_stok *t = &s->tok[i];
+        switch ((low_stok_kind)t->kind) {
+        case LOW_S_BLOCK: case LOW_S_CONT: case LOW_S_LOOP: case LOW_S_IF: case LOW_S_SWITCH: case LOW_S_CASE: case LOW_S_DEFAULT: open[n++] = i; break;
+        case LOW_S_END: n--; break;
+        case LOW_S_CODE: {
+            uint64_t m = 0;
+            for (uint32_t pc = g->blocks[t->a].first; pc < g->blocks[t->a].end; pc++) if (d->code[pc].w == IRW_STORE) m |= 1ull << d->code[pc].a;
+            for (uint32_t k = 0; m && k < n; k++) {
+                const low_stok *r = &s->tok[open[k]];
+                if (r->kind == LOW_S_BLOCK || r->kind == LOW_S_CONT || r->kind == LOW_S_LOOP) set[r->a] |= m;
+                if (r->kind == LOW_S_LOOP && r->b != LOW_CFG_NONE) set[r->b] |= m;
+            }
+            break;
+        }
+        default: break;
+        }
+    }
+    low_free(open);
+    return true;
 }
 
 /* 한 함수. 짓지 못하면 까닭. */
@@ -955,24 +1856,38 @@ static const char *gir_func(const gir_unit *u, proven_size_t di, low_out_t *out)
     const uint32_t *pk = u->op[di].pk;
     const bool counted = u->depth[di];
     const uint32_t lead = counted ? 1 : 0;   /* 깊이 매개변수 */
-    gir_w w = { .out = out, .d = d, .g = g, .l = l, .u = u, .indent = 1, .top = 0, .depth = GIR_UNDEF, .kind = u->op[di].kind, .ret_opt = u->op[di].ret_opt, .ret_osl = u->op[di].ret_osl != 0 };
+    gir_w w = { .out = out, .d = d, .di = di, .g = g, .l = l, .u = u, .indent = 1, .top = 0, .depth = GIR_UNDEF, .kind = u->op[di].kind, .rk = u->op[di].rk };
+    const bool sret = gir_is_struct(w.rk) || gir_is_boxst(w.rk);
+    for (uint32_t pc = 0; pc < d->ncode; pc++) if (d->code[pc].w == IRW_ASSERT && !(d->code[pc].a & 0xf)) w.fact_from = pc + 1;   /* a = 0: 들머리의 요구(low_ir_contract.c) */
     w.val = (uint32_t *)low_zalloc((size_t)l->nvars * 2, sizeof *w.val);
     w.sk = (uint32_t *)low_zalloc((size_t)l->nvars, sizeof *w.sk);
+    w.tmp = (uint32_t *)low_zalloc((size_t)d->ncode + 1, sizeof *w.tmp);
     gir_rgn *rg = (gir_rgn *)low_zalloc((size_t)s->n + 1, sizeof *rg);
     const size_t vsz = (size_t)l->nvars * 2 * sizeof *w.val;
     const char *why = NULL;
     uint32_t nr = 0;
-    if (!w.val || !w.sk || !rg) { why = "out of memory"; goto done; }
+    uint64_t *set = (uint64_t *)low_zalloc((size_t)g->nblocks + 1, sizeof *set);
+    w.set = set;
+    if (!w.val || !w.sk || !w.tmp || !rg || !set || !gir_mark_set(d, g, s, set)) { why = "out of memory"; goto done; }
 
     if (*gir_tail(u, di)) gir_entry(u, di, out);
+    if (g_gir_places && (w.mem = low_out_mem())) {
+        w.real = out; w.out = out = w.mem;
+        for (proven_size_t q = 0; q < d->ncode && !w.hfile; q++) w.hfile = d->code[q].fileid;
+        w.pfile = w.hfile;
+        for (proven_size_t q = 0; q < d->ncode && !w.pline; q++) w.pline = d->code[q].line;   /* 들머리의 멈춤(틀 바이트)은 첫 문장의 줄 */
+        for (proven_size_t q = 0; counted && q < d->ncode; q++)      /* 깊이를 세는 op 이면 첫 부름의 줄 — 되부름이 한도를 넘은 자리이고 C 뒤끝도 그 줄을 말한다 */
+            if (d->code[q].w == IRW_CALL && d->code[q].line) { w.pline = d->code[q].line; w.pfile = d->code[q].fileid; break; }
+    }
     uint32_t len[LOW_MAX_PARAMS] = { 0 }, ptr[LOW_MAX_PARAMS] = { 0 };
     low_puts(out, "\nfunc ");
     gir_symbol(out, d->name, di, u->op[di].twice, gir_tail(u, di));
     low_putc(out, '(');
     if (counted) low_puts(out, "%0: i64, ");
-    w.next = gir_params(out, d, pk, lead, len, ptr);   /* %0.. 는 (깊이 ·) 매개변수 */
+    if (sret) { w.ret = lead; low_fpf(out, "%{}: ptr, ", PROVEN_ARG((unsigned)w.ret)); }
+    w.next = gir_params(out, d, pk, lead + (sret ? 1 : 0), len, ptr);   /* %0.. 는 (깊이 · 결과의 자리 ·) 매개변수 */
     w.state = w.next++;
-    low_fpf(out, "${}) -> ({}i64, {}st) {{\n", PROVEN_ARG((unsigned)w.state), proven_arg_cstr(w.ret_opt ? "i64, " : ""), proven_arg_cstr(w.ret_osl ? "ptr, " : ""));
+    low_fpf(out, "${}) -> ({}st) {{\n", PROVEN_ARG((unsigned)w.state), proven_arg_cstr(gir_rtypes(w.rk)));
     w.zero = w.next++;
     gir_pad(&w);
     low_fpf(out, "%{}: i64 = const 0\n", PROVEN_ARG((unsigned)w.zero));
@@ -985,19 +1900,58 @@ static const char *gir_func(const gir_unit *u, proven_size_t di, low_out_t *out)
         low_fpf(out, "  ${} = trapif %{}, ${} code=3\n", PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)over), PROVEN_ARG((unsigned)w.state));
         w.state = ns;
     }
-    bool local_slice = false;   /* 매개변수가 아닌 슬라이스 지역의 첫 주소 — 읽기 전에 늘 쓰지만 값은 있어야 한다 */
-    for (uint32_t v = (uint32_t)d->nparams; v < LOW_LIVE_STACK0; v++) local_slice = local_slice || w.kind[v];
-    uint32_t nowhere = 0;
-    if (local_slice) {
+    const size_t frame = (size_t)d->lbuf_size + (size_t)d->wbytes;
+    if (frame) {        /* 호출 사슬 위의 틀 안 나열과 값 구조체의 합 — C 뒤끝의 `lw_sbytes` 와 같은 셈 · 같은 한도 */
+        const uint32_t p = w.next++, old = w.next++, s0 = w.next++, add = w.next++, now = w.next++, max = w.next++, over = w.next++, s1 = w.next++, s2 = w.next++;
+        low_fpf(out, "  %{}: ptr = symaddr @lw$sbytes\n  %{}: i64, ${} = load %{}, ${} align=8\n", PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)old), PROVEN_ARG((unsigned)s0), PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)w.state));
+        low_fpf(out, "  %{}: i64 = const {}\n  %{}: i64 = add %{}, %{}\n", PROVEN_ARG((unsigned)add), PROVEN_ARG(frame), PROVEN_ARG((unsigned)now), PROVEN_ARG((unsigned)old), PROVEN_ARG((unsigned)add));
+        low_fpf(out, "  %{}: i64 = const {}\n  %{}: i1 = icmp.ugt %{}, %{}\n", PROVEN_ARG((unsigned)max), PROVEN_ARG((long)LOW_SBUDGET_HOST), PROVEN_ARG((unsigned)over), PROVEN_ARG((unsigned)now), PROVEN_ARG((unsigned)max));
+        low_fpf(out, "  ${} = trapif %{}, ${} code=28\n", PROVEN_ARG((unsigned)s1), PROVEN_ARG((unsigned)over), PROVEN_ARG((unsigned)s0));
+        w.state = s1; u->rt->sbytes = true;
+        if (!cbe_sb_leaf(d)) {
+            low_fpf(out, "  ${} = store %{}, %{}, ${} align=8\n", PROVEN_ARG((unsigned)s2), PROVEN_ARG((unsigned)p), PROVEN_ARG((unsigned)now), PROVEN_ARG((unsigned)s1));
+            w.state = s2; w.sbold = old;
+        }
+    }
+    if (d->lbuf_size) {      /* 이 op 의 틀 안 나열은 모두 이 자리의 조각이다 */
         const uint32_t ns = w.next++;
-        nowhere = w.next++;
-        low_fpf(out, "  %{}: ptr, ${} = slot ${} size=8 align=8\n", PROVEN_ARG((unsigned)nowhere), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)w.state));
+        w.lbuf = w.next++;
+        low_fpf(out, "  %{}: ptr, ${} = slot ${} size={} align=16\n", PROVEN_ARG((unsigned)w.lbuf), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)w.state), PROVEN_ARG((size_t)d->lbuf_size));
         w.state = ns;
     }
-    for (uint32_t v = 0; v < l->nvars; v++) w.val[v] = v < LOW_LIVE_STACK0 && gir_is_struct((int)w.kind[v]) ? nowhere : w.zero, w.val[l->nvars + v] = nowhere;   /* 매개변수가 아닌 지역은 0 으로 시작 */
+    bool ptrs = gir_is_len(w.rk) || gir_is_boxst(w.rk);   /* 주소를 나르는 꼴이 있는데 가리킬 것이 아직 없는 자리(첫 값 · none · 오류)의 주소 */
+    for (uint32_t v = (uint32_t)d->nparams; v < LOW_LIVE_STACK0; v++) ptrs = ptrs || gir_is_len((int)w.kind[v]) || gir_is_boxst((int)w.kind[v]);
+    for (proven_size_t pc = 0; pc < d->ncode; pc++) ptrs = ptrs || u->op[di].wk[pc] >= 0x80;
+    if (ptrs) {
+        const uint32_t ns = w.next++;
+        w.nowhere = w.next++;
+        low_fpf(out, "  %{}: ptr, ${} = slot ${} size=8 align=8\n", PROVEN_ARG((unsigned)w.nowhere), PROVEN_ARG((unsigned)ns), PROVEN_ARG((unsigned)w.state));
+        w.state = ns;
+    }
+    for (uint32_t v = 0; v < l->nvars; v++) w.val[v] = w.zero, w.val[l->nvars + v] = w.kind && v < LOW_LIVE_STACK0 && gir_is_tag((int)w.kind[v]) ? w.zero : w.nowhere;   /* 매개변수가 아닌 지역은 0 으로 시작 */
+    /* 구조체의 자리는 모두 들머리에서 잡는다 — 지역마다 하나, 구조체를 짓는 명령마다 하나 */
+    for (uint32_t v = (uint32_t)d->nparams; v < LOW_LIVE_STACK0; v++) {
+        if (gir_is_struct((int)w.kind[v])) w.val[v] = gir_slot(&w, gir_sidx((int)w.kind[v]));
+        else if (w.kind[v] == GIR_FLT) w.val[v] = gir_fconst(&w, 0.0);
+        else if (gir_is_boxst((int)w.kind[v])) w.val[l->nvars + v] = gir_slot(&w, gir_sidx((int)w.kind[v]));
+    }
+    for (uint32_t b = 0; b < g->nblocks; b++)
+        for (uint32_t pc = g->blocks[b].first; pc < g->blocks[b].end; pc++) {
+            const int si = gir_builds(u, di, pc);
+            if (si >= 0) w.tmp[pc] = gir_slot(&w, (proven_size_t)si);
+        }
     for (uint32_t q = 0; q < d->nparams; q++) {
         w.val[q] = len[q];
-        if (gir_is_slice((int)pk[q])) w.val[l->nvars + q] = ptr[q];
+        if (q < LOW_MAX_PARAMS && gir_is_pair((int)pk[q])) w.val[l->nvars + q] = ptr[q];
+        /* 받은 구조체에 통째로 다시 담는 op — 부른 쪽의 자리를 건드리지 않게 제 자리로 옮겨 놓고 쓴다 */
+        const int k = q < LOW_MAX_PARAMS ? (int)pk[q] : 0;
+        bool set_ = false;
+        for (proven_size_t pc = 0; (gir_is_struct(k) || gir_is_boxst(k)) && !((d->mutref_locals >> q) & 1u) && pc < d->ncode; pc++) set_ = set_ || (d->code[pc].w == IRW_STORE && (proven_size_t)d->code[pc].a == q);
+        if (set_) {
+            const uint32_t own = gir_slot(&w, gir_sidx(k));
+            if (gir_is_struct(k)) { gir_copy(&w, own, w.val[q], gir_total(u->ir, gir_sidx(k))); w.val[q] = own; }
+            else { gir_copy_if(&w, own, w.val[l->nvars + q], w.val[q], gir_total(u->ir, gir_sidx(k))); w.val[l->nvars + q] = own; }
+        }
     }
 
     for (uint32_t i = 0; i < s->n; i++) {
@@ -1034,10 +1988,10 @@ static const char *gir_func(const gir_unit *u, proven_size_t di, low_out_t *out)
                     low_puts(out, "loop (");
                     for (uint32_t v = 0; v < l->nvars; v++)
                         if (gir_live(&w, t->a, v)) {
-                            low_fpf(out, "%{}: {} = %{}, ", PROVEN_ARG((unsigned)w.next), proven_arg_cstr(gir_vty(&w, v)), PROVEN_ARG((unsigned)w.val[v]));
+                            low_fpf(out, "%{}: {} = %{}, ", PROVEN_ARG((unsigned)w.next), proven_arg_cstr(gir_vty(&w, t->a, v)), PROVEN_ARG((unsigned)w.val[v]));
                             w.val[v] = w.next++;
-                            if (gir_ispair(&w, v)) {
-                                low_fpf(out, "%{}: {} = %{}, ", PROVEN_ARG((unsigned)w.next), proven_arg_cstr(gir_v2ty(&w, v)), PROVEN_ARG((unsigned)w.val[l->nvars + v]));
+                            if (gir_ispair(&w, t->a, v)) {
+                                low_fpf(out, "%{}: {} = %{}, ", PROVEN_ARG((unsigned)w.next), proven_arg_cstr(gir_v2ty(&w, t->a, v)), PROVEN_ARG((unsigned)w.val[l->nvars + v]));
                                 w.val[l->nvars + v] = w.next++;
                             }
                         }
@@ -1082,24 +2036,24 @@ static const char *gir_func(const gir_unit *u, proven_size_t di, low_out_t *out)
             break;
         }
         case LOW_S_RETURN:
-            gir_pad(&w);
-            low_puts(out, "return ");
-            if (w.ret_opt) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)w.top2));
-            low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)w.top));
-            if (w.ret_osl) low_fpf(out, "%{}, ", PROVEN_ARG((unsigned)w.top2));
-            low_fpf(out, "${}\n", PROVEN_ARG((unsigned)w.state));
+            gir_return(&w, w.top, w.top2);
             break;
         case LOW_S_HALT: case LOW_S_UNREACHABLE:
             gir_pad(&w);
-            low_fpf(out, "trap ${} code={}\n", PROVEN_ARG((unsigned)w.state), PROVEN_ARG(t->kind == LOW_S_HALT && d->code[w.g->blocks[t->a].end - 1].w == IRW_PANIC ? 12u : 2u));   /* `panic` · 끝을 지남 */
+{
+                const low_ir_ins_t *stop = t->kind == LOW_S_HALT ? &d->code[w.g->blocks[t->a].end - 1] : NULL;
+                const unsigned code = !stop || stop->w != IRW_PANIC ? 2u : stop->a == IR_PANIC_SINKFULL ? 38u : stop->a == IR_PANIC_ENUMCAST ? 39u : stop->a == IR_PANIC_NODEKIDS ? 40u : 12u;   /* 끝을 지남 · `panic` · 도구가 넣은 멈춤 */
+                low_fpf(out, "trap ${} code={}\n", PROVEN_ARG((unsigned)w.state), PROVEN_ARG(code));
+            }
             break;
         }
     }
     low_puts(out, "}\n");
     why = w.bad;
 done:
+    if (w.mem) { gir_place(&w); (void)low_out_close(w.mem); }
     while (nr) low_free(rg[--nr].saved);
-    low_free(rg); low_free(w.val); low_free(w.sk);
+    low_free(set); low_free(rg); low_free(w.val); low_free(w.sk); low_free(w.tmp);
     return why;
 }
 
@@ -1112,32 +2066,78 @@ static const char *gir_head(const low_parse_result_t *pr, const low_ir_t *ir, pr
     low_op_header_t h = low_op_header(f);
     if (h.np != d->nparams || h.too_many) return "parameters the header does not spell";
     for (proven_size_t q = 0; q < h.np; q++) {
+        /* 입력의 범위는 괄호 앞에서 끊긴다(`option (slice u8)` · `slice array 3 u16`) — 다음 절까지 잇는다 */
+        while (h.p[q].te < f->nkids && (f->kids[h.p[q].te]->kind == LOW_CST_GROUP || (f->kids[h.p[q].te]->kind == LOW_CST_ATOM && !low_is_clause_word(f->kids[h.p[q].te]->tok.lex)))) h.p[q].te++;
         if (gir_scalar(f, h.p[q].ts, h.p[q].te)) continue;
         if (q < LOW_MAX_PARAMS && ((d->param_cap >> q) & 1u)) continue;   /* 권한은 값이 아니다 — 0 을 넘긴다(C 뒤끝의 런처와 같다) */
-        if (q < LOW_MAX_PARAMS && ((d->param_struct >> q) & 1u) && !((d->param_slice >> q) & 1u) && h.p[q].te == h.p[q].ts + 1 && !h.p[q].is_mut) {
-            const proven_size_t si = d->param_sidx[q];
-            if (gir_struct_ok(ir, si) && h.p[q].ts < f->nkids && f->kids[h.p[q].ts]->kind == LOW_CST_ATOM &&
-                proven_u8str_view_eq(f->kids[h.p[q].ts]->tok.lex, ir->structs[si].name)) { o->pk[q] = (uint32_t)GIR_ST(si); continue; }
+        if (q >= LOW_MAX_PARAMS) return "too many parameters";
+        if (h.p[q].te == h.p[q].ts + 2 && h.p[q].te <= f->nkids && f->kids[h.p[q].ts]->kind == LOW_CST_ATOM && f->kids[h.p[q].ts + 1]->kind == LOW_CST_ATOM) {
+            /* `mut_ref T` — 구조체면 부르는 쪽 자리의 주소 그대로다 */
+            const int si = gir_is(f->kids[h.p[q].ts]->tok.lex, "mut_ref") ? gir_struct_named(ir, f->kids[h.p[q].ts + 1]->tok.lex) : -1;
+            if (si >= 0) { o->pk[q] = (uint32_t)GIR_ST(si); continue; }
         }
-        const int k = q < LOW_MAX_PARAMS && ((d->param_slice >> q) & 1u) && !d->param_selem[q] && !d->param_rowb[q] && !((d->param_sflt >> q) & 1u)
-                      ? gir_slice_head(pr, f, h.p[q].ts, h.p[q].te) : 0;
-        if (!k) return "a parameter that is not an integer, a bool, a slice of those or a plain struct";
+        if (((d->param_struct >> q) & 1u) && !((d->param_slice >> q) & 1u) && h.p[q].te == h.p[q].ts + 1 && !h.p[q].is_mut && gir_struct_ok(ir, d->param_sidx[q]) &&
+            f->kids[h.p[q].ts]->kind == LOW_CST_ATOM && proven_u8str_view_eq(f->kids[h.p[q].ts]->tok.lex, ir->structs[d->param_sidx[q]].name)) {
+            o->pk[q] = (uint32_t)GIR_ST(d->param_sidx[q]); continue;      /* 같은 이름의 구조체가 둘이어도 하강이 정한 번호를 안다 */
+        }
+        int k = gir_type(pr, ir, f, h.p[q].ts, h.p[q].te);
+        bool by_ref = h.p[q].is_mut;
+        if (k < 0 && h.p[q].ts + 1 < h.p[q].te && f->kids[h.p[q].ts]->kind == LOW_CST_ATOM && gir_is(f->kids[h.p[q].ts]->tok.lex, "mut")) {
+            k = gir_type(pr, ir, f, h.p[q].ts + 1, h.p[q].te); by_ref = true;       /* `mut T` — 구조체만 */
+            if (!gir_is_struct(k)) k = -2;
+        }
+        if (gir_is_slice(k) && (!((d->param_slice >> q) & 1u) || (d->param_selem[q] != 0) != gir_is_sst(k) || (gir_is_sst(k) && d->param_selem[q] != k - 0x400000 + 1) ||
+                                (gir_is_srw(k) && ((d->param_boolel >> q) & 1u)) || (d->param_rowb[q] && !gir_is_srw(k)) || (((d->param_sflt >> q) & 1u) && !(k & 32)))) k = -2;
+        if (gir_is_struct(k) && by_ref && !gir_native(ir, gir_sidx(k))) k = -2;
+        if (gir_is_struct(k) && ((((d->param_struct >> q) & 1u) && d->param_sidx[q] != gir_sidx(k)))) k = -2;
+        if (k < 0) return "a parameter this stage does not carry (a 128-bit integer, a vector, an enum, a handle, or a struct with a field it cannot read)";
         o->pk[q] = (uint32_t)k;
+        if (by_ref && gir_is_struct(k)) o->pmut |= 1ull << q;
     }
     if (d->is_extern) {
         o->twice = true;          /* 감싸는 op 은 `이름$번호` — C 함수의 이름(`@이름`)과 겹치지 않는다 */
         return gir_extern_head(d, o);
     }
-    if (h.out_e > h.out_s + 2 && h.out_s < f->nkids && f->kids[h.out_s]->kind == LOW_CST_ATOM && f->kids[h.out_s]->tok.lex.size == 6 &&
-        !memcmp(f->kids[h.out_s]->tok.lex.ptr, "option", 6) && gir_slice_head(pr, f, h.out_s + 1, h.out_e)) {
-        o->ret_osl = gir_slice_head(pr, f, h.out_s + 1, h.out_e);
-        return NULL;
+    if (h.out_e == h.out_s + 1 && h.out_s < f->nkids && f->kids[h.out_s]->kind == LOW_CST_ATOM && gir_is(f->kids[h.out_s]->tok.lex, "void")) { o->is_void = true; return NULL; }
+    o->rk = gir_type(pr, ir, f, h.out_s, h.out_e);
+    if (o->rk >= 0) return NULL;
+    o->rk = 0;
+    return "a result this stage does not carry (a 128-bit integer, a vector, an enum, a handle, or a slice of structs inside an option or result)";
+}
+
+/* 자리 pc 앞에서 스택 꼭대기에 놓인 값을 **먹는 낱말**이 바라는 꼴 — 그 사이에 다른 값이 쌓여도 된다. 모르면 GIR_OPT. */
+#define GIR_NOWORD (-3)      /* 이 블록 안에는 먹는 낱말이 없다 */
+static int gir_wanted(const gir_unit *u, const gir_op *o, const low_ir_def_t *d, const int *var, int below, uint32_t pc, uint32_t end) {   /* below = 우리 값 바로 아래의 꼴 */
+    static const signed char pops[IRW_OP_COUNT] = {
+#define IRW_OP(id, name, pops_, pushes, trap, backends, flags) [id] = pops_,
+#include "low_ir_ops.def"
+#undef IRW_OP
+    };
+    static const signed char pushes_[IRW_OP_COUNT] = {
+#define IRW_OP(id, name, pops_, pushes, trap, backends, flags) [id] = pushes,
+#include "low_ir_ops.def"
+#undef IRW_OP
+    };
+    int over = 0;                               /* 우리 값 위에 쌓인 값의 수 */
+    for (; pc < end; pc++) {
+        const low_ir_ins_t *in = &d->code[pc];
+        int n = pops[in->w];
+        if (in->w == IRW_CALL) n = (int)u->ir->defs[IR_CALL_IDX(in->a)].nparams;
+        else if (in->w == IRW_MAKE) n = (int)u->ir->makes[in->a].nfields;
+        else if (n < 0) return GIR_OPT;
+        if (n <= over) { over += pushes_[in->w] - n; continue; }
+        const int q = n - 1 - over;             /* 이 낱말의 몇 번째 값인가 */
+        if (in->w == IRW_RET) return o->rk;
+        if (in->w == IRW_STORE) return var[in->a];
+        if (in->w == IRW_CALL) return q < LOW_MAX_PARAMS ? (int)u->op[IR_CALL_IDX(in->a)].pk[q] : GIR_OPT;
+        if (in->w == IRW_MAKE || (in->w == IRW_FSTORE && q == 1)) {
+            const int si = in->w == IRW_MAKE ? gir_make_struct(u->ir, in->a) : gir_is_struct(below) ? (int)gir_sidx(below) : -1;
+            const low_ir_sfield_t *f = si < 0 ? NULL : gir_field(u->ir, (proven_size_t)si, in->w == IRW_MAKE ? u->ir->makes[in->a].fields[q] : u->ir->fields[in->a]);
+            if (f) return gir_fkind(u->ir, (proven_size_t)si, f);
+        }
+        return GIR_OPT;
     }
-    if (!gir_scalar(f, h.out_s, h.out_e)) {
-        if (!gir_opt_head(f, h.out_s, h.out_e)) return "a result that is not an integer, a bool, or an option or result of one";
-        o->ret_opt = true;
-    }
-    return NULL;
+    return GIR_NOWORD;
 }
 
 /* 지역마다 꼴을 정한다 — 블록을 바뀜이 없을 때까지 흉내 낸다. 슬라이스는 가지를 건너 스택에 남지 않아야 한다. */
@@ -1148,14 +2148,18 @@ static const char *gir_kinds(const gir_unit *u, proven_size_t di) {
     int var[LOW_LIVE_STACK0];
     int *st = (int *)low_zalloc((size_t)depth, sizeof *st);
     const char *why = NULL;
-    if (!st) return "out of memory";
+    o->bk = (int *)low_alloc(((size_t)o->g.nblocks * depth + 1) * sizeof *o->bk);
+    if (!st || !o->bk) { low_free(st); return "out of memory"; }
+    for (size_t i = 0; i < (size_t)o->g.nblocks * depth; i++) o->bk[i] = -1;
     for (uint32_t v = 0; v < LOW_LIVE_STACK0; v++) var[v] = v < d->nparams ? (v < LOW_MAX_PARAMS ? (int)o->pk[v] : 0) : -1;
+    bool guess = false;         /* 꼴을 끝내 모르는 `none` · `error` 는 정수의 것으로 본다 */
     for (bool moved = true, last = false; !why && (moved || !last); ) {
+        if (!moved && !guess) guess = moved = true;
         last = !moved;          /* 바뀜이 없는 바퀴를 한 번 더 — 그때는 모르는 것 없이 잰다 */
         moved = false;
         for (uint32_t b = 0; !why && b < o->g.nblocks; b++) {
             uint32_t sp = o->l.depth[b];
-            for (uint32_t i = 0; i < sp; i++) st[i] = 0;
+            for (uint32_t i = 0; i < sp; i++) st[i] = o->bk[b * depth + i];
             for (uint32_t pc = o->g.blocks[b].first; !why && pc < o->g.blocks[b].end; pc++) {
                 const low_ir_ins_t *in = &d->code[pc];
                 uint32_t pop = 0;
@@ -1167,67 +2171,170 @@ static const char *gir_kinds(const gir_unit *u, proven_size_t di) {
                     if (k == -1) break;
                     if (var[in->a] == -1) { var[in->a] = k; moved = true; }
                     else if (var[in->a] != k) why = "a local that holds two kinds of value";
+                    if (gir_is_struct(k) && u->ir->structs[gir_sidx(k)].is_actor_state && !(pc && d->code[pc - 1].w == IRW_MAKE)) why = "an actor given a second name";
+                    if (gir_is_struct(k) || gir_is_boxst(k)) {
+                        if ((proven_size_t)in->a < d->nparams && !((d->mutref_locals >> in->a) & 1u) && ((o->pmut >> in->a) & 1u)) why = "a store into a struct parameter";
+                        for (uint32_t i = 0; i < sp; i++) if (gir_is_struct(st[i]) || gir_is_boxst(st[i])) why = "a struct held on the stack across a store into a struct";
+                    }
                     break;
                 }
                 case IRW_CONST: push = 0; break;
+                case IRW_MREF:
+                    push = var[in->a];
+                    if (last && !gir_is_struct(push)) why = "a `mut_ref` to something that is not a struct";
+                    break;
+                case IRW_MAKE: {
+                    const int si = gir_make_struct(u->ir, in->a);
+                    const low_ir_make_t *mk = &u->ir->makes[in->a];
+                    if (si < 0) { why = "a struct literal with a field this stage does not carry"; break; }
+                    for (proven_size_t q = 0; last && !why && q < mk->nfields; q++) {
+                        const low_ir_sfield_t *f = gir_field(u->ir, (proven_size_t)si, mk->fields[q]);
+                        if (st[sp - mk->nfields + q] != gir_fkind(u->ir, (proven_size_t)si, f)) why = "a struct field given a value of another kind";
+                    }
+                    pop = (uint32_t)mk->nfields; push = GIR_ST(si); break;
+                }
+                case IRW_FSTORE: {
+                    const int k = st[sp - 2];
+                    pop = 2;
+                    if (!gir_is_struct(k)) { if (last) why = "a field store into something this stage does not carry as a struct"; break; }
+                    const low_ir_sfield_t *f = gir_field(u->ir, (proven_size_t)(k - 0x100), u->ir->fields[in->a]);
+                    if (!f || f->perm != FP_RW || u->ir->structs[k - 0x100].is_mmio) { why = "a field this stage cannot write"; break; }
+                    const int fk = gir_fkind(u->ir, (proven_size_t)(k - 0x100), f);
+                    if (last && st[sp - 1] != fk) why = "a struct field given a value of another kind";
+                    o->fst[pc] = gir_is_struct(fk) || gir_is_boxst(fk) ? (uint32_t)gir_sidx(fk) + 1 : 0;
+                    break;
+                }
                 case IRW_STR:
                     if ((proven_size_t)in->a >= u->ir->nstrs || (u->ir->strew && u->ir->strew[in->a] > 1) || (u->ir->strrel && u->ir->strrel[in->a]))
                         why = "a wide string literal or a constant that holds addresses";
                     push = GIR_K(1, 0); break;
                 case IRW_ARGC: case IRW_EXTERN: push = 0; break;
-                case IRW_ARGV: case IRW_ALLOCB: pop = 1; push = GIR_OSL(GIR_K(1, 0)); break;
+                case IRW_ARGV: pop = 1; push = GIR_OSL(GIR_K(1, 0)); break;
+                case IRW_LBUF: push = GIR_K(1, 0); break;
+                case IRW_LBUFC: {
+                    const proven_size_t si = (proven_size_t)((proven_u64)in->a >> 32);
+                    if (si >= u->ir->nstrs || (u->ir->strrel && u->ir->strrel[si])) why = "a list whose constant holds addresses";
+                    push = GIR_K(1, 0); break;
+                }
+                case IRW_BFILL: {
+                    const proven_size_t si = (proven_size_t)((proven_u64)in->a & 0xffffffffu);
+                    if (last && (!gir_is_slice(st[sp - 1]) || GIR_KSZ(st[sp - 1]) != 1)) why = "bytes filled through something this stage does not carry as bytes";
+                    if (si && (si > u->ir->nstrs || (u->ir->strrel && u->ir->strrel[si - 1]))) why = "a list whose constant holds addresses";
+                    pop = 1; push = GIR_K(1, 0); break;
+                }
+                case IRW_SCOPY:
+                    if (last && (!gir_is_len(st[sp - 1]) || !gir_is_len(st[sp - 2]) || gir_is_tag(st[sp - 1]) || gir_is_tag(st[sp - 2]))) why = "a copy of something this stage does not carry as a slice";
+                    pop = 2; push = 0; break;
+                case IRW_FINDBYTE:
+                    if (last && (!gir_is_slice(st[sp - 2]) || GIR_KSZ(st[sp - 2]) != 1 || st[sp - 1] != 0)) why = "a search in something this stage does not carry as bytes";
+                    pop = 2; push = 0; break;
+                case IRW_FOPEN: case IRW_FREAD: case IRW_FWRITE: {
+                    const int sl = st[sp - (in->w == IRW_FOPEN ? 2 : 1)], nu = st[sp - (in->w == IRW_FOPEN ? 1 : 2)];
+                    if (last && (!gir_is_slice(sl) || GIR_KSZ(sl) != 1 || nu != 0)) why = "bytes read or written through something this stage does not carry as bytes";
+                    pop = 2; push = 0; break;
+                }
+                case IRW_FCLOSE: pop = 1; push = 0; break;
+                case IRW_FSEEK: pop = 3; push = 0; break;
                 case IRW_WRITE:
                     if (last && (!gir_is_slice(st[sp - 1]) || GIR_KSZ(st[sp - 1]) != 1 || st[sp - 2] != 0)) why = "a write of something this stage does not carry as bytes";
                     pop = 2; push = 0; break;
-                case IRW_WRAP_NONE: push = o->ret_osl ? GIR_OSL(o->ret_osl) : GIR_OPT; break;
-                case IRW_WRAP_ERR: push = GIR_OPT; break;
-                case IRW_WRAP_SOME:
-                    if (o->ret_osl) {
-                        if (last && st[sp - 1] != o->ret_osl) why = "a result of another kind than the header says";
-                        pop = 1; push = GIR_OSL(o->ret_osl); break;
-                    }
-                    /* fallthrough */
-                case IRW_WRAP_OK:
-                    if (last && st[sp - 1] != 0) why = "an option or a result of something that is not an integer or bool";
-                    pop = 1; push = GIR_OPT; break;
-                case IRW_ISSOME: case IRW_SOMEVAL:
-                    if (gir_is_osl(st[sp - 1])) { pop = 1; push = in->w == IRW_SOMEVAL ? st[sp - 1] & 0x3f : 0; break; }
-                    if (st[sp - 1] == -1 && in->w == IRW_SOMEVAL) { pop = 1; push = -1; break; }
-                    if (last && !gir_is_opt(st[sp - 1])) why = "an option or result word on something this stage does not carry as one";
+                case IRW_WRAP_NONE: case IRW_WRAP_ERR: {   /* 무엇을 담는 자리의 것인지는 바로 뒤의 낱말이 안다 */
+                    push = gir_wanted(u, o, d, var, sp ? st[sp - 1] : -1, pc + 1, o->g.blocks[b].end);
+                    if (push == GIR_NOWORD) push = o->g.blocks[b].nsucc && sp < o->l.depth[o->g.succ[o->g.blocks[b].succ_at]] ? o->bk[o->g.succ[o->g.blocks[b].succ_at] * depth + sp] : GIR_OPT;   /* 갈림길 너머에서 쓰인다 */
+                    if (push == -1 && guess) push = GIR_OPT;
+                    const int in_ = gir_unwrapk(push, in->w == IRW_WRAP_ERR);
+                    if (push != -1 && in_ == -2) why = "a `none` or an `error` where another kind of value goes";
+                    o->wk[pc] = push < 0 ? 0 : push;
+                    break;
+                }
+                case IRW_WRAP_SOME: case IRW_WRAP_OK:
+                    pop = 1; push = gir_wrapk(st[sp - 1], in->w == IRW_WRAP_OK);
+                    if (push == -2) { why = "an option or a result of something this stage does not carry"; push = -1; }
+                    break;
+                case IRW_ISSOME: case IRW_ISOK: case IRW_ISERR:
+                    if (last && gir_unwrapk(st[sp - 1], in->w != IRW_ISSOME) < 0) why = "an option or result word on something this stage does not carry as one";
                     pop = 1; push = 0; break;
-                case IRW_ISOK: case IRW_ISERR: case IRW_OKVAL: case IRW_ERRVAL: case IRW_TRY:
-                    if (last && !gir_is_opt(st[sp - 1])) why = "an option or result word on something this stage does not carry as one";
-                    pop = 1; push = 0; break;
-                case IRW_ELSE_NONE: case IRW_ELSE_ERR:
-                    if (last && !gir_is_opt(st[sp - 1])) why = "an option or result word on something this stage does not carry as one";
-                    pop = 1; push = GIR_OPT; break;
+                case IRW_SOMEVAL: case IRW_OKVAL: case IRW_ERRVAL: case IRW_TRY: {
+                    const int k = gir_unwrapk(st[sp - 1], in->w != IRW_SOMEVAL);
+                    if (last && k < 0) why = "an option or result word on something this stage does not carry as one";
+                    if (in->w == IRW_TRY && gir_unwrapk(o->rk, true) < 0) why = "`try` in an op that does not return a result";
+                    pop = 1; push = in->w == IRW_ERRVAL ? 0 : k < 0 ? -1 : k; break;
+                }
+                case IRW_ELSE_NONE: case IRW_ELSE_ERR: {
+                    const int k = gir_unwrapk(st[sp - 1], in->w == IRW_ELSE_NONE);
+                    push = k < 0 ? -1 : gir_wrapk(k, in->w == IRW_ELSE_ERR);
+                    if (push == -2) push = -1;
+                    if (last && push < 0) why = "an option or result word on something this stage does not carry as one";
+                    pop = 1; break;
+                }
                 case IRW_HASVAL:
-                    if (last && !gir_is_opt(st[sp - 1])) why = "an option or result word on something this stage does not carry as one";
+                    if (last && !gir_is_opt(st[sp - 1]) && !gir_is_osl(st[sp - 1]) && !gir_is_rsl(st[sp - 1])) why = "a `value_or` this stage does not carry";
                     pop = 1; push = 0; break;
-                case IRW_VALOR:     /* 둘째는 기본값이거나, `has.value` 뒤의 같은 option(그 갈래에서는 안 쓰인다) */
-                    if (last && (!gir_is_opt(st[sp - 2]) || (st[sp - 1] != 0 && !gir_is_opt(st[sp - 1])))) why = "a `value_or` this stage does not carry";
-                    pop = 2; push = 0; break;
+                case IRW_VALOR: {   /* 둘째는 기본값이거나, `has.value` 뒤의 같은 option(그 갈래에서는 안 쓰인다) */
+                    const int k = st[sp - 2], base = k == GIR_OPT ? 0 : k == GIR_OPTF ? GIR_FLT : gir_is_osl(k) || gir_is_rsl(k) ? k & 0x3f : -1;
+                    if (last && (base < 0 || (st[sp - 1] != base && st[sp - 1] != k))) why = "a `value_or` this stage does not carry";
+                    pop = 2; push = base; break;
+                }
                 case IRW_DROP:  sp--; break;
                 case IRW_PANIC: case IRW_BR: break;
                 case IRW_RET:
-                    if (last && st[sp - 1] != (o->ret_osl ? GIR_OSL(o->ret_osl) : o->ret_opt ? GIR_OPT : 0)) why = "a result of another kind than the header says";
+                    if (last && st[sp - 1] != o->rk) why = "a result of another kind than the header says";
                     pop = 1; break;
                 case IRW_BRZ: case IRW_SWITCH: case IRW_ASSERT: pop = 1; break;
-                case IRW_NOT: case IRW_BNOT: case IRW_CAST: pop = 1; push = 0; break;
+                case IRW_CAST: {
+                    const bool isf = st[sp - 1] == GIR_FLT;
+                    if (isf && (in->a & 0xff) && !(in->a & (IR_POL_CHK | IR_POL_SAT)) && (in->a & IR_POL_WRAP)) why = "a float cut to the low bits of an integer";
+                    if (last && !isf && st[sp - 1]) why = "a slice, a struct, an option or a result used as a plain value";
+                    pop = 1; push = !(in->a & 0xff) ? GIR_FLT : gir_checked(in) ? GIR_OPT : 0; break;
+                }
+                case IRW_BITCAST: {
+                    const unsigned sz = (unsigned)(in->a & 0xff);
+                    const bool isf = st[sp - 1] == GIR_FLT;
+                    if (sz > 8 || !sz || (sz & (sz - 1)) || ((isf || (in->a & IR_FLT_BIT)) && sz < 4)) why = "a `bit_cast` of another size than 8 to 64 bits";
+                    if (last && !isf && st[sp - 1]) why = "a slice, a struct, an option or a result used as a plain value";
+                    pop = 1; push = (in->a & IR_FLT_BIT) ? GIR_FLT : 0; break;
+                }
+                case IRW_FCONST: push = GIR_FLT; break;
+                case IRW_NEG:
+                    if (last && st[sp - 1] && st[sp - 1] != GIR_FLT) why = "a slice, a struct, an option or a result used as a plain value";
+                    pop = 1; push = st[sp - 1] > 0 ? GIR_FLT : st[sp - 1]; break;
+                case IRW_UNM: {
+                    const int sel = (int)(in->a & 0xf), k = st[sp - 1];
+                    if (sel > 1 || (last && k != GIR_FLT && (k || sel != 1))) why = "a math function lowend has no op for (`floor`, `sin`, …)";
+                    pop = 1; push = k; break;
+                }
+                case IRW_BINM: {
+                    const int sel = (int)(in->a & 0xff), k = st[sp - 2];
+                    if ((sel != 1 && sel != 2) || (last && ((k && k != GIR_FLT) || st[sp - 1] != k))) why = "a math function lowend has no op for (`floor`, `sin`, …)";
+                    pop = 2; push = k; break;
+                }
+                case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_DIV: case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE: {
+                    const int a = st[sp - 2], b_ = st[sp - 1];
+                    const bool f = a == GIR_FLT || b_ == GIR_FLT || (in->a & IR_TY_FLT);
+                    const bool cmp = in->w != IRW_ADD && in->w != IRW_SUB && in->w != IRW_MUL && in->w != IRW_DIV;
+                    if (last && (a != b_ || a != (f ? GIR_FLT : 0))) why = "a slice, a struct, an option or a result used as a plain value";
+                    pop = 2; push = cmp ? 0 : f ? GIR_FLT : gir_checked(in) ? GIR_OPT : 0; break;
+                }
+                case IRW_NOT: case IRW_BNOT: pop = 1; push = 0; break;
+                case IRW_CLZ: case IRW_CTZ: case IRW_POPCNT: case IRW_BSWAP:
+                    if (last && st[sp - 1] > 0) why = "a slice, a struct, an option or a result used as a plain value";
+                    pop = 1; push = 0; break;
                 case IRW_LEN:
                     if (last && !gir_is_slice(st[sp - 1])) why = "a length of something this stage does not carry as a slice";
                     pop = 0; st[sp - 1] = st[sp - 1] > 0 ? 0 : st[sp - 1]; break;
                 case IRW_VARRAY: {       /* 진입의 타입 보기만: 꼴이 이미 같아야 한다 */
-                    const int k = st[sp - 1];
-                    const int want = (int)(in->a & 0xff) | ((in->a & IR_SGN_BIT) ? 16 : 0);
-                    if ((in->a & (IR_FLT_BIT | IR_STRUCT_BIT | IR_ROW_BIT)) || (k != -1 && k != want) || (last && k == -1)) why = "a typed view of bytes";
+                    const int k = st[sp - 1], want = gir_viewk(u->ir, in->a);
+                    if (want == -2 || (last && k != want && k != 1)) { why = "a typed view of bytes"; break; }
+                    st[sp - 1] = k == -1 ? -1 : want;
                     break;
                 }
                 case IRW_INDEX:
                     if (last && !gir_is_slice(st[sp - 2])) why = "an element of something this stage does not carry as a slice";
-                    pop = 2; push = 0; break;
+                    pop = 2; push = gir_is_slice(st[sp - 2]) ? gir_ekind(st[sp - 2]) : -1; break;
                 case IRW_ISTORE:
                     if (last && !gir_is_slice(st[sp - 3])) why = "an element store into something this stage does not carry as a slice";
+                    else if (last && (gir_is_srw(st[sp - 3]) || st[sp - 1] != gir_ekind(st[sp - 3]))) why = "an element given a value of another kind";
+                    o->fst[pc] = gir_is_sst(st[sp - 3]) ? (uint32_t)(st[sp - 3] - 0x400000) + 1 : 0;
                     pop = 3; break;
                 case IRW_SUBSLICE: {
                     const int k = st[sp - 3];
@@ -1239,7 +2346,7 @@ static const char *gir_kinds(const gir_unit *u, proven_size_t di) {
                     pop = 1; push = -1;
                     if (gir_is_struct(k)) {
                         const low_ir_sfield_t *f = gir_field(u->ir, (proven_size_t)(k - 0x100), u->ir->fields[in->a]);
-                        if (f) push = f->sidx >= 0 ? GIR_ST(f->sidx) : 0;
+                        if (f) push = gir_fkind(u->ir, (proven_size_t)(k - 0x100), f);
                         else why = "a field this stage cannot read";
                     } else if (last) why = "a field of something this stage does not carry as a struct";
                     break;
@@ -1249,11 +2356,23 @@ static const char *gir_kinds(const gir_unit *u, proven_size_t di) {
                     const low_ir_def_t *t = &u->ir->defs[c];
                     for (proven_size_t q = 0; last && !why && q < t->nparams; q++)
                         if (st[sp - t->nparams + q] != (q < LOW_MAX_PARAMS ? (int)u->op[c].pk[q] : 0)) why = "an argument of another kind than the parameter";
-                    pop = (uint32_t)t->nparams; push = u->op[c].ret_osl ? GIR_OSL(u->op[c].ret_osl) : u->op[c].ret_opt ? GIR_OPT : 0; break;
+                    pop = (uint32_t)t->nparams; push = u->op[c].rk; break;
                 }
-                default:                                /* 두 값을 받아 하나를 내는 낱말 */
+                default: {
+                    const gir_leaf *lf = gir_leaf_of(in->w);
+                    if (lf) {      /* 도우미를 부르기만 하는 낱말 — 표가 안다 */
+                        for (const char *c = lf->in; *c; c++) pop += *c != 'r';
+                        uint32_t at = sp - pop;
+                        for (const char *c = lf->in; *c && last; c++)
+                            if (*c != 'r') { const int k = st[at++]; if (*c == 'b' ? !gir_is_slice(k) || GIR_KSZ(k) != 1 : *c == 'w' ? !gir_is_slice(k) || GIR_KSZ(k) != 8 : k != 0) why = "a host word given something this stage does not carry as bytes or a number"; }
+                        push = lf->out == 's' ? GIR_OSL(GIR_K(1, 0)) : lf->out == 'o' ? GIR_OPT : lf->out == 'v' ? -2 : 0;
+                        break;
+                    }
+                    /* 두 값을 받아 하나를 내는 낱말 */
+                    if (gir_pops(in->w) != 2 || sp < 2) { why = "a word whose operands this stage does not count"; break; }   /* 하나짜리를 여기로 흘리면 스택이 한 칸씩 어긋난다(2026-12-28 `trailing_zeros`) */
                     if (last && in->w != IRW_XCHK && (st[sp - 1] > 0 || st[sp - 2] > 0)) why = "a slice, a struct, an option or a result used as a plain value";
-                    pop = 2; push = 0; break;
+                    pop = 2; push = gir_checked(in) ? GIR_OPT : 0; break;
+                }
                 }
                 /* 슬라이스를 값처럼 쓰는 자리 */
                 if (!why && (in->w == IRW_BRZ || in->w == IRW_SWITCH || in->w == IRW_ASSERT) && st[sp - 1] > 0)
@@ -1261,9 +2380,16 @@ static const char *gir_kinds(const gir_unit *u, proven_size_t di) {
                 sp -= pop;
                 if (push != -2) st[sp++] = push;
             }
-            for (uint32_t i = 0; !why && i < sp; i++) if (st[i] > 0) why = "a slice or a struct held on the stack across a branch";
+            for (uint32_t q = 0; !why && q < o->g.blocks[b].nsucc; q++)      /* 스택에 남은 값은 가는 블록이 받는다 — 오는 길마다 같은 꼴이어야 한다 */
+                for (uint32_t i = 0, t = o->g.succ[o->g.blocks[b].succ_at + q]; i < sp && i < o->l.depth[t]; i++) {
+                    int *to = &o->bk[t * depth + i];
+                    if (st[i] == -1 || *to == st[i]) continue;
+                    if (*to == -1) { *to = st[i]; moved = true; }
+                    else why = "a value held on the stack across a branch that is of one kind on one path and another on the other";
+                }
         }
     }
+    for (size_t i = 0; i < (size_t)o->g.nblocks * depth; i++) if (o->bk[i] < 0) o->bk[i] = 0;
     if (!why) for (uint32_t v = 0; v < LOW_LIVE_STACK0; v++) o->kind[v] = (uint32_t)(var[v] > 0 ? var[v] : 0);
     low_free(st);
     return why;
@@ -1358,9 +2484,10 @@ static void gir_runtime(const gir_unit *u, low_out_t *out) {
     const gir_rt *rt = u->rt;
     for (proven_size_t i = 0; i < u->ir->nstrs; i++)
         if (rt->str[i]) gir_hex_data(out, "s", i, u->ir->strs[i].ptr, u->ir->strs[i].size);
-    if (rt->write) low_puts(out, "\nextern @write(i32, ptr, i64, st) -> (i64, st)\n");
+    low_putc(out, '\n');
+    for (size_t i = 0; i < GIR_CFN_N; i++) if (rt->cfn[i]) low_fpf(out, "extern @{}{}\n", proven_arg_cstr(GIR_CFN[i].name), proven_arg_cstr(GIR_CFN[i].decl));
+    for (size_t i = 0; i < GIR_RT_N; i++) if (rt->part[i]) { low_putc(out, '\n'); low_puts(out, GIR_RT[i].text); }
     if (rt->argc) low_puts(out, "\ndata @lw$argc x\"0000000000000000\" align=8\ndata @lw$argv x\"0000000000000000\" align=8\n");
-    if (rt->strlen_) low_puts(out, "extern @strlen(ptr, st) -> (i64, st)\n");
     if (rt->lwarg)
         low_puts(out, "\nfunc @lw$arg(%0: i64, $1) -> (i64, ptr, st) {\n"
                       "  %2: ptr = symaddr @lw$argc\n  %3: i64, $4 = load %2, $1 align=8\n  %5: i1 = icmp.uge %0, %3\n"
@@ -1369,7 +2496,7 @@ static void gir_runtime(const gir_unit *u, low_out_t *out) {
                       "  %11: i64 = mul %0, %10\n  %12: ptr = ptradd %8, %11\n  %13: ptr, $14 = load %12, $9 align=8\n"
                       "  %15: i64, $16 = call @strlen(%13, $14)\n  return %15, %13, $16\n}\n");
     if (rt->cffi)      /* C 함수가 stdio 에 모아 둔 글이 뒤에 나오지 않게 쓰기 전에 내보낸다(C 뒤끝은 같은 버퍼를 쓴다) */
-        low_puts(out, "\ndata @lw$null x\"0000000000000000\" align=8\nextern @fflush(ptr, st) -> (i32, st)\n"
+        low_puts(out, "\ndata @lw$null x\"0000000000000000\" align=8\n"
                       "\nfunc @lw$flush($0) -> (st) {\n  %1: ptr = symaddr @lw$null\n  %2: ptr, $3 = load %1, $0 align=8\n"
                       "  %4: i32, $5 = call @fflush(%2, $3)\n  return $5\n}\n");
     if (rt->lwwrite)      /* fwrite 처럼 다 나갈 때까지 — 오류면 그때까지 나간 수 */
@@ -1384,22 +2511,26 @@ static void gir_runtime(const gir_unit *u, low_out_t *out) {
                       "    %21: i1 = icmp.sle %19, %4\n    if %21 {\n      exit 1, %14, $20\n    } else {\n      yield\n    }\n"
                       "    %22: i64 = add %14, %19\n    next %22, $20\n  }\n"
                       "  return %12, $13\n}\n");
-    if (rt->alloc0)
-        /* `calloc` 이 NULL 인지는 메모리를 거쳐 수로 읽어 잰다 — G-IR 에는 빈 포인터 상수도, 포인터를 수로 바꾸는 낱말도 없다 */
-        low_puts(out, "\nextern @calloc(i64, i64, st) -> (ptr, st)\n"
-                      "\nfunc @lw$calloc(%0: i64, $1) -> (ptr, i64, st) {\n"
-                      "  %2: i64 = const 1\n  %3: i64 = or %0, %2\n  %4: ptr, $5 = call @calloc(%3, %2, $1)\n"
-                      "  %6: ptr, $7 = slot $5 size=8 align=8\n  $8 = store %6, %4, $7 align=8\n  %9: i64, $10 = load %6, $8 align=8\n"
-                      "  return %4, %9, $10\n}\n");
-    if (rt->alloc0) {
-        low_puts(out, "data @lw$used x\"0000000000000000\" align=8\n\nfunc @lw$fixed(%0: i64, $1) -> (i64, ptr, st) {\n"
-                      "  %2: ptr = symaddr @lw$used\n  %3: i64, $4 = load %2, $1 align=8\n");
-        low_fpf(out, "  %5: i64 = const {}\n", PROVEN_ARG((unsigned)LOW_FIXED_BYTES));
-        low_puts(out, "  %6: i64 = sub %5, %3\n  %7: i1 = icmp.ugt %0, %6\n"
-                      "  if %7 {\n    %8: i64 = const -1\n    return %8, %2, $4\n  } else {\n    yield\n  }\n"
-                      "  %11: ptr, %13: i64, $12 = call @lw$calloc(%0, $4)\n  %14: i64 = const 0\n  %15: i1 = icmp.eq %13, %14\n"
-                      "  if %15 {\n    %16: i64 = const -1\n    return %16, %2, $12\n  } else {\n    yield\n  }\n"
-                      "  %17: i64 = add %3, %0\n  $18 = store %2, %17, $12 align=8\n  return %0, %11, $18\n}\n");
+    if (rt->sbytes) low_puts(out, "\ndata @lw$sbytes x\"0000000000000000\" align=8\n");
+    if (rt->find)      /* 처음 나온 자리, 없으면 길이 */
+        low_puts(out, "\nfunc @lw$find(%0: ptr, %1: i64, %2: i64, $3) -> (i64, st) {\n"
+                      "  %4: i64 = const 0\n  %5: i64 = const 1\n  %6: i8 = trunc %2\n"
+                      "  %7: i64, $8 = loop (%9: i64 = %4, $10 = $3) {\n"
+                      "    %11: i1 = icmp.uge %9, %1\n    if %11 {\n      exit 1, %1, $10\n    } else {\n      yield\n    }\n"
+                      "    %12: ptr = ptradd %0, %9\n    %13: i8, $14 = load %12, $10 align=1\n    %15: i1 = icmp.eq %13, %6\n"
+                      "    if %15 {\n      exit 1, %9, $14\n    } else {\n      yield\n    }\n"
+                      "    %16: i64 = add %9, %5\n    next %16, $14\n  }\n  return %7, $8\n}\n");
+    if (rt->iofile || rt->ioread || rt->iowrite || rt->ioopen || rt->ioclose || rt->ioseek) {
+        low_puts(out, "\ndata @lw$iotab x\"");      /* 연 파일의 표: 칸마다 번호 + 1(0 = 빈 칸)과 세대 */
+        for (int i = 0; i < GIR_IO_NFILE * 8; i++) low_puts(out, "00");
+        low_puts(out, "\" align=8\n");
+        low_puts(out, GIR_IO_BASE);
+        if (rt->iofile) low_puts(out, GIR_IO_FILE);
+        if (rt->ioread) low_puts(out, GIR_IO_READ);
+        if (rt->iowrite) low_puts(out, GIR_IO_WRITE);
+        if (rt->ioopen) low_puts(out, GIR_IO_OPEN);
+        if (rt->ioclose) low_puts(out, GIR_IO_CLOSE);
+        if (rt->ioseek) low_puts(out, GIR_IO_SEEK);
     }
 }
 
@@ -1409,8 +2540,8 @@ static void gir_program_main(const gir_unit *u, proven_size_t di, low_out_t *out
     const low_ir_t *ir = u->ir;
     const low_ir_def_t *d = &ir->defs[di];
     const gir_op *o = &u->op[di];
-    const proven_size_t ne = o->ret_opt ? ir->nerrs : 0;
-    if (ne && !u->rt->write) low_puts(out, "\nextern @write(i32, ptr, i64, st) -> (i64, st)\n");
+    const bool opt = gir_is_opt(o->rk);
+    const proven_size_t ne = opt ? ir->nerrs : 0;
     for (proven_size_t e = 0; e < ne; e++) {
         char msg[64];
         low_bfmt(msg, sizeof msg, "exit: error variant {}\n", PROVEN_ARG((size_t)e));
@@ -1426,9 +2557,9 @@ static void gir_program_main(const gir_unit *u, proven_size_t di, low_out_t *out
     }
     const unsigned zero = v;
     if (d->nparams) low_fpf(out, "  %{}: i64 = const 0\n", PROVEN_ARG(v++));
-    const unsigned tag = o->ret_opt ? v++ : 0, r = v++, after = v++;
+    const unsigned tag = opt ? v++ : 0, r = v++, after = v++;
     low_puts(out, "  ");
-    if (o->ret_opt) low_fpf(out, "%{}: i64, ", PROVEN_ARG(tag));
+    if (opt) low_fpf(out, "%{}: i64, ", PROVEN_ARG(tag));
     low_fpf(out, "%{}: i64, ${} = call ", PROVEN_ARG(r), PROVEN_ARG(after));
     gir_symbol(out, d->name, di, o->twice, "");
     low_putc(out, '(');
@@ -1439,7 +2570,7 @@ static void gir_program_main(const gir_unit *u, proven_size_t di, low_out_t *out
         low_fpf(out, "  ${} = call @lw$flush(${})\n", PROVEN_ARG(v), PROVEN_ARG(s));
         s = v++;
     }
-    if (!o->ret_opt) {
+    if (!opt) {
         low_fpf(out, "  %{}: i32 = trunc %{}\n  return %{}, ${}\n}}\n", PROVEN_ARG(v), PROVEN_ARG(r), PROVEN_ARG(v), PROVEN_ARG(s));
         return;
     }
@@ -1487,12 +2618,40 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
                   "trap 13 \"slice index out of bounds\" exit=70\ntrap 14 \"subslice out of bounds\" exit=70\n"
                   "trap 15 \"two slices overlap where one of them is written\" exit=70\n"
                   "trap 16 \"some_value of none\" exit=70\ntrap 17 \"ok_value of an error\" exit=70\ntrap 18 \"error_value of an ok\" exit=70\n"
-                  "trap 19 \"only 1 (stdout) and 2 (stderr) are writable\" exit=70\n");
+                  "trap 19 \"only 1 (stdout) and 2 (stderr) are writable\" exit=70\n"
+                  "trap 20 \"the bytes are not a whole number of elements\" exit=70\n"
+                  "trap 21 \"this is not an open file (`cap file_system` reaches files, not the standard streams)\" exit=70\n"
+                  "trap 22 \"not a readable device: 0 is the standard input, a file comes from an open\" exit=70\n"
+                  "trap 23 \"not a writable device: 1 is the standard output, 2 the standard error, a file comes from an open\" exit=70\n"
+                  "trap 24 \"open mode must be 0 (read), 1 (create), 2 (append) or 3 (create new)\" exit=70\n"
+                  "trap 25 \"not an open device\" exit=70\ntrap 26 \"only an open file can be moved in\" exit=70\n"
+                  "trap 27 \"seek whence must be 0 (set), 1 (cur) or 2 (end)\" exit=70\n"
+                  "trap 28 \"the list literals and struct values living on this call chain need more than the stack budget\" exit=70\n"
+                  "trap 29 \"the allocator gave fewer bytes than the list needs\" exit=70\n"
+                  "trap 30 \"copy: the two slices are not the same length\" exit=70\n"
+                  "trap 31 \"region reset needs its own mark\" exit=70\n"
+                  "trap 32 \"not an open directory handle\" exit=70\ntrap 33 \"too many open directories\" exit=70\n"
+                  "trap 34 \"not an open socket handle\" exit=70\ntrap 35 \"too many open sockets\" exit=70\n"
+                  "trap 36 \"port out of range\" exit=70\ntrap 37 \"IPv4 address out of range\" exit=70\n"
+                  "trap 38 \"" LW_SINKFULL_MSG "\" exit=70\ntrap 39 \"" LW_ENUMCAST_MSG "\" exit=70\n"
+                  "trap 40 \"" LW_NODEKIDS_MSG "\" exit=70\n");
     for (proven_size_t i = 0; i < ir->nerrs; i++) {     /* 오류 값은 번호다 — 읽는 쪽을 위해 이름을 적어 둔다 */
         low_fpf(out, "; error {} ", PROVEN_ARG((size_t)i));
         low_write(out, ir->errs[i].ptr, ir->errs[i].size);
         low_putc(out, '\n');
     }
+    g_gir_places = low_ir_mode_places_traps();
+    low_out_t *const real = out;
+    low_out_t *body = NULL;
+    if (g_gir_places) {     /* 어느 파일이 쓰이는지는 몸을 다 적어야 안다 — 몸을 모아 두고 `file` 줄을 앞에 놓는다 */
+        const size_t nf = ir->nfiles ? ir->nfiles : 1;
+        g_gir_nf = 0; g_gir_fno = (uint32_t *)low_zalloc(nf, sizeof *g_gir_fno); g_gir_ford = (uint32_t *)low_zalloc(nf, sizeof *g_gir_ford);
+        body = low_out_mem();
+        if (!g_gir_fno || !g_gir_ford || !body) { g_gir_places = false; if (body) (void)low_out_close(body); body = NULL; }
+        else out = body;
+    }
+    g_lay_pr = pr;
+    g_lay = (gir_lay *)low_zalloc(ir->nstructs ? ir->nstructs : 1, sizeof *g_lay);
     const size_t n = ir->ndefs ? ir->ndefs : 1;
     gir_unit u = { .ir = ir, .op = (gir_op *)low_zalloc(n, sizeof(gir_op)), .depth = (bool *)low_zalloc(n, sizeof(bool)) };
     gir_rt rt = { .str = (bool *)low_zalloc(ir->nstrs ? ir->nstrs : 1, sizeof(bool)) };
@@ -1503,17 +2662,26 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
     qsort(names, ir->ndefs, sizeof *names, gir_name_cmp);
     for (proven_size_t i = 1; i < ir->ndefs; i++)
         if (!gir_name_cmp(&names[i - 1], &names[i])) u.op[names[i - 1].i].twice = u.op[names[i].i].twice = true;
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {      /* 부르는 C 함수와 이름이 같은 op 은 번호를 단다(`stdio.write`) */
+        for (size_t k = 0; k < GIR_CFN_N; k++) if (gir_is(ir->defs[i].name, GIR_CFN[k].name)) u.op[i].twice = true;
+        for (proven_size_t j = 0; !u.op[i].twice && j < ir->ndefs; j++)
+            if (ir->defs[j].is_extern && gir_same_name(ir->defs[i].name, ir->defs[j].link_name)) u.op[i].twice = true;
+    }
     for (proven_size_t i = 0; i < ir->ndefs; i++) u.op[i].why = gir_head(pr, ir, i, &u.op[i]);
     for (proven_size_t i = 0; i < ir->ndefs; i++) if (!u.op[i].why) u.op[i].why = gir_look(&u, i);
     for (proven_size_t i = 0; i < ir->ndefs; i++)       /* 같은 C 이름의 선언이 갈리면 뒤의 것은 내지 않는다 */
         for (proven_size_t j = 0; ir->defs[i].is_extern && !u.op[i].why && j < i; j++)
             if (ir->defs[j].is_extern && !u.op[j].why && gir_same_name(ir->defs[i].link_name, ir->defs[j].link_name) && !gir_extern_same(&u, j, i))
                 u.op[i].why = "a C name declared twice with different signatures";
+    if (program && !u.op[entry].why && u.op[entry].rk && u.op[entry].rk != GIR_OPT) u.op[entry].why = "a `main` whose result is not an integer or a result";
+    if (program && !u.op[entry].why && u.op[entry].is_void) u.op[entry].why = "a `main` with no result";
     gir_close_calls(&u);
     for (proven_size_t i = 0; i < ir->ndefs; i++) {     /* 꼴은 부름의 대상이 정해진 뒤에 */
         if (u.op[i].why) continue;
         u.op[i].kind = (uint32_t *)low_zalloc(LOW_LIVE_STACK0, sizeof(uint32_t));
-        u.op[i].why = u.op[i].kind ? gir_kinds(&u, i) : "out of memory";
+        u.op[i].wk = (int *)low_zalloc((size_t)ir->defs[i].ncode + 1, sizeof(int));
+        u.op[i].fst = (uint32_t *)low_zalloc((size_t)ir->defs[i].ncode + 1, sizeof(uint32_t));
+        u.op[i].why = u.op[i].kind && u.op[i].fst && u.op[i].wk ? gir_kinds(&u, i) : "out of memory";
     }
     gir_close_calls(&u);
     gir_mark_depth(&u);
@@ -1535,19 +2703,19 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
             emitted = -1;
         }
     }
+    if (program && emitted >= 0 && gir_is_opt(u.op[entry].rk) && ir->nerrs) rt.write = true;      /* 오류로 끝난 `main` 의 한 줄 */
+    if (rt.write) gir_rt_cfn(&rt, "write");
+    if (rt.strlen_) gir_rt_cfn(&rt, "strlen");
+    if (rt.memmove_) gir_rt_cfn(&rt, "memmove");
+    if (rt.cffi) gir_rt_cfn(&rt, "fflush");
+    if (rt.iofile || rt.ioread || rt.iowrite || rt.ioopen || rt.ioclose || rt.ioseek) gir_rt_cfn(&rt, "__errno_location poll");
+    if (rt.ioread) gir_rt_cfn(&rt, "read");
+    if (rt.ioopen) gir_rt_cfn(&rt, "open");
+    if (rt.ioclose) gir_rt_cfn(&rt, "close");
+    if (rt.ioseek) gir_rt_cfn(&rt, "lseek");
     gir_extern_decls(&u, out);
     gir_runtime(&u, out);
     if (program && emitted >= 0 && !u.op[entry].why) {
-        /* 실행 때 조각이 잇는 C 의 이름과 같은 이름의 op 은 기호가 겹친다 */
-        static const char *const taken[] = { "write", "strlen", "calloc" };
-        for (proven_size_t i = 0; i < ir->ndefs && emitted >= 0; i++)
-            for (size_t k = 0; k < 3; k++)
-                if (!u.op[i].why && ir->defs[i].name.size == strlen(taken[k]) && !memcmp(ir->defs[i].name.ptr, taken[k], strlen(taken[k])) &&
-                    (k == 0 ? (rt.write || (u.op[entry].ret_opt && ir->nerrs)) : k == 1 ? rt.strlen_ : rt.alloc0)) {
-                    low_fpf(low_stderr(), "lowentc: the lowend backend cannot build this `main`: an op is named `{}`, which the runtime takes from C\n", proven_arg_cstr(taken[k]));
-                    emitted = -1;
-                    break;
-                }
         /* C 함수의 이름은 다른 op 의 기호나 실행 때 조각이 잇는 이름과 겹칠 수 없다 */
         for (proven_size_t i = 0; i < ir->ndefs && emitted >= 0; i++) {
             const proven_u8str_view_t c = ir->defs[i].link_name;
@@ -1555,9 +2723,8 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
             const char *why = NULL;
             for (proven_size_t j = 0; j < ir->ndefs && !why; j++)
                 if (!ir->defs[j].is_extern && !u.op[j].why && gir_same_name(ir->defs[j].name, c)) why = "an op has the same name";
-            if ((rt.write && gir_same_name(c, proven_u8str_view_from_cstr("write"))) || (rt.strlen_ && gir_same_name(c, proven_u8str_view_from_cstr("strlen"))) ||
-                (rt.alloc0 && gir_same_name(c, proven_u8str_view_from_cstr("calloc"))) ||
-                (rt.cffi && gir_same_name(c, proven_u8str_view_from_cstr("fflush")))) why = "the runtime takes it from C with its own signature";
+            for (size_t k = 0; k < GIR_CFN_N && !why; k++)
+                if (rt.cfn[k] && gir_same_name(c, proven_u8str_view_from_cstr(GIR_CFN[k].name))) why = "the runtime takes it from C with its own signature";
             if (why) {
                 low_fpf(low_stderr(), "lowentc: the lowend backend cannot build this `main`: the C function `{}` cannot be declared — {}\n",
                         low_sv((const char *)c.ptr, (int)c.size), proven_arg_cstr(why));
@@ -1567,12 +2734,32 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
         if (emitted >= 0) gir_program_main(&u, entry, out);
     }
 done:
+    for (proven_size_t q = 0; body && q < g_gir_nf; q++) {     /* 자리의 파일 — 사용자가 준 길 그대로 */
+        const uint32_t i = g_gir_ford[q];
+        low_fpf(real, "file {} \"", PROVEN_ARG((size_t)q + 1));
+        const char *f0 = ir->files[i] ? ir->files[i] : "";
+        static const struct { const char *at; size_t skip; } own[] = { { "/../../lib/", 7 }, { "/../std/", 4 }, { "/.lowent/lib/", 1 } };   /* 처리기가 스스로 찾은 모듈(main.c std_scan) — 이 기계의 길을 싣지 않는다 */
+        for (size_t k = 0; k < 3; k++) { const char *at = strstr(f0, own[k].at); if (at) { f0 = at + own[k].skip; break; } }
+        for (const char *f = f0; *f; f++) { if (*f == '"' || *f == '\\') low_putc(real, '\\'); low_putc(real, *f); }
+        low_puts(real, "\"\n");
+    }
+    if (body) {
+        const proven_u8str_view_t v = low_out_mem_view(body);
+        low_write(real, v.ptr, v.size);
+        (void)low_out_close(body);
+    }
+    low_free(g_gir_fno); low_free(g_gir_ford); g_gir_fno = g_gir_ford = NULL;
     g_gir_entry_name = NULL;
+    for (proven_size_t i = 0; g_lay && i < ir->nstructs; i++) { low_free(g_lay[i].off); low_free(g_lay[i].kind); }
+    low_free(g_lay); g_lay = NULL; g_lay_pr = NULL;
     for (proven_size_t i = 0; u.op && i < ir->ndefs; i++) {
         low_struct_free(&u.op[i].s);
         low_live_free(&u.op[i].l);
         low_cfg_free(&u.op[i].g);
         low_free(u.op[i].kind);
+        low_free(u.op[i].bk);
+        low_free(u.op[i].fst);
+        low_free(u.op[i].wk);
     }
     low_free(u.op); low_free(u.depth); low_free(names); low_free(rt.str);
     return emitted;

@@ -489,11 +489,11 @@ static g_err link_win(const o_tool *ld, const char *const *objs, size_t nobjs, c
 g_err o_tool_link(const o_tool *ld, const char *const *objs, size_t nobjs, const char *exe, const char *loader,
                   const char *libc, g_arena *a, o_result *r, const char **why) {
     if (ld == nullptr || objs == nullptr || exe == nullptr || a == nullptr || r == nullptr || why == nullptr || ld->role != O_ROLE_LD ||
-        (libc == nullptr && ld->machine != O_X86_64_WIN))
+        (libc == nullptr && loader != nullptr))
         return G_ERR_INVALID_ARG;
     *why = nullptr;
     if (ld->machine == O_X86_64_WIN) return link_win(ld, objs, nobjs, exe, libc, a, r, why);
-    const char *slash = last_slash(libc), *beside = nullptr;
+    const char *slash = libc ? last_slash(libc) : nullptr, *beside = nullptr;
     /* a cross libc's own loader lies beside it, where the linker would not look */
     bool musl = loader && strcmp(base_of(libc), "libc.so.6") != 0; /* no name inside to be asked for by: the file's, not its path */
     if (loader && (ld->machine == O_AARCH64 || musl) && slash) {
@@ -522,7 +522,7 @@ g_err o_tool_link(const o_tool *ld, const char *const *objs, size_t nobjs, const
         args[k++] = "-L";
         args[k++] = beside;
         if (!(args[k++] = CAT(a, "-l:", base_of(libc)))) return G_ERR_NOMEM;
-    } else {
+    } else if (libc) {
         if (beside) args[k++] = "-rpath-link", args[k++] = beside;
         if (!(args[k++] = not_option(a, libc))) return G_ERR_NOMEM;
     }
@@ -531,7 +531,7 @@ g_err o_tool_link(const o_tool *ld, const char *const *objs, size_t nobjs, const
     if (e != G_OK || *why) return e;
     if (!r->exited || r->status != 0) {
         *why = CAT(a, o_flavor_name(ld->flavor), " refused to link ", exe, "; it said: ", r->out,
-                   loader ? "" : "(the static library of glibc also asks for parts of a C compiler; that of musl does not)\n");
+                   loader || !libc ? "" : "(the static library of glibc also asks for parts of a C compiler; that of musl does not)\n");
         return *why ? G_OK : G_ERR_NOMEM;
     }
     if (strstr(r->out, "cannot find entry symbol")) { /* only a warning to both linkers, but the program would crash */

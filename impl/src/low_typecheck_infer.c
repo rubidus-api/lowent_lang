@@ -169,6 +169,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 if (as && i - 3 < as->nparams)
                     tc_flag(c, compat(as->params[i - 3], at), "E-TYPE-ARG", "the argument sent to the actor's proc does not match its parameter",
                             k[start + i]->line ? k[start + i]->line : k[start]->tok.line);
+                if (as && i - 3 < as->nparams) tc_push_ctx(k, start + i, 1, as->params[i - 3], at);
             }
             if (as) return as->ret;
             // 액터는 아는데 그 처리기가 없으면 하강층이 `E-IR-UNDEF` 로 말한다 — S5 가 «모름» 을 덧붙이지 않는다
@@ -219,7 +220,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     if (!st) break;
                     bool got = false;
                     for (proven_size_t z = 0; z < st->nf; z++)
-                        if (proven_u8str_view_eq(st->fname[z], k[ne]->tok.lex)) { rt = st->fty[z]; got = true; break; }
+                        if (proven_u8str_view_eq(st->fname[z], k[ne]->tok.lex)) { low_refs_note(LOW_REF_READ, st->mod, st->name, st->fname[z], c->curform, &k[ne]->tok); rt = st->fty[z]; got = true; break; }
                     if (!got) break;
                     ne++;
                 }
@@ -230,7 +231,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                         proven_u8str_view_t qv;
                         if (low_qname(nb, sizeof nb, tb, mn, &qv)) {
                             const tc_sig_t *ms = sig_find(c, qv);
-                            if (ms) return ms->ret;
+                            if (ms) { low_refs_note(LOW_REF_CALL, ms->mod, ms->name, ms->name, c->curform, &k[ne]->tok); return ms->ret; }
                         }
                     }
                     return tk(TK_UNKNOWN);
@@ -241,7 +242,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     proven_u8str_view_t qv;
                     if (low_qname(nb, sizeof nb, tb, mn, &qv)) {
                         const tc_sig_t *ms = sig_find(c, qv);
-                        if (ms) return ms->ret;
+                        if (ms) { low_refs_note(LOW_REF_CALL, ms->mod, ms->name, ms->name, c->curform, &k[start + 2]->tok); return ms->ret; }
                     }
                     ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;   // 그 타입에 그 메서드가 없다 — `E-METHOD-UNDEF` 가 말한다
                 }
@@ -270,7 +271,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     if (!st) return tk(TK_UNKNOWN);
                     bool got = false;
                     for (proven_size_t z = 0; z < st->nf; z++)
-                        if (proven_u8str_view_eq(st->fname[z], k[start + q]->tok.lex)) { rt = st->fty[z]; rt.is_mut = false; got = true; break; }
+                        if (proven_u8str_view_eq(st->fname[z], k[start + q]->tok.lex)) { low_refs_note(LOW_REF_READ, st->mod, st->name, st->fname[z], c->curform, &k[start + q]->tok); rt = st->fty[z]; rt.is_mut = false; got = true; break; }
                     if (!got) return tk(TK_UNKNOWN);
                 }
                 return rt;
@@ -289,7 +290,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 if (!st && rt.k == TK_NAMED && rt.nname.size)   // `newtype spot pt .` — 이름은 다르고 칸은 핵의 것이다
                     TCX_EACH(q, g_ntsix, g_nts, g_nnts, name, rt.nname) { st = struct_find(c, g_nts[q].target); if (st) break; }
                 if (st) for (proven_size_t q = 0; q < st->nf; q++)
-                    if (proven_u8str_view_eq(st->fname[q], k[start + 2]->tok.lex)) { ty_t ft = st->fty[q]; ft.is_mut = false; return ft; }
+                    if (proven_u8str_view_eq(st->fname[q], k[start + 2]->tok.lex)) { low_refs_note(LOW_REF_READ, st->mod, st->name, st->fname[q], c->curform, &k[start + 2]->tok); ty_t ft = st->fty[q]; ft.is_mut = false; return ft; }
             }
             // ★★★ RFC-0149 L4 (2026-10-13) — **비트 연산의 결과에도 타입이 있다.** 전에는 «폭 모르는 정수» 여서 `usize` 와 `u64` 가
             //   `bit_and` · `shr` 를 한 번 거치면 섞였고, 그 결과는 어느 선언에나 들어갔다. 두 피연산자의 타입이 같으면 그 타입,
@@ -516,6 +517,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                                 tc_flag(c, compat(vv->pt[q], at), "E-TYPE-ARG",
                                         "a value given to an enum variant does not match the type that variant declares for it (canon §6.2.19 (2)) — "
                                         "the payload is checked like an op's argument", k[start]->line);
+                            tc_push_ctx(k, start + 1 + q, 1, vv->pt[q], at);
                         }
                         ty_t et = tk(TK_NAMED); et.nname = vv->en; return et;
                     }
@@ -586,6 +588,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 if (ss) for (proven_size_t q = 2; q < n && q - 2 < ss->nparams; q++) {
                     ty_t at = tc_infer(c, k[start + q], env, nenv);
                     tc_flag(c, compat(ss->params[q - 2], at), "E-TYPE-ARG", "the argument given to the spawned op does not match its parameter", k[start]->line);
+                    tc_push_ctx(k, start + q, 1, ss->params[q - 2], at);
                 }
                 ty_t t = tk(TK_NAMED); t.nname = (proven_u8str_view_t){ (const proven_byte_t *)"task", 4 };
                 if (ss) {
@@ -626,6 +629,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 if (tc_is_tc(h) && h.pbits) {
                     ty_t e = h.pk == TK_FLOAT ? (ty_t){ .k = TK_FLOAT, .bits = h.pbits } : tk_int(h.pbits, h.psign); e.nominal = h.pnom;
                     tc_flag(c, compat(e, v), "E-TYPE-ARG", "the value sent does not have the channel's element type", k[start]->line);
+                    tc_push_ctx(k, start + 2, 1, e, v);
                 }
                 return tk_int(64, false);
             }
@@ -676,6 +680,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     ty_t pv = w.pk == TK_INT ? tk_int(w.pbits, w.psign) : (ty_t){ .k = TK_FLOAT, .bits = w.pbits };
                     pv.nominal = w.pnom;
                     if (d.k == TK_INT || d.k == TK_FLOAT) tc_flag(c, compat(pv, d), "E-TYPE-ARG", "the fallback of `value_or` does not have the option's content type", k[start]->line);
+                    tc_push_ctx(k, start + 2, 1, pv, d);
                     return pv;
                 }
                 if (w.k == TK_WRAPPED && w.pk == TK_BOOL) return tk(TK_BOOL);
@@ -897,9 +902,9 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             {
                 static const struct { const char *w; unsigned char kind; } LEAF[] = {
                     // ── option 을 낸다 (실패할 수 있다는 사실을 타입이 든다)
-                    { "alloc_bytes", 1 }, { "@read_in", 4 }, { "@env_get", 1 },
-                    { "@file_open", 1 }, { "@file_read", 4 }, { "@file_write", 4 },
-                    { "@file_seek", 1 }, { "@file_type", 1 }, { "@link_type", 1 },
+                    { "alloc_bytes", 1 }, { "@grow_bytes", 1 }, { "@read_in", 4 }, { "@env_get", 1 },
+                    { "@io_open", 11 }, { "@io_read", 11 }, { "@io_write", 11 }, { "@io_close", 11 }, { "@io_seek", 11 },
+                    { "@file_type", 1 }, { "@link_type", 1 },
                     { "@dir_open", 1 }, { "@dir_read", 4 },
                     { "@net_pair", 1 }, { "@net_send", 4 }, { "@net_recv", 4 },
                     { "@net_listen", 1 }, { "@net_port", 1 }, { "@net_connect", 1 },
@@ -911,13 +916,13 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     { "@tty_read", 4 }, { "@tty_size", 9 }, { "@tty_raw", 2 },
                     { "@time_sleep", 6 }, { "@net_resolve", 9 }, { "@sum_seq", 10 }, { "@sum_neumaier", 10 },
                     // ── 참거짓을 낸다 (닫기·파일시스템 변경은 됐나 안 됐나뿐이다)
-                    { "@file_close", 2 }, { "@dir_close", 2 }, { "@net_close", 2 }, { "same_slice", 2 },
+                    { "@dir_close", 2 }, { "@net_close", 2 }, { "same_slice", 2 },
                     { "@proc_kill", 2 },
                     { "@dir_make", 2 }, { "@path_remove", 2 }, { "@path_rename", 2 },
                     // ── 정수를 낸다 (쓴 길이 · 해시 · 시계 · 난수 · 비트)
-                    { "@write_out", 5 }, { "crc32", 7 }, { "hash_bytes", 6 },
+                    { "@write_out", 5 }, { "find_byte", 5 }, { "offset_in", 5 }, { "crc32", 7 }, { "hash_bytes", 6 },
                     { "sha256", 5 }, { "sha512", 5 },
-                    { "@time_now", 3 }, { "@time_local", 3 }, { "rng_next", 6 },
+                    { "@time_now", 6 }, { "@time_local", 3 }, { "rng_next", 6 },
                     { "@random_bytes", 3 }, { "argc", 3 },
                     { "bit_and", 3 }, { "bit_or", 3 }, { "bit_xor", 3 }, { "bit_not", 3 },
                     { "shl", 3 }, { "shr", 3 }, { "wshl", 3 }, { "wshr", 3 },
@@ -957,6 +962,19 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     const bool wordmul = veq(hleaf, "mul_hi") || veq(hleaf, "clmul_lo") || veq(hleaf, "clmul_hi");
                     for (proven_size_t q = lskip; q < n; q++) {
                         ty_t at = tc_infer(c, k[start + q], env, nenv);
+                        if (veq(hleaf, "find_byte") &&
+                            ((q == lskip && at.k != TK_UNKNOWN && !at.slit && !(at.k == TK_SLICE && (at.ebits == 8 || !at.ebits))) ||
+                             (q == lskip + 1 && at.k != TK_UNKNOWN && !(at.k == TK_INT && (at.lit ? !at.neg && at.val < 256 && !at.valhi : !at.bits || at.bits == 8)))))
+                            tc_emit(c, "E-TYPE-ARG", "`find_byte` looks for one byte in a byte slice: give it a `slice u8` and a `u8`", k[start]->tok.line);
+                        const bool bytes_ = at.k == TK_UNKNOWN || (at.k == TK_SLICE && (at.ebits == 8 || !at.ebits));
+                        if (veq(hleaf, "offset_in") && !at.slit && !bytes_)
+                            tc_emit(c, "E-TYPE-ARG", "`offset_in` asks where one byte slice sits inside another: give it two `slice u8`", k[start]->tok.line);
+                        if (veq(hleaf, "@grow_bytes") && q == lskip + 1 && (at.slit || !bytes_))
+                            tc_emit(c, "E-TYPE-ARG", "`grow_bytes` grows a piece `alloc_bytes` gave: give it that `mut slice u8`", k[start]->tok.line);
+                        else if (veq(hleaf, "@grow_bytes") && q == lskip + 1 && tc_slice_ro(c, k[start + q], env, nenv))
+                            tc_emit(c, "E-TYPE-MUT", "`grow_bytes` gives the piece back as a `mut slice` — the piece it grows must be one that may be written", k[start]->tok.line);
+                        if (veq(hleaf, "@grow_bytes") && q == lskip + 2 && at.k == TK_INT && !at.lit && at.bits && at.nominal != 1)
+                            tc_emit(c, "E-TYPE-NOMINAL", "a length is a `usize` — this one has a fixed-width integer type. Declare it `usize`, or write `cast usize <value> .`", k[start]->tok.line);
                         if (wordmul && at.k == TK_INT && !at.lit && at.bits && (at.bits != 64 || at.sign || at.nominal))
                             tc_emit(c, "E-TYPE-ARG", "this word multiplies two `u64` — the product's halves are defined on unsigned 64-bit words. "
                                     "Give it `u64` (`widen u64 …` for a narrower unsigned value, `cast u64 …` otherwise)", k[start]->tok.line);
@@ -969,6 +987,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     if (LEAF[li].kind == 8) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; w.pk = (proven_u8)TK_SLICE; w.ebits = 8; return w; }
                     if (LEAF[li].kind == 9) { ty_t w = tk(TK_WRAPPED); w.wrap = 1; w.pk = (proven_u8)TK_INT; w.pbits = 64; return w; }
                     if (LEAF[li].kind == 5) { ty_t ut = tk_int(low_ir_target()->addr_bits, false); ut.nominal = 1; return ut; }
+                    if (LEAF[li].kind == 11) return tk_int(64, true);   // RFC-0191 D8 — 바이트 수 · 번호, 음수면 까닭
                     if (LEAF[li].kind == 6) return tk_int(64, false);   // RFC-0148 D5 — 해시 값 · 난수 · 캐리 없는 곱의 말: `u64`
                     if (LEAF[li].kind == 7) return tk_int(32, false);   // RFC-0148 D5 — `crc32` 의 값은 32 비트다
                     if (LEAF[li].kind == 2) return tk(TK_BOOL);
@@ -1363,6 +1382,8 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                                 "single answer type here. Convert one side first (`cast`)", k[start]->line);
                         ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u;
                     }
+                    tc_push_ctx(k, start + 1, 1, b0, a0);
+                    tc_push_ctx(k, start + 2, 1, a0, b0);
                     return tc_binop(c, a0, b0, false, k[start]->line);
                 }
             }

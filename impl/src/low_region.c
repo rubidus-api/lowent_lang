@@ -724,7 +724,10 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
         collect_locals(&c, body);
         collect_refholders(&c, body);   // ★ 이름이 담은 것까지 — 고정점(2026-08-27)
         walk_escape(&c, body, false);
-        c.nbors = 0; c.nowns = 0; c.tick = 0;
+        // ★★ 2026-12-27 (W-20261227-0919) — `nuses` 도 op 마다 비운다. 빠져 있어서 앞 op 의 «빌림을 쓴 자리» 가 뒤 op 의 같은 번호 빌림에
+        //   붙었다: 옳은 op 이 거절되고, 단위 안의 쓰임이 RG_MAXOWN 을 넘으면 뒤 op 의 겹침을 **못 봤다**. 빌림 칸의 별명도 남아 있었다.
+        c.nbors = 0; c.nowns = 0; c.nuses = 0; c.tick = 0;
+        memset(c.bors, 0, sizeof c.bors);
         const proven_size_t before = out.diags.len;
         excl2_block(&c, body, 0);
         excl2_conflicts(&c);

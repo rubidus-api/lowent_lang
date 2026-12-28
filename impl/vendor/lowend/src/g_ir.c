@@ -67,6 +67,7 @@ g_err g_mod_init(g_mod *m, unsigned ptr_bits) {
     g_vec_init(&m->disjoints, sizeof(g_disjoint), alignof(g_disjoint));
     g_vec_init(&m->files, sizeof(const char *), alignof(const char *));
     g_vec_init(&m->locs, sizeof(g_locinfo), alignof(g_locinfo));
+    g_vec_init(&m->fnames, sizeof(g_name), alignof(g_name));
     return G_OK;
 }
 
@@ -299,8 +300,8 @@ g_err g_mod_trap(g_mod *m, uint32_t code, const char *msg, size_t len, int32_t e
     return g_vec_push(&m->traps, &m->arena, &t, &out->i);
 }
 
-g_err g_mod_loc(g_mod *m, const char *file, size_t len, uint32_t line, uint32_t *out) {
-    if (m == nullptr || out == nullptr || !name_ok(file, len)) return G_ERR_INVALID_ARG;
+g_err g_mod_loc_in(g_mod *m, const char *file, size_t len, uint32_t line, uint32_t fn, uint32_t *out) {
+    if (m == nullptr || out == nullptr || !name_ok(file, len) || (fn != G_NONE && fn >= m->fnames.len)) return G_ERR_INVALID_ARG;
     uint32_t f = G_NONE;
     for (uint32_t i = 0; i < m->files.len; i++) {
         const char *s = *(const char *const *)g_vec_at(&m->files, i);
@@ -312,6 +313,45 @@ g_err g_mod_loc(g_mod *m, const char *file, size_t len, uint32_t line, uint32_t 
         if ((e = copy_str(m, file, len, &copy)) != G_OK) return e;
         if ((e = g_vec_push(&m->files, &m->arena, &copy, &f)) != G_OK) return e;
     }
-    g_locinfo l = {.file = f, .line = line};
+    g_locinfo l = {.file = f, .line = line, .fn = fn};
     return g_vec_push(&m->locs, &m->arena, &l, out);
+}
+
+g_err g_mod_loc(g_mod *m, const char *file, size_t len, uint32_t line, uint32_t *out) {
+    return g_mod_loc_in(m, file, len, line, G_NONE, out);
+}
+
+g_err g_mod_fname(g_mod *m, const char *name, size_t len, uint32_t *out) {
+    if (m == nullptr || out == nullptr || name == nullptr || len == 0) return G_ERR_INVALID_ARG;
+    for (uint32_t i = m->fnames.len, k = 0; i > 0 && k < 8; i--, k++) { /* places of one function come together */
+        const g_name *x = g_vec_at(&m->fnames, i - 1);
+        if (x->len == len && memcmp(x->s, name, len) == 0) { *out = i - 1; return G_OK; }
+    }
+    g_name x = {.len = (uint32_t)len};
+    g_err e = copy_str(m, name, len, &x.s);
+    return e != G_OK ? e : g_vec_push(&m->fnames, &m->arena, &x, out);
+}
+
+void g_mod_no_places(g_mod *m) {
+    for (uint32_t n = 0; n < m->nodes.len; n++) ((g_nodeinfo *)g_vec_at(&m->nodes, n))->loc = G_NONE;
+    m->locs.len = m->files.len = m->fnames.len = 0;
+}
+
+const g_name *g_mod_loc_fn(const g_mod *m, uint32_t loc) {
+    if (loc >= m->locs.len) return nullptr;
+    uint32_t fn = ((const g_locinfo *)g_vec_at(&m->locs, loc))->fn;
+    return fn < m->fnames.len ? g_vec_at(&m->fnames, fn) : nullptr;
+}
+
+void g_put_loc(const g_mod *m, uint32_t loc, g_sink *s) {
+    if (loc >= m->locs.len) return;
+    const g_locinfo *li = g_vec_at(&m->locs, loc);
+    g_put(s, " at ");
+    g_put(s, li->file < m->files.len ? *(const char *const *)g_vec_at(&m->files, li->file) : "?");
+    g_put(s, ":");
+    g_put_u64(s, li->line);
+    const g_name *fn = g_mod_loc_fn(m, loc);
+    if (!fn) return;
+    g_put(s, " in ");
+    g_putn(s, fn->s, fn->len);
 }

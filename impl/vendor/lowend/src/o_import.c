@@ -97,6 +97,44 @@ const o_dll o_ucrt[] = {
 const size_t o_ucrt_count = sizeof o_ucrt / sizeof o_ucrt[0];
 #undef DLL
 
+/* What Windows itself gives a program: files, memory, processes, threads and what they wait on, the console, time.
+ * Of the functions that come in two spellings only those of UTF-16. */
+static const char *const kernel32_names[] = {
+    "AcquireSRWLockExclusive", "AcquireSRWLockShared", "AddVectoredExceptionHandler", "AllocConsole", "AttachConsole", "CancelIoEx",
+    "CloseHandle", "CompareFileTime", "ConnectNamedPipe", "CopyFileW", "CreateDirectoryW", "CreateEventW", "CreateFileMappingW",
+    "CreateFileW", "CreateHardLinkW", "CreateIoCompletionPort", "CreateMutexW", "CreateNamedPipeW", "CreatePipe", "CreateProcessW",
+    "CreateSemaphoreW", "CreateSymbolicLinkW", "CreateThread", "CreateWaitableTimerW", "DeleteCriticalSection", "DeleteFileW",
+    "DeviceIoControl", "DisconnectNamedPipe", "DuplicateHandle", "EnterCriticalSection", "ExitProcess", "ExitThread",
+    "ExpandEnvironmentStringsW", "FileTimeToSystemTime", "FillConsoleOutputCharacterW", "FindClose", "FindFirstFileW",
+    "FindNextFileW", "FlushFileBuffers", "FlushInstructionCache", "FlushViewOfFile", "FormatMessageW", "FreeConsole",
+    "FreeEnvironmentStringsW", "FreeLibrary", "GetACP", "GetCommandLineW", "GetConsoleCP", "GetConsoleMode", "GetConsoleOutputCP",
+    "GetConsoleScreenBufferInfo", "GetCurrentDirectoryW", "GetCurrentProcess", "GetCurrentProcessId", "GetCurrentThread",
+    "GetCurrentThreadId", "GetEnvironmentStringsW", "GetEnvironmentVariableW", "GetExitCodeProcess", "GetExitCodeThread",
+    "GetFileAttributesExW", "GetFileAttributesW", "GetFileInformationByHandle", "GetFileInformationByHandleEx", "GetFileSizeEx",
+    "GetFileTime", "GetFileType", "GetFinalPathNameByHandleW", "GetFullPathNameW", "GetLastError", "GetLocalTime",
+    "GetLogicalDrives", "GetModuleFileNameW", "GetModuleHandleExW", "GetModuleHandleW", "GetNativeSystemInfo",
+    "GetNumberOfConsoleInputEvents", "GetOverlappedResult", "GetProcAddress", "GetProcessHeap", "GetProcessTimes",
+    "GetQueuedCompletionStatus", "GetStartupInfoW", "GetStdHandle", "GetSystemDirectoryW", "GetSystemInfo", "GetSystemTime",
+    "GetSystemTimeAsFileTime", "GetSystemTimePreciseAsFileTime", "GetTempFileNameW", "GetTempPathW", "GetThreadTimes",
+    "GetTickCount64", "GetTimeZoneInformation", "GetVersionExW", "GlobalMemoryStatusEx", "HeapAlloc", "HeapCreate", "HeapDestroy",
+    "HeapFree", "HeapReAlloc", "HeapSize", "InitOnceExecuteOnce", "InitializeConditionVariable", "InitializeCriticalSection",
+    "InitializeSRWLock", "IsDebuggerPresent", "IsProcessorFeaturePresent", "LeaveCriticalSection", "LoadLibraryExW", "LoadLibraryW",
+    "LocalFree", "LockFileEx", "MapViewOfFile", "MoveFileExW", "MultiByteToWideChar", "OpenProcess", "OutputDebugStringA",
+    "OutputDebugStringW", "PostQueuedCompletionStatus", "QueryPerformanceCounter", "QueryPerformanceFrequency", "QueueUserAPC",
+    "RaiseException", "ReadConsoleInputW", "ReadConsoleW", "ReadDirectoryChangesW", "ReadFile", "ReleaseMutex",
+    "ReleaseSRWLockExclusive", "ReleaseSRWLockShared", "ReleaseSemaphore", "RemoveDirectoryW", "RemoveVectoredExceptionHandler",
+    "ResetEvent", "ResumeThread", "SetConsoleCP", "SetConsoleCtrlHandler", "SetConsoleCursorPosition", "SetConsoleMode",
+    "SetConsoleOutputCP", "SetConsoleTextAttribute", "SetCurrentDirectoryW", "SetEndOfFile", "SetEnvironmentVariableW",
+    "SetErrorMode", "SetEvent", "SetFileAttributesW", "SetFileInformationByHandle", "SetFilePointerEx", "SetFileTime",
+    "SetHandleInformation", "SetLastError", "SetStdHandle", "SetThreadPriority", "SetUnhandledExceptionFilter", "SetWaitableTimer",
+    "Sleep", "SleepConditionVariableSRW", "SleepEx", "SuspendThread", "SwitchToThread", "SystemTimeToFileTime", "TerminateProcess",
+    "TlsAlloc", "TlsFree", "TlsGetValue", "TlsSetValue", "TryAcquireSRWLockExclusive", "TryAcquireSRWLockShared",
+    "TryEnterCriticalSection", "UnlockFileEx", "UnmapViewOfFile", "VirtualAlloc", "VirtualFree", "VirtualLock", "VirtualProtect",
+    "VirtualQuery", "VirtualUnlock", "WaitForMultipleObjects", "WaitForSingleObject", "WaitForSingleObjectEx",
+    "WakeAllConditionVariable", "WakeConditionVariable", "WideCharToMultiByte", "WriteConsoleW", "WriteFile",
+};
+const o_dll o_kernel32 = {"KERNEL32.dll", "kernel32.dll", kernel32_names, sizeof kernel32_names / sizeof kernel32_names[0]};
+
 /* ---- a small COFF object ------------------------------------------------------------------- */
 
 enum { FILE_HEAD = 20, SECTION_HEAD = 40, RELOC = 10, SYMBOL = 18, AMD64 = 0x8664, ADDR32NB = 3 };

@@ -1048,6 +1048,7 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
     //   ★ 그리고 이 여유는 **게이트가 지킨다**: 정직한 케이스가 실제로 쓴 최대 걸음을 세어
     //     예산에 너무 가까워지면(= 조용히 건너뛸 참이면) 골든이 운다.
     low_ir_set_run_budget(low_oracle_budget());
+    low_ir_mute_output(true);
     low_ir_reset_steps_max_ok();
     proven_u64 budget_hits0 = low_ir_run_budget_hits();
     low_ir_ctest_t r = { 0 };
@@ -1097,7 +1098,9 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
         //   ⇒ 원소 폭을 알면 그 **배수**로 흔든다. 모르면(255) 예전대로 둔다.
         proven_i64 esz = 1;
         // ★ RFC-0154 §8-22 (2026-10-31) — 폭은 원소의 바이트 수다. `param_ebits / 8` 은 부호 있는 원소(100+비트)와 부동소수(255)에서 틀렸다.
-        if (d->nparams >= 1 && d->param_esz[0]) esz = (proven_i64)d->param_esz[0];
+        // ★ W-20261227-1943 — 줄의 나열은 줄 바이트의 배수다(계약의 `len` 은 줄 수를 말한다)
+        if (d->nparams >= 1 && d->param_rowlen[0]) esz = (proven_i64)d->param_rowlen[0];
+        else if (d->nparams >= 1 && d->param_esz[0]) esz = (proven_i64)d->param_esz[0];
         else if (d->nparams >= 1 && d->param_ebits[0] != 255 && d->param_ebits[0] >= 8)
             esz = (proven_i64)(d->param_ebits[0] / 8);
         if (esz < 1) esz = 1;
@@ -1442,6 +1445,7 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
     r.budget_skips = (proven_size_t)(low_ir_run_budget_hits() - budget_hits0);
     r.steps_max_ok = low_ir_run_steps_max_ok();
     r.step_budget  = low_oracle_budget();
+    low_ir_mute_output(false);
     low_ir_set_run_budget(0);          // ★ 사용자 실행은 다시 무한이다
 #undef CT_SKIP_WORLD
     proven_array_destroy(&wra);

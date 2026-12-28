@@ -17,6 +17,9 @@ rem     그것들은 상태기계 변환·숨은 저장으로 P3(숨은 alloc)·
 
 module vm_pull .
 
+rem 원천은 u64, 받는 자리는 u8 이다 — 좁히는 일은 적어서 한다(정본 §6.12 (2a)).
+fn nar input a u64 . output u8 . do return narrow u8 a. . . end .
+
 fn over3 input a u64 . output bool . do return gt a. 3 . . end .
 
 rem 끝이 없는 소스 — next 가 언제나 some 을 준다.
@@ -35,6 +38,7 @@ proc first4 input out mut slice u8 . output u64 . effects state . do
   let it counter spawn actor counter . .
   pipe it. do
     take 4 .
+    map nar .
     collect into out. .
   end .
   return 0 .

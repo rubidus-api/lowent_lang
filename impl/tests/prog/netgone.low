@@ -1,0 +1,22 @@
+module netgone .
+rem 상대가 이미 닫은 연결에 보내면 none 을 답한다 — SIGPIPE 로 프로그램이 끝나지 않는다. 닫은 상대에게서 받으면 0 바이트다.
+rem 2026-12-28 까지는 셋 다(VM · C · G-IR) 보내는 순간 죽었고, `lowserve` 는 손님 하나가 연결을 끊으면 꺼졌다.
+proc main input k cap net . output u8 . effects io . do
+  let pair option u64 call_builtin net_pair k. . .
+  guard is_some pair. . else return 2 . .
+  let packed u64 some_value pair. . .
+  let left u64 bit_and packed. 4294967295 . .
+  let right u64 shr packed. 32 . .
+  let closed bool call_builtin net_close k. right. . .
+  guard closed. else return 1 . .
+  var score u8 40 .
+  repeat turn u64 3 do
+    if is_none call_builtin net_send k. left. "to nobody" . . do set score. add score. 1 . . end .
+  end .
+  var room lit array 8 u8 _ . .
+  let got option usize call_builtin net_recv k. left. subslice room. 0 8 . . .
+  if is_some got. . do
+    if eq some_value got. . 0 . do set score. add score. 1 . . end .
+  end .
+  return score. .
+end .

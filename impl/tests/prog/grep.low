@@ -21,7 +21,7 @@ module grepprog .
 
 use regex  from "../../../lib/regex.low" .
 use utf8   from "../../../lib/utf8.low" .
-use io     from "../../../lib/io.low" .
+use memread     from "../../../lib/memread.low" .
 use files  from "../../../lib/file.low" .
 use fmt    from "../../../lib/fmt.low" .
 use allocs from "../../../lib/alloc.low" .
@@ -93,7 +93,7 @@ do
     case error program_too_small do return 70 . end .
   end .
 
-  rem ── 파일을 통째로 읽고 줄로 나눈다(`io.mem_reader` 는 이미 검증된 프레이밍이다).
+  rem ── 파일을 통째로 읽고 줄로 나눈다(`memread.mem_reader` 는 이미 검증된 프레이밍이다).
   let gtx option mut slice u8 alloc_bytes al. capacity 8192 . .
   guard is_some gtx. . else return 70 . .
   let txt mut slice u8 some_value gtx. . .
@@ -106,7 +106,7 @@ do
   guard is_some go. . else return 70 . .
   let ob mut slice u8 some_value go. . .
 
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let z u64 send r. attach subslice txt. 0 n. . . .
 
   var lineno u64 0 .

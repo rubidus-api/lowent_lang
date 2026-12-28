@@ -1,10 +1,10 @@
 module mistake_noend .
 rem expect: E-BLOCK-UNCLOSED
 
-use stdio .
+use io .
 
 proc main input out cap io . output u8 . effects io .
 do
-  let n u64 stdio.write out. 1 "hi\n" . .
-  return narrow u8 n. . .
+  guard is_ok io.write_all out. 1 "hi\n" . . else return 1 . .
+  return 0 .
 rem ko: ✘ 몸을 연 `do` 에 짝이 되는 `end` 가 없다 /// en: ✘ the `do` that opened the body has no matching `end`

@@ -1,16 +1,12 @@
 module unflushed .
 rem expect: E-OWN-INCOMPLETE
 
-use outbuf .
+use io .
 
-proc main input out cap io . input al cap allocator . output u8 . effects io alloc .
+proc main input out cap io . output u8 . effects io .
 do
-  let g option mut slice u8 alloc_bytes al. capacity 64 . .
-  guard is_some g. . else return 1 . .
-  let buf mut slice u8 some_value g. . .
-  var p owned outbuf.pending outbuf.buf_open 1 . .
-  let r1 result (owned outbuf.pending) outbuf.io_error outbuf.buf_write out. p. buf. "lost?\n" . .
-  guard is_ok r1. . else return 2 . .
-  var p2 owned outbuf.pending ok_value r1. . .
+  var b lit array 64 u8 _ . .
+  var w owned io.writer io.open_writer 1 b. . .
+  set w. io.write out. w. "lost?\n" . .
   return 0 .
 end .

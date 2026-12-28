@@ -1,0 +1,29 @@
+module heap_zero .
+rem 되감은 자리는 더럽고, 다시 받으면 0 이어야 한다 — 청크 안 · 청크를 넘을 때 · 청크보다 큰 요청 · 고정 창
+proc sum_new input hp cap heap . input n usize . input k u8 . output u64 . effects heap . do
+  var s u64 0 .
+  region r heap do
+    let g option mut slice u8 alloc_bytes r. capacity n. . .
+    guard is_some g. . else return 999999 . .
+    var b mut slice u8 some_value g. . .
+    var i usize 0 .
+    while lt i. n. . do
+      set s. add s. cast u64 idx b. i. . . . .
+      set idx b. i. . k. .
+      set i. add i. 1 . .
+    end .
+  end .
+  return s. .
+end .
+export proc main input hp cap heap . output i32 . effects heap . do
+  var t u64 0 .
+  var i u64 0 .
+  while lt i. 40 . do
+    set t. add t. sum_new hp. cast usize add mul i. 9973 . 1 . . 255 . . .
+    set t. add t. sum_new hp. 300000 7 . . .
+    set t. add t. sum_new hp. cast usize sub 70000 mul i. 1000 . . . 9 . . .
+    set i. add i. 1 . .
+  end .
+  if eq t. 0 . do return 0 . end .
+  return 1 .
+end .

@@ -94,6 +94,7 @@ static void scan(W *w, const m_func *f) {
             if (sym == M_NONE || sym >= w->m->syms.len) continue;
             const m_sym *ms = m_mod_symbol(w->m, sym);
             if (ms->local || (w->t->coff && ms->kind == M_SK_EXTERN)) w->rec[sym] = true;
+            for (uint32_t d = 0; d < ms->ndist; d++) w->rec[ms->dist[d].to] = true; /* these have none of their own */
         }
     }
 }
@@ -396,7 +397,7 @@ g_err l_asm(const l_backend *t, const g_mod *g, const m_mod *m, m_func *const *f
         }
         g_put(out, "\n");
     }
-    for (uint32_t s = g->syms.len; s < m->syms.len; s++) { /* trap records: read-only, local */
+    for (uint32_t s = g->syms.len; s < m->syms.len; s++) { /* trap records, their reasons and names: read-only, local */
         const m_sym *ms = m_mod_symbol(m, s);
         if (!ms->local || !w.rec[s]) continue;
         g_put(out, t->coff ? "\t.section .rdata,\"dr\"\n\t.p2align " : "\t.section .rodata\n\t.p2align ");
@@ -404,7 +405,18 @@ g_err l_asm(const l_backend *t, const g_mod *g, const m_mod *m, m_func *const *f
         g_put(out, "\n");
         g_putn(out, ms->name, ms->len);
         g_put(out, ":\n");
-        put_bytes(out, ms->bytes, ms->nbytes);
+        uint32_t from = 0;
+        for (uint32_t d = 0; d < ms->ndist; d++) { /* within one section: the assembler knows them */
+            const m_sym *to = m_mod_symbol(m, ms->dist[d].to);
+            put_bytes(out, ms->bytes + from, ms->dist[d].at - from);
+            g_put(out, "\t.long ");
+            g_putn(out, to->name, to->len);
+            g_put(out, " - ");
+            g_putn(out, ms->name, ms->len);
+            g_put(out, "\n");
+            from = ms->dist[d].at + 4;
+        }
+        put_bytes(out, ms->bytes + from, ms->nbytes - from);
         g_put(out, "\n");
     }
     for (uint32_t s = 0; t->coff && s < m->syms.len; s++) { /* the addresses of externs the code takes */

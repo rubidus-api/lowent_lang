@@ -1,0 +1,15 @@
+module osrandom .
+rem 운영체제의 난수가 다 채워지고, 두 번이 서로 다르다. 256 바이트를 넘기면 한 번에 다 안 줄 수 있어 700 을 부른다.
+use random .
+proc main input rk cap random . output u8 . effects none . do
+  var a lit array 700 u8 _ . .
+  var b lit array 700 u8 _ . .
+  guard eq random.bytes rk. subslice a. 0 700 . . 700 . else return 1 . .
+  guard eq random.bytes rk. subslice b. 0 700 . . 700 . else return 2 . .
+  var same usize 0 .
+  repeat i usize 700 do
+    if eq idx a. i. . idx b. i. . . do set same. add same. 1 . . end .
+  end .
+  guard lt same. 60 . else return 3 . .
+  return 42 .
+end .

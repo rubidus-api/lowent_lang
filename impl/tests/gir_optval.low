@@ -1,0 +1,162 @@
+module gir_optval .
+
+rem G-IR 뒤끝이 `option` · `result` 를 **받고**, 조각 · 구조체 · 빈 값 · `option` 을 담은 것을 나르는 자리 (lowend 묶음 1 · W-20261227-0919).
+rem `gir-pierce.py` 가 VM · C · lowend 의 답과 멈춤을 맞댄다.
+
+enum er do
+  bad .
+  worse .
+end .
+
+struct pt do
+  x u8 .
+  n u64 .
+end .
+
+rem 정수를 담은 것을 받는다
+fn pick input o option u64 . input d u64 . output u64 . do
+  return value_or o. d. . .
+end .
+fn half input n u64 . output option u64 . do
+  if eq mod n. 2 . 0 . do
+    return some div n. 2 . . .
+  end .
+  return none .
+end .
+fn both input n u64 . input d u64 . output u64 . do
+  return wrap_add pick half n. . d. . pick none 5 . . .
+end .
+fn small input r result u8 er . output u64 . do
+  match r. do
+    case ok v do
+      return widen u64 v. . .
+    end .
+    case error e do
+      return 1000 .
+    end .
+  end .
+end .
+fn tiny input n u64 . output result u8 er . errors bad . errors worse . do
+  guard lt n. 1000 . else return error worse . . .
+  guard lt n. 200 . else return error bad . . .
+  return ok narrow u8 n. . . .
+end .
+fn sized input n u64 . output u64 . do
+  return small tiny n. . . .
+end .
+rem 오류를 그대로 넘긴다
+fn relay input r result u8 er . output result u8 er . errors bad . errors worse . do
+  return ok wrap_add try r. . 1 . . .
+end .
+fn relayed input n u64 . output u64 . do
+  return small relay tiny n. . . . .
+end .
+
+rem 조각을 담은 결과
+fn cut8 input s slice u8 . input k usize . output result (slice u8) er . errors bad . do
+  guard le k. len s. . . else return error bad . . .
+  return ok subslice s. k. len s. . . . .
+end .
+fn cut input s slice u16 . input k usize . output result (slice u16) er . errors bad . do
+  guard le k. len s. . . else return error bad . . .
+  return ok subslice s. k. len s. . . . .
+end .
+fn cut2 input s slice u16 . input k usize . output result (slice u16) er . errors bad . do
+  let a result (slice u16) er cut s. k. . .
+  let n usize len try a. . . .
+  return cut subslice s. sub len s. . n. . len s. . . 1 . .
+end .
+fn left input s slice u16 . input k usize . output u64 . do
+  let r result (slice u16) er cut2 s. k. . .
+  guard is_ok r. . else return 77 . .
+  return cast u64 len ok_value r. . . . .
+end .
+fn forced input s slice u16 . input k usize . output u64 . do
+  let r result (slice u16) er cut s. k. . .
+  return cast u64 len ok_value r. . . . .
+end .
+fn first_of input o option slice u8 . output u64 . do
+  guard is_some o. . else return 9 . .
+  let s slice u8 some_value o. . .
+  guard gt len s. . 0 . else return 8 . .
+  return widen u64 idx s. 0 . . .
+end .
+fn tail_if input s slice u8 . input k usize . output option slice u8 . do
+  guard lt k. len s. . . else return none . .
+  return some subslice s. k. len s. . . . .
+end .
+fn peek input s slice u8 . input k usize . output u64 . do
+  return first_of tail_if s. k. . . .
+end .
+fn drop_err input s slice u8 . input k usize . output u64 . do
+  let o option slice u8 try cut8 s. k. . else_none . .
+  return first_of o. . .
+end .
+fn name_none input s slice u8 . input k usize . output result u64 er . errors worse . do
+  let r result (slice u8) er try tail_if s. k. . else_error worse . .
+  return ok cast u64 len try r. . . . . .
+end .
+fn or_all input s slice u8 . input k usize . output u64 . do
+  let t slice u8 value_or tail_if s. k. . s. . .
+  return cast u64 len t. . . .
+end .
+
+rem 구조체를 담은 것 — 반복 안에서 자리가 겹치지 않아야 한다
+fn mk input n u64 . output result pt er . errors bad . errors worse . do
+  guard ne n. 13 . else return error worse . . .
+  guard lt n. 100 . else return error bad . . .
+  return ok lit pt do x narrow u8 n. . . n wrap_mul n. n. . . end . . .
+end .
+fn use_mk input n u64 . output result u64 er . errors bad . errors worse . do
+  guard ne n. 77 . else return error bad . . .
+  guard ne n. 78 . else return error worse . . .
+  let p pt try mk n. . . .
+  return ok wrap_add field p. n . widen u64 field p. x . . . . .
+end .
+fn last_two input n u8 . output u64 . do
+  var prev result pt er mk 1 . .
+  var cur result pt er mk 2 . .
+  var i u64 0 .
+  while lt i. widen u64 n. . . do
+    set prev. cur. .
+    set cur. mk wrap_add i. 10 . . .
+    set i. add i. 1 . .
+  end .
+  var a u64 555 .
+  if is_ok prev. . do
+    set a. field ok_value prev. . n . .
+  end .
+  var b u64 777 .
+  if is_ok cur. . do
+    set b. field ok_value cur. . n . .
+  end .
+  return wrap_add wrap_mul a. 100000 . b. . .
+end .
+fn maybe_pt input n u64 . output option pt . do
+  guard gt n. 4 . else return none . .
+  return some lit pt do x 7 . n n. . end . . .
+end .
+fn opt_pt input n u64 . output u64 . do
+  let o option pt maybe_pt n. . .
+  let p pt some_value o. . .
+  return wrap_add field p. n . widen u64 field p. x . . . .
+end .
+
+rem 세 갈래 — 읽었다 · 끝 · 오류
+fn nextn input n u64 . output result (option u64) er . errors bad . do
+  guard lt n. 10 . else return error bad . . .
+  guard gt n. 0 . else return ok none . . .
+  return ok some n. . . .
+end .
+fn three input n u64 . output u64 . do
+  let r result (option u64) er nextn n. . .
+  guard is_ok r. . else return 1000 . .
+  let o option u64 ok_value r. . .
+  guard is_some o. . else return 2000 . .
+  return some_value o. . .
+end .
+fn down input n u64 . output result u64 er . errors bad . do
+  guard ne n. 77 . else return error bad . . .
+  let o option u64 try nextn n. . . .
+  return ok value_or o. 42 . . .
+end .

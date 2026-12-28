@@ -1,0 +1,30 @@
+rem proves 6.13(1) — bulk 의 종결자마다 손으로 센 답과 같다. vm_bulk.low 는 두 뒤끝을 서로 견줄 뿐 정답을 묻지 않는다
+module bulk_rules .
+
+fn odd input x u64 . output bool . do return eq mod x. 2 . 1 . . end .
+fn twice input x u64 . output u64 . do return mul x. 2 . . end .
+fn plus input x u64 . input y u64 . output u64 . do return add x. y. . . end .
+fn above input x u64 . input t u64 . output bool . do return gt x. t. . . end .
+
+export fn seq input which u64 . output u64 . do
+  let xs slice u64 lit array 6 u64 5 2 7 4 9 6 . .
+  let ys slice u64 lit array 4 u64 10 20 30 40 . .
+  var out lit array 6 u64 0 0 0 0 0 0 . .
+  if eq which. 0 . do return bulk xs. do reduce 0 add . end . . end .
+  if eq which. 1 . do return bulk xs. do filter odd . count . end . . end .
+  if eq which. 2 . do return bulk xs. do skip 1 . take 3 . map twice . reduce 0 add . end . . end .
+  if eq which. 3 . do return bulk xs. do zip ys. plus . reduce 0 add . end . . end .
+  if eq which. 4 . do
+    let n u64 bulk xs. do filter odd . compact into out. . end . .
+    return add mul n. 1000 . add mul idx out. 0 . 100 . add mul idx out. 1 . 10 . idx out. 2 . . . . .
+  end .
+  return 0 .
+end .
+
+test bulk_answers do
+  expect eq seq 0 . 33 . .
+  expect eq seq 1 . 3 . .
+  expect eq seq 2 . 26 . .
+  expect eq seq 3 . 118 . .
+  expect eq seq 4 . 3579 . .
+end .

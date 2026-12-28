@@ -1,13 +1,13 @@
 rem ★★★ **여섯 번째 표준 라이브러리 — 파일 스트림** (RFC-0069 §6).
 rem
-rem ★★★ **close 를 잊으면 컴파일이 안 된다.** A6(`lib/out.low`)가 flush 에 쓴 것과 **같은 패턴**이다:
+rem ★★★ **close 를 잊으면 컴파일이 안 된다.** A6(`lib/io.low`)가 flush 에 쓴 것과 **같은 패턴**이다:
 rem   `close` 가 `owned handle` 을 받고 `result` 를 내므로, 프로그램 자신의 선언이
 rem   *"이걸 끝내는 건 실패할 수 있다"* 고 말한 것이 된다 ⇒ 조용히 버리면 **E-OWN-INCOMPLETE**
 rem   (RFC-0058). 새 기계 0 — 있던 성질을 파일이 쓰는 것뿐이다.
 rem   ★ 그리고 **닫기는 진짜로 실패한다**(NFS·디스크 가득) — 그래서 `result` 가 장식이 아니다.
 rem
 rem ★★ **리프는 얇고 owned 는 여기 산다**(리프 규칙, SPEC-002 부록 P). 빌트인 넷
-rem   (`file_open`·`file_read`·`file_write`·`file_close`)은 커널에 닿을 뿐 정수 핸들만 안다.
+rem   (`io_open`·`io_read`·`io_write`·`io_close`)은 커널에 닿을 뿐 정수 핸들만 안다.
 rem   그것을 **잊을 수 없는 값**으로 감싸는 것은 Lowent 로 쓸 수 있으므로 라이브러리다.
 rem
 rem ★★★ **그리고 이것이 `read_file` 의 부채를 갚는다.** 부록 P 는 `read_file`(파일 통째 읽기)을
@@ -25,6 +25,84 @@ rem     라이브러리를 쓴다. 그래서 `make_dir` · `remove` · `rename` 
 
 module files .
 
+use io .
+
+rem **열어서 바로 쓰는 넷** (RFC-0191 D4) — 파일을 열고 버퍼를 붙여 `io` 의 읽개 · 쓰개로 준다. 그 뒤는 화면과 똑같이
+rem   `io.next_line` · `io.write` · `io.finish` · `io.finish_read` 를 쓴다(끝내기가 파일도 닫는다).
+rem
+rem   let o result (owned io.reader) files.open_error files.open_reader fs. path. b. . .
+rem   guard is_ok o. . else return … .
+rem   var r owned io.reader ok_value o. . .
+export enum open_error do
+  not_found .    rem 그런 파일이나 폴더가 없다
+  denied .       rem 권한이 없다
+  exists .       rem 이미 있다(`create_new`)
+  open_other .   rem 그 밖
+end .
+
+proc opened input fs cap file_system . input path slice u8 . input mode i64 . output result u64 open_error . effects io .
+errors not_found .
+errors denied .
+errors exists .
+errors open_other .
+do
+  let h i64 call_builtin io_open fs. path. mode. . .
+  if ge h. 0 . do return ok cast u64 h. . . . end .
+  if eq h. -3 . do return error not_found . . end .
+  if eq h. -4 . do return error denied . . end .
+  if eq h. -5 . do return error exists . . end .
+  return error open_other . .
+end .
+
+rem 읽으려고 연다.
+export proc open_reader input fs cap file_system . input path slice u8 . input buf mut slice u8 .
+  output result (owned io.reader) open_error . effects io .
+requires gt len buf. . 0 . .
+errors not_found .
+errors denied .
+errors exists .
+errors open_other .
+do
+  let d u64 try opened fs. path. 0 . . .
+  return ok io.open_reader d. buf. . . .
+end .
+
+rem 새로 쓴다: 없으면 만들고, 있으면 비운다.
+export proc create input fs cap file_system . input path slice u8 . input buf mut slice u8 .
+  output result (owned io.writer) open_error . effects io .
+errors not_found .
+errors denied .
+errors exists .
+errors open_other .
+do
+  let d u64 try opened fs. path. 1 . . .
+  return ok io.open_writer d. buf. . . .
+end .
+
+rem 새로 쓰되, 이미 있으면 건드리지 않고 `exists` 로 실패한다.
+export proc create_new input fs cap file_system . input path slice u8 . input buf mut slice u8 .
+  output result (owned io.writer) open_error . effects io .
+errors not_found .
+errors denied .
+errors exists .
+errors open_other .
+do
+  let d u64 try opened fs. path. 3 . . .
+  return ok io.open_writer d. buf. . . .
+end .
+
+rem 끝에 덧붙인다. 없으면 만든다.
+export proc append input fs cap file_system . input path slice u8 . input buf mut slice u8 .
+  output result (owned io.writer) open_error . effects io .
+errors not_found .
+errors denied .
+errors exists .
+errors open_other .
+do
+  let d u64 try opened fs. path. 2 . . .
+  return ok io.open_writer d. buf. . . .
+end .
+
 rem ★★★★ **세 자리로** (RFC-0069 §2.2 · RFC-0075 Stage 4 Task 2 · 소유자 결정, 2026-08-15).
 rem
 rem   여기까지 이 모듈의 답은 `option` **두 자리**였고, `none` 하나가 *"끝"* 과 *"실패"* 를
@@ -36,8 +114,8 @@ rem ★★★ **기계적으로 감싸지 않았다.** op 마다 정직한 모�
 rem   개념이 없으므로 `result handle` 이고(열리거나 실패다), 읽는 일에만 가운데 자리가 있다.
 rem   전부를 `result (option T)` 로 만들면 **없는 상태를 있는 척**하게 된다.
 rem
-rem ★★ **변형은 구별할 수 있는 것만** 적는다. 잎은 errno 를 안 준다 — 그래서 이 오류가 답할 수
-rem   있는 해상도는 *"어느 연산이 실패했나"* 까지다. 그 이상을 적으면 지어낸 정보다.
+rem ★★ 이 오류는 *"어느 연산이 실패했나"* 까지 답한다. 까닭까지 알고 싶으면 아래 «열어서 바로 쓰는 넷» 이 내는
+rem   `open_error` 와 `io.io_error` 를 쓴다(RFC-0191 D5).
 rem
 rem ☞ 그래서 `type_of`·`is_dir`·`is_file` 은 **안 바꿨다**: `file_type` 잎이 *없음* 과 *stat 실패*
 rem   를 한 비트로 뭉쳐 주므로, 거기에 `result` 를 붙이는 것은 **호스트 층이 지킬 수 없는 약속**이다.
@@ -69,9 +147,9 @@ export proc open input fs cap file_system . input path slice u8 . input mode u64
   output result handle file_error . effects io .
 errors open_failed .
 do
-  let h option u64 call_builtin file_open fs. path. mode. . .
-  guard is_some h. . else return error open_failed . . .
-  return ok lit handle do fd some_value h. . . end . . .
+  let h i64 call_builtin io_open fs. path. cast i64 mode. . . .
+  guard ge h. 0 . else return error open_failed . . .
+  return ok lit handle do fd cast u64 h. . . end . . .
 end .
 
 rem ★ 한 조각 읽는다 — 버퍼만큼만. **0 = EOF**(실패가 아니라 사실이다).
@@ -84,20 +162,31 @@ export proc read input fs cap file_system . input h handle . input buf mut slice
 errors read_failed .
 do
   guard gt len buf. . 0 . else return ok some 0 . . . .
-  let n option usize call_builtin file_read fs. field h. fd . buf. . .
-  guard is_some n. . else return error read_failed . . .
-  rem ★ 여기가 세 자리가 실제로 갈리는 자리다: 잎의 `some 0` 은 **끝**이지 실패가 아니다.
-  guard gt some_value n. . 0 . else return ok none . . .
-  return ok some some_value n. . . . .
+  rem ★ 자리가 찰 때까지 읽는다 — 덜 찼으면 끝이다. 잎은 한 번만 읽으므로(파이프는 있는 만큼만 준다) 여기서 이어 읽는다.
+  rem   읽다가 실패하면 앞서 읽은 것이 있어도 실패다 — 받은 만큼만 주면 실패가 «짧은 파일» 로 읽힌다.
+  var got usize 0 .
+  while lt got. len buf. . . do
+    let n i64 call_builtin io_read fs. field h. fd . subslice buf. got. len buf. . . . .
+    if lt n. 0 . do return error read_failed . . end .
+    if eq n. 0 . do break . end .
+    set got. add got. cast usize n. . . .
+  end .
+  guard gt got. 0 . else return ok none . . .
+  return ok some got. . . .
 end .
 
 export proc write input fs cap file_system . input h handle . input bytes slice u8 .
   output result usize file_error . effects io .
 errors write_failed .
 do
-  let n option usize call_builtin file_write fs. field h. fd . bytes. . .
-  guard is_some n. . else return error write_failed . . .
-  return ok some_value n. . . .
+  rem ★ 다 쓴다. 잎은 짧게 쓸 수 있다.
+  var put usize 0 .
+  while lt put. len bytes. . . do
+    let n i64 call_builtin io_write fs. field h. fd . subslice bytes. put. len bytes. . . . .
+    guard gt n. 0 . else return error write_failed . . .
+    set put. add put. cast usize n. . . .
+  end .
+  return ok put. . .
 end .
 
 rem ★★★ **랜덤 접근** (RFC-0069 §4 read_at) — 스트림 커서를 옮긴다. 다음 read/write 가 그 자리에서.
@@ -108,9 +197,9 @@ export proc seek_to input fs cap file_system . input h handle . input off u64 . 
   output result u64 file_error . effects io .
 errors seek_failed .
 do
-  let n option u64 call_builtin file_seek fs. field h. fd . off. whence. . .
-  guard is_some n. . else return error seek_failed . . .
-  return ok some_value n. . . .
+  let n i64 call_builtin io_seek fs. field h. fd . bit_cast i64 off. . cast i64 whence. . . .
+  guard ge n. 0 . else return error seek_failed . . .
+  return ok cast u64 n. . . .
 end .
 
 rem ★★★ **완결.** owned 를 소비하고 result 를 낸다 — 이 선언 하나가 `handle` 을
@@ -119,16 +208,15 @@ export proc close input fs cap file_system . input h owned handle .
   output result void file_error . effects io .
 errors close_failed .
 do
-  rem ★ 변수를 `ok` 라 부르면 **결과 생성자 `ok` 와 부딪친다** — 같은 낱말 두 뜻(§2.5).
-  let closed bool call_builtin file_close fs. field h. fd . . .
+  let closed i64 call_builtin io_close fs. field h. fd . . .
   drop h. .
-  guard eq closed. true . else return error close_failed . . .
+  guard eq closed. 0 . else return error close_failed . . .
   return ok. .
 end .
 
 rem ★★★ **디렉터리 순회** (RFC-0069 §6 — opendir/readdir/closedir). 파일시스템을 **열거**한다.
 rem   ★ 파일 핸들과 **다른 타입**이다: 디렉터리는 읽기/쓰기가 아니라 **엔트리 이름을 낸다**.
-rem     둘 다 정수 인덱스지만 섞으면 안 되므로(dir 을 file_read 에 넣으면 뜻이 없다) 타입으로 가른다.
+rem     둘 다 정수 인덱스지만 섞으면 안 되므로(dir 을 io_read 에 넣으면 뜻이 없다) 타입으로 가른다.
 rem   ★ close 를 잊으면 컴파일 오류다(close 와 같은 owned 패턴).
 export struct dir_handle do
   fd u64 .

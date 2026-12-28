@@ -1,0 +1,16 @@
+module own_flow_bad .
+rem 거절해야 하는 넷(bad1..bad4)과 받아야 하는 하나(ok1).
+struct w do b mut slice u8 . n usize . end .
+struct r do b slice u8 . end .
+struct w8 do b mut slice u64 . end .
+fn mk input b mut slice u8 . output w . do return lit w do b b. . n 0 . end . . end .
+fn rk input b slice u8 . output r . do return lit r do b b. . end . . end .
+fn put input a w . input s slice u8 . output w . do var c w a. . set field c. n . len s. . . return c. . end .
+proc re input a w . input s mut slice u8 . output w . effects none . do var c w a. . set field c. b . s. . return c. . end .
+fn sr input a r . input s slice u8 . output r . do var c r a. . set field c. b . s. . return c. . end .
+fn v8 input s mut slice u8 . output w8 . do return lit w8 do b view_array u64 s. . . end . . end .
+fn ok1 input o mut slice u8 . output w . do var l lit array 8 u8 _ . . var a w mk o. . . set a. put a. l. . . return a. . end .
+fn bad1 output w . do var l lit array 8 u8 _ . . return mk l. . . end .
+proc bad2 input o mut slice u8 . output w . effects none . do var l lit array 8 u8 _ . . var a w mk o. . . set a. re a. l. . . return a. . end .
+fn bad3 input o slice u8 . output r . do var l lit array 8 u8 _ . . var a r rk o. . . set a. sr a. l. . . return a. . end .
+fn bad4 output w8 . do var l lit array 8 u8 _ . . return v8 l. . . end .

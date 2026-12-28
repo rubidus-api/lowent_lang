@@ -742,7 +742,7 @@ static void tc_field_words(const tc_alw_t *a, const low_cst_t *fd, proven_u8str_
         }
     for (proven_size_t t = 0; t < nt; t++) a->used[a->touch[t]] = false;
 }
-const tc_sig_t *tc_sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
+static const tc_sig_t *sig_find_at_(tc_ctx_t *c, const low_cst_t *at) {
     if (at && !at->qual_mod.size && g_nal) { const tc_sig_t *s = sig_find_alias(c, at->tok.lex); if (s) return s; }
     if (at && at->qual_mod.size)
         for (proven_size_t i = 0; i < c->nsigs; i++)
@@ -750,13 +750,18 @@ const tc_sig_t *tc_sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
                 proven_u8str_view_eq(c->sigs[i].mod, at->qual_mod)) return &c->sigs[i];
     return at ? sig_find(c, at->tok.lex) : NULL;
 }
+const tc_sig_t *tc_sig_find_at(tc_ctx_t *c, const low_cst_t *at) {
+    const tc_sig_t *s = sig_find_at_(c, at);
+    if (s) low_refs_note(LOW_REF_CALL, s->mod, s->name, s->name, c->curform, &at->tok);
+    return s;
+}
 ty_t tc_env_find(const tc_var_t *env, proven_size_t n, proven_u8str_view_t name, bool *found) {
     for (proven_size_t i = n; i-- > 0; ) if (proven_u8str_view_eq(env[i].name, name)) { *found = true; ty_t t = env[i].ty; t.cfold = false; return t; }
     *found = false; return tk(TK_UNKNOWN);
 }
 // ★ 받는 자리(`copy` · `swap` 의 슬라이스)가 읽기 전용인가: 뿌리 이름이 `mut` 아닌 슬라이스 지역이거나, 지역이 아닌 배열 모듈 상수
 //   (RFC-0015 §6.3 — 번역 때 돈 `fn` 의 바이트가 읽기 전용 상수 풀에 있다). 모르면 false.
-static bool tc_slice_ro(tc_ctx_t *c, const low_cst_t *place, const tc_var_t *env, proven_size_t nenv) {
+bool tc_slice_ro(tc_ctx_t *c, const low_cst_t *place, const tc_var_t *env, proven_size_t nenv) {
     const low_cst_t *cr = tc_view_root(place);
     if (!cr || cr->kind != LOW_CST_ATOM) return false;
     bool fnd; ty_t d0 = env_find(env, nenv, cr->tok.lex, &fnd);
@@ -936,6 +941,7 @@ static int tc_prec(const low_cst_t *nd) {
     return -1;
 }
 ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_var_t *env, proven_size_t nenv);
+void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual);
 // ★★★★ **`expr a lt b and b lt 10` 이 거절되고 있었다** (결함 노트 #2, 2026-09-16).
 //
 //   정본 §6.3.2 는 비교가 `and` 보다 **강하다**고 적고, 하강(`ir_prec`)도 그렇게 접는다 —
@@ -1010,7 +1016,12 @@ ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_v
             for (proven_size_t q = 1; q < gi->nkids && !sub; q++) sub = tc_prec(gi->kids[q]) >= 0;
         ty_t t = sub ? tc_infer_expr(c, gi->kids, gi->nkids, env, nenv) : tc_infer(c, k[i], env, nenv);
         if (!have) { acc = t; have = true; }
-        else { g_cmp_eq = pend_cmp && pend_eq; g_cmp_ctx = pend_cmp; acc = tc_binop(c, acc, t, false, k[i]->line); pend_cmp = false; }   // 좌결합 — 짝마다 규칙 적용
+        else {
+            if (t.k == TK_FLOAT && acc.k == TK_FLOAT) {   // W-20261227-1943 — 섬 안의 부동 리터럴도 상대편의 폭을 받는다
+                if (acc.lit) { for (proven_size_t q = 0; q < i; q++) tc_push_ctx(k, q, 1, t, acc); }
+                else tc_push_ctx(k, i, 1, acc, t);
+            }
+            g_cmp_eq = pend_cmp && pend_eq; g_cmp_ctx = pend_cmp; acc = tc_binop(c, acc, t, false, k[i]->line); pend_cmp = false; }   // 좌결합 — 짝마다 규칙 적용
     }
     if (cmp_seen) return tk(TK_BOOL);
     return have ? acc : tk(TK_UNKNOWN);
@@ -1037,6 +1048,11 @@ bool low_tc_notes_on(void) {
 bool low_tc_notes_live(void) { return g_note_live && low_tc_notes_on(); }
 // 하강이 한 단위를 끝내면 답을 닫는다 — 검사 없이 하강하는 다음 단위가 옛 마디의 답을 읽지 않게(마디의 주소는 다시 쓰인다).
 void low_tc_notes_close(void) { g_note_live = false; }
+// ★ W-20261227-1943 — 검사가 이미 거절한 단위에서는 두 층의 답이 갈려도 처리기의 결함이 아니다(틀린 글에서 검사층의 답은 추측이다).
+//   전에는 거절 진단 뒤에 `E-IR-TYPE-SPLIT` «compiler defect — 신고하라» 가 덧붙었다.
+static bool g_unit_rejected;
+void low_tc_unit_reject(void) { g_unit_rejected = true; }
+bool low_tc_unit_rejected(void) { return g_unit_rejected; }
 bool low_tc_list_types(void) { static int on = -1; if (on < 0) on = getenv("LOWENT_LIST_TYPES") ? 1 : 0; return on == 1; }
 // ★ 열거 → 수 `cast` 의 원천 열거(소유자 2026-10-15) — 하강층이 갈래의 번호를 내려면 원천이 어느 열거인지 알아야 한다(값은 단위 전체의
 //   갈래 순번이다). 검사층이 `cast` 마디에 적고 하강층이 읽는다. 다 차면 하강층은 원천의 선언 타입으로 찾는다.
@@ -1076,7 +1092,7 @@ static void tc_notes_reset(void) {
     if (g_cehash) memset(g_cehash, 0, g_cehash_cap * sizeof *g_cehash);
     if (low_tc_notes_on()) memset(g_note, 0, (size_t)g_note_cap * sizeof *g_note);
     g_note_n = 0;   // ★ 한 프로세스가 여러 단위를 검사한다(단위 시험) — 옛 마디의 주소가 새 마디와 겹친다
-    g_note_live = true;
+    g_note_live = true; g_unit_rejected = false;
 }
 static proven_u32 tc_note_home(const void *nd, proven_u32 cap) {
     proven_u64 h = (proven_u64)(uintptr_t)nd * 0x9E3779B97F4A7C15ull;
@@ -1118,7 +1134,7 @@ static void tc_note(const low_cst_t *nd, ty_t t) {
     if (!g_note[i].nd) g_note_n++;
     if (g_note[i].nd && g_note[i].t.k && !tc_note_kind(t.k)) return;
     // RFC-0148 §8-11 — 받는 자리가 내려 준 타입(아래 tc_push_ctx)을 다시 추론한 «무타입» 이 덮지 않는다
-    if (g_note[i].nd && g_note[i].pushed && t.k == TK_INT && (t.lit || !t.bits)) return;
+    if (g_note[i].nd && g_note[i].pushed && (t.k == TK_INT || t.k == TK_FLOAT) && (t.lit || !t.bits)) return;
     g_note[i].nd = nd;
     g_note[i].t = (low_tcnote_t){ .k = tc_note_kind(t.k), .bits = t.bits, .nominal = t.nominal, .sign = t.sign, .lit = t.lit,
         .wrap = t.wrap, .pk = t.pk ? tc_note_kind((tk_t)t.pk) : 0, .pbits = t.pbits, .pnom = t.pnom, .psign = t.psign,
@@ -1143,9 +1159,20 @@ void tc_unk_mark(const low_cst_t *nd) {
 //   300 을 냈다(그 타입에 없는 값). 이제 받는 자리(반환 · 묶기 · 셈의 상대편 · 호출 인자 · `set`)가 정수 타입을 알면 그 타입을
 //   무타입인 식의 마디마다 적는다. 하강층은 그 답을 따르므로(S4-2) 셈이 그 폭에서 일어나고, 넘치면 멈춘다(`E-VM-OVERFLOW` ·
 //   `E-VM-SHIFT`). 밀기는 왼쪽만 받는다 — 오른쪽은 미는 칸 수다.
+//   ★ W-20261227-1943 — 부동도 같다: `f32` 자리의 `0.1` 은 32 비트로 반올림한 값이다(정본 §6.2.4). 전에는 `let` 만 깎아서 인자 · 결과 ·
+//   칸 · `set` · 셈의 상대편에 `f64` 의 0.1 이 남았고, 칸에서는 VM 과 C 가 갈렸다. 한 식의 리터럴은 모두 한 종류여야 한다(정수 · 부동을 섞지 않는다).
+static int g_push_k = 1;   // 지금 내려 보내는 종류 — 1 정수 · 2 부동(low_tcnote_t 의 k)
 static bool tc_lit_int_atom(const low_cst_t *nd) {
     low_tcnote_t t;
-    return nd->kind == LOW_CST_ATOM && nd->tok.kind == LOW_TOK_NUMBER && low_tc_note_of(nd, &t) && t.k == 1 && t.lit;
+    return nd->kind == LOW_CST_ATOM && nd->tok.kind == LOW_TOK_NUMBER && low_tc_note_of(nd, &t) && t.k == g_push_k && (t.lit || (g_push_k == 2 && !t.bits));
+}
+// 부동 리터럴의 함수(`call_builtin sqrt 2.0`)도 받는 자리가 폭을 정한다 — 이름 다음부터가 피연산자다.
+static bool tc_expr_op(const low_cst_t *nd) { return nd->kind == LOW_CST_ATOM && nd->tok.kind == LOW_TOK_OP; }
+static bool tc_push_isl(const low_cst_t *h, proven_size_t n) { return g_push_k == 2 && n >= 2 && h->tok.kw == LOW_KW_EXPR; }   // 중위식 `expr 0.1 + 0.2`
+static proven_size_t tc_push_ffn(const low_cst_t *h, proven_size_t n) {   // 첫 피연산자의 자리(0 = 아니다). 단형화는 이름을 `@sqrt` 한 낱말로 적는다
+    if (g_push_k != 2) return 0;
+    if (n >= 3 && veq(h->tok.lex, "call_builtin")) return 2;
+    return n >= 2 && h->tok.lex.size > 1 && h->tok.lex.ptr[0] == (proven_byte_t)'@' ? 1 : 0;
 }
 static bool tc_push_shift(proven_u8str_view_t w) { return veq(w, "shl") || veq(w, "shr") || veq(w, "rotl") || veq(w, "rotr"); }
 static bool tc_push_arith(proven_u8str_view_t w) {
@@ -1161,6 +1188,14 @@ static bool tc_litexpr_run(low_cst_t *const *k, proven_size_t start, proven_size
     if (n == 1) return tc_litexpr_node(k[start], depth + 1);
     const low_cst_t *h = k[start];
     if (h->kind != LOW_CST_ATOM) return false;
+    if (tc_push_isl(h, n)) {
+        for (proven_size_t j = 1; j < n; j++) if (!tc_expr_op(k[start + j]) && !tc_litexpr_node(k[start + j], depth + 1)) return false;
+        return true;
+    }
+    if (tc_push_ffn(h, n)) {
+        for (proven_size_t j = tc_push_ffn(h, n); j < n; j++) if (!tc_litexpr_node(k[start + j], depth + 1)) return false;
+        return true;
+    }
     if (tc_push_shift(h->tok.lex)) return n == 3 && tc_litexpr_node(k[start + 1], depth + 1);
     if (!tc_push_arith(h->tok.lex)) return false;
     for (proven_size_t j = 1; j < n; j++) if (!tc_litexpr_node(k[start + j], depth + 1)) return false;
@@ -1170,6 +1205,12 @@ static bool tc_litexpr_node(const low_cst_t *nd, int depth) {
     if (!nd || depth > 48) return false;
     while (nd->kind == LOW_CST_GROUP && nd->nkids == 1) nd = nd->kids[0];
     if (nd->kind == LOW_CST_ATOM) return tc_lit_int_atom(nd);
+    // ★ 2026-12-28 (known-defects/type-shadow-lost) — `comptime <식>` 의 답은 상수다: 리터럴처럼 받는 자리의 타입을 받는다. 전엔 여기서 빠져
+    //   `add comptime two 100 . . comptime two 90 . .` 이 `u8` 자리에 380 을 냈다(`add 200 180` 은 멈췄다).
+    if (nd->nkids == 2 && nd->kids[0]->kind == LOW_CST_ATOM && veq(nd->kids[0]->tok.lex, "comptime")) {
+        low_tcnote_t t;
+        return low_tc_note_of(nd, &t) && t.k == g_push_k && t.lit;
+    }
     if (nd->kind == LOW_CST_FORM || nd->kind == LOW_CST_GROUP) return tc_litexpr_run(nd->kids, 0, nd->nkids, depth + 1);
     return false;
 }
@@ -1184,6 +1225,8 @@ static void tc_push_run(low_cst_t *const *k, proven_size_t start, proven_size_t 
     if (n == 1) { tc_push_node(k[start], T, depth + 1); return; }
     const low_cst_t *h = k[start];
     if (h->kind != LOW_CST_ATOM) return;
+    if (tc_push_isl(h, n)) { for (proven_size_t j = 1; j < n; j++) if (!tc_expr_op(k[start + j])) tc_push_node(k[start + j], T, depth + 1); return; }
+    if (tc_push_ffn(h, n)) { for (proven_size_t j = tc_push_ffn(h, n); j < n; j++) tc_push_node(k[start + j], T, depth + 1); return; }
     if (tc_push_shift(h->tok.lex)) { if (n >= 2) tc_push_node(k[start + 1], T, depth + 1); return; }
     if (tc_push_arith(h->tok.lex)) for (proven_size_t j = 1; j < n; j++) tc_push_node(k[start + j], T, depth + 1);
 }
@@ -1196,8 +1239,16 @@ static void tc_push_node(const low_cst_t *nd, ty_t T, int depth) {
     if (nd != in) tc_push_note(nd, T);
 }
 void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual) {
-    if (!low_tc_notes_on() || decl.k != TK_INT || !decl.bits || decl.rk) return;
-    if (actual.k != TK_INT || !tc_litexpr_run(k, start, n, 0)) return;
+    if (low_tc_notes_on() && decl.k == TK_WRAPPED && decl.pk == TK_FLOAT && decl.pbits && n) {   // `some 0.1` · `ok 0.1` 이 `option f32` 자리에 — 알맹이로 내려간다
+        while (n == 1 && (k[start]->kind == LOW_CST_GROUP || k[start]->kind == LOW_CST_FORM)) { const low_cst_t *g = k[start]; k = g->kids; start = 0; n = g->nkids; }
+        if (n >= 2 && k[start]->kind == LOW_CST_ATOM && (veq(k[start]->tok.lex, "some") || veq(k[start]->tok.lex, "ok")))
+            tc_push_ctx(k, start + 1, n - 1, (ty_t){ .k = TK_FLOAT, .bits = decl.pbits }, (ty_t){ .k = TK_FLOAT, .lit = true });
+        return;
+    }
+    if (!low_tc_notes_on() || (decl.k != TK_INT && decl.k != TK_FLOAT) || !decl.bits || decl.rk || decl.lit) return;
+    if (actual.k != decl.k) return;
+    g_push_k = decl.k == TK_FLOAT ? 2 : 1;
+    if (!tc_litexpr_run(k, start, n, 0)) return;
     ty_t T = decl; T.lit = false; T.has_rng = false; T.is_mut = false;
     tc_push_run(k, start, n, T, 0);
 }
@@ -1652,6 +1703,23 @@ const tc_struct_t *tc_struct_find(tc_ctx_t *c, proven_u8str_view_t name) {
     }
     return NULL;
 }
+// `mut slice` 자리(`dst`)에 읽기 전용 줄이 들어가는가 — 값이 이름이거나 그 이름의 `subslice` · `view_array` 이면 같은 저장소다.
+// ★ W-20261227-1943 — 전엔 `let w mut slice …` 만 봤다: 같은 줄을 구조체의 `mut slice` 칸에 담거나(`lit T do b s. . end`,
+//   `set field h. b . s. .`) 통과했고, 그 칸을 거쳐 부른 쪽의 `let` 나열이 바뀌었다.
+static bool tc_ro_into_mut(ty_t dst, const low_cst_t *r, const tc_var_t *env, proven_size_t nenv) {
+    if (dst.k != TK_SLICE || !dst.is_mut) return false;
+    for (int hops = 0; r && hops < 64; hops++) {
+        while (r && r->kind == LOW_CST_GROUP && r->nkids == 1) r = r->kids[0];
+        if (!r || r->kind != LOW_CST_FORM || r->nkids < 3 || r->kids[0]->kind != LOW_CST_ATOM) break;
+        // ★ RFC-0150 §8-28 — `view_array <T> <조각>` 도 같은 자리다(베끼지 않는다, 정본 §8.7.2 (4)).
+        if (veq(r->kids[0]->tok.lex, "subslice")) r = r->kids[1];
+        else if (veq(r->kids[0]->tok.lex, "view_array")) r = r->kids[2];
+        else break;
+    }
+    if (!r || r->kind != LOW_CST_ATOM || r->tok.kind != LOW_TOK_IDENT) return false;
+    bool fnd; const ty_t t = env_find(env, nenv, r->tok.lex, &fnd);
+    return fnd && t.k == TK_SLICE && !t.is_mut;
+}
 // ★ `make T do <field> <value> . … end` — 선언과 대조한다.
 static void tc_check_make(tc_ctx_t *c, const low_cst_t *form,
                           const tc_var_t *env, proven_size_t nenv) {
@@ -1670,6 +1738,7 @@ static void tc_check_make(tc_ctx_t *c, const low_cst_t *form,
         proven_size_t at = st->nf;
         for (proven_size_t q = 0; q < st->nf; q++)
             if (proven_u8str_view_eq(st->fname[q], fn)) { at = q; break; }
+        if (at < st->nf) low_refs_note(LOW_REF_INIT, st->mod, st->name, fn, c->curform, &fld->kids[0]->tok);
         if (at == st->nf) {                // ★ 선언에 없는 필드
             tc_emit(c, "E-TYPE-FIELD",
                     "this struct has no such field (the declaration does not mention it)", fld->line);
@@ -1679,6 +1748,10 @@ static void tc_check_make(tc_ctx_t *c, const low_cst_t *form,
         ty_t actual = tc_infer_run(c, fld->kids, 1, fld->nkids - 1, env, nenv);
         tc_flag(c, compat(st->fty[at], actual),
                 "E-TYPE-FIELD", "the field's value does not match its declared type", fld->line);
+        tc_push_ctx(fld->kids, 1, fld->nkids - 1, st->fty[at], actual);
+        if (fld->nkids == 2 && tc_ro_into_mut(st->fty[at], fld->kids[1], env, nenv))
+            tc_emit(c, "E-TYPE-MUT", "this field is a `mut slice`, and the value is a slice that may only be read — the field would write "
+                    "what the name may not. Take the bytes as `mut`, or declare the field a plain `slice`", fld->line);
     }
     for (proven_size_t q = 0; q < st->nf; q++)
         if (!given[q])                     // ★ 빠뜨린 필드
@@ -1818,25 +1891,10 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
             //   통과했고, `set idx w. 0 . 99 .` 가 부른 쪽의 `let` 나열을 바꿨다(VM · 네이티브 모두 99). `set` 의 자리는 뿌리까지
             //   따라가 보는데(위) 묶기는 보지 않았다. 값이 이름이거나 그 이름의 `subslice` 이면 같은 자리다 — 뿌리가 `mut` 이어야 한다.
             //   `idx` 는 따라가지 않는다: 원소가 다시 슬라이스인 줄에서는 원소의 `mut` 이 따로 정한다.
-            if (declared.k == TK_SLICE && declared.is_mut && be + 2 == f->nkids) {
-                const low_cst_t *r = f->kids[be + 1];
-                for (int hops = 0; r && hops < 64; hops++) {
-                    while (r && r->kind == LOW_CST_GROUP && r->nkids == 1) r = r->kids[0];
-                    if (!r || r->kind != LOW_CST_FORM || r->nkids < 3 || r->kids[0]->kind != LOW_CST_ATOM) break;
-                    // ★ RFC-0150 §8-28 (소유자 2026-10-17 «다 추천대로») — `view_array <T> <조각>` 도 같은 자리다(베끼지 않는다,
-                    //   정본 §8.7.2 (4)). 그런데 따라가지 않아서 `let v mut slice u8 view_array u8 xs. .` 가 읽기 전용 `xs` 를 썼다.
-                    if (veq(r->kids[0]->tok.lex, "subslice")) r = r->kids[1];
-                    else if (veq(r->kids[0]->tok.lex, "view_array")) r = r->kids[2];
-                    else break;
-                }
-                if (r && r->kind == LOW_CST_ATOM && r->tok.kind == LOW_TOK_IDENT) {
-                    bool fnd; ty_t st2 = env_find(env, *nenv, r->tok.lex, &fnd);
-                    if (fnd && st2.k == TK_SLICE && !st2.is_mut)
-                        tc_emit(c, "E-TYPE-MUT",
-                                "binding a `mut` slice to a slice that is not declared `mut` — it is the same storage, and the new name "
-                                "would write what the old one may only read. Declare the source `var` / `mut`, or bind a plain `slice`", f->line);
-                }
-            }
+            if (be + 2 == f->nkids && tc_ro_into_mut(declared, f->kids[be + 1], env, *nenv))
+                tc_emit(c, "E-TYPE-MUT",
+                        "binding a `mut` slice to a slice that is not declared `mut` — it is the same storage, and the new name "
+                        "would write what the old one may only read. Declare the source `var` / `mut`, or bind a plain `slice`", f->line);
             // ★ RFC-0154 §8-19 (가) — 접힌 지역 `let` 은 값을 지닌다(하강층과 같은 규칙 low_ctfe_let_value). `var` 는 지니지 않는다.
             declared.cfold = false;
             if (kw == LOW_KW_LET && be + 1 < f->nkids && declared.k == TK_INT) {
@@ -1886,12 +1944,14 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                 if (wh < wi && nx < wi && wh > 4) {
                     ty_t sv = tc_infer_run(c, f->kids, 4, wh - 4, env, *nenv);
                     tc_flag(c, compat(tau, sv), "E-TYPE-WIDTH", "a recurrence's start does not fit its declared type", f->line);
+                    tc_push_ctx(f->kids, 4, wh - 4, tau, sv);
                     if (*nenv < TC_MAXENV) { env[*nenv].name = f->kids[1]->tok.lex; env[(*nenv)++].ty = tau; }
                     ty_t cv = tc_infer_run(c, f->kids, wh + 1, nx - wh - 1, env, *nenv);
                     if (cv.k != TK_UNKNOWN && cv.k != TK_BOOL && cv.k != TK_NAMED)
                         tc_emit(c, "E-TYPE-COND", "the `while` of a recurrence is a condition (`bool`)", f->line);
                     ty_t nv = tc_infer_run(c, f->kids, nx + 1, wi - nx - 1, env, *nenv);
                     tc_flag(c, compat(tau, nv), "E-TYPE-WIDTH", "a recurrence's next value does not fit its declared type", f->line);
+                    tc_push_ctx(f->kids, nx + 1, wi - nx - 1, tau, nv);
                 }
                 if (wi < bi) (void)tc_infer_run(c, f->kids, wi + 1, bi - wi - 1, env, *nenv);
                 for (proven_size_t j = 0; j < f->nkids; j++)
@@ -1999,6 +2059,7 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                     if (vt.k == TK_INT || vt.k == TK_FLOAT || (vt.k == TK_NAMED && vt.nname.size && tc_is_enum_name(tc_canon_name(vt.nname)))) {
                         tc_reason_t vr = compat(et, vt);
                         if (vr != TC_OK) tc_flag(c, vr, "E-TYPE-SET", "the value written does not have the element's type", f->line);
+                        tc_push_ctx(f->kids, 2, f->nkids - 2, et, vt);
                     }
                 }
             }
@@ -2076,6 +2137,7 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                         }
                 }
                 if (amb) fty = tk(TK_UNKNOWN);
+                if (rst && any_has) low_refs_note(LOW_REF_WRITE, rst->mod, rst->name, fn, c->curform, &g->kids[0]->kids[2]->tok);
                 if (c->nstrs && !any_has)
                     tc_emit(c, "E-TYPE-FIELD",
                             "no declared struct has this field (the name points at nothing)", f->line);
@@ -2085,6 +2147,10 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                     tc_flag(c, compat(fty, actual),
                             "E-TYPE-FIELD", "the value does not match the field's declared type",
                             f->line);
+                    tc_push_ctx(f->kids, 2, f->nkids - 2, fty, actual);
+                    if (f->nkids == 3 && tc_ro_into_mut(fty, f->kids[2], env, *nenv))
+                        tc_emit(c, "E-TYPE-MUT", "this field is a `mut slice`, and the value is a slice that may only be read — the field would write "
+                                "what the name may not. Take the bytes as `mut`, or declare the field a plain `slice`", f->line);
                 }
             }
             if (!vdone) (void)tc_infer_run(c, f->kids, 2, f->nkids - 2, env, *nenv);
@@ -2225,6 +2291,8 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                             // 구조체 분해 `case point x a y b` — 칸 이름 다음이 묶는 이름이다(`_` 는 묶지 않는다)
                             const tc_struct_t *sd = struct_find(c, st.nname);
                             for (proven_size_t t = 2; t + 1 < cf->nkids && cf->kids[t]->kind == LOW_CST_ATOM && cf->kids[t + 1]->kind == LOW_CST_ATOM; t += 2) {
+                                for (proven_size_t z = 0; g_refs_on && z < sd->nf; z++)
+                                    if (proven_u8str_view_eq(sd->fname[z], cf->kids[t]->tok.lex)) low_refs_note(LOW_REF_MATCH, sd->mod, sd->name, sd->fname[z], c->curform, &cf->kids[t]->tok);
                                 if (veq(cf->kids[t + 1]->tok.lex, "_") || *nenv >= TC_MAXENV) continue;
                                 ty_t ft = tk(TK_UNKNOWN);
                                 for (proven_size_t z = 0; z < sd->nf; z++) if (proven_u8str_view_eq(sd->fname[z], cf->kids[t]->tok.lex)) { ft = sd->fty[z]; ft.is_mut = false; }
@@ -2280,6 +2348,13 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
             (void)tc_infer(c, f, env, *nenv);
             for (proven_size_t j = 0; j < f->nkids; j++)
                 if (f->kids[j]->kind == LOW_CST_BLOCK) tc_check_body(c, f->kids[j], env, nenv, ret);
+            // ★★★ W-20261227-2355 — **영역 블록의 몸은 한 겹 안에 있다**: [region, <이름>, [<종류>, 몸]]. 위 줄은 바로 아래 블록만 내려가서
+            //   `region r heap do … end` 안이 통째로 검사 밖이었다(u64 이름에 `true` 를 넣어도 통과했다 — known-defects/region-body-not-typechecked.md).
+            if (kw == LOW_KW_NONE && veq(f->kids[0]->tok.lex, "region"))
+                for (proven_size_t j = 1; j < f->nkids; j++)
+                    if (f->kids[j]->kind == LOW_CST_FORM)
+                        for (proven_size_t t = 0; t < f->kids[j]->nkids; t++)
+                            if (f->kids[j]->kids[t]->kind == LOW_CST_BLOCK) tc_check_body(c, f->kids[j]->kids[t], env, nenv, ret);
             // ★★★ RFC-0148 S4 (2026-10-14) — **`else if` 는 블록이 아니라 안쪽 `if` 폼이다**(low_cst.c — `else` 뒤 `if` 는 문장 하나로 붙는다).
             //   위 줄은 블록 자식만 내려가서, `if … end else if … end else …` 의 **둘째 갈래부터 통째로** 검사 밖이었다 — 조건도, 몸도,
             //   맨 끝 `else` 의 몸도(`hash_legacy` 의 md5 · sha1 라운드 셋이 그 자리에 있었다). 안쪽 폼을 문장 하나짜리 블록으로 본다.
@@ -2474,6 +2549,11 @@ static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd, tc_seen_t *sn) {
     }
 }
 
+static void tc_refs_call(void *ctx, const low_cst_t *form, const low_cst_t *a) {
+    if (form->nkids > 1 && a == form->kids[1]) return;   // 제 선언
+    if (ty_of_word(a->tok.lex).k != TK_UNKNOWN || veq(a->tok.lex, "task") || veq(a->tok.lex, "slice") || veq(a->tok.lex, "vec")) return;   // `u32` 라는 op 도 설 수 있다 — 타입 낱말과 못 가리므로 `unknown` 으로 남긴다
+    (void)sig_find_at(ctx, a);
+}
 low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_result_t *pr) {
     tc_notes_reset();
     low_ir_options_preload(pr);   // ★ RFC-0154 §8-21
@@ -3367,6 +3447,17 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                 c.curmod = amod;
                 tc_check_body(&c, hh.body, env, &nenv, ret);
             }
+        }
+    }
+
+    if (g_refs_on) {   // `lowentc refs` — 부름은 값의 자리마다가 아니라 여기서 한 번에 적는다(문장 · 인자 · 절 · `parallel` 어디에 있든)
+        proven_u8str_view_t rm = { 0 };
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+            if (f->kids[0]->tok.kw == LOW_KW_MODULE && f->kids[1]->kind == LOW_CST_ATOM) { rm = f->kids[1]->tok.lex; continue; }
+            c.curmod = rm; c.curform = f;
+            low_refs_walk_calls(f, tc_refs_call, &c);
         }
     }
 

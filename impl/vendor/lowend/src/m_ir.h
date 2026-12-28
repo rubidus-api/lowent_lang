@@ -237,6 +237,11 @@ typedef struct {
 
 typedef enum { M_SK_FUNC, M_SK_DATA, M_SK_EXTERN } m_symkind;
 
+/* Four bytes of data that hold how far symbol to lies from the start of that data, signed. */
+typedef struct {
+    uint32_t at, to;
+} m_dist;
+
 typedef struct {
     const char *name; /* in the module arena, NUL-ended */
     uint32_t len;
@@ -244,6 +249,8 @@ typedef struct {
     bool local;       /* M_SK_DATA made here (m_mod_data): read-only, seen only in this module */
     const uint8_t *bytes; /* such data's bytes, in the module arena */
     uint32_t nbytes, align;
+    const m_dist *dist;   /* its distances, by at; the bytes there are zero */
+    uint32_t ndist;
 } m_sym;
 
 typedef struct {
@@ -262,6 +269,8 @@ void m_mod_free(m_mod *m);
  * align (a power of two). */
 [[nodiscard]] g_err m_mod_data(m_mod *m, const char *name, size_t len, const void *bytes, uint32_t n, uint32_t align,
                                uint32_t *out);
+/* Has such data hold n distances to other such data, made before it: at a multiple of 4, rising. */
+[[nodiscard]] g_err m_mod_dist(m_mod *m, uint32_t sym, const m_dist *d, uint32_t n);
 /* Starts a function for symbol sym, with an empty entry block. */
 [[nodiscard]] g_err m_func_new(m_mod *m, uint32_t sym, m_func **out);
 

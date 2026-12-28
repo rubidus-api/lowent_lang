@@ -473,26 +473,18 @@
   "field": {
    "meaning": "값의 안을 읽는다"
   },
-  "file_close": {
-   "meaning": "파일을 닫는다"
-  },
-  "file_open": {
-   "meaning": "파일을 연다"
-  },
-  "file_read": {
-   "meaning": "파일에서 읽는다"
-  },
-  "file_seek": {
-   "meaning": "읽고 쓸 자리를 옮긴다"
-  },
   "file_type": {
    "meaning": "그 경로가 무엇인가(파일·디렉터리…)"
   },
-  "file_write": {
-   "meaning": "파일에 쓴다"
-  },
   "filter": {
    "meaning": "술어가 참인 원소만 지나보낸다(파이프라인 스테이지)"
+  },
+  "find_byte": {
+   "meaning": "조각에서 그 바이트가 처음 나오는 자리. 없으면 조각의 길이",
+   "group": "읽기",
+   "form": "call_builtin find_byte s b",
+   "takes": "`s` — `slice u8` · `b` — `u8`",
+   "gives": "`usize` — `b` 가 처음 나오는 자리. 없으면 `len s`"
   },
   "floor": {
    "meaning": "내림",
@@ -525,6 +517,9 @@
    "takes": "`h` — `slice u8`(16) · `z` — `mut slice u8`(누산 16 · 제자리에서) · `data` — `slice u8`",
    "gives": "`usize` — 먹인 바이트 수"
   },
+  "grow_bytes": {
+   "meaning": "뿌리가 마지막에 준 조각을 제자리에서 늘린다. 못 늘리면 `none`"
+  },
   "gt": {
    "meaning": "앞이 큰가",
    "group": "비교",
@@ -555,6 +550,21 @@
   },
   "into": {
    "meaning": "같은 뜻의 다른 타입으로 옮긴다"
+  },
+  "io_close": {
+   "meaning": "장치를 닫는다. 표준 셋(0 · 1 · 2)은 닫지 않고 0 을 낸다. 못 닫으면 까닭의 음수"
+  },
+  "io_open": {
+   "meaning": "파일을 연다 — 0 읽기 · 1 새로 쓰기 · 2 덧붙이기 · 3 없을 때만 만들기. 낸 값은 장치 번호, 음수면 까닭"
+  },
+  "io_read": {
+   "meaning": "장치에서 한 번 읽는다. 낸 값은 읽은 바이트 수(0 = 끝), 음수면 까닭"
+  },
+  "io_seek": {
+   "meaning": "파일의 읽고 쓸 자리를 옮긴다. 낸 값은 새 자리, 음수면 까닭"
+  },
+  "io_write": {
+   "meaning": "장치에 한 번 쓴다. 낸 값은 나간 바이트 수, 음수면 까닭"
   },
   "is_error": {
    "meaning": "오류인가"
@@ -781,6 +791,13 @@
    "form": "not a",
    "takes": "`a` — `bool`",
    "gives": "`bool`"
+  },
+  "offset_in": {
+   "meaning": "바이트 조각이 창의 몇 번째에서 시작하는가. 안에 없거나 비었으면 창의 길이",
+   "group": "읽기",
+   "form": "call_builtin offset_in p w",
+   "takes": "`p` `w` — 바이트 슬라이스(`p` 조각 · `w` 창)",
+   "gives": "`usize` — `p` 가 `w` 의 몇 번째에서 시작하는가. `p` 가 비었거나 통째로 `w` 안에 있지 않으면 `len w`"
   },
   "offset_of": {
    "meaning": "구조체의 칸이 배치에서 시작하는 바이트 자리",

@@ -98,8 +98,8 @@ typedef struct {
 
 /* Links objs into the executable exe, position-independent unless static, with the linker ld, for
  * ld->machine (-m elf_x86_64, aarch64linux or i386pep, which both GNU ld and lld take), against libc with loader as the program
- * interpreter; with loader null into a static one. For Windows there is no loader, and libc may be null
- * (the objects then hold all there is, o_import_members among it). *why null when exe was written, else why not with what the linker said. */
+ * interpreter; with loader null into a static one. For Windows there is no loader. libc is null when the objects
+ * hold all there is: o_import_members for Windows, or a program without libc. *why null when exe was written, else why not with what the linker said. */
 [[nodiscard]] g_err o_tool_link(const o_tool *ld, const char *const *objs, size_t nobjs, const char *exe,
                                 const char *loader, const char *libc, g_arena *a, o_result *r, const char **why);
 

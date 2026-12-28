@@ -1,0 +1,3 @@
+module own_flow_ro .
+struct bx do b mut slice u8 . end .
+fn mkb input s slice u8 . output bx . do return lit bx do b s. . end . . end .

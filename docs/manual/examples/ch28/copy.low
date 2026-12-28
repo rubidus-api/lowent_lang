@@ -2,7 +2,7 @@ module copy .
 rem run: main
 
 use files .
-use stdio .
+use io .
 
 proc main input out cap io . input fs cap file_system . output u8 . effects io .
 do
@@ -13,6 +13,6 @@ do
   let c result void files.file_error files.close fs. h. . .
   guard is_ok w. . else return 2 . .
   guard is_ok c. . else return 3 . .
-  let m usize stdio.write out. 1 "wrote and closed\n" . .
+  let m bool is_ok io.write_all out. 1 "wrote and closed\n" . . .
   return 0 .
 end .

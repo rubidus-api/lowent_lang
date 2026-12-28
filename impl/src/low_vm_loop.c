@@ -1,11 +1,41 @@
 // low_vm_loop.c — VM bytecode dispatch loop (see low_vm_priv.h).
 #include "low_vm_priv.h"
 #include "low_hostfault.inc"
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#else
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
+#endif
+// ★ RFC-0191 D8 — 방출 C 와 **같은 글**이다. 다른 것은 둘뿐: 먼저 비울 층(VM 자신의 출력)과 틀린 번호를 말하는 법(진단).
+static _Thread_local const char *g_io_bad;
+#define LW_IO_BEFORE(fd) (void)((fd) == 1 ? low_flush(low_stdout()) : low_flush(low_stderr()))
+#define LW_IO_BAD(m) (void)(g_io_bad = (m))
+#include "low_hostio.inc"
 #include "low_sha256.h"
 #include "low_sha512.h"
 #include "low_aes.h"
 #include "low_chacha.h"
 #include "low_poly.h"
+
+#ifdef MSG_NOSIGNAL
+#define VM_NOSIG MSG_NOSIGNAL
+#else
+#define VM_NOSIG 0
+#endif
+static void vm_nosig(int fd) {
+#if !defined(MSG_NOSIGNAL) && defined(SO_NOSIGPIPE)
+    int on = 1; (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#else
+    (void)fd;
+#endif
+}
 LOW_CHAPOLY_BODY
 LOW_SHA256_BODY
 LOW_SHA512_BODY
@@ -1475,13 +1505,9 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     vm_diag(vm->diags, "E-VM-FD", "only 1 (stdout) and 2 (stderr) are writable — a "
                                                   "file descriptor is not a number you may invent"); return false;
                 }
-                low_out_t *fp_ = (fv.i == 1) ? low_stdout() : low_stderr();
-                unsigned long hfk_ = 1;
-                int hf_ = lw_hf_probe("out", &hfk_);
-                if (hf_ == 1) { (void)low_flush(fp_); stack[sp++] = vmv_int(0); break; }   // ★ 0 바이트 = 부분 쓰기 실패
-                size_t want_ = (hf_ == 2) ? lw_hf_cap(bv.n, hfk_) : bv.n;
-                size_t w = low_write(fp_, bv.p, want_);
-                (void)low_flush(fp_);
+                size_t w = 0;   // 다 쓰거나 못 쓸 때까지 — C 의 lw_h_write 와 같다
+                if (g_vm_mute) w = bv.n;
+                while (w < bv.n) { const long long g_ = lw_io_write((long long)fv.i, bv.p + w, bv.n - w); if (g_ <= 0) break; w += (size_t)g_; }
                 stack[sp++] = vmv_int((proven_i64)w);
                 break;
             }
@@ -1543,9 +1569,8 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 //   이제: `some n` — n 바이트를 읽었다. n < len(dst) 면 입력이 끝났다(0 포함), n == len 이면 다음 읽기가 나머지를
                 //   받는다. `none` — **한 바이트도 못 읽고** 오류가 났다. 엿보지 않는다(위 2026-07-20 의 떠보기도 이제 없다).
                 proven_u8 *dst = (proven_u8 *)(void *)(uintptr_t)dv.p;
-                bool rerr = false;
-                size_t got = low_stdin_read_err(dst, dv.n, &rerr);
-                if (rerr && got == 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
+                const long long got = lw_io_fill(0, dst, dv.n);
+                if (got < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)got);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -1603,9 +1628,8 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 //   읽기가 나머지를 받는다. `none` — **아무것도 못 읽고** 오류가 났다. 엿보지 않는다.
                 //   ☞ `read_in` 도 같은 날 같은 규칙이 됐다(§8-11 · 소유자 1A) — 두 읽기는 다시 글자 그대로 같다.
                 proven_u8 *dst = (proven_u8 *)(void *)(uintptr_t)dv.p;
-                bool rerr = false;
-                size_t got = low_stdin_read_err(dst, dv.n, &rerr);
-                if (rerr && got == 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
+                const long long got = lw_io_fill(0, dst, dv.n);
+                if (got < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)got);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -1639,7 +1663,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     return false;
                 }
                 const proven_u8 *src = (const proven_u8 *)(const void *)(uintptr_t)sv.p;
-                size_t put = low_write(fv.i == 1 ? low_stdout() : low_stderr(), src, sv.n);
+                size_t put = g_vm_mute ? sv.n : low_write(fv.i == 1 ? low_stdout() : low_stderr(), src, sv.n);
                 if (fv.i == 1) low_flush(low_stdout()); else low_flush(low_stderr());
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)put);
@@ -1657,6 +1681,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if (sp >= VM_STACK) return false;
                 // ★ 표식은 **그 뿌리의 논리 위치**다(청크 시작 합 + 오프셋). 뿌리는 피연산자다.
                 stack[sp++] = vmv_int((proven_i64)vm_root_mark(vm, (int)in->a));
+                vm->rlast[in->a != 0] = NULL;   // RFC-0193 A — 영역이 열리면 바깥 조각은 제자리에서 못 늘린다
                 break;
             case IRW_RRESET: {
                 if (sp == 0) return false;
@@ -1666,103 +1691,40 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 }
                 break;
             }
+            // ★ RFC-0191 D8 — 답은 정수 하나다: 0 이상이면 바이트 수나 번호, 음수면 까닭. `a = 1` 은 `cap file_system` 으로 부른 자리다.
             case IRW_FOPEN: {
                 if (sp < 2) return false;
                 vmv_t mv = stack[--sp], pv = stack[--sp];
                 if ((pv.tag != VMV_SLICE && pv.tag != VMV_VARRAY) || mv.tag != VMV_INT) {
-                    vm_diag(vm->diags, "E-VM-TYPE", "file_open needs (path bytes, mode int)"); return false;
+                    vm_diag(vm->diags, "E-VM-TYPE", "io_open needs (path bytes, mode int)"); return false;
                 }
-                char pb[4096];
-                if (pv.n == 0 || pv.n >= sizeof pb) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                (void)low_bcopy(pb, sizeof pb, pv.p, pv.n);
-                // mode: 0 = 읽기 · 1 = 쓰기(자르고 만들기) · 2 = 덧붙이기. 그 밖은 거절한다.
-                const char *m = (mv.i == 0) ? "rb" : (mv.i == 1) ? "wb" : (mv.i == 2) ? "ab" : NULL;
-                if (!m) {
-                    vm_diag(vm->diags, "E-VM-FMODE",
-                            "open mode must be 0 (read), 1 (write) or 2 (append) — a mode is not a "
-                            "number you may invent"); return false;
-                }
-                if (lw_hf_probe("open", NULL) == 1) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                vm_file_t *fh = (vm_file_t *)low_zalloc(1, sizeof *fh);
-                if (!fh) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                if (mv.i == 0) {
-                    proven_result_file_t rf = proven_fs_open(low_heap(), (proven_u8str_view_t){ (const proven_u8 *)pb, (proven_size_t)strlen(pb) }, PROVEN_FS_READ);
-                    if (!proven_is_ok(rf.err)) { low_free(fh); stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                    fh->r = rf.value;
-                } else if (!(fh->w = low_out_open(pb, m))) { low_free(fh); stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                proven_size_t sl = 0;
-                while (sl < VM_MAXFILE && vm->files[sl]) sl++;
-                if (sl >= VM_MAXFILE) {
-                    if (fh->w) (void)low_out_close(fh->w); else (void)proven_fs_close(fh->r);
-                    low_free(fh); vm_diag(vm->diags, "E-VM-FILEPOOL", "too many open files"); return false;
-                }
-                vm->files[sl] = fh;
-                if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
-                vm->boxes[vm->nbox] = vmv_int((proven_i64)sl);
-                stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
+                g_io_bad = NULL;
+                stack[sp++] = vmv_int((proven_i64)lw_io_open(pv.p, pv.n, (long long)mv.i));
+                if (g_io_bad) { vm_diag(vm->diags, "E-VM-FMODE", g_io_bad); return false; }
                 break;
             }
-            case IRW_FREAD: {
-                if (sp < 2) return false;
-                vmv_t dv = stack[--sp], hv = stack[--sp];
-                if (hv.tag != VMV_INT || (dv.tag != VMV_SLICE && dv.tag != VMV_VARRAY)) {
-                    vm_diag(vm->diags, "E-VM-TYPE", "file_read needs (handle, destination bytes)"); return false;
-                }
-                if (hv.i < 0 || hv.i >= VM_MAXFILE || !vm->files[hv.i]) {
-                    vm_diag(vm->diags, "E-VM-FHANDLE", "not an open file handle"); return false;
-                }
-                unsigned long hfk_ = 1;
-                int hf_ = lw_hf_probe("read", &hfk_);
-                if (hf_ == 1) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }   // ★ 실패는 값이다
-                size_t want_ = (hf_ == 2) ? lw_hf_cap(dv.n, hfk_) : dv.n;
-                size_t got = vm->files[hv.i]->w ? 0 : vm_file_read(vm->files[hv.i]->r, (proven_u8 *)(void *)(uintptr_t)dv.p, want_);   // 쓰기 핸들에서 읽으면 0(fread 처럼)
-                if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
-                vm->boxes[vm->nbox] = vmv_int((proven_i64)got);   // ★ 0 = EOF (실패가 아니다)
-                stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
-                break;
-            }
-            case IRW_FWRITE: {
+            case IRW_FREAD: case IRW_FWRITE: {
                 if (sp < 2) return false;
                 vmv_t bv = stack[--sp], hv = stack[--sp];
                 if (hv.tag != VMV_INT || (bv.tag != VMV_SLICE && bv.tag != VMV_VARRAY)) {
-                    vm_diag(vm->diags, "E-VM-TYPE", "file_write needs (handle, byte slice)"); return false;
+                    vm_diag(vm->diags, "E-VM-TYPE", in->w == IRW_FREAD ? "io_read needs (device, destination bytes)" : "io_write needs (device, bytes)"); return false;
                 }
-                if (hv.i < 0 || hv.i >= VM_MAXFILE || !vm->files[hv.i]) {
-                    vm_diag(vm->diags, "E-VM-FHANDLE", "not an open file handle"); return false;
-                }
-                unsigned long hfk_ = 1;
-                int hf_ = lw_hf_probe("write", &hfk_);
-                if (hf_ == 1) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                size_t want_ = (hf_ == 2) ? lw_hf_cap(bv.n, hfk_) : bv.n;
-                low_out_t *fw_ = vm->files[hv.i]->w;   // 읽기 핸들이면 NULL — 쓰기는 실패다
-                size_t w = fw_ ? low_write(fw_, bv.p, want_) : 0;
-                // ★★ **모자란 쓰기는 성공이 아니다** (결함 노트 #65, 2026-09-16). 읽기 모드로 연
-                //   파일에 쓰면 `fwrite` 가 0 을 답하는데, 그 0 을 `some 0`("0 바이트 썼다")으로
-                //   싸서 **실패가 성공처럼** 보였다 — `is_ok w` 만 본 호출자는 그냥 지나간다.
-                //   `ferror` 가 켜졌으면 답은 **없음**이다(스트림 오류는 값이 아니라 실패다).
-                if (w < want_) {   // proven 의 쓰기 도구는 다 받거나 실패를 답한다 — 모자라면 실패다
-                    stack[sp++] = (vmv_t){ .tag = VMV_NONE };
-                    break;
-                }
-                if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
-                vm->boxes[vm->nbox] = vmv_int((proven_i64)w);
-                stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
+                g_io_bad = NULL;
+                const long long dev = in->a ? lw_io_file((long long)hv.i) : (long long)hv.i;
+                const long long r = g_io_bad ? 0 : in->w == IRW_FREAD ? lw_io_read(dev, (proven_u8 *)(void *)(uintptr_t)bv.p, bv.n) : lw_io_write(dev, bv.p, bv.n);
+                if (g_io_bad) { vm_diag(vm->diags, "E-VM-FHANDLE", g_io_bad); return false; }
+                stack[sp++] = vmv_int((proven_i64)r);
                 break;
             }
             case IRW_FCLOSE: {
                 if (sp < 1) return false;
                 vmv_t hv = stack[--sp];
-                if (hv.tag != VMV_INT) { vm_diag(vm->diags, "E-VM-TYPE", "file_close needs a handle"); return false; }
-                if (hv.i < 0 || hv.i >= VM_MAXFILE || !vm->files[hv.i]) {
-                    vm_diag(vm->diags, "E-VM-FHANDLE", "not an open file handle"); return false;
-                }
-                int hfc_ = lw_hf_probe("close", NULL);
-                vm_file_t *fc_ = vm->files[hv.i];
-                int rc = fc_->w ? low_out_close(fc_->w) : (proven_is_ok(proven_fs_close(fc_->r)) ? 0 : -1);
-                low_free(fc_);
-                vm->files[hv.i] = NULL;
-                if (hfc_ == 1) rc = -1;   // ★ 닫기 실패를 부른다 — 자원은 실제로 놓고 답만 실패다
-                stack[sp++] = vmv_int(rc == 0 ? 1 : 0);   // ★ 닫기도 실패할 수 있다(NFS)
+                if (hv.tag != VMV_INT) { vm_diag(vm->diags, "E-VM-TYPE", "io_close needs a device"); return false; }
+                g_io_bad = NULL;
+                const long long dev = in->a ? lw_io_file((long long)hv.i) : (long long)hv.i;
+                const long long r = g_io_bad ? 0 : lw_io_close(dev);
+                if (g_io_bad) { vm_diag(vm->diags, "E-VM-FHANDLE", g_io_bad); return false; }
+                stack[sp++] = vmv_int((proven_i64)r);
                 break;
             }
             // ★★★ 소켓 리프 (cap net) — AF_UNIX socketpair. 핸들=풀 인덱스(socks[i]=fd+1, 0=빈).
@@ -1775,7 +1737,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     close(sv[0]); close(sv[1]);
                     vm_diag(vm->diags, "E-VM-SOCKPOOL", "too many open sockets"); return false;
                 }
-                vm->socks[s0] = sv[0] + 1; vm->socks[s1] = sv[1] + 1;
+                vm_nosig(sv[0]); vm->socks[s0] = sv[0] + 1; vm_nosig(sv[1]); vm->socks[s1] = sv[1] + 1;
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)((proven_u64)s0 | ((proven_u64)s1 << 32)));
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -1793,8 +1755,9 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 unsigned long hfk_ = 1;
                 int hf_ = lw_hf_probe("send", &hfk_);
                 if (hf_ == 1) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                ssize_t w = send(vm->socks[hv.i] - 1, bv.p,
-                                 (hf_ == 2) ? lw_hf_cap(bv.n, hfk_) : bv.n, 0);
+                ssize_t w;   // ★ 신호 없이 보낸다 — 끊긴 연결의 답은 `none` 이지 프로세스의 끝이 아니다. 끼어든 신호(EINTR)는 다시 부른다
+                do w = send(vm->socks[hv.i] - 1, bv.p, (hf_ == 2) ? lw_hf_cap(bv.n, hfk_) : bv.n, VM_NOSIG);
+                while (w < 0 && errno == EINTR);
                 if (w < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)w);
@@ -1813,8 +1776,10 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 unsigned long hfk_ = 1;
                 int hf_ = lw_hf_probe("recv", &hfk_);
                 if (hf_ == 1) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                ssize_t got = recv(vm->socks[hv.i] - 1, (proven_u8 *)(void *)(uintptr_t)dv.p,
-                                   (hf_ == 2) ? lw_hf_cap(dv.n, hfk_) : dv.n, 0);
+                ssize_t got;
+                do got = recv(vm->socks[hv.i] - 1, (proven_u8 *)(void *)(uintptr_t)dv.p,
+                              (hf_ == 2) ? lw_hf_cap(dv.n, hfk_) : dv.n, 0);
+                while (got < 0 && errno == EINTR);
                 if (got < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)got);   // ★ 0 = 상대가 닫음(EOF, 실패 아님)
@@ -1850,7 +1815,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 }
                 proven_size_t sl = 0; while (sl < VM_MAXSOCK && vm->socks[sl]) sl++;
                 if (sl >= VM_MAXSOCK) { close(fd); vm_diag(vm->diags, "E-VM-SOCKPOOL", "too many open sockets"); return false; }
-                vm->socks[sl] = fd + 1;
+                vm_nosig(fd); vm->socks[sl] = fd + 1;
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)sl);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -1895,7 +1860,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 }
                 proven_size_t sl = 0; while (sl < VM_MAXSOCK && vm->socks[sl]) sl++;
                 if (sl >= VM_MAXSOCK) { close(fd); vm_diag(vm->diags, "E-VM-SOCKPOOL", "too many open sockets"); return false; }
-                vm->socks[sl] = fd + 1;
+                vm_nosig(fd); vm->socks[sl] = fd + 1;
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)sl);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -1983,11 +1948,12 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     vm_diag(vm->diags, "E-VM-SHANDLE", "not an open socket handle"); return false;
                 }
                 if (lw_hf_probe("accept", NULL) == 1) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                int cfd = accept(vm->socks[hv.i] - 1, NULL, NULL);
+                int cfd;
+                do cfd = accept(vm->socks[hv.i] - 1, NULL, NULL); while (cfd < 0 && errno == EINTR);
                 if (cfd < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
                 proven_size_t sl = 0; while (sl < VM_MAXSOCK && vm->socks[sl]) sl++;
                 if (sl >= VM_MAXSOCK) { close(cfd); vm_diag(vm->diags, "E-VM-SOCKPOOL", "too many open sockets"); return false; }
-                vm->socks[sl] = cfd + 1;
+                vm_nosig(cfd); vm->socks[sl] = cfd + 1;
                 if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
                 vm->boxes[vm->nbox] = vmv_int((proven_i64)sl);
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
@@ -1995,28 +1961,15 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
             }
             case IRW_FSEEK: {
                 if (sp < 3) return false;
-                vmv_t wv = stack[--sp], ov = stack[--sp], hv = stack[--sp];   // whence, offset, handle
+                vmv_t wv = stack[--sp], ov = stack[--sp], hv = stack[--sp];   // whence, offset, device
                 if (hv.tag != VMV_INT || ov.tag != VMV_INT || wv.tag != VMV_INT) {
-                    vm_diag(vm->diags, "E-VM-TYPE", "file_seek needs (handle, offset, whence) as ints"); return false;
+                    vm_diag(vm->diags, "E-VM-TYPE", "io_seek needs (device, offset, whence) as ints"); return false;
                 }
-                if (hv.i < 0 || hv.i >= VM_MAXFILE || !vm->files[hv.i]) {
-                    vm_diag(vm->diags, "E-VM-FHANDLE", "not an open file handle"); return false;
-                }
-                // whence: 0 = set(절대) · 1 = cur(현재 기준) · 2 = end(끝 기준). 그 밖은 거절한다.
-                int w = (wv.i == 0) ? SEEK_SET : (wv.i == 1) ? SEEK_CUR : (wv.i == 2) ? SEEK_END : -1;
-                if (w < 0) {
-                    vm_diag(vm->diags, "E-VM-FWHENCE",
-                            "seek whence must be 0 (set), 1 (cur) or 2 (end) — a whence is not a "
-                            "number you may invent (mirror of E-VM-FMODE)"); return false;
-                }
-                vm_file_t *fs_ = vm->files[hv.i];
-                long long pos;
-                if (fs_->w) pos = low_out_seek(fs_->w, (long long)ov.i, (int)wv.i);   // 비우고 옮긴다(fseek 처럼)
-                else { proven_result_u64_t sr = proven_fs_seek(fs_->r, (proven_i64)ov.i, (proven_fs_whence_t)wv.i); pos = proven_is_ok(sr.err) ? (long long)sr.val : -1; }
-                if (pos < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
-                if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted — 4096 slots for the values that `some`/`ok` wrap, and this pool keeps every value still reachable — it is reclaimed at loop back-edges and when an op returns a plain number (docs/runtime-pools.md). The emitted C shares the same number (LW_BOXPOOL), so a loop that wraps a value per iteration ends the same way there"); return false; }
-                vm->boxes[vm->nbox] = vmv_int((proven_i64)pos);   // ★ 새 절대 위치
-                stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
+                g_io_bad = NULL;
+                const long long dev = in->a ? lw_io_file((long long)hv.i) : (long long)hv.i;
+                const long long r = g_io_bad ? 0 : lw_io_seek(dev, (long long)ov.i, (long long)wv.i);
+                if (g_io_bad) { vm_diag(vm->diags, wv.i < 0 || wv.i > 2 ? "E-VM-FWHENCE" : "E-VM-FHANDLE", g_io_bad); return false; }
+                stack[sp++] = vmv_int((proven_i64)r);
                 break;
             }
             case IRW_DOPEN: {
@@ -2134,6 +2087,36 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 proven_u64 h = 0xcbf29ce484222325ull;
                 for (proven_size_t q = 0; q < s.n; q++) { h ^= (proven_u64)s.p[q]; h *= 0x100000001b3ull; }
                 stack[sp++] = vmv_int((proven_i64)h);
+                break;
+            }
+            case IRW_GROWB: {   // (옛 조각, 새 길이) → option — RFC-0193 A
+                if (sp < 2) return false;
+                vmv_t nv = stack[--sp];
+                bool thr_g; vmv_t o = vm_through(vm, stack[--sp], false, &thr_g);
+                if (nv.tag != VMV_INT || (o.tag != VMV_SLICE && o.tag != VMV_VARRAY)) { vm_diag(vm->diags, "E-VM-TYPE", "grow_bytes needs (byte slice, length)"); return false; }
+                proven_u8 *p = nv.i < 0 || o.tag != VMV_SLICE ? NULL : vm_root_grow(vm, (int)in->a, o.p, o.n, (proven_size_t)nv.i);
+                if (!p) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
+                if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted (docs/runtime-pools.md)"); return false; }
+                vm->boxes[vm->nbox] = (vmv_t){ .tag = VMV_SLICE, .p = p, .n = (proven_size_t)nv.i };
+                stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
+                break;
+            }
+            case IRW_OFFIN: {   // (조각, 창) → 조각이 창의 몇째 바이트에서 시작하는가. 창 안에 통째로 들어 있지 않거나 비었으면 창의 길이 — RFC-0193 B
+                if (sp < 2) return false;
+                bool thr_w; vmv_t w = vm_through(vm, stack[--sp], false, &thr_w);
+                bool thr_p; vmv_t q = vm_through(vm, stack[--sp], false, &thr_p);
+                if ((w.tag != VMV_SLICE && w.tag != VMV_VARRAY) || (q.tag != VMV_SLICE && q.tag != VMV_VARRAY)) { vm_diag(vm->diags, "E-VM-TYPE", "offset_in needs two byte slices"); return false; }
+                const uintptr_t wp = (uintptr_t)w.p, qp = (uintptr_t)q.p;
+                stack[sp++] = vmv_int(q.n && qp >= wp && qp - wp < w.n && q.n <= w.n - (qp - wp) ? (proven_i64)(qp - wp) : (proven_i64)w.n);
+                break;
+            }
+            case IRW_FINDBYTE: {   // (바이트 조각, 바이트) → 처음 나온 자리, 없으면 길이 (RFC-0191 D9)
+                if (sp < 2) return false;
+                vmv_t bv = stack[--sp];
+                bool thr_f; vmv_t s = vm_through(vm, stack[--sp], false, &thr_f);
+                if (s.tag != VMV_SLICE || bv.tag != VMV_INT) { vm_diag(vm->diags, "E-VM-TYPE", "find_byte needs (byte slice, byte)"); return false; }
+                const void *hit = s.n && bv.i >= 0 && bv.i <= 255 ? memchr(s.p, (int)bv.i, s.n) : NULL;
+                stack[sp++] = vmv_int(hit ? (proven_i64)((const proven_u8 *)hit - s.p) : (proven_i64)s.n);
                 break;
             }
             case IRW_SAMESL: {   // (slice, slice) → bool — 같은 시작·같은 길이 (RFC-0112 D10)
@@ -2766,6 +2749,9 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 if (rv.tag != VMV_REC) {
                     vm_diag(vm->diags, "E-VM-TYPE", "set field needs a record"); return false;
                 }
+                // ★★ 2026-12-28 — 이 틀이 서기 전부터 있던 레코드(액터 상태)에 쓴 손잡이도 부름 밖으로 나간다(native lw_fs_esc 와 같은 규칙)
+                if ((vv.tag == VMV_SOME || vv.tag == VMV_OK || vv.tag == VMV_REC || vv.tag == VMV_STACK || vv.tag == VMV_BITSET || vv.tag == VMV_VEC) &&
+                    (rv.box >= 0 ? (proven_size_t)rv.box < a->rec_base : !(a->d->nwin && vm_in_win(&a->win, rv)))) vm->refw++;
                 if (!vm_fw_keep(vm, a->d->nwin ? &a->win : NULL, rv, &vv)) return false;   // ★ RFC-0132 P4e — 남의 레코드 칸이면 풀로
                 proven_u8str_view_t want = vm->ir->fields[in->a];
                 vmrec_t *r = VM_RECV(vm, rv);

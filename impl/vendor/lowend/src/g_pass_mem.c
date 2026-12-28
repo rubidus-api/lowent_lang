@@ -307,23 +307,67 @@ static uint32_t known_base_align(const fa *f, uint32_t dst_v) {
 
 /* ---- generic region cloner with per-node callback --------------------------------------- */
 
+/* gone: null, or see g_pass_leave_out. What v is in the copy when it is gone; false when it stays. */
+static bool is_gone(const uint32_t *gone, uint32_t v, g_val *vmap) {
+    if (!gone || gone[v] == G_NONE) return false;
+    vmap[v] = gone[v] == G_PASS_UNASKED ? (g_val){G_NONE} : vmap[gone[v]];
+    return true;
+}
+
+/* A value on its way out of a node with regions: a value of the source, or, with CARRY set, a carried one. */
+enum : uint32_t { CARRY = 0x80000000u };
+
+typedef struct {
+    uint32_t node; /* the node it is a further result of */
+    uint32_t next; /* the next one of that node, G_NONE for none */
+    uint32_t at;   /* its place among the values each exit of the node has on record */
+    uint32_t seq;
+    g_ty ty;
+    bool needed;
+    g_val out;     /* in the copy */
+} carried;
+
+typedef struct {
+    g_vec all;       /* carried */
+    g_vec vals;      /* uint32_t: what each exit gives for them */
+    uint32_t *first; /* by node with regions: its first carried value */
+    uint32_t *to;    /* by exit: the node it leaves */
+    uint32_t *from;  /* by exit: its values in vals; G_NONE for none */
+    uint32_t *more;  /* by exit: the next exit of the same node; by node with regions: its last exit */
+} carry;
+
+/* What a copy leaves out (gone, see g_pass_leave_out) or carries out of its regions besides. */
+typedef struct {
+    const uint32_t *gone;
+    const carry *out;
+} shape;
+
 static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
-                                g_pass_node_cb cb, void *ctx);
+                                g_pass_node_cb cb, void *ctx, const shape *sh);
+
+static uint32_t next_needed(const carry *c, uint32_t i) {
+    while (i != G_NONE && !((const carried *)g_vec_at(&c->all, i))->needed) i = ((const carried *)g_vec_at(&c->all, i))->next;
+    return i;
+}
+
+static g_val carried_val(const carry *c, uint32_t v, const g_val *vmap) {
+    return v & CARRY ? ((const carried *)g_vec_at(&c->all, v & ~CARRY))->out : vmap[v];
+}
 
 static g_err clone_rgn(const g_mod *src, g_mod *dst, uint32_t src_rg, g_region dst_rg, g_val *vmap,
-                       g_pass_node_cb cb, void *ctx) {
+                       g_pass_node_cb cb, void *ctx, const shape *sh) {
     g_b b;
     g_b_init(&b, dst, dst_rg);
     const g_regioninfo *ri = g_mod_rgn(src, (g_region){src_rg});
     for (uint32_t n = ri->first; n != G_NONE; n = g_mod_node(src, (g_node){n})->next) {
-        g_err e = clone_node_default(src, dst, &b, n, vmap, cb, ctx);
+        g_err e = clone_node_default(src, dst, &b, n, vmap, cb, ctx, sh);
         if (e != G_OK) return e;
     }
     return G_OK;
 }
 
 static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
-                                g_pass_node_cb cb, void *ctx) {
+                                g_pass_node_cb cb, void *ctx, const shape *sh) {
     const g_nodeinfo *ni = g_mod_node(src, (g_node){n});
     b->loc = ni->loc;
     if (cb) {
@@ -331,32 +375,57 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
         g_err e = cb(ctx, src, dst, b, n, vmap, &handled);
         if (e != G_OK || handled) return e;
     }
+    const uint32_t *gone = sh ? sh->gone : nullptr;
+    const carry *out = sh ? sh->out : nullptr;
+    const bool leaves = out && ni->op == G_EXIT;
+    const uint32_t first = !out ? G_NONE : leaves ? next_needed(out, out->first[out->to[n]]) : next_needed(out, out->first[n]);
+    uint32_t nmore = 0;
+    for (uint32_t i = first; i != G_NONE; i = next_needed(out, ((const carried *)g_vec_at(&out->all, i))->next)) nmore++;
+    const uint32_t cap_a = ni->nargs + nmore, cap_r = ni->nres + nmore;
     g_val abuf[64];
     g_ty rbuf[64];
     g_arena tmp;
     g_arena_init(&tmp, 0);
-    g_val *av = ni->nargs <= 64 ? abuf : nullptr;
-    g_ty *rt = ni->nres <= 64 ? rbuf : nullptr;
+    g_val *av = cap_a <= 64 ? abuf : nullptr;
+    g_ty *rt = cap_r <= 64 ? rbuf : nullptr;
     void *mem;
     g_err e = G_OK;
-    if (ni->nargs > 64) {
-        if ((e = g_arena_alloc(&tmp, (size_t)ni->nargs * sizeof(g_val), alignof(g_val), &mem)) != G_OK) goto out;
+    if (cap_a > 64) {
+        if ((e = g_arena_alloc(&tmp, (size_t)cap_a * sizeof(g_val), alignof(g_val), &mem)) != G_OK) goto out;
         av = mem;
     }
-    if (ni->nres > 64) {
-        if ((e = g_arena_alloc(&tmp, (size_t)ni->nres * sizeof(g_ty), alignof(g_ty), &mem)) != G_OK) goto out;
+    if (cap_r > 64) {
+        if ((e = g_arena_alloc(&tmp, (size_t)cap_r * sizeof(g_ty), alignof(g_ty), &mem)) != G_OK) goto out;
         rt = mem;
     }
-    for (uint32_t k = 0; k < ni->nargs; k++) av[k] = vmap[g_mod_arg(src, ni, k)];
-    for (uint32_t k = 0; k < ni->nres; k++) rt[k] = (g_ty)g_mod_val(src, (g_val){ni->res + k})->ty;
-
     g_node out_n = {G_NONE};
     g_op op = (g_op)ni->op;
+    uint32_t na = 0, nr = 0; /* less than ni has when a value is gone */
+    const uint32_t to = gone ? g_pass_given_to(src, n) : G_NONE;
+    for (uint32_t k = 0; k < ni->nargs; k++)
+        if (to == G_NONE || gone[to + k] == G_NONE) av[na++] = vmap[g_mod_arg(src, ni, k)];
+    for (uint32_t k = 0; k < ni->nres; k++)
+        if (!gone || gone[ni->res + k] == G_NONE) rt[nr++] = (g_ty)g_mod_val(src, (g_val){ni->res + k})->ty;
+    /* what is carried out stands before the state, which comes last */
+    uint32_t plain = nr;
+    if (nmore) {
+        const bool st = leaves ? na > 0 && g_mod_val(src, (g_val){g_mod_arg(src, ni, ni->nargs - 1)})->ty == G_TY_ST : nr > 0 && rt[nr - 1] == G_TY_ST;
+        const g_val last = st && leaves ? av[--na] : (g_val){G_NONE};
+        if (st && !leaves) plain = --nr;
+        for (uint32_t i = first; i != G_NONE;) {
+            const carried *c = g_vec_at(&out->all, i);
+            if (leaves) av[na++] = carried_val(out, *(const uint32_t *)g_vec_at(&out->vals, out->from[n] + c->at), vmap);
+            else rt[nr++] = c->ty;
+            i = next_needed(out, c->next);
+        }
+        if (st && leaves) av[na++] = last;
+        if (st && !leaves) rt[nr++] = G_TY_ST;
+    }
     if (op == G_IF) {
         g_region tr, er;
-        if ((e = g_b_if(b, av[0], rt, ni->nres, &out_n, &tr, &er)) != G_OK) goto out;
-        if ((e = clone_rgn(src, dst, ni->sub_rgn, tr, vmap, cb, ctx)) != G_OK) goto out;
-        if ((e = clone_rgn(src, dst, ni->sub_rgn + 1, er, vmap, cb, ctx)) != G_OK) goto out;
+        if ((e = g_b_if(b, av[0], rt, nr, &out_n, &tr, &er)) != G_OK) goto out;
+        if ((e = clone_rgn(src, dst, ni->sub_rgn, tr, vmap, cb, ctx, sh)) != G_OK) goto out;
+        if ((e = clone_rgn(src, dst, ni->sub_rgn + 1, er, vmap, cb, ctx, sh)) != G_OK) goto out;
     } else if (op == G_SWITCH) {
         uint32_t nc = ni->nsub - 1;
         uint64_t cbuf[64];
@@ -367,34 +436,45 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
         }
         for (uint32_t k = 0; k < nc; k++) cs[k] = g_mod_const(src, ni->aux + k)->lo;
         g_region first_r;
-        if ((e = g_b_switch(b, av[0], cs, nc, rt, ni->nres, &out_n, &first_r)) != G_OK) goto out;
+        if ((e = g_b_switch(b, av[0], cs, nc, rt, nr, &out_n, &first_r)) != G_OK) goto out;
         for (uint32_t k = 0; k < ni->nsub; k++)
-            if ((e = clone_rgn(src, dst, ni->sub_rgn + k, (g_region){first_r.i + k}, vmap, cb, ctx)) != G_OK) goto out;
+            if ((e = clone_rgn(src, dst, ni->sub_rgn + k, (g_region){first_r.i + k}, vmap, cb, ctx, sh)) != G_OK) goto out;
     } else if (op == G_BLOCK) {
         g_region br;
-        if ((e = g_b_block(b, rt, ni->nres, &out_n, &br)) != G_OK) goto out;
-        if ((e = clone_rgn(src, dst, ni->sub_rgn, br, vmap, cb, ctx)) != G_OK) goto out;
+        if ((e = g_b_block(b, rt, nr, &out_n, &br)) != G_OK) goto out;
+        if ((e = clone_rgn(src, dst, ni->sub_rgn, br, vmap, cb, ctx, sh)) != G_OK) goto out;
     } else if (op == G_LOOP) {
         g_region lr;
-        if ((e = g_b_loop(b, av, ni->nargs, rt, ni->nres, &out_n, &lr)) != G_OK) goto out;
+        if ((e = g_b_loop(b, av, na, rt, nr, &out_n, &lr)) != G_OK) goto out;
         const g_regioninfo *sri = g_mod_rgn(src, (g_region){ni->sub_rgn});
-        for (uint32_t p = 0; p < sri->nparams; p++) vmap[sri->params + p] = g_region_param(dst, lr, p);
-        if ((e = clone_rgn(src, dst, ni->sub_rgn, lr, vmap, cb, ctx)) != G_OK) goto out;
+        for (uint32_t p = 0, q = 0; p < sri->nparams; p++)
+            if (!is_gone(gone, sri->params + p, vmap)) vmap[sri->params + p] = g_region_param(dst, lr, q++);
+        if ((e = clone_rgn(src, dst, ni->sub_rgn, lr, vmap, cb, ctx, sh)) != G_OK) goto out;
     } else {
         uint32_t aux = ni->aux;
         if (op == G_CONST || op == G_SLOT) {
             g_const c = *g_mod_const(src, ni->aux);
             if ((e = g_vec_push(&dst->consts, &dst->arena, &c, &aux)) != G_OK) goto out;
         }
-        if ((e = g_b_op(b, op, ni->sub, ni->flags, av, ni->nargs, rt, ni->nres, aux, &out_n)) != G_OK) goto out;
+        if ((e = g_b_op(b, op, ni->sub, ni->flags, av, na, rt, nr, aux, &out_n)) != G_OK) goto out;
     }
-    for (uint32_t k = 0; k < ni->nres; k++) vmap[ni->res + k] = g_node_result(dst, out_n, k);
+    for (uint32_t k = 0, q = 0; k < ni->nres; k++)
+        if (!is_gone(gone, ni->res + k, vmap)) {
+            vmap[ni->res + k] = g_node_result(dst, out_n, q < plain ? q : q + nmore);
+            q++;
+        }
+    if (nmore && !leaves)
+        for (uint32_t i = first, k = plain; i != G_NONE; k++) {
+            carried *c = g_vec_at(&out->all, i);
+            c->out = g_node_result(dst, out_n, k);
+            i = next_needed(out, c->next);
+        }
 out:
     g_arena_free(&tmp);
     return e;
 }
 
-g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx) {
+static g_err rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx, const shape *sh) {
     const g_syminfo *ssi = g_mod_sym(src, (g_sym){sym});
     const g_syminfo *dsi = g_mod_sym(dst, (g_sym){sym});
     g_arena a;
@@ -408,9 +488,17 @@ g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_nod
     const g_regioninfo *sbody = g_mod_rgn(src, (g_region){ssi->body});
     for (uint32_t k = 0; k < sbody->nparams; k++)
         vmap[sbody->params + k] = g_region_param(dst, (g_region){dsi->body}, k);
-    e = clone_rgn(src, dst, ssi->body, (g_region){dsi->body}, vmap, cb, ctx);
+    e = clone_rgn(src, dst, ssi->body, (g_region){dsi->body}, vmap, cb, ctx, sh);
     g_arena_free(&a);
     return e;
+}
+
+g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx) {
+    return rewrite_func(src, dst, sym, cb, ctx, nullptr);
+}
+
+g_err g_pass_leave_out(const g_mod *src, g_mod *dst, uint32_t sym, const uint32_t *gone) {
+    return rewrite_func(src, dst, sym, nullptr, nullptr, &(shape){.gone = gone});
 }
 
 /* ---- sub-pass 1: dead non-escaping slot elimination ------------------------------------- */
@@ -1271,7 +1359,7 @@ static g_err m2r_rgn(m2r *x, g_mod *dst, uint32_t src_rg, g_region dst_rg, g_val
             continue;
         }
 
-        if ((e = clone_node_default(src, dst, &b, n, vmap, nullptr, nullptr)) != G_OK) return e;
+        if ((e = clone_node_default(src, dst, &b, n, vmap, nullptr, nullptr, nullptr)) != G_OK) return e;
     }
     return G_OK;
 }
@@ -1413,7 +1501,19 @@ typedef struct {
     g_vec known;       /* ld_known: a stack, each region's own copy above its parent's */
     uint32_t *fwd_val; /* by load node */
     bool any;
+    /* what comes out of a node with regions known, because each way out of it knows it */
+    carry out;
+    g_vec open;        /* ld_open: the nodes with regions around the node looked at */
+    uint32_t *seen;    /* by value: when it was given on the walk */
+    uint32_t now;
 } ld;
+
+typedef struct {
+    ld_known *k;       /* what all exits so far know; val: nothing. Null before the first exit */
+    uint32_t n;
+    uint32_t node, start, from; /* from: what is known around the node, in ld.known, up to `top` */
+    uint32_t top;
+} ld_open;
 
 static ld_known *known_at(const ld *x, uint32_t i) { return g_vec_at(&x->known, i); }
 
@@ -1495,17 +1595,103 @@ static g_err ld_learn(ld *x, uint32_t from, ld_known k) {
     return g_vec_push(&x->known, &x->a, &k, nullptr);
 }
 
+static bool ld_same_place(const ld_known *a, const ld_known *b) {
+    return a->live && b->live && a->at.base == b->at.base && a->at.off == b->at.off && a->ty == b->ty;
+}
+
+static const ld_known *ld_find(const ld *x, uint32_t from, uint32_t to, const ld_known *k) {
+    for (uint32_t i = from; i < to; i++)
+        if (ld_same_place(known_at(x, i), k)) return known_at(x, i);
+    return nullptr;
+}
+
+/* Whether v was there before the walk's step `start`: then it can be asked for after that step too. */
+static bool ld_before(const ld *x, uint32_t v, uint32_t start) {
+    return (v & CARRY ? ((const carried *)g_vec_at(&x->out.all, v & ~CARRY))->seq : x->seen[v]) < start;
+}
+
+/* An exit: what is known here is what is known after the node it leaves, as far as every exit knows it. */
+static g_err ld_exit(ld *x, uint32_t n, const g_nodeinfo *ni, uint32_t from) {
+    g_err e;
+    if (ni->aux >= x->open.len) return G_ERR_INVALID_ARG;
+    ld_open *o = g_vec_at(&x->open, x->open.len - 1 - ni->aux);
+    x->out.to[n] = o->node;
+    x->out.more[n] = x->out.more[o->node];
+    x->out.more[o->node] = n;
+    if (!o->k) {
+        void *p;
+        if ((e = g_arena_alloc(&x->a, (size_t)(x->known.len - from + 1) * sizeof(ld_known), alignof(ld_known), &p)) != G_OK) return e;
+        o->k = p;
+        for (uint32_t i = from; i < x->known.len; i++) {
+            const ld_known *k = known_at(x, i), *was;
+            if (!k->live || !ld_before(x, k->at.base, o->start)) continue;
+            if ((was = ld_find(x, o->from, o->top, k)) && was->val == k->val) continue; /* known around it as well */
+            o->k[o->n++] = *k;
+        }
+    }
+    x->out.from[n] = x->out.vals.len;
+    for (uint32_t i = 0; i < o->n; i++) {
+        const ld_known *k = ld_find(x, from, x->known.len, &o->k[i]);
+        const uint32_t v = k ? k->val : G_NONE;
+        if (!k) o->k[i].live = false;
+        else if (k->cls != o->k[i].cls) o->k[i].cls = 0;
+        if ((e = g_vec_push(&x->out.vals, &x->a, &v, nullptr)) != G_OK) return e;
+    }
+    return G_OK;
+}
+
+static g_err ld_learn(ld *x, uint32_t from, ld_known k);
+
+/* After node n with regions: learns what all its exits know. */
+static g_err ld_after(ld *x, const ld_open *o, uint32_t from) {
+    g_err e;
+    for (uint32_t i = 0; i < o->n; i++) {
+        ld_known k = o->k[i];
+        if (!k.live || ld_find(x, from, x->known.len, &k)) continue;
+        const uint32_t last = x->out.more[o->node];
+        bool same = true;
+        k.val = *(const uint32_t *)g_vec_at(&x->out.vals, x->out.from[last] + i);
+        for (uint32_t c = last; c != G_NONE; c = x->out.more[c])
+            same &= *(const uint32_t *)g_vec_at(&x->out.vals, x->out.from[c] + i) == k.val;
+        if (!same || !ld_before(x, k.val, o->start)) {
+            const carried c = {.node = o->node, .next = x->out.first[o->node], .at = i, .seq = x->now, .ty = k.ty, .out = {G_NONE}};
+            uint32_t at;
+            if ((e = g_vec_push(&x->out.all, &x->a, &c, &at)) != G_OK) return e;
+            x->out.first[o->node] = at;
+            k.val = at | CARRY;
+        }
+        if ((e = ld_learn(x, from, k)) != G_OK) return e;
+    }
+    return G_OK;
+}
+
+/* v is asked for: with a carried value, all that its node's exits give for it. */
+static void ld_need(ld *x, uint32_t v) {
+    if (!(v & CARRY)) return;
+    carried *c = g_vec_at(&x->out.all, v & ~CARRY);
+    if (c->needed) return;
+    c->needed = true;
+    for (uint32_t n = x->out.more[c->node]; n != G_NONE; n = x->out.more[n])
+        ld_need(x, *(const uint32_t *)g_vec_at(&x->out.vals, x->out.from[n] + c->at));
+}
+
 /* The region's nodes in order; what was known at its start lies in known[from..). */
 static g_err ld_rgn(ld *x, uint32_t rg, uint32_t from) {
     g_err e;
     for (uint32_t n = g_mod_rgn(x->m, (g_region){rg})->first; n != G_NONE; n = g_mod_node(x->m, (g_node){n})->next) {
         const g_nodeinfo *ni = g_mod_node(x->m, (g_node){n});
         g_op op = (g_op)ni->op;
+        x->now++;
+        if (op == G_EXIT) return ld_exit(x, n, ni, from);
         if (ni->nsub > 0) {
             /* A loop's body starts from what no round of it changes; an arm from all of it. */
             if (op == G_LOOP) ld_forget_rgn(x, ni->sub_rgn, from);
+            const ld_open here = {.node = n, .start = x->now, .from = from, .top = x->known.len};
+            if ((e = g_vec_push(&x->open, &x->a, &here, nullptr)) != G_OK) return e;
             for (uint32_t s = 0; s < ni->nsub; s++) {
                 uint32_t top = x->known.len;
+                const g_regioninfo *si = g_mod_rgn(x->m, (g_region){ni->sub_rgn + s});
+                for (uint32_t k = 0; k < si->nparams; k++) x->seen[si->params + k] = x->now;
                 for (uint32_t i = from; i < top; i++) {
                     ld_known k = *known_at(x, i);
                     if (k.live && (e = g_vec_push(&x->known, &x->a, &k, nullptr)) != G_OK) return e;
@@ -1515,8 +1701,13 @@ static g_err ld_rgn(ld *x, uint32_t rg, uint32_t from) {
             }
             if (op != G_LOOP)
                 for (uint32_t s = 0; s < ni->nsub; s++) ld_forget_rgn(x, ni->sub_rgn + s, from);
+            const ld_open done = *(const ld_open *)g_vec_at(&x->open, --x->open.len);
+            x->now++;
+            if ((e = ld_after(x, &done, from)) != G_OK) return e;
+            for (uint32_t k = 0; k < ni->nres; k++) x->seen[ni->res + k] = x->now;
             continue;
         }
+        for (uint32_t k = 0; k < ni->nres; k++) x->seen[ni->res + k] = x->now;
         ld_forget(x, ni, from);
         if ((op != G_LOAD && op != G_STORE) || (ni->flags & G_NF_VOLATILE)) continue;
         uint32_t val = op == G_LOAD ? ni->res : g_mod_arg(x->m, ni, 1);
@@ -1534,6 +1725,7 @@ static g_err ld_rgn(ld *x, uint32_t rg, uint32_t from) {
             }
             if (x->fwd_val[n] != G_NONE) {
                 x->any = true;
+                ld_need(x, x->fwd_val[n]);
                 continue;
             }
         }
@@ -1542,22 +1734,48 @@ static g_err ld_rgn(ld *x, uint32_t rg, uint32_t from) {
     return G_OK;
 }
 
+typedef struct {
+    const uint32_t *fwd_val;
+    const carry *out;
+} ld_ctx;
+
+static g_err ld_cb(void *vctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap, bool *handled) {
+    (void)dst;
+    (void)b;
+    const ld_ctx *c = vctx;
+    if (c->fwd_val[n] == G_NONE) return G_OK;
+    const g_nodeinfo *ni = g_mod_node(src, (g_node){n});
+    vmap[ni->res] = carried_val(c->out, c->fwd_val[n], vmap);
+    vmap[ni->res + 1] = vmap[g_mod_arg(src, ni, 1)];
+    *handled = true;
+    return G_OK;
+}
+
 static g_err ld_func(const g_mod *m, uint32_t sym, const fa *f, const g_classmap *classes, g_mod *dst, bool *hit) {
     ld x = {.m = m, .f = f, .classes = classes};
     g_arena_init(&x.a, 0);
     g_vec_init(&x.known, sizeof(ld_known), alignof(ld_known));
     size_t nn = (size_t)m->nodes.len + 1;
-    void *p1, *p2;
-    g_err e = g_arena_alloc(&x.a, nn * sizeof(uint32_t), alignof(uint32_t), &p1);
-    if (e == G_OK) e = g_arena_alloc(&x.a, nn, 1, &p2);
+    g_vec_init(&x.open, sizeof(ld_open), alignof(ld_open));
+    g_vec_init(&x.out.all, sizeof(carried), alignof(carried));
+    g_vec_init(&x.out.vals, sizeof(uint32_t), alignof(uint32_t));
+    const size_t nv = (size_t)m->vals.len;
+    void *p;
+    g_err e = g_arena_alloc(&x.a, (5 * nn + nv) * sizeof(uint32_t), alignof(uint32_t), &p);
     if (e == G_OK) {
-        x.fwd_val = p1;
-        memset(p1, 0xff, nn * sizeof(uint32_t));
-        memset(p2, 0, nn);
+        uint32_t *w = p;
+        memset(w, 0xff, 5 * nn * sizeof *w);
+        memset(w + 5 * nn, 0, nv * sizeof *w); /* the parameters are there from the start */
+        x.fwd_val = w;
+        x.out.first = w + nn;
+        x.out.to = w + 2 * nn;
+        x.out.from = w + 3 * nn;
+        x.out.more = w + 4 * nn;
+        x.seen = w + 5 * nn;
         e = ld_rgn(&x, f->body_rgn, 0);
         *hit = x.any;
-        local_ctx ctx = {f, p2, x.fwd_val};
-        if (e == G_OK) e = g_pass_rewrite_func(m, dst, sym, x.any ? local_cb : nullptr, &ctx);
+        ld_ctx ctx = {x.fwd_val, &x.out};
+        if (e == G_OK) e = rewrite_func(m, dst, sym, x.any ? ld_cb : nullptr, &ctx, &(shape){.out = x.any ? &x.out : nullptr});
     }
     g_arena_free(&x.a);
     return e;

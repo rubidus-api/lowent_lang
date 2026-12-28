@@ -1,0 +1,11 @@
+module t_subsl .
+rem -
+
+proc work input a usize . input b u8 . output u8 . effects none . do
+  let s slice u8 "abc" .
+  let p slice u8 subslice s. 0 a. . .
+  return idx p. 0 . .
+end .
+proc main output u8 . effects none . do
+  return work 9 0 . .
+end .

@@ -7,13 +7,16 @@
  * needs no more stack, since the callee's own frame is gone.
  *
  * What a program counts itself (its call depth, its stack budget) is ordinary code in the
- * callee and is copied with it. What it does not see is bounded here: no function on a cycle
- * of calls is copied into itself, and only small slots move into another function's frame.
+ * callee and is copied with it. What it does not see is bounded here: only small slots move into
+ * another function's frame, and no function on a cycle of calls is copied into itself, but for a
+ * small one with two or three calls of itself (a walk of a tree). Most of its calls do next to
+ * nothing, and copying it into itself makes one call of several. It then has at least four, so
+ * that no later round and no later run does it again.
  *
  * The pass runs only when the passes before it have nothing left to do (`settled` in
  * g_pass.h), so what it measures does not depend on their order. Functions are built callees
  * first, and the callee copied is the one already built. The functions themselves stay:
- * anything may still call them by name or address.
+ * anything may still call them by name or address, and what nothing calls is not compiled.
  */
 #include "g_pass.h"
 
@@ -22,15 +25,13 @@
 enum {
     SMALL_ALWAYS = 12,   /* a callee this small costs about what the call does */
     SMALL_IN_LOOP = 60,  /* the most copied into a loop */
+    ONCE = 150,          /* the most copied where the callee is called from one place: it is not needed after */
     SLOT_BYTES = 128,    /* the most slot bytes a callee may bring */
     CALLER_MAX = 2000,   /* a caller stops growing here */
+    SELF_TWICE = 20,     /* the most copied into itself two levels deep, with two calls: six copies */
+    SELF_ONCE = 40,      /* and one level deep */
+    SELF_CALLS = 3,      /* the most calls of itself such a function may have */
 };
-
-/* The one place that says what is worth copying. size: the callee's nodes (see fn_info),
- * loops: loops around the call in its function. */
-static bool policy_inline(uint32_t size, uint32_t loops) {
-    return size <= (loops > 0 ? SMALL_IN_LOOP : SMALL_ALWAYS);
-}
 
 /* ---- what the pass knows of a function -------------------------------------------------- */
 
@@ -40,12 +41,18 @@ typedef struct {
     uint64_t slots;   /* bytes of its slots */
     bool inner_end;   /* a return or a tail call inside a region */
     bool self;        /* calls itself */
+    bool self_tail;   /* also by a tail call */
+    uint32_t selfs;   /* how often */
     bool cand;        /* may be copied, as far as it alone tells */
     uint32_t edges, nedges; /* its calls to functions, in x->edges */
     uint32_t vlo, vhi; /* once built: its values in dst, the body's parameters apart */
     /* the search for cycles and the build order */
     uint32_t num, low, next_edge;
     bool on_stack, done;
+    bool taken;       /* its address is asked for */
+    bool live;        /* reached from what the module gives out */
+    bool once;        /* called from one place, and from nowhere else */
+    bool again;       /* on a cycle of calls: its body runs over and over, as a loop's does */
 } fn_info;
 
 typedef struct {
@@ -58,8 +65,17 @@ typedef struct {
     g_val *vmap;   /* by value of src */
     uint32_t cur;  /* the function being built */
     uint32_t grown; /* its size so far */
+    g_val *self_map[2]; /* by value of src, for the copies of cur in itself, by the levels left */
     bool hit;
 } inl;
+
+/* The one place that says what is worth copying, into the function `into` with `loops` loops around the call.
+ * A function that calls itself has its frame many times over: nothing brings slots into it but the smallest. */
+static bool policy_inline(const fn_info *f, const fn_info *into, uint32_t loops) {
+    if (f->size <= SMALL_ALWAYS) return true;
+    if (into->again && f->slots) return loops > 0 && f->size <= SMALL_IN_LOOP;
+    return f->once || (f->size <= SMALL_IN_LOOP && (loops > 0 || into->again));
+}
 
 static uint32_t edge_at(const inl *x, uint32_t k) { return *(const uint32_t *)g_vec_at(&x->edges, k); }
 
@@ -71,9 +87,10 @@ static g_err scan_rgn(inl *x, const g_mod *m, uint32_t rg, uint32_t depth, uint3
         g_op op = (g_op)ni->op;
         if (op != G_CONST && op != G_SYMADDR && op != G_EXIT && op != G_FACT) fi->size++;
         if (op == G_SLOT) fi->slots += g_mod_const(m, ni->aux)->lo;
+        if (op == G_SYMADDR && x) x->fn[ni->aux].taken = true;
         if (depth > 0 && (op == G_RETURN || op == G_TAILCALL)) fi->inner_end = true;
         if ((op == G_CALL || op == G_TAILCALL) && g_mod_sym(m, (g_sym){ni->aux})->kind == G_SK_FUNC) {
-            if (ni->aux == sym) fi->self = true;
+            if (ni->aux == sym) fi->self = true, fi->selfs++, fi->self_tail |= op == G_TAILCALL;
             if (x) {
                 g_err e = g_vec_push(&x->edges, &x->a, &ni->aux, nullptr);
                 if (e != G_OK) return e;
@@ -89,14 +106,21 @@ static g_err scan_rgn(inl *x, const g_mod *m, uint32_t rg, uint32_t depth, uint3
 }
 
 static bool alone_ok(const g_mod *m, uint32_t sym, const fn_info *fi) {
-    return !fi->self && !g_mod_sym(m, (g_sym){sym})->pabi && fi->size <= SMALL_IN_LOOP && fi->slots <= SLOT_BYTES;
+    return !fi->self && !g_mod_sym(m, (g_sym){sym})->pabi && fi->size <= (fi->once ? ONCE : SMALL_IN_LOOP) && fi->slots <= SLOT_BYTES;
+}
+
+/* How many levels of a function are copied into itself. A tail call of itself would need stack where it needs none. */
+static uint32_t self_levels(const g_mod *m, uint32_t sym, const fn_info *f) {
+    if (f->selfs < 2 || f->selfs > SELF_CALLS || f->self_tail || f->slots || g_mod_sym(m, (g_sym){sym})->pabi) return 0;
+    return f->size <= SELF_TWICE && f->selfs == 2 ? 2 : f->size <= SELF_ONCE ? 1 : 0;
 }
 
 /* ---- cycles ----------------------------------------------------------------------------- */
 
 /* One round of Tarjan's search over the candidates. Each cycle found loses its largest
- * function (the first of equals), which stays a function of its own. */
-static bool break_cycles(inl *x) {
+ * function (the first of equals), which stays a function of its own; with `mark`, its functions are
+ * marked instead. */
+static bool break_cycles(inl *x, bool mark) {
     uint32_t n = x->src->syms.len, num = 0, nstk = 0;
     bool any = false;
     for (uint32_t s = 0; s < n; s++) x->fn[s].num = 0;
@@ -137,7 +161,8 @@ static bool break_cycles(inl *x) {
                 members++;
                 if (x->fn[t].size > x->fn[worst].size || (x->fn[t].size == x->fn[worst].size && t < worst)) worst = t;
             } while (t != s);
-            if (members > 1) {
+            for (uint32_t k = 0; mark && members > 1 && k < members; k++) x->fn[x->stk[nstk + k]].again = true;
+            if (members > 1 && !mark) {
                 x->fn[worst].cand = false;
                 any = true;
             }
@@ -162,13 +187,15 @@ typedef struct {
     end_mode end;
     bool sites;              /* look for calls to copy into: the function's own body only */
     g_val *res;              /* END_LAST: the results */
+    uint32_t selfs;          /* the levels the function being built is still copied into itself */
+    uint32_t base;           /* selfs: the regions around the copy */
 } copy;
 
 static uint32_t at(const copy *c, uint32_t v) {
     return v >= c->plo && v - c->plo < c->np ? v - c->plo : c->np + (v - c->vlo);
 }
 
-static g_err inline_at(inl *x, g_b *b, uint32_t callee, const g_val *args, bool tail, g_val *res);
+static g_err inline_at(inl *x, g_b *b, uint32_t callee, const g_val *args, bool tail, g_val *res, uint32_t selfs, uint32_t base);
 
 static g_err alloc(inl *x, size_t n, size_t size, size_t align, void **p) {
     return g_arena_alloc(&x->a, (n + 1) * size, align, p);
@@ -179,7 +206,7 @@ static g_err alloc(inl *x, size_t n, size_t size, size_t align, void **p) {
 static bool takes(const inl *x, uint32_t callee, bool tail, uint32_t loops, uint32_t depth) {
     const fn_info *f = &x->fn[callee];
     if (tail && x->fn[x->cur].slots > SLOT_BYTES) return false;
-    return f->cand && f->done && callee != x->cur && alone_ok(x->dst, callee, f) && policy_inline(f->size, loops) &&
+    return f->cand && f->done && callee != x->cur && alone_ok(x->dst, callee, f) && policy_inline(f, &x->fn[x->cur], loops) &&
            depth + 1 + f->depth <= G_MAX_DEPTH && x->grown + f->size <= CALLER_MAX;
 }
 
@@ -205,12 +232,13 @@ static g_err copy_rgn(copy *c, uint32_t rg, g_region to, uint32_t depth, uint32_
         for (uint32_t k = 0; k < ni.nres; k++) rt[k] = (g_ty)g_mod_val(c->from, (g_val){ni.res + k})->ty;
         g_b_set_loc(&b, ni.loc);
 
-        if (c->sites && (op == G_CALL || op == G_TAILCALL) &&
-            g_mod_sym(dst, (g_sym){ni.aux})->kind == G_SK_FUNC && takes(x, ni.aux, op == G_TAILCALL, loops, depth)) {
+        const bool self = c->selfs && op == G_CALL && ni.aux == x->cur && c->base + depth + 1 + x->fn[x->cur].depth <= G_MAX_DEPTH;
+        if (self || (c->sites && (op == G_CALL || op == G_TAILCALL) &&
+            g_mod_sym(dst, (g_sym){ni.aux})->kind == G_SK_FUNC && takes(x, ni.aux, op == G_TAILCALL, loops, depth))) {
             g_val *res;
             if ((e = alloc(x, ni.nres, sizeof *res, alignof(g_val), &p)) != G_OK) return e;
             res = p;
-            if ((e = inline_at(x, &b, ni.aux, av, op == G_TAILCALL, res)) != G_OK) return e;
+            if ((e = inline_at(x, &b, ni.aux, av, op == G_TAILCALL, res, self ? c->selfs : 0, c->base + depth + 1)) != G_OK) return e;
             for (uint32_t k = 0; k < ni.nres; k++) c->map[at(c, ni.res + k)] = res[k];
             continue;
         }
@@ -267,39 +295,81 @@ static g_err copy_rgn(copy *c, uint32_t rg, g_region to, uint32_t depth, uint32_
     return G_OK;
 }
 
-/* Copies the built body of `callee` to b, at the end of its region. */
-static g_err inline_at(inl *x, g_b *b, uint32_t callee, const g_val *args, bool tail, g_val *res) {
+/* Copies the built body of `callee` to b, at the end of its region; with selfs, the function being built as it
+ * stands in src, which is copied into itself so many levels deep, base regions around it. */
+static g_err inline_at(inl *x, g_b *b, uint32_t callee, const g_val *args, bool tail, g_val *res, uint32_t selfs, uint32_t base) {
+    const g_mod *from = selfs ? x->src : x->dst;
     const fn_info *f = &x->fn[callee];
-    const g_syminfo *s = g_mod_sym(x->dst, (g_sym){callee});
-    const g_ftypeinfo ft = *g_mod_ftypeinfo(x->dst, (g_ftype){s->ftype});
-    const g_regioninfo body = *g_mod_rgn(x->dst, (g_region){s->body});
-    copy c = {.x = x, .from = x->dst, .plo = body.params, .np = body.nparams, .vlo = f->vlo, .res = res};
+    const g_syminfo *s = g_mod_sym(from, (g_sym){callee});
+    const g_ftypeinfo ft = *g_mod_ftypeinfo(from, (g_ftype){s->ftype});
+    const uint32_t src_body = s->body;
+    const g_regioninfo body = *g_mod_rgn(from, (g_region){src_body});
+    copy c = {.x = x, .from = from, .res = res};
+    if (selfs) c.map = x->self_map[selfs - 1], c.selfs = selfs - 1, c.base = base;
+    else c.plo = body.params, c.np = body.nparams, c.vlo = f->vlo;
     void *p;
-    g_err e = alloc(x, (size_t)body.nparams + (f->vhi - f->vlo), sizeof(g_val), alignof(g_val), &p);
-    if (e != G_OK) return e;
-    c.map = p;
-    for (uint32_t k = 0; k < body.nparams; k++) c.map[k] = args[k];
+    g_err e = G_OK;
+    if (!c.map) {
+        if ((e = alloc(x, selfs ? from->vals.len : (size_t)body.nparams + (f->vhi - f->vlo), sizeof(g_val), alignof(g_val), &p)) != G_OK) return e;
+        c.map = p;
+        if (selfs) x->self_map[selfs - 1] = p;
+    }
+    for (uint32_t k = 0; k < body.nparams; k++) c.map[at(&c, body.params + k)] = args[k];
     x->hit = true;
     x->grown += f->size;
-    g_op last = (g_op)g_mod_node(x->dst, (g_node){body.last})->op;
+    g_op last = (g_op)g_mod_node(from, (g_node){body.last})->op;
     if (tail) {
         c.end = END_KEEP;
-        return copy_rgn(&c, s->body, b->at, 0, 0);
+        return copy_rgn(&c, src_body, b->at, 0, 0);
     }
     if (!f->inner_end && (last == G_RETURN || last == G_TAILCALL)) {
         c.end = END_LAST;
-        return copy_rgn(&c, s->body, b->at, 0, 0);
+        return copy_rgn(&c, src_body, b->at, 0, 0);
     }
     g_ty *rt;
     if ((e = alloc(x, ft.nres, sizeof *rt, alignof(g_ty), &p)) != G_OK) return e;
     rt = p;
-    for (uint32_t k = 0; k < ft.nres; k++) rt[k] = g_mod_ftype_result(x->dst, &ft, k);
+    for (uint32_t k = 0; k < ft.nres; k++) rt[k] = g_mod_ftype_result(from, &ft, k);
     g_node block;
     g_region in;
     if ((e = g_b_block(b, rt, ft.nres, &block, &in)) != G_OK) return e;
     c.end = END_BLOCK;
-    if ((e = copy_rgn(&c, s->body, in, 0, 0)) != G_OK) return e;
+    if ((e = copy_rgn(&c, src_body, in, 0, 0)) != G_OK) return e;
     for (uint32_t k = 0; k < ft.nres; k++) res[k] = g_node_result(x->dst, block, k);
+    return G_OK;
+}
+
+/* Finds the functions called from one place alone. Only calls of functions that are reached count, from those the
+ * module gives out or whose address is taken; in a module that gives out nothing, anything may be reached. */
+static g_err count_places(inl *x) {
+    const g_mod *m = x->src;
+    const uint32_t n = m->syms.len;
+    uint32_t nq = 0;
+    void *p;
+    g_err e = alloc(x, n, sizeof(uint32_t), alignof(uint32_t), &p);
+    if (e != G_OK) return e;
+    uint32_t *places = p;
+    memset(places, 0, ((size_t)n + 1) * sizeof *places);
+    bool gives = false;
+    for (uint32_t s = 0; s < n; s++) gives |= g_mod_sym(m, (g_sym){s})->kind == G_SK_FUNC && g_mod_sym(m, (g_sym){s})->exported;
+    for (uint32_t s = 0; s < n; s++) {
+        const g_syminfo *si = g_mod_sym(m, (g_sym){s});
+        if (si->kind != G_SK_FUNC || (gives && !g_sym_is_cabi(si) && !x->fn[s].taken)) continue;
+        x->fn[s].live = true;
+        places[s] = 2;
+        x->stk[nq++] = s;
+    }
+    while (nq > 0) {
+        const fn_info *f = &x->fn[x->stk[--nq]];
+        for (uint32_t k = 0; k < f->nedges; k++) {
+            const uint32_t t = edge_at(x, f->edges + k);
+            if (places[t] < 2) places[t]++;
+            if (x->fn[t].live) continue;
+            x->fn[t].live = true;
+            x->stk[nq++] = t;
+        }
+    }
+    for (uint32_t s = 0; s < n; s++) x->fn[s].once = places[s] == 1;
     return G_OK;
 }
 
@@ -310,7 +380,7 @@ static g_err build(inl *x, uint32_t sym) {
     const g_regioninfo *sb = g_mod_rgn(x->src, (g_region){g_mod_sym(x->src, (g_sym){sym})->body});
     g_region to = {g_mod_sym(x->dst, (g_sym){sym})->body};
     for (uint32_t k = 0; k < sb->nparams; k++) x->vmap[sb->params + k] = g_region_param(x->dst, to, k);
-    copy c = {.x = x, .from = x->src, .map = x->vmap, .end = END_KEEP, .sites = true};
+    copy c = {.x = x, .from = x->src, .map = x->vmap, .end = END_KEEP, .sites = true, .selfs = self_levels(x->src, sym, f)};
     x->cur = sym;
     x->grown = f->size;
     f->vlo = x->dst->vals.len;
@@ -377,11 +447,16 @@ g_err g_pass_inline(g_mod *m, bool *changed) {
         fn_info *f = &x.fn[s];
         f->edges = x.edges.len;
         if ((e = scan_rgn(&x, m, g_mod_sym(m, (g_sym){s})->body, 0, s, f)) != G_OK) goto out;
-        f->cand = alone_ok(m, s, f);
+        f->cand = true;
+        f->again = f->self;
     }
+    if ((e = count_places(&x)) != G_OK) goto out;
+    (void)break_cycles(&x, true);
+    for (uint32_t s = 0; s < n; s++) x.fn[s].cand = x.fn[s].cand && alone_ok(m, s, &x.fn[s]);
     for (uint32_t k = 0; k < x.edges.len && !some; k++) some = x.fn[edge_at(&x, k)].cand;
+    for (uint32_t s = 0; s < n && !some; s++) some = self_levels(m, s, &x.fn[s]) > 0;
     if (!some) goto out;
-    while (break_cycles(&x)) {}
+    while (break_cycles(&x, false)) {}
     if ((e = alloc(&x, m->vals.len, sizeof(g_val), alignof(g_val), &p)) != G_OK) goto out;
     x.vmap = p;
     if ((e = g_pass_clone_decls(m, &dst)) != G_OK) goto out;

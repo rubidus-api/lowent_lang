@@ -151,7 +151,7 @@
     X(chacha20, IRW_CHACHA20, 4)  X(poly1305, IRW_POLY1305, 2)  X(aes_gcm, IRW_AESGCM, 6) \
     X(sha256, IRW_SHA256, 2)  X(sha384, IRW_SHA384, 2)  X(sha512, IRW_SHA512, 2) \
     X(crc32, IRW_CRC32, 1)  X(hash_bytes, IRW_HASH64, 1)  X(rng_next, IRW_RNGNEXT, 1) \
-    X(chacha_poly, IRW_CHAPOLY, 5)
+    X(chacha_poly, IRW_CHAPOLY, 5)  X(find_byte, IRW_FINDBYTE, 2)  X(offset_in, IRW_OFFIN, 2)
 
 // ★ 합집합 — 표는 하나다(위 주석).
 #define LOW_BUILTINS(X)  LOW_BUILTINS_CORE(X) LOW_CALL_BUILTIN(X)
@@ -282,19 +282,19 @@
 //     뒤의 소비자는 옛 나무를 그대로 받으므로 한 줄도 안 바뀐다(방출 C 바이트 동일로 확인). 맨몸은 `E-BUILTIN-BARE`.
 //   ★ 이름은 여전히 예약이다(E-NAME-BUILTIN) — RFC-0125 의 계산 잎과 같다.
 #define LOW_CALL_HOST(X)                                                       \
-    X(file_open)  X(file_read)  X(file_write)  X(file_close)  X(file_seek)         \
+    X(io_open)  X(io_read)  X(io_write)  X(io_close)  X(io_seek)                   \
     X(dir_open)  X(dir_read)  X(dir_close)  X(file_type)  X(link_type)          \
     X(dir_make)  X(path_remove)  X(path_rename)         \
     X(net_pair)  X(net_send)  X(net_recv)  X(net_close)         \
     X(net_listen)  X(net_port)  X(net_connect)  X(net_accept)  X(net_resolve)  \
     X(proc_spawn)  X(proc_read)  X(proc_poll)  X(proc_wait)  X(proc_kill)      \
     /* ★★★★★ RFC-0147 (2026-10-12 · 소유자 «라이브러리 안으로 옮기도록 합시다») — 세상에 닿는 나머지 열넷과 셈 라이브러리 열둘도 \
-       `call_builtin` 뒤로 갔다. 저자는 라이브러리의 감싸개를 부른다: `stdio`(write_out · read_in) · `args`(arg) · `env`(env_get) · \
+       `call_builtin` 뒤로 갔다. 저자는 라이브러리의 감싸개를 부른다: `io`(write_out · read_in) · `args`(arg) · `env`(env_get) · \
        `clock`(time_*) · `tty`(tty_*) · `random`(random_bytes) · `reactor`(reactor_new · r_read · r_write) · `math`(나머지). \
        권한을 받지 않는 것(셈)도 같은 표에 둔다 — 이 표의 뜻은 «머리 이름으로 읽는 빌트인 연산» 이다. */ \
     X(write_out)  X(read_in)  X(arg)  X(env_get)                              \
     X(time_now)  X(time_local)  X(time_sleep)                                 \
-    X(tty_raw)  X(tty_read)  X(tty_size)  X(random_bytes)                     \
+    X(tty_raw)  X(tty_read)  X(tty_size)  X(random_bytes)  X(grow_bytes)      \
     X(reactor_new)  X(r_read)  X(r_write)                                     \
     X(sqrt)  X(floor)  X(ceil)  X(round)  X(sin)  X(cos)  X(exp)  X(log)      \
     X(pow)  X(fmod)  X(sum_seq)  X(sum_neumaier)

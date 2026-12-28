@@ -162,13 +162,13 @@
 ```lowent 예제: 시작점이 권한을 받는다
 module ex_env .
 
-use stdio .
+use io .
 
 rem 안 받은 권한은 이 프로그램 어디에도 없다.
 proc main input out cap io . output u8 . effects io .
 do
-  let n usize stdio.write out. 1 "hello\n" . .
-  return cast u8 n. . .
+  guard is_ok io.write_all out. 1 "hello\n" . . else return 1 . .
+  return 0 .
 end .
 ```
 

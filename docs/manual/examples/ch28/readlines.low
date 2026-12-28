@@ -1,0 +1,31 @@
+module readlines .
+rem run: main
+
+use files .
+use io .
+
+proc main input out cap io . input fs cap file_system . output u8 . effects io .
+do
+  var rb lit array 4096 u8 _ . .
+  var wb lit array 4096 u8 _ . .
+  let o result (owned io.reader) files.open_error files.open_reader fs. "notes.txt" rb. . .
+  guard is_ok o. . else return 1 . .
+  var r owned io.reader ok_value o. . .
+  var w owned io.writer io.open_writer 1 wb. . .
+  var n u64 0 .
+  set r. io.next_line out. r. . .
+  while io.got r. . do
+    set n. add n. 1 . .
+    set w. io.write_u64 out. w. n. . .
+    set w. io.write out. w. ": " . .
+    set w. io.write out. w. io.item r. . . .
+    set w. io.write_byte out. w. '\n' . .
+    set r. io.next_line out. r. . .
+  end .
+  rem ko: 반복은 «더 없다» 만 안다 --- 끝이었는지 실패였는지는 끝내기가 말한다 /// en: the loop only knows "no more" --- finishing says whether it was the end or a failure
+  let read_ok bool is_ok io.finish_read out. r. . . .
+  let wrote_ok bool is_ok io.finish out. w. . . .
+  guard read_ok. else return 2 . .
+  guard wrote_ok. else return 3 . .
+  return 0 .
+end .

@@ -68,6 +68,8 @@ export trait byte_allocator do
   rem   요청의 **약 4배**였다(2,048 B 담는 데 8,104 B). 제자리로 늘리면 세대가 하나뿐이다.
   rem ★★ 실패는 **값**이다(none) — 못 늘리면 부르는 쪽이 예전처럼 새로 받아 복사한다.
   rem   즉 이 낱말은 **최적화이지 계약이 아니다**. 없어도 답이 같아야 한다.
+  rem ★ 2026-12-28 (RFC-0193 B) — 낱낱이 돌려받는 얼로케이터는 C 의 `realloc` 처럼 **옮겨서** 늘려도 된다(앞의 바이트는 같고, 옛 조각은
+  rem   돌려준 것이 된다). 그러니 부르는 쪽은 답이 온 뒤로 옛 조각을 쓰지 않고 답만 쓴다. none 이면 옛 조각은 그대로다.
   grow    input s self . input old mut slice u8 . input newn usize . output option mut slice u8 . effects state via self .
   used    input s self . output usize . effects state .
 end .
@@ -141,6 +143,185 @@ export actor bump_bytes do
   proc used output usize . effects none . do
     return off. .
   end .
+end .
+
+rem ── 구현 1′: 크기 갈래 (RFC-0193 B) ──────────────────────────────────
+rem
+rem 창 하나를 잘라 주고 **조각마다** 돌려받는다. 범프와 달리 어느 조각이든, 어느 차례로든 돌려줄 수 있다.
+rem   창의 모양: [갈래 128 개의 머리(8 바이트씩)][꼬리표: 16 바이트마다 한 바이트][자료].
+rem   갈래의 크기는 16 바이트 단위로 1 … 8 · 10 · 12 · 14 · 16 · 20 · 24 … 이라 남는 자리가 청한 것의 넷째 몫을 넘지 않는다
+rem   (128 바이트 안쪽은 15 바이트까지). 돌려받은 조각은 제 갈래의 목록에 들어가고, 목록의 줄은 그 조각의 첫 8 바이트에 산다.
+rem ★ **남의 조각과 두 번 돌려주기를 값으로 거절한다.** 꼬리표가 «여기서 산 조각이 시작한다» 를 말할 때만 받는다 — 아니면 `release` 는
+rem   false, `grow` 는 none 이고 아무것도 안 바뀐다. 돌려준 뒤 그 자리가 **다시 나갔으면** 옛 뷰와 새 조각을 가를 수 없다(주소가 같다).
+rem ★ `grow` 는 C 의 `realloc` 처럼 움직인다: 제자리에서 늘릴 수 없으면 새로 받아 옮기고 옛 조각을 돌려준다. 못 받으면 none 이고 옛 조각은 그대로다.
+rem ★ 다시 나가는 바이트는 비우지 않는다 — 전에 쓰던 값이 남아 있다. 비밀을 담았으면 돌려주기 전에 지운다.
+let CLASS_HEADS usize 1024 .
+let CLASS_LAST usize 126 .
+
+rem 16 바이트 단위 g 개(1 이상)를 담는 가장 작은 갈래.
+fn class_for input g usize . output usize . do
+  if le g. 8 . do return sub g. 1 . . end .
+  let h u64 cast u64 sub g. 1 . . .
+  let k u64 sub 63 cast u64 leading_zeros h. . . . .
+  let m u64 shr h. sub k. 2 . . .
+  return cast usize sub add mul k. 4 . m. . 8 . . .
+end .
+
+rem 그 갈래의 크기(16 바이트 단위).
+fn class_size input c usize . output usize . do
+  if lt c. 8 . do return add c. 1 . . end .
+  let e usize div sub c. 8 . 4 . .
+  let m usize mod sub c. 8 . 4 . .
+  return shl add 5 m. . add e. 1 . . .
+end .
+
+rem actor 의 처리기끼리는 서로 부를 수 없어서, 처리기들이 함께 쓰는 일은 장부의 조각을 받는 op 들이 한다.
+rem ★ 장부는 구조체로 묶지 않고 액터의 칸에 그대로 둔다 — 상태 안의 구조체가 슬라이스를 가지면 그 액터의 op 이 모두 느린 경로로 간다(`--why-slow`).
+rem
+rem 갈래 c 의 목록에서 하나를 꺼낸다. 답은 자료 안의 자리(16 바이트 단위)이고, 비었으면 꼬리표의 수(= 없는 자리)다.
+proc bins_pop input heads mut slice usize . input tags mut slice u8 . input data mut slice u8 . input c usize . output usize . effects none . do
+  let no usize len tags. . .
+  let h usize idx heads. c. . .
+  if eq h. 0 . do return no. . end .
+  let u usize sub h. 1 . .
+  rem 줄은 돌려준 조각의 바이트에 산다 — 돌려준 뒤에 누가 거기 썼으면 줄이 틀렸다. 꼬리표가 아니라고 하면 그 목록을 버린다(겹쳐 주지 않는다).
+  guard and lt u. no. . eq idx tags. u. . cast u8 add c. 128 . . . . else do
+    set idx heads. c. . 0 .
+    return no. .
+  end .
+  let ln slice usize view_array usize subslice data. mul u. 16 . add mul u. 16 . 8 . . . .
+  set idx heads. c. . idx ln. 0 . .
+  set idx tags. u. . cast u8 add c. 1 . . .
+  return u. .
+end .
+
+rem n 바이트(1 이상)를 줄 자리를 골라 꼬리표를 단다. 답이 top 이면 새 자리다. 자리가 없으면 꼬리표의 수.
+proc bins_pick input heads mut slice usize . input tags mut slice u8 . input data mut slice u8 . input top usize . input n usize . output usize . effects none . do
+  let no usize len tags. . .
+  let c usize class_for add div sub n. 1 . 16 . 1 . . .
+  guard le c. CLASS_LAST. . else return no. . .
+  let f usize bins_pop heads. tags. data. c. . .
+  if lt f. no. . do return f. . end .
+  if le class_size c. . sub no. top. . . do
+    set idx tags. top. . cast u8 add c. 1 . . .
+    return top. .
+  end .
+  rem 새 자리가 없다 — 더 큰 갈래의 돌아온 조각을 통째로 준다
+  var k usize add c. 1 . .
+  while le k. CLASS_LAST. . do
+    let g usize bins_pop heads. tags. data. k. . .
+    if lt g. no. . do return g. . end .
+    set k. add k. 1 . .
+  end .
+  return no. .
+end .
+
+rem v 가 나가 있는 조각의 시작이면 그 자리(16 바이트 단위), 아니면 꼬리표의 수.
+proc bins_unit_of input tags slice u8 . input data slice u8 . input v slice u8 . output usize . effects none . do
+  let no usize len tags. . .
+  let o usize call_builtin offset_in v. data. . .
+  guard and lt o. len data. . . eq mod o. 16 . 0 . . else return no. . .
+  let u usize div o. 16 . .
+  let t u8 idx tags. u. . .
+  guard and gt t. 0 . lt t. 128 . . else return no. . .
+  guard le len v. . mul class_size cast usize sub t. 1 . . . 16 . . else return no. . .
+  return u. .
+end .
+
+rem 자리 u 의 조각을 돌려받는다. 답은 새 top 이다 — 끝의 조각이면 자리를 되돌리고, 아니면 그 갈래의 목록에 넣는다.
+proc bins_drop input heads mut slice usize . input tags mut slice u8 . input data mut slice u8 . input top usize . input u usize . output usize . effects none . do
+  let c usize cast usize sub idx tags. u. . 1 . . .
+  if eq add u. class_size c. . . top. . do
+    set idx tags. u. . 0 .
+    return u. .
+  end .
+  let ln mut slice usize view_array usize subslice data. mul u. 16 . add mul u. 16 . 8 . . . .
+  set idx ln. 0 . idx heads. c. . .
+  set idx heads. c. . add u. 1 . .
+  set idx tags. u. . cast u8 add c. 128 . . .
+  return top. .
+end .
+
+export actor class_bytes do
+  satisfies byte_allocator .
+  satisfies freeing_allocator .
+  state do
+    heads mut slice usize .
+    tags mut slice u8 .
+    data mut slice u8 .
+    top usize .     rem 아직 한 번도 안 나간 자리의 시작(16 바이트 단위)
+    live usize .    rem 나가 있는 바이트(갈래의 크기로 센다)
+  end .
+  rem 잘라 쓸 창을 건다. 답은 나눠 줄 수 있는 바이트 수다(1 KiB 남짓보다 작은 창이면 0). 다른 op 보다 먼저 부른다.
+  proc init input backing mut slice u8 . output usize . effects state . do
+    set top. 0 .
+    set live. 0 .
+    guard gt len backing. . add CLASS_HEADS. 32 . . else do
+      set heads. view_array usize subslice backing. 0 0 . . .
+      set tags. subslice backing. 0 0 . .
+      set data. subslice backing. 0 0 . .
+      return 0 .
+    end .
+    let pieces usize div sub len backing. . add CLASS_HEADS. 15 . . 17 . .
+    let at usize mul div add add CLASS_HEADS. pieces. . 15 . 16 . 16 . .
+    let hs mut slice usize view_array usize subslice backing. 0 CLASS_HEADS. . . .
+    for h mut hs. do set h. 0 . end .
+    let rest mut slice u8 subslice backing. CLASS_HEADS. len backing. . . .
+    for t mut subslice rest. 0 pieces. . do set t. 0 . end .
+    let off usize sub at. CLASS_HEADS. . .
+    set heads. hs. .
+    set tags. subslice rest. 0 pieces. . .
+    set data. subslice rest. off. add off. mul pieces. 16 . . . .
+    return len data. . .
+  end .
+  proc reserve input n usize . output option mut slice u8 . effects state . do
+    guard le n. len data. . . else return none . .
+    if eq n. 0 . do return some subslice data. 0 0 . . . end .
+    let u usize bins_pick heads. tags. data. top. n. . .
+    guard lt u. len tags. . . else return none . .
+    let s usize class_size cast usize sub idx tags. u. . 1 . . . .
+    if eq u. top. . do set top. add u. s. . . end .
+    set live. add live. mul s. 16 . . .
+    let a usize mul u. 16 . .
+    return some subslice data. a. add a. n. . . . .
+  end .
+  proc release input v mut slice u8 . output bool . effects state . do
+    let u usize bins_unit_of tags. data. v. . .
+    guard lt u. len tags. . . else return false . .
+    set live. sub live. mul class_size cast usize sub idx tags. u. . 1 . . . 16 . . .
+    set top. bins_drop heads. tags. data. top. u. . .
+    return true .
+  end .
+  rem 갈래 안에서, 또는 끝의 조각이면 제자리에서 늘린다. 아니면 새로 받아 옮기고 옛 조각을 돌려준다.
+  proc grow input old mut slice u8 . input newn usize . output option mut slice u8 . effects state . do
+    guard le len old. . newn. . else return none . .
+    guard le newn. len data. . . else return none . .
+    let u usize bins_unit_of tags. data. old. . .
+    guard lt u. len tags. . . else return none . .
+    let a usize mul u. 16 . .
+    let s usize class_size cast usize sub idx tags. u. . 1 . . . .
+    if le newn. mul s. 16 . . do return some subslice data. a. add a. newn. . . . . end .
+    let c2 usize class_for add div sub newn. 1 . 16 . 1 . . .
+    guard le c2. CLASS_LAST. . else return none . .
+    let s2 usize class_size c2. . .
+    if and eq add u. s. . top. . le s2. sub len tags. . u. . . . do
+      let t mut slice u8 tags. .
+      set idx t. u. . cast u8 add c2. 1 . . .
+      set top. add u. s2. . .
+      set live. add live. mul sub s2. s. . 16 . . .
+      return some subslice data. a. add a. newn. . . . .
+    end .
+    let w usize bins_pick heads. tags. data. top. newn. . .
+    guard lt w. len tags. . . else return none . .
+    let ws usize class_size cast usize sub idx tags. w. . 1 . . . .
+    if eq w. top. . do set top. add w. ws. . . end .
+    let b usize mul w. 16 . .
+    copy subslice data. b. add b. len old. . . . subslice data. a. add a. len old. . . . .
+    set live. sub add live. mul ws. 16 . . mul s. 16 . . .
+    set top. bins_drop heads. tags. data. top. u. . .
+    return some subslice data. b. add b. newn. . . . .
+  end .
+  proc used output usize . effects none . do return live. . end .
 end .
 
 rem ── 구현 2: 8바이트 정렬 범프 ─────────────────────────────────────────
@@ -225,8 +406,12 @@ export actor fixed_bytes do
     return g. .
   end .
 
-  proc grow input old mut slice u8 . input newn usize . output option mut slice u8 . effects none . do
-    return none .
+  rem 마지막에 준 조각이고 뒤에 자리가 있으면 제자리에서 늘린다(RFC-0193 A). 아니면 none — 부르는 쪽이 새로 받아 옮긴다.
+  proc grow input old mut slice u8 . input newn usize . output option mut slice u8 . effects alloc state . do
+    let g option mut slice u8 call_builtin grow_bytes root. old. newn. . .
+    guard is_some g. . else return none . .
+    set got. add got. sub newn. len old. . . . .
+    return g. .
   end .
 
   proc used output usize . effects none . do
@@ -249,8 +434,12 @@ export actor heap_bytes do
     return g. .
   end .
 
-  proc grow input old mut slice u8 . input newn usize . output option mut slice u8 . effects none . do
-    return none .
+  rem 마지막에 준 조각이고 뒤에 자리가 있으면 제자리에서 늘린다(RFC-0193 A). 아니면 none — 부르는 쪽이 새로 받아 옮긴다.
+  proc grow input old mut slice u8 . input newn usize . output option mut slice u8 . effects heap state . do
+    let g option mut slice u8 call_builtin grow_bytes root. old. newn. . .
+    guard is_some g. . else return none . .
+    set got. add got. sub newn. len old. . . . .
+    return g. .
   end .
 
   proc used output usize . effects none . do

@@ -7,6 +7,7 @@
 #include "low_hwm.h"
 #include "low_ir.h"
 #include "low_typecheck.h"
+#include "low_check.h"
 #include "low_ir_priv.h"
 #include "low_arity.h"
 #include "low_token.h"
@@ -2537,8 +2538,9 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                     is_atom(rf_->kids[1]) && is_atom(rf_->kids[2]) && ir_int_lit(rf_->kids[2]->tok.lex, &rm_) && rm_ > 0) {
                                     const proven_u8str_view_t re_ = ir_base_word(pr, rf_->kids[1]->tok.lex);
                                     const proven_u8 rz_ = veq(re_, "bool") ? 1 : ir_field_size(re_);
-                                    if ((rz_ == 1 || rz_ == 2 || rz_ == 4 || rz_ == 8) && rm_ * rz_ <= 255) {
-                                        d->param_rowb[d->nparams] = (proven_u8)(rm_ * rz_);
+                                    if ((rz_ == 1 || rz_ == 2 || rz_ == 4 || rz_ == 8) && rm_ <= 0xffffff / rz_) {
+                                        d->param_rowlen[d->nparams] = (proven_u32)(rm_ * rz_);
+                                        if (rm_ * rz_ <= 255) d->param_rowb[d->nparams] = (proven_u8)(rm_ * rz_);
                                         d->param_rowe[d->nparams] = rz_;
                                         d->param_rowfl[d->nparams] = ir_is_float_ty(re_) ? 1 : (re_.size && re_.ptr[0] == (proven_u8)'i' && rz_ < 8) ? 2 : 0;
                                     }
@@ -2547,11 +2549,12 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                 else if (rf_->kind == LOW_CST_FORM && rf_->nkids == 3 && is_atom(rf_->kids[0]) && veq(rf_->kids[0]->tok.lex, "array") &&
                                          !is_atom(rf_->kids[1])) {
                                     proven_u8str_view_t lf_ = {0}; proven_u64 rb3_ = 0; proven_u8 sub3_ = 0;
-                                    if (ir_row_shape(&ir, rf_, &lf_, &rb3_, &sub3_) && sub3_ && sub3_ <= 63 && rb3_ <= 255) {
+                                    if (ir_row_shape(&ir, rf_, &lf_, &rb3_, &sub3_) && sub3_ && sub3_ <= 63 && rb3_ <= 0xffffff) {
                                         lf_ = ir_base_word(pr, lf_);
                                         const proven_u8 rz_ = veq(lf_, "bool") ? 1 : ir_field_size(lf_);
                                         if (rz_ == 1 || rz_ == 2 || rz_ == 4 || rz_ == 8) {
-                                            d->param_rowb[d->nparams] = (proven_u8)rb3_;
+                                            d->param_rowlen[d->nparams] = (proven_u32)rb3_;
+                                            if (rb3_ <= 255) d->param_rowb[d->nparams] = (proven_u8)rb3_;
                                             d->param_rowe[d->nparams] = rz_;
                                             d->param_rowfl[d->nparams] = ir_is_float_ty(lf_) ? 1 : (lf_.size && lf_.ptr[0] == (proven_u8)'i' && rz_ < 8) ? 2 : 0;
                                             d->param_rowsub[d->nparams] = sub3_;
@@ -2750,7 +2753,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         const low_cst_t *f = opf[i].f;
         low_ir_def_t *d = &ir.defs[di++];
         ir_ctx_t c = mod;   // inherit module tables; fresh per-def state
-        c.nlocals = 0; c.mutref = 0; c.nloops = 0; c.failed = false; c.ncint = 0;
+        c.nlocals = 0; c.mutref = 0; c.isref = 0; c.nloops = 0; c.failed = false; c.ncint = 0;
         c.lbuf_off = 0; c.lit_frame = false;   // ★ T2b-2 — 틀 안 나열 자리는 op 마다 0 에서
         g_nrg = 0; g_nrel = 0; g_using_ov = (proven_size_t)-1; g_relsub_atom = nullptr;   // ★ 앞 op 이 영역 안에서 실패했어도 이 op 은 빈 영역 쌓기에서 시작한다
         if (opf[i].sidx >= 0) {          // ★ actor 핸들러: 슬롯 0 = 인스턴스, 상태 필드를 싣는다
@@ -2788,6 +2791,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 c.locals[sl].ty = ity_of_decl_c(&c, f, hh.p[q].ts, hh.p[q].te);    // S2
                 for (proven_size_t z = hh.p[q].ts; z < hh.p[q].te && z < f->nkids; z++)
                     if (sl < 64 && is_atom(f->kids[z]) && veq(f->kids[z]->tok.lex, "mut_ref")) c.mutref |= 1ull << sl;
+                if (sl < 64 && hh.p[q].ts < hh.p[q].te && is_atom(f->kids[hh.p[q].ts]) &&
+                    (veq(f->kids[hh.p[q].ts]->tok.lex, "ref") || veq(f->kids[hh.p[q].ts]->tok.lex, "mut_ref"))) c.isref |= 1ull << sl;
                 // ★★★ **원소의 타입도 싣는다** (2026-09-09, REQ-0013 · 결함 u64-index-comparison).
                 //   `slice u64` 는 스칼라가 아니라 `ty` 가 미상이다 — 그런데 `index s i` 는
                 //   **스칼라를 낸다**. 그 부호를 아무도 안 실어서 순서 비교가 부호 있는 비교로
@@ -3048,6 +3053,11 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         c.nens = 0;
         d->eret = (low_ir_prng_t){ false, 0, 0 };
         {
+            // ★ 절의 끝을 **다섯 낱말로만** 찾고 있었다 — `low_is_clause_word()` 는 **열두 낱말**
+            //   을 안다. `errors`/`access`/`tests` 가 output 뒤에 오면 타입 범위가 삼켰다.
+            //   헤더가 그 경계를 안다(DECISION-0015).
+            const low_op_header_t oh = low_op_header(f);
+            const ityp_t ot = (oh.out_e > oh.out_s) ? ity_of_decl_c(&c, f, oh.out_s, oh.out_e) : ITY_UNK;
             proven_i64 elo = INT64_MIN, ehi = INT64_MAX;
             bool any = false;
             for (proven_size_t j = 0; j + 1 < f->nkids; j++) {
@@ -3074,6 +3084,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 // ★★★ 결과 범위는 **오른쪽이 수일 때만** 안다. 이름·칸(`eq ret n`)이면 `nv` 는 아무 뜻이 없다 — 전에는
                 //   초기화도 안 된 채 읽혀 «결과는 0» 같은 거짓 사실이 부른 쪽으로 넘어갔고, 넘침 검사가 지워졌다.
                 if (!lit) continue;
+                if (nv < 0 && ot.known && !ot.sign) continue;   // 2^63 이상의 수는 이 구간이 못 담는다(known-defects/interval-u64-upper-half)
                 switch (w) {                       // 술어 → 결과 범위
                     case IRW_LT: if (nv - 1 < ehi) ehi = nv - 1; any = true; break;
                     case IRW_LE: if (nv     < ehi) ehi = nv;     any = true; break;
@@ -3088,12 +3099,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             // ★ 결과 범위는 **선언된 출력 타입과의 교집합**이다. `ensures le ret 200` 은
             //   상계만 준다 — 하계는 타입이 준다(u16 이면 0). 그것을 놓치면 호출자가
             //   "결과는 [−2⁶³, 200]" 이라는 쓸모없는 사실을 받는다(그리고 narrow 가 증명 안 된다).
-            // ★ 절의 끝을 **다섯 낱말로만** 찾고 있었다 — `low_is_clause_word()` 는 **열두 낱말**
-            //   을 안다. `errors`/`access`/`tests` 가 output 뒤에 오면 타입 범위가 삼켰다.
-            //   헤더가 그 경계를 안다(DECISION-0015).
             {
-                low_op_header_t oh = low_op_header(f);
-                ityp_t ot = (oh.out_e > oh.out_s) ? ity_of_decl_c(&c, f, oh.out_s, oh.out_e) : ITY_UNK;
                 if (ot.known && !ot.flt) {
                     proven_i64 tl = ot.has_rng ? ot.rlo : ity_lo(ot.bits, ot.sign);
                     proven_i64 th = ot.has_rng ? ot.rhi : ity_hi(ot.bits, ot.sign);
@@ -3313,8 +3319,12 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         if (ir_asm_lower(&c, f, body, &ir)) { /* 몸은 asm 이 전부다 */ }
         else ir_block(&c, body);
         if (!c.failed) {
-            ir_emit(&c, IRW_CONST, 0);   // implicit unit return at body end
-            ir_emit(&c, IRW_RET, 0);
+            // 모든 갈래가 돌려주는 `match` 로 끝나는 몸: 끝에 닿는 것은 어느 갈래도 아닌 번호뿐이다 — 지어낸 0 이 아니라 멈춤을 낸다.
+            if (low_op_ends_in_match(f, body)) ir_emit(&c, IRW_PANIC, IR_PANIC_ENUMCAST);
+            else {
+                ir_emit(&c, IRW_CONST, 0);   // implicit unit return at body end
+                ir_emit(&c, IRW_RET, 0);
+            }
             d->code = (low_ir_ins_t *)(void *)c.code.data;
             d->ncode = c.code.len;
             d->nlocals = c.nlocals;
@@ -4153,6 +4163,7 @@ void low_ir_free(proven_allocator_t work, low_ir_t *ir) {
         if (ir->defs[i].lowered && ir->defs[i].code) work.free_fn(work.ctx, ir->defs[i].code);
         if (ir->defs[i].xpairs) work.free_fn(work.ctx, ir->defs[i].xpairs);
         if (ir->defs[i].xsites) work.free_fn(work.ctx, ir->defs[i].xsites);
+        low_free(ir->defs[i].rng);
     }
     if (ir->defs) work.free_fn(work.ctx, ir->defs);
     for (proven_size_t i = 0; i < ir->nmakes; i++)

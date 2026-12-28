@@ -11,7 +11,7 @@ rem   종료 코드: 0 됐다 · 1 묶음이 잘못됐거나 안전하지 않다
 module lowpack .
 
 use files .
-use outbuf .
+use io .
 use fmt .
 use args .
 
@@ -230,11 +230,14 @@ end .
 
 rem ── 출력
 
-proc say input out cap io . input d u64 . input a slice u8 . input b slice u8 . output void . effects io . do
-  let w1 option usize outbuf.write_all out. d. a. . .
-  let w2 option usize outbuf.write_all out. d. b. . .
-  let w3 option usize outbuf.write_all out. d. "\n" . .
-  return .
+rem 한 줄을 한 번에 낸다. 못 썼으면 거짓.
+proc say input out cap io . input d u64 . input a slice u8 . input b slice u8 . output bool . effects io . do
+  var lb lit array 1024 u8 _ . .
+  var w owned io.writer io.open_writer d. lb. . .
+  set w. io.write out. w. a. . .
+  set w. io.write out. w. b. . .
+  set w. io.write_byte out. w. '\n' . .
+  return is_ok io.finish out. w. . . .
 end .
 
 fn usage_text output slice u8 . do
@@ -261,20 +264,21 @@ do
   return got. .
 end .
 
-rem 끝까지 쓴다. 실패면 거짓.
-proc write_full input fs cap file_system . input h files.handle . input buf slice u8 . output bool . effects io . do
-  var put usize 0 .
-  var spins usize 0 .
-  while lt put. len buf. . . do
-    let r result usize files.file_error files.write fs. h. subslice buf. put. len buf. . . . .
-    guard is_ok r. . else return false . .
-    let n usize ok_value r. . .
-    guard gt n. 0 . else return false . .
-    set put. add put. n. . .
-    set spins. add spins. 1 . .
-    guard le spins. len buf. . . else return false . .
-  end .
-  return true .
+rem ★ 묶음은 `io` 의 쓰개 · 읽개로 다룬다(512 바이트 블록마다 운영체제를 부르지 않는다). 둘은 끝내야 하는 값이라
+rem   op 사이를 «받아서 돌려주는» 식으로 오가고, 결과 코드는 `codes` 에 적는다: [0] 묶음 전체 · [1] 파일 하나.
+proc stop_write input w owned io.writer . input codes mut slice u64 . input code u64 . output owned io.writer . effects none .
+  requires ge len codes. . 2 . .
+do
+  set idx codes. 0 . code. .
+  return w. .
+end .
+
+rem 읽는 쪽의 [0]: 0 = 다음 것이 더 있다 · 1 = 끝 표시까지 왔다 · 2 + n = 코드 n 으로 그만둔다.
+proc stop_read input r owned io.reader . input codes mut slice u64 . input code u64 . output owned io.reader . effects none .
+  requires ge len codes. . 2 . .
+do
+  set idx codes. 0 . add 2 code. . .
+  return r. .
 end .
 
 rem base + "/" + name 을 buf 에(base 가 비었으면 name 만). 길이를 st[0] 에. 자리가 모자라면 거짓.
@@ -391,13 +395,16 @@ do
 end .
 
 rem ── create: 파일 하나를 담는다(헤더 + 내용 + 512 맞춤). 내는 수: 0 됐다 · 1 크기가 바뀌었다 · 3 이름이 길다 · 4 입출력.
-proc add_file input fs cap file_system . input ar files.handle . input src slice u8 . input name slice u8 . input hdr mut slice u8 . input buf mut slice u8 . input st mut slice u64 . output u64 . effects io .
+proc add_file input fs cap file_system . input out cap io . input w0 owned io.writer . input codes mut slice u64 . input src slice u8 . input name slice u8 . input st mut slice u64 . output owned io.writer . effects io .
+  requires ge len codes. . 2 . .
   requires ge len st. . 1 . .
-  requires ge len hdr. . 512 . .
-  requires ge len buf. . 512 . .
 do
+  var w owned io.writer w0. .
+  var hdr lit array 512 u8 _ . .
+  var buf lit array 32768 u8 _ . .
+  set idx codes. 1 . 4 .
   let opened result files.handle files.file_error files.open fs. src. 0 . .
-  guard is_ok opened. . else return 4 . .
+  guard is_ok opened. . else return w. . .
   var h owned files.handle ok_value opened. . .
   let endr result u64 files.file_error files.seek_to fs. h. 0 2 . .
   let back result u64 files.file_error files.seek_to fs. h. 0 0 . .
@@ -413,20 +420,23 @@ do
     end .
   end .
   if eq code. 0 . do
-    if not write_full fs. ar. subslice hdr. 0 512 . . . do
-      set code. 4 .
-    end .
+    set w. io.write out. w. subslice hdr. 0 512 . . .
   end .
   var left usize size. .
   while and eq code. 0 . gt left. 0 . . do
     let want usize min left. len buf. . . .
     set idx st. 0 . 0 .
     let got usize read_full fs. h. subslice buf. 0 want. . st. . .
-    if or eq idx st. 0 . 4 . ne got. want. . . do
+    if eq idx st. 0 . 4 . do
+      set code. 4 .
+      break .
+    end .
+    if ne got. want. . do
       set code. 1 .
       break .
     end .
-    if not write_full fs. ar. subslice buf. 0 want. . . . do
+    set w. io.write out. w. subslice buf. 0 want. . . .
+    if not io.healthy w. . . do
       set code. 4 .
       break .
     end .
@@ -437,35 +447,36 @@ do
     repeat z usize pad. do
       set idx buf. z. . 0 .
     end .
-    if gt pad. 0 . do
-      if not write_full fs. ar. subslice buf. 0 pad. . . . do
-        set code. 4 .
-      end .
-    end .
+    set w. io.write out. w. subslice buf. 0 pad. . . .
   end .
   let closed result void files.file_error files.close fs. h. . .
   drop closed. .
-  return code. .
+  set idx codes. 1 . code. .
+  return w. .
 end .
 
 rem 디렉터리 헤더 하나.
-proc add_dir input fs cap file_system . input ar files.handle . input name slice u8 . input hdr mut slice u8 . input nb mut slice u8 . input st mut slice u64 . output u64 . effects io .
-  requires ge len hdr. . 512 . .
+proc add_dir input out cap io . input w0 owned io.writer . input codes mut slice u64 . input name slice u8 . input st mut slice u64 . output owned io.writer . effects io .
+  requires ge len codes. . 2 . .
   requires ge len st. . 1 . .
 do
-  guard join_path name. "" nb. st. . else return 3 . .
+  set idx codes. 1 . 3 .
+  var hdr lit array 512 u8 _ . .
+  var nb lit array 4096 u8 _ . .
+  guard join_path name. "" nb. st. . else return w0. . .
   let n usize cast usize idx st. 0 . . .
-  guard lt n. len nb. . . else return 3 . .
+  guard lt n. len nb. . . else return w0. . .
   set idx nb. sub n. 1 . . '/' .
-  guard make_header hdr. subslice nb. 0 n. . 0 true . else return 3 . .
-  guard write_full fs. ar. subslice hdr. 0 512 . . else return 4 . .
-  return 0 .
+  guard make_header hdr. subslice nb. 0 n. . 0 true . else return w0. . .
+  set idx codes. 1 . 0 .
+  return io.write out. w0. subslice hdr. 0 512 . . .
 end .
 
 rem create 의 몸. 길(인자)마다: 파일이면 담고, 디렉터리면 헤더를 쓰고 대기 목록에 넣어 안의 것을 이름순으로 담는다.
-proc do_create input fs cap file_system . input out cap io . input a cap args . input ar files.handle . input mem mut slice u8 . output u8 . effects io . do
-  let hdr mut slice u8 subslice mem. 0 512 . .
-  let buf mut slice u8 subslice mem. 512 66048 . .
+proc do_create input fs cap file_system . input out cap io . input a cap args . input w0 owned io.writer . input codes mut slice u64 . input mem mut slice u8 . output owned io.writer . effects io .
+  requires ge len codes. . 2 . .
+do
+  var w owned io.writer w0. .
   let namebuf mut slice u8 subslice mem. 66048 70144 . .
   let arena mut slice u8 subslice mem. 70144 332288 . .
   let offs mut slice u64 view_array u64 subslice mem. 332288 365056 . . .
@@ -476,7 +487,6 @@ proc do_create input fs cap file_system . input out cap io . input a cap args . 
   let poffs mut slice u64 view_array u64 subslice mem. 725504 758272 . . .
   let plens mut slice u64 view_array u64 subslice mem. 758272 791040 . . .
   let child mut slice u8 subslice mem. 791040 795136 . .
-  let nb mut slice u8 subslice mem. 795136 799232 . .
   let st mut slice u64 view_array u64 subslice mem. 799232 799296 . . .
   var ai u64 2 .
   while true do
@@ -488,34 +498,36 @@ proc do_create input fs cap file_system . input out cap io . input a cap args . 
       set root. subslice root. 0 sub len root. . 1 . . .
     end .
     guard safe_name root. . else do
-      say out. 2 "lowpack: refusing an absolute path or `..`: " root. .
-      return 1 .
+      let told bool say out. 2 "lowpack: refusing an absolute path or `..`: " root. . .
+      return stop_write w. codes. 1 . .
     end .
     let kind u64 value_or files.type_of fs. root. . 9 . .
     let link u64 value_or files.link_type_of fs. root. . 9 . .
     guard ne link. 3 . else do
-      say out. 2 "lowpack: symbolic links are not stored: " root. .
-      return 1 .
+      let told bool say out. 2 "lowpack: symbolic links are not stored: " root. . .
+      return stop_write w. codes. 1 . .
     end .
     if eq kind. 0 . do
-      let c0 u64 add_file fs. ar. root. root. hdr. buf. st. . .
+      set w. add_file fs. out. w. codes. root. root. st. . .
+      let c0 u64 idx codes. 1 . .
       guard eq c0. 0 . else do
-        say out. 2 "lowpack: cannot store " root. .
-        return narrow u8 c0. . .
+        let told bool say out. 2 "lowpack: cannot store " root. . .
+        return stop_write w. codes. c0. . .
       end .
       continue .
     end .
     guard eq kind. 1 . else do
-      say out. 2 "lowpack: not a regular file or directory: " root. .
-      return 1 .
+      let told bool say out. 2 "lowpack: not a regular file or directory: " root. . .
+      return stop_write w. codes. 1 . .
     end .
-    let c1 u64 add_dir fs. ar. root. hdr. nb. st. . .
+    set w. add_dir out. w. codes. root. st. . .
+    let c1 u64 idx codes. 1 . .
     guard eq c1. 0 . else do
-      say out. 2 "lowpack: cannot store (a name longer than ustar allows?) " root. .
-      return narrow u8 c1. . .
+      let told bool say out. 2 "lowpack: cannot store (a name longer than ustar allows?) " root. . .
+      return stop_write w. codes. c1. . .
     end .
     rem 대기 목록 — 꺼낸 경로의 자리부터 덮어쓰므로 늘 마지막에 넣은 것을 먼저 꺼낸다.
-    guard le len root. . len pend. . . else return 3 . .
+    guard le len root. . len pend. . . else return stop_write w. codes. 3 . . .
     repeat r usize len root. . do
       set idx pend. r. . idx root. r. . .
     end .
@@ -529,31 +541,33 @@ proc do_create input fs cap file_system . input out cap io . input a cap args . 
       var pused usize ro. .
       let n usize list_dir fs. dir. namebuf. arena. offs. lens. tmpo. tmpl. st. . .
       guard eq idx st. 0 . 0 . else do
-        say out. 2 "lowpack: cannot list " dir. .
-        return narrow u8 idx st. 0 . . .
+        let told bool say out. 2 "lowpack: cannot list " dir. . .
+        return stop_write w. codes. idx st. 0 . . .
       end .
       repeat e usize n. do
-        guard join_path dir. name_of arena. offs. lens. e. . child. st. . else return 3 . .
+        guard join_path dir. name_of arena. offs. lens. e. . child. st. . else return stop_write w. codes. 3 . . .
         let cp slice u8 subslice child. 0 cast usize idx st. 0 . . . .
         let ck u64 value_or files.type_of fs. cp. . 9 . .
         let cl u64 value_or files.link_type_of fs. cp. . 9 . .
         guard ne cl. 3 . else do
-          say out. 2 "lowpack: symbolic links are not stored: " cp. .
-          return 1 .
+          let told bool say out. 2 "lowpack: symbolic links are not stored: " cp. . .
+          return stop_write w. codes. 1 . .
         end .
         if eq ck. 0 . do
-          let c2 u64 add_file fs. ar. cp. cp. hdr. buf. st. . .
+          set w. add_file fs. out. w. codes. cp. cp. st. . .
+          let c2 u64 idx codes. 1 . .
           guard eq c2. 0 . else do
-            say out. 2 "lowpack: cannot store " cp. .
-            return narrow u8 c2. . .
+            let told bool say out. 2 "lowpack: cannot store " cp. . .
+            return stop_write w. codes. c2. . .
           end .
         end else if eq ck. 1 . do
-          let c3 u64 add_dir fs. ar. cp. hdr. nb. st. . .
+          set w. add_dir out. w. codes. cp. st. . .
+          let c3 u64 idx codes. 1 . .
           guard eq c3. 0 . else do
-            say out. 2 "lowpack: cannot store (a name longer than ustar allows?) " cp. .
-            return narrow u8 c3. . .
+            let told bool say out. 2 "lowpack: cannot store (a name longer than ustar allows?) " cp. . .
+            return stop_write w. codes. c3. . .
           end .
-          guard and lt np. max_pend. . and lt np. len poffs. . . le add pused. len cp. . . len pend. . . . . else return 3 . .
+          guard and lt np. max_pend. . and lt np. len poffs. . . le add pused. len cp. . . len pend. . . . . else return stop_write w. codes. 3 . . .
           set idx poffs. np. . cast u64 pused. . .
           set idx plens. np. . cast u64 len cp. . . .
           repeat z usize len cp. . do
@@ -562,18 +576,19 @@ proc do_create input fs cap file_system . input out cap io . input a cap args . 
           set pused. add pused. len cp. . . .
           set np. add np. 1 . .
         end else do
-          say out. 2 "lowpack: not a regular file or directory: " cp. .
-          return 1 .
+          let told bool say out. 2 "lowpack: not a regular file or directory: " cp. . .
+          return stop_write w. codes. 1 . .
         end .
       end .
     end .
   end .
   rem 끝 표시: 0 으로 찬 블록 둘.
+  var zeros lit array 1024 u8 _ . .
   repeat z2 usize 1024 do
-    set idx buf. z2. . 0 .
+    set idx zeros. z2. . 0 .
   end .
-  guard write_full fs. ar. subslice buf. 0 1024 . . else return 4 . .
-  return 0 .
+  set w. io.write out. w. zeros. . .
+  return stop_write w. codes. 0 . .
 end .
 
 rem ── 묶음 읽기: 헤더를 하나씩 훑는다. mode: 0 = list · 1 = check · 2 = extract(dest 밑으로).
@@ -597,170 +612,184 @@ proc make_parents input fs cap file_system . input path slice u8 . input from us
   return 0 .
 end .
 
-rem 파일 하나를 풀어낸다(size 바이트 + 맞춤을 묶음에서 읽어 path 에 쓴다). 실패하면 쓰던 파일을 지운다.
-proc extract_file input fs cap file_system . input ar files.handle . input path slice u8 . input size usize . input buf mut slice u8 . input st mut slice u64 . output u64 . effects io .
-  requires ge len st. . 1 . .
-  requires ge len buf. . 512 . .
+rem 파일 하나를 풀어낸다(size 바이트 + 맞춤을 묶음에서 읽어 path 에 쓴다). 실패하면 쓰던 파일을 지운다. 코드는 codes[1].
+proc extract_file input fs cap file_system . input out cap io . input r0 owned io.reader . input codes mut slice u64 . input path slice u8 . input size usize . output owned io.reader . effects io .
+  requires ge len codes. . 2 . .
 do
+  var r owned io.reader r0. .
+  var buf lit array 4096 u8 _ . .
+  set idx codes. 1 . 1 .
   let lk u64 value_or files.link_type_of fs. path. . 9 . .
-  guard eq lk. 9 . else return 1 . .
-  let opened result files.handle files.file_error files.open fs. path. 1 . .
-  guard is_ok opened. . else return 4 . .
-  var h owned files.handle ok_value opened. . .
+  guard eq lk. 9 . else return r. . .
+  set idx codes. 1 . 4 .
+  let opened result (owned io.writer) files.open_error files.create_new fs. path. buf. . .
+  guard is_ok opened. . else return r. . .
+  var w owned io.writer ok_value opened. . .
   var code u64 0 .
-  let blocks usize mul div add size. 511 . 512 . 512 . .
-  var left usize blocks. .
+  var left usize mul div add size. 511 . 512 . 512 . .
   var data_left usize size. .
-  while gt left. 0 . do
-    let want usize min left. sub len buf. . mod len buf. . 512 . . . .
-    set idx st. 0 . 0 .
-    let got usize read_full fs. ar. subslice buf. 0 want. . st. . .
-    if or eq idx st. 0 . 4 . ne got. want. . . do
+  while and gt left. 0 . io.healthy w. . . do
+    let want usize min left. 65536 . .
+    set r. io.next_bytes out. r. want. . .
+    if not io.got r. . . do
       set code. 1 .
       break .
     end .
     let held usize min want. data_left. . .
-    if gt held. 0 . do
-      if not write_full fs. h. subslice buf. 0 held. . . . do
-        set code. 4 .
-        break .
-      end .
-    end .
+    set w. io.write out. w. subslice io.item r. . 0 held. . . .
     set data_left. sub data_left. held. . .
     set left. sub left. want. . .
   end .
-  let closed result void files.file_error files.close fs. h. . .
-  if not is_ok closed. . . do
+  if not is_ok io.finish out. w. . . . do
     set code. 4 .
   end .
   if ne code. 0 . do
     let gone bool call_builtin path_remove fs. path. . .
     drop gone. .
   end .
-  return code. .
+  set idx codes. 1 . code. .
+  return r. .
 end .
 
-proc walk_archive input fs cap file_system . input out cap io . input ar files.handle . input mode u64 . input dest slice u8 . input mem mut slice u8 . output u8 . effects io . do
-  let hdr mut slice u8 subslice mem. 0 512 . .
-  let buf mut slice u8 subslice mem. 512 66048 . .
-  let nb mut slice u8 subslice mem. 66048 66560 . .
-  let path mut slice u8 subslice mem. 66560 70656 . .
-  let st mut slice u64 view_array u64 subslice mem. 70656 70720 . . .
-  var entries u64 0 .
-  while true do
-    set idx st. 0 . 0 .
-    let got usize read_full fs. ar. hdr. st. . .
-    guard ne idx st. 0 . 4 . else return 4 . .
-    guard eq got. 512 . else do
-      say out. 2 "lowpack: the archive ends without the end marker" "" .
-      return 1 .
-    end .
-    if all_zero hdr. . do
-      set idx st. 0 . 0 .
-      let got2 usize read_full fs. ar. hdr. st. . .
-      guard and eq got2. 512 . all_zero hdr. . . else do
-        say out. 2 "lowpack: a lone zero block is not an end marker" "" .
-        return 1 .
-      end .
-      break .
-    end .
-    guard eq parse_octal subslice hdr. 148 156 . . header_sum hdr. . . else do
-      say out. 2 "lowpack: a header checksum does not match" "" .
-      return 1 .
-    end .
-    guard is_ustar hdr. . else do
-      say out. 2 "lowpack: not a ustar header" "" .
-      return 1 .
-    end .
-    let nl usize header_name hdr. nb. . .
-    guard gt nl. 0 . else do
-      say out. 2 "lowpack: a header has no name" "" .
-      return 1 .
-    end .
-    let name slice u8 subslice nb. 0 nl. . .
-    let szraw u64 parse_octal subslice hdr. 124 136 . . .
-    guard ne szraw. 18446744073709551615 . else do
-      say out. 2 "lowpack: a size field is not octal: " name. .
-      return 1 .
-    end .
-    let size usize cast usize szraw. . .
-    let tf u8 idx hdr. 156 . .
-    let is_file bool or eq tf. '0' . eq tf. 0 . . .
-    let is_dir bool eq tf. '5' . .
-    guard or is_file. is_dir. . else do
-      say out. 2 "lowpack: only regular files and directories are supported: " name. .
-      return 1 .
-    end .
-    set entries. add entries. 1 . .
-    if eq mode. 0 . do
-      say out. 1 name. "" .
-    end .
-    if lt mode. 2 . do
-      rem 내용을 건너뛴다(읽어서 버린다 — 길이까지 검사한다).
-      var left usize mul div add size. 511 . 512 . 512 . .
-      while gt left. 0 . do
-        let want usize min left. len buf. . . .
-        set idx st. 0 . 0 .
-        let g usize read_full fs. ar. subslice buf. 0 want. . st. . .
-        guard and ne idx st. 0 . 4 . eq g. want. . . else do
-          say out. 2 "lowpack: the archive is truncated inside " name. .
-          return 1 .
-        end .
-        set left. sub left. want. . .
-      end .
-      continue .
-    end .
-    rem extract
-    guard safe_name name. . else do
-      say out. 2 "lowpack: refusing an unsafe path: " name. .
-      return 1 .
-    end .
-    var rel slice u8 name. .
-    while and gt len rel. . 1 . ends_slash rel. . . do
-      set rel. subslice rel. 0 sub len rel. . 1 . . .
-    end .
-    guard join_path dest. rel. path. st. . else return 3 . .
-    let full slice u8 subslice path. 0 cast usize idx st. 0 . . . .
-    let pc u64 make_parents fs. full. add len dest. . 1 . . .
-    guard eq pc. 0 . else do
-      say out. 2 "lowpack: refusing a path through a symbolic link or a file: " name. .
-      return narrow u8 pc. . .
-    end .
-    if is_dir. do
-      guard eq size. 0 . else do
-        say out. 2 "lowpack: a directory entry has a size: " name. .
-        return 1 .
-      end .
-      let k u64 value_or files.type_of fs. full. . 9 . .
-      let lk u64 value_or files.link_type_of fs. full. . 9 . .
-      guard ne lk. 3 . else do
-        say out. 2 "lowpack: refusing a path through a symbolic link: " name. .
-        return 1 .
-      end .
-      if eq k. 9 . do
-        guard call_builtin dir_make fs. full. . else return 4 . .
-      end else if ne k. 1 . do
-        say out. 2 "lowpack: refusing to replace a file with a directory: " name. .
-        return 1 .
-      end .
-      continue .
-    end .
-    let exists u64 value_or files.link_type_of fs. full. . 9 . .
-    guard eq exists. 9 . else do
-      say out. 2 "lowpack: refusing to overwrite: " name. .
-      return 1 .
-    end .
-    let ec u64 extract_file fs. ar. full. size. buf. st. . .
-    guard eq ec. 0 . else do
-      say out. 2 "lowpack: cannot extract " name. .
-      return narrow u8 ec. . .
-    end .
+rem 묶음에서 하나를 읽어 mode 대로 한다. 어떻게 됐는지는 codes[0](`stop_read` 의 글을 보라).
+proc one_entry input fs cap file_system . input out cap io . input r0 owned io.reader . input codes mut slice u64 . input mode u64 . input dest slice u8 . output owned io.reader . effects io .
+  requires ge len codes. . 2 . .
+do
+  var r owned io.reader r0. .
+  var hdr lit array 512 u8 _ . .
+  var nb lit array 512 u8 _ . .
+  var path lit array 4096 u8 _ . .
+  var st lit array 8 u64 _ . .
+  set idx codes. 0 . 0 .
+  set r. io.next_bytes out. r. 512 . .
+  guard io.got r. . else do
+    if io.is_broken r. . do return stop_read r. codes. 4 . . end .
+    let told bool say out. 2 "lowpack: the archive ends without the end marker" "" . .
+    return stop_read r. codes. 1 . .
   end .
+  copy hdr. io.item r. . .
+  if all_zero hdr. . do
+    set r. io.next_bytes out. r. 512 . .
+    guard and io.got r. . all_zero io.item r. . . . else do
+      let told bool say out. 2 "lowpack: a lone zero block is not an end marker" "" . .
+      return stop_read r. codes. 1 . .
+    end .
+    set idx codes. 0 . 1 .
+    return r. .
+  end .
+  guard eq parse_octal subslice hdr. 148 156 . . header_sum hdr. . . else do
+    let told bool say out. 2 "lowpack: a header checksum does not match" "" . .
+    return stop_read r. codes. 1 . .
+  end .
+  guard is_ustar hdr. . else do
+    let told bool say out. 2 "lowpack: not a ustar header" "" . .
+    return stop_read r. codes. 1 . .
+  end .
+  let nl usize header_name hdr. nb. . .
+  guard gt nl. 0 . else do
+    let told bool say out. 2 "lowpack: a header has no name" "" . .
+    return stop_read r. codes. 1 . .
+  end .
+  let name slice u8 subslice nb. 0 nl. . .
+  let szraw u64 parse_octal subslice hdr. 124 136 . . .
+  guard ne szraw. 18446744073709551615 . else do
+    let told bool say out. 2 "lowpack: a size field is not octal: " name. . .
+    return stop_read r. codes. 1 . .
+  end .
+  let size usize cast usize szraw. . .
+  let tf u8 idx hdr. 156 . .
+  let is_file bool or eq tf. '0' . eq tf. 0 . . .
+  let is_dir bool eq tf. '5' . .
+  guard or is_file. is_dir. . else do
+    let told bool say out. 2 "lowpack: only regular files and directories are supported: " name. . .
+    return stop_read r. codes. 1 . .
+  end .
+  if eq mode. 0 . do
+    guard say out. 1 name. "" . else return stop_read r. codes. 4 . . .
+  end .
+  if lt mode. 2 . do
+    rem 내용을 건너뛴다(읽어서 버린다 — 길이까지 검사한다).
+    var left usize mul div add size. 511 . 512 . 512 . .
+    while gt left. 0 . do
+      let want usize min left. 65536 . .
+      set r. io.next_bytes out. r. want. . .
+      guard io.got r. . else do
+        let told bool say out. 2 "lowpack: the archive is truncated inside " name. . .
+        return stop_read r. codes. 1 . .
+      end .
+      set left. sub left. want. . .
+    end .
+    return r. .
+  end .
+  rem extract
+  guard safe_name name. . else do
+    let told bool say out. 2 "lowpack: refusing an unsafe path: " name. . .
+    return stop_read r. codes. 1 . .
+  end .
+  var rel slice u8 name. .
+  while and gt len rel. . 1 . ends_slash rel. . . do
+    set rel. subslice rel. 0 sub len rel. . 1 . . .
+  end .
+  guard join_path dest. rel. path. st. . else return stop_read r. codes. 3 . . .
+  let full slice u8 subslice path. 0 cast usize idx st. 0 . . . .
+  let pc u64 make_parents fs. full. add len dest. . 1 . . .
+  guard eq pc. 0 . else do
+    let told bool say out. 2 "lowpack: refusing a path through a symbolic link or a file: " name. . .
+    return stop_read r. codes. pc. . .
+  end .
+  if is_dir. do
+    guard eq size. 0 . else do
+      let told bool say out. 2 "lowpack: a directory entry has a size: " name. . .
+      return stop_read r. codes. 1 . .
+    end .
+    let k u64 value_or files.type_of fs. full. . 9 . .
+    let lk u64 value_or files.link_type_of fs. full. . 9 . .
+    guard ne lk. 3 . else do
+      let told bool say out. 2 "lowpack: refusing a path through a symbolic link: " name. . .
+      return stop_read r. codes. 1 . .
+    end .
+    if eq k. 9 . do
+      guard call_builtin dir_make fs. full. . else return stop_read r. codes. 4 . . .
+    end else if ne k. 1 . do
+      let told bool say out. 2 "lowpack: refusing to replace a file with a directory: " name. . .
+      return stop_read r. codes. 1 . .
+    end .
+    return r. .
+  end .
+  let exists u64 value_or files.link_type_of fs. full. . 9 . .
+  guard eq exists. 9 . else do
+    let told bool say out. 2 "lowpack: refusing to overwrite: " name. . .
+    return stop_read r. codes. 1 . .
+  end .
+  set r. extract_file fs. out. r. codes. full. size. . .
+  let ec u64 idx codes. 1 . .
+  guard eq ec. 0 . else do
+    let told bool say out. 2 "lowpack: cannot extract " name. . .
+    return stop_read r. codes. ec. . .
+  end .
+  return r. .
+end .
+
+rem 묶음을 처음부터 끝 표시까지.
+proc walk_archive input fs cap file_system . input out cap io . input r0 owned io.reader . input mode u64 . input dest slice u8 . output u8 . effects io . do
+  var codes lit array 2 u64 0 0 . .
+  var r owned io.reader r0. .
+  var entries u64 0 .
+  set r. one_entry fs. out. r. codes. mode. dest. . .
+  while eq idx codes. 0 . 0 . do
+    set entries. add entries. 1 . .
+    set r. one_entry fs. out. r. codes. mode. dest. . .
+  end .
+  rem 읽기가 어디서 왜 멈췄는지는 codes 에 이미 있다 — 여기서는 닫기만 한다.
+  let closed bool is_ok io.finish_read out. r. . . .
+  guard eq idx codes. 0 . 1 . else return narrow u8 sub idx codes. 0 . 2 . . . .
   if eq mode. 1 . do
-    let n0 option usize fmt.put_str buf. 0 "ok " . .
-    let n1 option usize fmt.put_u64 buf. value_or n0. 0 . entries. . .
-    let n2 option usize fmt.put_str buf. value_or n1. 0 . " entries\n" . .
-    let w option usize outbuf.write_all out. 1 subslice buf. 0 min value_or n2. 0 . len buf. . . . . .
+    var lb lit array 64 u8 _ . .
+    var w owned io.writer io.open_writer 1 lb. . .
+    set w. io.write out. w. "ok " . .
+    set w. io.write_u64 out. w. entries. . .
+    set w. io.write out. w. " entries\n" . .
+    guard is_ok io.finish out. w. . . else return 4 . .
   end .
   return 0 .
 end .
@@ -776,28 +805,33 @@ do
   let a0 option slice u8 args.get a. 0 . .
   let a1 option slice u8 args.get a. 1 . .
   guard and is_some a0. . is_some a1. . . else do
-    let w0 option usize outbuf.write_all out. 2 usage_text. . .
+    let w0 bool is_ok io.write_all out. 2 usage_text. . . .
     return 2 .
   end .
   let cmd slice u8 some_value a0. . .
   let archive slice u8 some_value a1. . .
-  let got option mut slice u8 alloc_bytes hp. capacity 799296 . .
+  let got option mut slice u8 alloc_bytes hp. capacity 864832 . .
   guard is_some got. . else return 70 . .
-  let mem mut slice u8 some_value got. . .
+  let mem mut slice u8 subslice some_value got. . 0 799296 . .
+  let iobuf mut slice u8 subslice some_value got. . 799296 864832 . .
   if same_bytes cmd. "create" . do
     guard is_some args.get a. 2 . . else do
-      let w1 option usize outbuf.write_all out. 2 usage_text. . .
+      let w1 bool is_ok io.write_all out. 2 usage_text. . . .
       return 2 .
     end .
-    let opened result files.handle files.file_error files.open fs. archive. 1 . .
+    let opened result (owned io.writer) files.open_error files.create fs. archive. iobuf. . .
     guard is_ok opened. . else do
-      say out. 2 "lowpack: cannot create " archive. .
+      let told bool say out. 2 "lowpack: cannot create " archive. . .
       return 4 .
     end .
-    var ar owned files.handle ok_value opened. . .
-    let rc u8 do_create fs. out. a. ar. mem. . .
-    let closed result void files.file_error files.close fs. ar. . .
-    guard is_ok closed. . else return 4 . .
+    var codes lit array 2 u64 0 0 . .
+    var w owned io.writer ok_value opened. . .
+    set w. do_create fs. out. a. w. codes. mem. . .
+    var rc u8 narrow u8 idx codes. 0 . . .
+    if and not is_ok io.finish out. w. . . . eq rc. 0 . . do
+      let told bool say out. 2 "lowpack: cannot write " archive. . .
+      set rc. 4 .
+    end .
     if ne rc. 0 . do
       let gone bool call_builtin path_remove fs. archive. . .
       drop gone. .
@@ -813,30 +847,27 @@ do
     set mode. 2 .
   end .
   guard ne mode. 9 . else do
-    let w2 option usize outbuf.write_all out. 2 usage_text. . .
+    let w2 bool is_ok io.write_all out. 2 usage_text. . . .
     return 2 .
   end .
   var dest slice u8 "" .
   if eq mode. 2 . do
     let a2 option slice u8 args.get a. 2 . .
     guard is_some a2. . else do
-      let w3 option usize outbuf.write_all out. 2 usage_text. . .
+      let w3 bool is_ok io.write_all out. 2 usage_text. . . .
       return 2 .
     end .
     set dest. some_value a2. . .
     guard eq value_or files.type_of fs. dest. . 9 . 1 . else do
-      say out. 2 "lowpack: the destination is not a directory: " dest. .
+      let told bool say out. 2 "lowpack: the destination is not a directory: " dest. . .
       return 2 .
     end .
   end .
-  let opened2 result files.handle files.file_error files.open fs. archive. 0 . .
+  let opened2 result (owned io.reader) files.open_error files.open_reader fs. archive. iobuf. . .
   guard is_ok opened2. . else do
-    say out. 2 "lowpack: cannot open " archive. .
+    let told bool say out. 2 "lowpack: cannot open " archive. . .
     return 4 .
   end .
-  var ar2 owned files.handle ok_value opened2. . .
-  let rc2 u8 walk_archive fs. out. ar2. mode. dest. mem. . .
-  let closed2 result void files.file_error files.close fs. ar2. . .
-  drop closed2. .
-  return rc2. .
+  var ar owned io.reader ok_value opened2. . .
+  return walk_archive fs. out. ar. mode. dest. . .
 end .

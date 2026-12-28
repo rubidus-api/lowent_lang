@@ -7,14 +7,18 @@
 enum { G_PASS_DEFAULT_ROUNDS = 16 };
 
 static const g_pass builtin_passes[] = {
-    {"aegraph", false, g_pass_aegraph, false},
-    {"mem", false, g_pass_mem, false},
-    {"loads", false, g_pass_loads, false},
-    {"checks", true, g_pass_checks, false},
-    {"divc", false, g_pass_div, false},
-    {"short", false, g_pass_short, true},
-    {"inline", false, g_pass_inline, true},
-    {"facts", false, g_pass_facts, true},
+    {"merge", false, g_pass_merge, G_PASS_EVERY},
+    {"aegraph", false, g_pass_aegraph, G_PASS_EVERY},
+    {"mem", false, g_pass_mem, G_PASS_EVERY},
+    {"loads", false, g_pass_loads, G_PASS_EVERY},
+    {"checks", true, g_pass_checks, G_PASS_EVERY},
+    {"divc", false, g_pass_div, G_PASS_EVERY},
+    {"inline", false, g_pass_inline, G_PASS_SETTLED},
+    {"skip", false, g_pass_skip, G_PASS_SETTLED},
+    {"fill", false, g_pass_fill, G_PASS_SETTLED},
+    {"short", false, g_pass_short, G_PASS_LAST},
+    {"late", false, g_pass_late, G_PASS_LAST},
+    {"facts", false, g_pass_facts, G_PASS_LAST},
 };
 
 const g_pass *g_pass_table(size_t *count) {
@@ -74,6 +78,14 @@ g_err g_pass_clone_decls(const g_mod *src, g_mod *dst) {
         memcpy(cp, fn, fl + 1);
         const char *p = cp;
         if ((e = g_vec_push(&dst->files, &dst->arena, &p, nullptr)) != G_OK) goto fail;
+    }
+    for (uint32_t i = 0; i < src->fnames.len; i++) {
+        g_name x = *(const g_name *)g_vec_at(&src->fnames, i);
+        void *cp;
+        if ((e = g_arena_alloc(&dst->arena, (size_t)x.len + 1, 1, &cp)) != G_OK) goto fail;
+        memcpy(cp, x.s, x.len);
+        x.s = cp;
+        if ((e = g_vec_push(&dst->fnames, &dst->arena, &x, nullptr)) != G_OK) goto fail;
     }
     for (uint32_t i = 0; i < src->locs.len; i++) {
         const g_locinfo *l = g_vec_at(&src->locs, i);
@@ -194,13 +206,13 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
         return G_OK;
     }
     for (uint32_t round = 0; round < eff.max_rounds; round++) {
-        bool round_changed = false;
+        bool round_changed = false, unsettled = false; /* by any pass; by one that runs in every round */
         st.rounds++;
         for (size_t i = 0; i < npasses; i++) {
             const g_pass *p = &passes[i];
             if (!p->name || !p->run) return G_ERR_INVALID_ARG;
             if (is_disabled(&eff, p->name)) continue;
-            if (p->settled && round_changed) continue;
+            if (p->settled == G_PASS_LAST ? round_changed : p->settled && unsettled) continue;
             bool changed = false;
             st.runs++;
             g_err e = p->run(m, &changed);
@@ -212,6 +224,7 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
             if (!changed) continue;
             st.changed_runs++;
             round_changed = true;
+            unsettled = unsettled || !p->settled;
             if (eff.verify_each) {
                 e = g_verify(m, diag, nullptr);
                 if (e != G_OK) {

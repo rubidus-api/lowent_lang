@@ -1,0 +1,45 @@
+module gir_sat .
+
+rem G-IR 뒤끝의 넘침 규칙 셋 — 끝값에서 멈추는 셈(`sat_*`) · 넘침을 값으로 내놓는 셈(`chk_*`) · 그 둘의 변환(`narrow_sat` · `narrow_try`) — 과 `neg`
+rem (lowend 묶음 1 · W-20261227-0919). 끝값의 식이 폭(64 비트 · 그보다 좁은 것)과 부호에 따라 달라 그 네 갈래를 다 돈다. `gir-pierce.py` 가 세 뒤끝을 맞댄다.
+
+fn sadd_u8 input a u8 . input b u8 . output u8 . do return sat_add a. b. . . end .
+fn ssub_u8 input a u8 . input b u8 . output u8 . do return sat_sub a. b. . . end .
+fn smul_u8 input a u8 . input b u8 . output u8 . do return sat_mul a. b. . . end .
+fn sadd_i8 input a i8 . input b i8 . output i8 . do return sat_add a. b. . . end .
+fn ssub_i8 input a i8 . input b i8 . output i8 . do return sat_sub a. b. . . end .
+fn smul_i8 input a i8 . input b i8 . output i8 . do return sat_mul a. b. . . end .
+fn cadd_u32 input a u32 . input b u32 . output option u32 . do return chk_add a. b. . . end .
+fn csub_u32 input a u32 . input b u32 . output option u32 . do return chk_sub a. b. . . end .
+fn cmul_u32 input a u32 . input b u32 . output option u32 . do return chk_mul a. b. . . end .
+fn sadd_u64 input a u64 . input b u64 . output u64 . do return sat_add a. b. . . end .
+fn ssub_u64 input a u64 . input b u64 . output u64 . do return sat_sub a. b. . . end .
+fn smul_u64 input a u64 . input b u64 . output u64 . do return sat_mul a. b. . . end .
+fn sadd_i64 input a i64 . input b i64 . output i64 . do return sat_add a. b. . . end .
+fn cadd_i64 input a i64 . input b i64 . output option i64 . do return chk_add a. b. . . end .
+fn ssub_i64 input a i64 . input b i64 . output i64 . do return sat_sub a. b. . . end .
+fn csub_i64 input a i64 . input b i64 . output option i64 . do return chk_sub a. b. . . end .
+fn smul_i64 input a i64 . input b i64 . output i64 . do return sat_mul a. b. . . end .
+fn cmul_i64 input a i64 . input b i64 . output option i64 . do return chk_mul a. b. . . end .
+fn neg_i8 input a i8 . output i8 . do return neg a. . . end .
+fn neg_i16 input a i16 . output i16 . do return neg a. . . end .
+fn neg_i32 input a i32 . output i32 . do return neg a. . . end .
+fn neg_i64 input a i64 . output i64 . do return neg a. . . end .
+fn ns_u64_i8 input a u64 . output i8 . do return narrow_sat i8 a. . . end .
+fn nt_u64_i8 input a u64 . output option i8 . do return narrow_try i8 a. . . end .
+fn ns_u64_i64 input a u64 . output i64 . do return narrow_sat i64 a. . . end .
+fn nt_u64_i64 input a u64 . output option i64 . do return narrow_try i64 a. . . end .
+fn ns_i64_i16 input a i64 . output i16 . do return narrow_sat i16 a. . . end .
+fn nt_i64_i16 input a i64 . output option i16 . do return narrow_try i16 a. . . end .
+fn ns_i64_u32 input a i64 . output u32 . do return narrow_sat u32 a. . . end .
+fn nt_i64_u32 input a i64 . output option u32 . do return narrow_try u32 a. . . end .
+fn ns_i64_u64 input a i64 . output u64 . do return narrow_sat u64 a. . . end .
+fn nt_i64_u64 input a i64 . output option u64 . do return narrow_try u64 a. . . end .
+fn ns_i16_u8 input a i16 . output u8 . do return narrow_sat u8 a. . . end .
+fn nt_i16_u8 input a i16 . output option u8 . do return narrow_try u8 a. . . end .
+fn ns_u32_i32 input a u32 . output i32 . do return narrow_sat i32 a. . . end .
+fn nt_u32_i32 input a u32 . output option i32 . do return narrow_try i32 a. . . end .
+fn ns_u32_u64 input a u32 . output u64 . do return narrow_sat u64 a. . . end .
+fn nt_u32_u64 input a u32 . output option u64 . do return narrow_try u64 a. . . end .
+rem 넘침의 값을 바로 쓴다
+fn chain input a u8 . input b u8 . output u8 . do return value_or chk_add a. b. . 7 . . end .

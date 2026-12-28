@@ -955,16 +955,13 @@ void ck_sum_return(low_check_result_t *out, const low_cst_t *nd, const low_cst_t
 //   ⇒ 오류가 아니라 **알림**이다 — 실패를 정말 무시해도 되는 자리가 있고, 그 자리를 적는 문법
 //     (`ignore …` 따위)이 아직 없다. 없는 문법을 지키라고 거절할 수는 없다.
 // ★ 이 op 이 `result` 를 돌려주는가 — 표에서 찾아 머리의 `output` 첫 낱말을 본다.
-static bool ck_op_returns_result(const low_opinfo_t *tab, proven_size_t nt,
-                                 proven_u8str_view_t name) {
-    for (proven_size_t i = 0; i < nt; i++) {
-        if (!proven_u8str_view_eq(tab[i].name, name) || !tab[i].form) continue;
-        low_op_header_t h = low_op_header(tab[i].form);
-        if (!h.out_s || h.out_s >= tab[i].form->nkids) return false;
-        const low_cst_t *o = tab[i].form->kids[h.out_s];
-        return ck_atom(o) && veq(o->tok.lex, "result");
-    }
-    return false;
+static bool ck_op_returns_result(const low_opinfo_t *tab, proven_size_t nt, const low_cst_t *at) {
+    const low_opinfo_t *op = ck_find_callee_at(tab, nt, at);   // 한정자가 가리키는 모듈의 op (전엔 이름의 첫 일치)
+    if (!op) return false;
+    low_op_header_t h = low_op_header(op->form);
+    if (!h.out_s || h.out_s >= op->form->nkids) return false;
+    const low_cst_t *o = op->form->kids[h.out_s];
+    return ck_atom(o) && veq(o->tok.lex, "result");
 }
 // ★ 이름이 나무에 몇 번 나오는가 — 묶은 자리 말고 **읽는 자리**가 있는지 세려는 것이다.
 static proven_size_t ck_name_count(const low_cst_t *nd, proven_u8str_view_t nm) {
@@ -1381,10 +1378,19 @@ static bool o4_mutating_word(proven_u8str_view_t w) {
     static const char *M[] = { "bitset_insert", "bitset_remove", "push", "pop", "swap", "store", "store_masked",
                                "copy", "write_volatile", "call_builtin", "collect", "compact", "send", "spawn" };
     for (proven_size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (veq(w, M[i])) return true;
+    if (w.size && w.ptr[0] == '@') return true;   // `call_builtin` 이 벗겨진 호스트 잎(`@io_read` …) — 조각에 쓸 수 있다
     return w.size > 7 && memcmp(w.ptr, "atomic_", 7) == 0;
 }
 static bool o4_is_proc(const low_opinfo_t *tab, proven_size_t nt, proven_u8str_view_t w) {
-    for (proven_size_t i = 0; i < nt; i++) if (proven_u8str_view_eq(tab[i].name, w)) return !tab[i].is_calc;
+    for (proven_size_t i = 0; i < nt; i++) if (proven_u8str_view_eq(tab[i].name, w)) {
+        if (!tab[i].is_calc) return true;
+        // ★ W-20261227-1943 — 쓸 수 있는 자리를 받는 `fn`(그 조각을 칸에 담아 돌려주는 짓개 따위)에 넘기는 것도 쓰는 길이다:
+        //   그 자리는 `let` 을 거절하므로(`E-TYPE-ARGMUT`) «`let` 으로 적으라» 는 말은 틀린 말이었다.
+        const low_cst_t *f = tab[i].form;
+        for (proven_size_t z = 0; f && z < f->nkids && f->kids[z]->kind != LOW_CST_BLOCK; z++)
+            if (ck_atom(f->kids[z]) && (veq(f->kids[z]->tok.lex, "mut") || veq(f->kids[z]->tok.lex, "mut_ref"))) return true;
+        return false;
+    }
     return false;
 }
 // 이 문장(블록 안쪽 제외)에서 이름 x 가 쓰일 수도 있는가
@@ -1527,7 +1533,7 @@ void ck_result_discard_walk(low_check_result_t *out, const low_cst_t *body,
             if (!s || s->kind != LOW_CST_FORM || !s->nkids || !ck_atom(s->kids[0])) continue;
             low_kw_t kw = s->kids[0]->tok.kw;
             // ① 문장으로 부르고 답을 안 받는다
-            if (kw == LOW_KW_NONE && ck_op_returns_result(tab, nt, s->kids[0]->tok.lex))
+            if (kw == LOW_KW_NONE && ck_op_returns_result(tab, nt, s->kids[0]))
                 warn(out, "W-RESULT-DISCARD",
                      "this op returns a `result` — it says failure is a VALUE — and the value is "
                      "dropped here, so a failure leaves no trace at all. Bind it and look at it "
@@ -1543,11 +1549,10 @@ void ck_result_discard_walk(low_check_result_t *out, const low_cst_t *body,
             if ((kw == LOW_KW_LET || kw == LOW_KW_VAR) && s->nkids >= 3 && ck_atom(s->kids[1])) {
                 const low_cst_t *rhs = s->kids[s->nkids - 1];
                 while (rhs && rhs->kind == LOW_CST_GROUP && rhs->nkids == 1) rhs = rhs->kids[0];
-                proven_u8str_view_t head = { 0 };
-                if (rhs && rhs->kind == LOW_CST_FORM && rhs->nkids && ck_atom(rhs->kids[0]))
-                    head = rhs->kids[0]->tok.lex;
-                else if (rhs && ck_atom(rhs)) head = rhs->tok.lex;
-                if (head.size && ck_op_returns_result(tab, nt, head) &&
+                const low_cst_t *head = NULL;
+                if (rhs && rhs->kind == LOW_CST_FORM && rhs->nkids && ck_atom(rhs->kids[0])) head = rhs->kids[0];
+                else if (rhs && ck_atom(rhs)) head = rhs;
+                if (head && head->tok.lex.size && ck_op_returns_result(tab, nt, head) &&
                     ck_name_count(body, s->kids[1]->tok.lex) <= 1)
                     warn(out, "W-RESULT-DISCARD",
                          "this binding holds a `result` that nothing ever reads — the failure it "
@@ -1572,10 +1577,10 @@ static bool ck_forwards_result(const low_cst_t *nd, const low_opinfo_t *tab, pro
         nd->kids[0]->tok.kw == LOW_KW_RETURN) {
         const low_cst_t *v = nd->kids[1];
         while (v && v->kind == LOW_CST_GROUP && v->nkids == 1) v = v->kids[0];
-        proven_u8str_view_t h = { 0 };
-        if (v && v->kind == LOW_CST_FORM && v->nkids && ck_atom(v->kids[0])) h = v->kids[0]->tok.lex;
-        else if (v && ck_atom(v)) h = v->tok.lex;
-        if (h.size && ck_op_returns_result(tab, nt, h)) return true;
+        const low_cst_t *h = NULL;
+        if (v && v->kind == LOW_CST_FORM && v->nkids && ck_atom(v->kids[0])) h = v->kids[0];
+        else if (v && ck_atom(v)) h = v;
+        if (h && h->tok.lex.size && ck_op_returns_result(tab, nt, h)) return true;
     }
     for (proven_size_t i = 0; i < nd->nkids; i++)
         if (ck_forwards_result(nd->kids[i], tab, nt)) return true;

@@ -12,7 +12,7 @@ rem   종료 코드: 0 (max-requests 를 다 받았다) · 2 사용법 · 4 묶�
 module lowserve .
 
 use files .
-use outbuf .
+use io .
 use net .
 use fmt .
 use args .
@@ -394,7 +394,7 @@ do
   let a0 option slice u8 args.get a. 0 . .
   let a1 option slice u8 args.get a. 1 . .
   guard and is_some a0. . is_some a1. . . else do
-    let w0 option usize outbuf.write_all out. 2 usage. . .
+    let w0 bool is_ok io.write_all out. 2 usage. . . .
     return 2 .
   end .
   var root slice u8 some_value a0. . .
@@ -408,7 +408,7 @@ do
     set limit. parse_num some_value a2. . . .
   end .
   guard and le port. 65535 . and ne limit. 18446744073709551615 . eq value_or files.type_of fs. root. . 9 . 1 . . . else do
-    let w1 option usize outbuf.write_all out. 2 usage. . .
+    let w1 bool is_ok io.write_all out. 2 usage. . . .
     return 2 .
   end .
   let got option mut slice u8 alloc_bytes hp. capacity 86080 . .
@@ -416,7 +416,7 @@ do
   let mem mut slice u8 some_value got. . .
   let lo option net.listener net.serve k. port. . .
   guard is_some lo. . else do
-    let w2 option usize outbuf.write_all out. 2 "lowserve: cannot listen on that port\n" . .
+    let w2 bool is_ok io.write_all out. 2 "lowserve: cannot listen on that port\n" . . .
     return 4 .
   end .
   var l owned net.listener some_value lo. . .
@@ -424,7 +424,7 @@ do
   let p1 option usize fmt.put_str line. 0 "listening on 127.0.0.1:" . .
   let p2 option usize fmt.put_u64 line. value_or p1. 0 . field l. port . . .
   let p3 option usize fmt.put_str line. value_or p2. 0 . "\n" . .
-  let w3 option usize outbuf.write_all out. 1 subslice line. 0 min value_or p3. 0 . len line. . . . . .
+  let w3 bool is_ok io.write_all out. 1 subslice line. 0 min value_or p3. 0 . len line. . . . . . .
   var served u64 0 .
   while or eq limit. 0 . lt served. limit. . . do
     let co option net.conn net.take k. l. . .

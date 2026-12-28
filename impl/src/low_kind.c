@@ -846,6 +846,14 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
         //   도달 불가인데도 "이 op 은 정수를 돌려준다" 고 읽혀서, `result` 를 돌려주는 op 이
         //   **"두 종류를 섞는다"** 고 거절당했다 — 즉 **오류를 다루는 op 은 전부 느린 경로**에
         //   남았다. **오진이다**(교훈 5). 라벨이 아니면, RET/BR 뒤는 **죽어 있다.**
+        // ★ W-20261227-1943 — 흘러내려 온 길도 뛰어온 길과 같은 종류여야 한다. 견주지 않아서 `value_or <option f64> 0.1` 의 두 갈래가
+        //   (정수 칸 · 부동 칸)으로 갈린 채 합쳐졌고, 네이티브가 기본값 대신 0 을 냈다.
+        if (at[j].set && live) {
+            if (at[j].n != st.n) return false;
+            for (int q = 0; q < st.n; q++) if (at[j].k[q] != st.k[q]) {
+                low_bfmt(g_kc.sub, sizeof g_kc.sub, "two paths meet with different kinds ({} and {})", proven_arg_cstr(kc_kname(at[j].k[q])), proven_arg_cstr(kc_kname(st.k[q])));
+                return false; }
+        }
         if (at[j].set) { st = at[j]; live = true; }
         else if (!live) continue;
         // ★ **깊이에 벽이 있어야 한다.** 없으면 종류 스택이 자기 이웃 배열을 밟는다
@@ -981,6 +989,12 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
             case IRW_SAMESL:
                             if (st.n < 2 || st.k[st.n-1] != K_SL || st.k[st.n-2] != K_SL) return false;
                             if (st.fl[st.n-1] || st.fl[st.n-2]) return false;
+                            st.n--; st.k[st.n-1] = K_INT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
+            case IRW_OFFIN:   // (조각, 창) → 자리
+                            if (st.n < 2 || st.k[st.n-1] != K_SL || st.k[st.n-2] != K_SL) return false;
+                            st.n--; st.k[st.n-1] = K_INT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
+            case IRW_FINDBYTE:   // (바이트 조각, 바이트) → 자리
+                            if (st.n < 2 || st.k[st.n-1] != K_INT || st.k[st.n-2] != K_SL) return false;
                             st.n--; st.k[st.n-1] = K_INT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
             case IRW_CRC32: case IRW_HASH64: case IRW_RANDBYTES:
                             if (st.n < 1 || st.k[st.n-1] != K_SL) return false;
@@ -1490,6 +1504,9 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
             case IRW_ALLOCB:
                 if (st.n < 1 || st.k[st.n-1] != K_INT) return false;
                 st.k[st.n-1] = K_OPTSL; st.ve[st.n-1] = 0; st.vn[st.n-1] = 0; st.fl[st.n-1] = 0; st.o[st.n-1] = -1; break;
+            case IRW_GROWB:   // (옛 조각, 새 길이) → option(바이트 슬라이스)
+                if (st.n < 2 || st.k[st.n-1] != K_INT || st.k[st.n-2] != K_SL) return false;
+                st.n--; st.k[st.n-1] = K_OPTSL; st.ve[st.n-1] = 0; st.vn[st.n-1] = 0; st.fl[st.n-1] = 0; st.o[st.n-1] = -1; break;
             case IRW_RMARK:
                 st.o[st.n] = -1; st.ve[st.n] = 0; st.fl[st.n] = 0; st.k[st.n++] = K_INT; break;
             case IRW_RRESET:
@@ -2215,15 +2232,15 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
             case IRW_ENVGET:   // 바이트 → option(바이트 슬라이스)
                             if (st.n < 1 || !CBE_BYTES(st, st.n-1)) return false;
                             st.k[st.n-1] = K_OPTSL; st.ve[st.n-1] = 0; st.vn[st.n-1] = 0; st.fl[st.n-1] = 0; st.o[st.n-1] = -1; break;
-            case IRW_WRITE:    // (정수, 바이트) → 정수
+            case IRW_WRITE: case IRW_FREAD: case IRW_FWRITE:    // (정수, 바이트) → 정수
                             if (st.n < 2 || !CBE_BYTES(st, st.n-1) || st.k[st.n-2] != K_INT) return false;
                             st.n--; st.k[st.n-1] = K_INT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
-            case IRW_RDIN: case IRW_FREAD: case IRW_FWRITE: case IRW_DREAD: case IRW_NSEND: case IRW_NRECV:   // (정수, 바이트) → option 정수
+            case IRW_RDIN: case IRW_DREAD: case IRW_NSEND: case IRW_NRECV:   // (정수, 바이트) → option 정수
                             if (st.n < 2 || !CBE_BYTES(st, st.n-1) || st.k[st.n-2] != K_INT) return false;
                             st.n--; st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
-            case IRW_FOPEN:    // (바이트, 정수) → option 정수
+            case IRW_FOPEN:    // (바이트, 정수) → 정수
                             if (st.n < 2 || st.k[st.n-1] != K_INT || !CBE_BYTES(st, st.n-2)) return false;
-                            st.n--; st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
+                            st.n--; st.k[st.n-1] = K_INT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
             case IRW_DOPEN: case IRW_FTYPE: case IRW_LTYPE: case IRW_NRESOLVE:   // 바이트 → option 정수
                             if (st.n < 1 || !CBE_BYTES(st, st.n-1)) return false;
                             st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
@@ -2242,9 +2259,9 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
             case IRW_NCONNECT:   // (정수, 정수) → option 정수
                             if (st.n < 2 || st.k[st.n-1] != K_INT || st.k[st.n-2] != K_INT) return false;
                             st.n--; st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
-            case IRW_FSEEK:   // (정수, 정수, 정수) → option 정수
+            case IRW_FSEEK:   // (정수, 정수, 정수) → 정수
                             if (st.n < 3 || st.k[st.n-1] != K_INT || st.k[st.n-2] != K_INT || st.k[st.n-3] != K_INT) return false;
-                            st.n -= 2; st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
+                            st.n -= 2; st.k[st.n-1] = K_INT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.fl[st.n-1] = 0; break;
             case IRW_NPAIR: case IRW_TTYSIZE:   // → option 정수
                             if (st.n >= 56) return false;
                             st.o[st.n] = -1; st.ve[st.n] = 0; st.fl[st.n] = 0; st.k[st.n++] = K_OPT; break;

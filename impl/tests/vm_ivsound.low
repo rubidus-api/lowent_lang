@@ -1,0 +1,45 @@
+rem 구간 분석이 «넘치지 않는다 · 색인이 안에 있다» 고 잘못 말해 검사를 지웠던 자리들 (ops/known-defects/interval-switch-blind.md, interval-u64-upper-half.md).
+rem `one_step` 만 끝값에서 답을 내고 나머지는 전부 멈춰야 한다.
+module ivsound .
+export fn pick input a u64 . input b slice u8 . output u8 . do
+  guard gt len b. . 2 . else return 0 . .
+  var r usize 0 .
+  match a. do
+    case 0 do set r. 1 . end .
+    case 1 do set r. 60000 . end .
+    case 2 do set r. 2 . end .
+    case 3 do set r. 2 . end .
+    case 4 do set r. 2 . end .
+    case 5 do set r. 2 . end .
+    case 6 do set r. 2 . end .
+    case _ do set r. 0 . end .
+  end .
+  return idx b. r. . .
+end .
+export fn big input k u64 . output u64 . do
+  guard lt k. 18446744073709551614 . else return 0 . .
+  return add k. k. . .
+end .
+export fn req_big input k u64 . output u64 . requires le k. 18446744073709551000 . . do
+  return add k. k. . .
+end .
+export fn from_top input b u64 . output u64 . do
+  return sub 9223372036854775807 b. . .
+end .
+export fn from_top_mul input a u64 . input b u64 . output u64 . do
+  guard le a. 1 . else return 0 . .
+  return sub 9223372036854775807 mul a. b. . . .
+end .
+export fn one_step input i u64 . input n u64 . output u64 . do
+  guard lt i. n. . else return 0 . .
+  return add i. 1 . .
+end .
+export fn two_steps input i u64 . input n u64 . output u64 . do
+  guard lt i. n. . else return 0 . .
+  return add i. 2 . .
+end .
+export fn kept input a u64 . input n u64 . output u64 . do
+  var r u64 5 .
+  if eq a. 1 . do set r. 18446744073709551614 . end .
+  return add r. n. . .
+end .

@@ -233,7 +233,10 @@ static inline bool g_op_has_lane(g_op op) { return op == G_EXTRACT || op == G_IN
 typedef struct {
     uint32_t file;    /* index of g_mod.files */
     uint32_t line;
+    uint32_t fn;      /* index of g_mod.fnames: the function the place stands in, also once inlined; or G_NONE */
 } g_locinfo;
+
+typedef struct { const char *s; uint32_t len; } g_name; /* any bytes: a zero byte does not end it */
 
 typedef struct {
     g_arena arena;
@@ -254,6 +257,7 @@ typedef struct {
     g_vec drops;   /* g_dropinfo, in the order the passes left them out */
     g_vec files;   /* const char * */
     g_vec locs;    /* g_locinfo */
+    g_vec fnames;  /* g_name; one name may stand here more than once */
 } g_mod;
 
 /* ptr_bits is 32 or 64. */
@@ -324,7 +328,16 @@ void g_mod_classmap(const g_mod *m, g_classmap *map);
 static inline bool g_classes_disjoint(const g_classmap *map, uint8_t a, uint8_t b) {
     return (map->bit[a][b / 8] >> (b % 8)) & 1;
 }
+/* A place in no function; g_mod_loc_in: in function fn, an index g_mod_fname gave, or G_NONE. */
 [[nodiscard]] g_err g_mod_loc(g_mod *m, const char *file, size_t len, uint32_t line, uint32_t *out);
+[[nodiscard]] g_err g_mod_loc_in(g_mod *m, const char *file, size_t len, uint32_t line, uint32_t fn, uint32_t *out);
+[[nodiscard]] g_err g_mod_fname(g_mod *m, const char *name, size_t len, uint32_t *out);
+/* Takes every place out of the module, as if its text had none. */
+void g_mod_no_places(g_mod *m);
+/* The function place loc stands in, or nullptr. */
+const g_name *g_mod_loc_fn(const g_mod *m, uint32_t loc);
+/* " at FILE:LINE", and " in FUNCTION" when the place has one; nothing for G_NONE. */
+void g_put_loc(const g_mod *m, uint32_t loc, g_sink *s);
 
 /* ---- the builder ----------------------------------------------------------------------- */
 

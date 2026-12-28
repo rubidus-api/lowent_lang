@@ -1,0 +1,8 @@
+module t_rec .
+fn work input a u64 . output u64 . do
+  if eq a. 1000000 . do return 0 . end .
+  return add 1 work add a. 1 . . . .
+end .
+proc main output u8 . effects none . do
+  return cast u8 work 0 . . .
+end .

@@ -71,10 +71,47 @@
 
  const iv_t IV_TOP = { INT64_MIN, INT64_MAX, 0 };
 static iv_t iv_of(proven_i64 v) { return (iv_t){ v, v, 0 }; }
+// ★★★ 2026-12-28 (known-defects/interval-u64-upper-half) — **부호 없는 64 비트의 위쪽 절반**은 이 도메인에서 음수 비트로 들어온다(리터럴
+//   `18446744073709551614` 는 −2). 그대로 견주면 `guard lt k. 18446744073709551614 .` 이 «k ≤ −3» 이 되고, 비어 버린 구간이 `k = 0` 으로 접혀
+//   넘침 검사가 지워졌다. 그런 값은 «INT64_MAX − 1 이상, 위는 모른다» 로 옮긴다: 아래끝은 참이고, 한 값으로도 보이지 않는다(상수로 쓰이지 않게).
+static iv_t iv_u64(iv_t v) {
+    if (v.lo >= 0) return v;
+    return (iv_t){ v.hi < 0 ? INT64_MAX - 1 : 0, INT64_MAX, 1 };
+}
+// 지역에서 읽을 때: 들어간 값은 저장할 때 이미 옮겼으므로(STORE), 음수 아래끝은 «모른다» 일 뿐이고 위끝은 그대로 사실이다.
+static iv_t iv_u64_load(iv_t v) {
+    if (v.lo < 0) v.lo = 0;
+    if (v.hi < v.lo) return (iv_t){ 0, INT64_MAX, 1 };
+    if (v.hi == INT64_MAX && !v.wide) v.wide = 1;
+    return v;
+}
+static bool iv_is_u64(ityp_t t) { return t.known && !t.flt && t.bits == 64 && !t.sign; }
+static iv_t iv_as(iv_t v, bool u64) { return u64 ? iv_u64(v) : v; }
+// 계약의 수 하나로 좁힌다. cmp: 0 lt · 1 le · 2 gt · 3 ge. 계약이 준 위끝은 잘라 온 것이 아니므로 `wide` 를 내린다.
+static void iv_bound(iv_t *v, int cmp, proven_i64 n, bool u64) {
+    if (u64 && n < 0) {   // 2^63 이상의 수: 위끝으로는 알려 주는 것이 없고, 아래끝으로는 INT64_MAX − 1 까지만 말한다
+        if (cmp >= 2 && v->lo < INT64_MAX - 1) *v = (iv_t){ INT64_MAX - 1, INT64_MAX, 1 };
+        return;
+    }
+    if      (cmp == 0 && n > INT64_MIN) { if (n - 1 < v->hi) { v->hi = n - 1; v->wide = 0; } }
+    else if (cmp == 1)                  { if (n     < v->hi) { v->hi = n;     v->wide = 0; } }
+    else if (cmp == 2 && n < INT64_MAX) { if (n + 1 > v->lo) v->lo = n + 1; }
+    else if (cmp == 3)                  { if (n     > v->lo) v->lo = n;     }
+}
+static int iv_cmp_no(proven_u8str_view_t op) { return veq(op, "lt") ? 0 : veq(op, "le") ? 1 : veq(op, "gt") ? 2 : veq(op, "ge") ? 3 : -1; }
+static bool iv_always(proven_u16 cmp, iv_t a, iv_t b);
+static proven_u8 iv_negate(proven_u8 op);
+// ★ 2026-12-28 — `wide` 의 뜻: 0 = 위끝이 사실 · 1 = 위끝을 모른다 · 2 = 위끝은 모르지만 **2^64 − 2 이하**(`i < x` 가 참인 가지의 i. x 도 이 타입의
+//   값이므로). 2 가 하는 일은 하나뿐이다: `add i 1` 이 넘치지 않음을 보인다(R-U64-STEP). 전에는 «x ≤ 2^63 − 1» 이라는 거짓에 기대어 같은 결론을 냈다.
+static proven_u8 iv_wjoin(proven_u8 a, proven_u8 b) { return (a == 1 || b == 1) ? 1 : (proven_u8)(a | b); }
+static void iv_below(iv_t *v, iv_t rhs) {   // v < rhs
+    if (rhs.hi > INT64_MIN && rhs.hi - 1 < v->hi) { v->hi = rhs.hi - 1; v->wide = rhs.wide; }
+    if (v->wide && rhs.wide) v->wide = 2;
+}
  iv_t iv_ty(ityp_t t) {
     if (!t.known || t.flt || !t.bits) return IV_TOP;
     if (t.bits > 64) return (iv_t){ INT64_MIN, INT64_MAX, 1 };   // ★ RFC-0151 — 128 비트 값은 64 비트 구간에 안 든다(넓다고 표시 · 증명하지 않는다)
-    if (t.has_rng) return (iv_t){ t.rlo, t.rhi, 0 };   // ★ RFC-0055: 범위가 폭보다 정확하다
+    if (t.has_rng) return iv_as((iv_t){ t.rlo, t.rhi, 0 }, iv_is_u64(t));   // ★ RFC-0055: 범위가 폭보다 정확하다
     // ★ 64비트 무부호의 hi 는 **자른 값**이다 — 그렇다고 표시한다(위 `wide` 주석).
     return (iv_t){ ity_lo(t.bits, t.sign),
                    t.bits >= 64 && !t.sign ? INT64_MAX : ity_hi(t.bits, t.sign),
@@ -103,15 +140,17 @@ static bool iv_add(iv_t a, iv_t b, iv_t *r) {   // 오버플로 없이 더할 �
 static bool iv_sub(iv_t a, iv_t b, iv_t *r) {
     proven_i64 lo, hi;
     if (__builtin_sub_overflow(a.lo, b.hi, &lo) || __builtin_sub_overflow(a.hi, b.lo, &hi)) return false;
+    if (b.wide && lo > 0) lo = 0;   // 빼는 쪽의 위끝을 모르면 아래끝도 모른다(0 이상인 것은 멈추는 뺄셈이 준다)
     *r = (iv_t){ lo, hi, (proven_u8)(a.wide || b.wide) }; return true;
 }
 static bool iv_mul(iv_t a, iv_t b, iv_t *r) {
+    if ((!a.wide && a.lo == 0 && a.hi == 0) || (!b.wide && b.lo == 0 && b.hi == 0)) { *r = iv_of(0); return true; }   // 0 을 곱하면 상대가 무엇이든 0
     proven_i64 p[4];
     if (__builtin_mul_overflow(a.lo, b.lo, &p[0]) || __builtin_mul_overflow(a.lo, b.hi, &p[1]) ||
         __builtin_mul_overflow(a.hi, b.lo, &p[2]) || __builtin_mul_overflow(a.hi, b.hi, &p[3])) return false;
     proven_i64 lo = p[0], hi = p[0];
     for (int i = 1; i < 4; i++) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
-    *r = (iv_t){ lo, hi, 0 }; return true;
+    *r = (iv_t){ lo, hi, (proven_u8)(a.wide || b.wide) }; return true;   // ★ 2026-12-28 — 여기서만 자름 표시가 떨어져 «못 믿는 위끝» 이 사실이 됐다
 }
 
 // `requires` 절이 구간을 좁힌다 — ★ 계약과 분석의 접점(RFC-0053 §6.2).
@@ -122,11 +161,9 @@ static void iv_sig_narrow(ir_ctx_t *c, iv_t *sig, proven_u8str_view_t op,
     bool found; proven_size_t slot = ir_local_find(c, name, &found);
     proven_i64 n;
     if (!found || slot >= IR_MAXLOCALS || !ir_int_lit(lit, &n)) return;
-    iv_t *v = &sig[slot];
-    if      (veq(op, "lt") && n > INT64_MIN) { if (n - 1 < v->hi) v->hi = n - 1; }
-    else if (veq(op, "le"))                  { if (n     < v->hi) v->hi = n;     }
-    else if (veq(op, "gt") && n < INT64_MAX) { if (n + 1 > v->lo) v->lo = n + 1; }
-    else if (veq(op, "ge"))                  { if (n     > v->lo) v->lo = n;     }
+    const proven_u8 w0 = sig[slot].wide;
+    iv_bound(&sig[slot], iv_cmp_no(op), n, iv_is_u64(c->locals[slot].ty));
+    sig[slot].wide |= w0;   // 명명 계약은 전처럼 자름 표시를 내리지 않는다
 }
 // ★★★ **명명 계약도 계약이다** — 그런데 구간 분석은 그것을 **못 보고 있었다.**
 //   `satisfies N` 의 requires 는 IR 이 진입 검사로 **내지만**(앞 커밋), 분석의 시그니처(ptest)
@@ -175,10 +212,7 @@ static void iv_sig_narrow(ir_ctx_t *c, iv_t *sig, proven_u8str_view_t op,
         // ★ 계약이 상계를 주면 그 hi 는 **진짜**다 — 자름 표시를 끈다(2026-08-17, PERF-0003).
         //   이것을 빠뜨렸더니 `requires le i 1000 .` 을 써도 `add i 1` 이 안 지워졌다:
         //   `iv_ty` 가 켠 표시가 그대로 남아 있었다. **계약을 읽고도 안 믿는 셈**이었다.
-        if      (veq(op, "lt") && n > INT64_MIN) { if (n - 1 < v->hi) { v->hi = n - 1; v->wide = 0; } }
-        else if (veq(op, "le"))                  { if (n     < v->hi) { v->hi = n;     v->wide = 0; } }
-        else if (veq(op, "gt") && n < INT64_MAX) { if (n + 1 > v->lo) v->lo = n + 1; }
-        else if (veq(op, "ge"))                  { if (n     > v->lo) v->lo = n;     }
+        iv_bound(v, iv_cmp_no(op), n, iv_is_u64(c->locals[slot].ty));
     }
     // ★ W-20261116-0607 (RFC-0157 §8-2 · BTS range_erasure E21) — **정렬 계약** `requires eq bit_and a. 3 . 0 .`: 아래 k 비트가 0 이다(마스크가 2^k − 1 일 때만
     //   — 그때 «hi 이하에서 그 비트가 0 인 가장 큰 값» 이 `hi & ~마스크` 다. 다른 마스크에서 그렇게 자르면 불건전하다). 진입 검사는 그대로 선다.
@@ -230,10 +264,7 @@ static void iv_apply_len_requires(ir_ctx_t *c, const low_cst_t *f, iv_t *lenv) {
         if (!found || slot >= IR_MAXLOCALS) continue;
         iv_t *v = &lenv[slot];
         // ★ 계약이 준 상계는 **진짜**다 — 자름 표시를 끈다(PERF-0003 이 같은 자리에서 배운 것).
-        if      (veq(op, "lt") && n > INT64_MIN) { if (n - 1 < v->hi) { v->hi = n - 1; v->wide = 0; } }
-        else if (veq(op, "le"))                  { if (n     < v->hi) { v->hi = n;     v->wide = 0; } }
-        else if (veq(op, "gt") && n < INT64_MAX) { if (n + 1 > v->lo) v->lo = n + 1; }
-        else if (veq(op, "ge"))                  { if (n     > v->lo) v->lo = n;     }
+        iv_bound(v, iv_cmp_no(op), n, true);   // 길이는 `usize`
     }
 }
 
@@ -260,10 +291,7 @@ static void iv_apply_elem_requires(ir_ctx_t *c, const low_cst_t *f, iv_t *elem) 
         //   절은 읽히고 구간도 좁혀지는데 **그 구간을 아무도 못 믿게 표시돼 있었다.**
         //   ☞ 건전성: 계약이 준 상계는 잘라 온 것이 아니라 **진입에서 강제하는 약속**이다
         //     (`elem.check` 가 그 자리에서 훑는다) — 스칼라와 같은 논거다.
-        if      (cmp == 0 && n > INT64_MIN) { if (n - 1 < v->hi) { v->hi = n - 1; v->wide = 0; } }
-        else if (cmp == 1)                  { if (n     < v->hi) { v->hi = n;     v->wide = 0; } }
-        else if (cmp == 2 && n < INT64_MAX) { if (n + 1 > v->lo) v->lo = n + 1; }
-        else if (cmp == 3)                  { if (n     > v->lo) v->lo = n;     }
+        iv_bound(v, cmp, n, n < 0 && v->lo >= 0);   // 원소의 부호는 여기서 모른다 — 아래끝이 0 이상이면 부호 없는 쪽이다
     }
 }
 
@@ -643,7 +671,7 @@ static iv_t iv_meet(iv_t a, iv_t b) {
 static iv_t iv_join2(iv_t a, iv_t b) {
     // ★ 합침은 **넓힌다** — 하나라도 자른 것이면 결과의 hi 도 믿을 수 없다.
     return (iv_t){ a.lo < b.lo ? a.lo : b.lo, a.hi > b.hi ? a.hi : b.hi,
-                   (proven_u8)(a.wide || b.wide) };
+                   iv_wjoin(a.wide, b.wide) };
 }
 // 위드닝: 넓어지는 쪽만 극단으로 보낸다(무한 상승 사슬 차단)
 // ★★★ RFC-0150 §8-47 (2026-11-19) — **문턱에서 먼저 멈춘다**(threshold widening). 늘어나는 상계를 곧장 INT64_MAX 로 보내면
@@ -681,7 +709,7 @@ static iv_t iv_widen(iv_t old, iv_t nw) {
     }
     return (iv_t){ lo,
                    up ? INT64_MAX : old.hi,
-                   (proven_u8)(up ? 1 : (old.wide || nw.wide)) };
+                   up ? 1 : iv_wjoin(old.wide, nw.wide) };
 }
 // 술어 `slot <op> cst` 가 참(taken=true)/거짓일 때 구간을 좁힌다.
 // lenrhs ≥ 0 이면 우변이 `len <lenrhs>` 였다는 뜻 — 그러면 **관계 사실**도 함께 갱신한다.
@@ -706,11 +734,12 @@ static void iv_narrow_iv(iv_t *v, proven_u8 e, iv_t rhs) {
     switch (e) {
         // ★ **진짜 사실로 좁히면 자름 표시가 꺼진다** — 새 hi 의 출처가 우변이기 때문이다.
         //   우변 자신이 자른 것이면(`rhs.wide`) 그 성질을 물려받는다.
-        case IRW_LT: if (rhs.hi > INT64_MIN && rhs.hi - 1 < v->hi) { v->hi = rhs.hi - 1; v->wide = rhs.wide; } break;
+        case IRW_LT: iv_below(v, rhs); break;
         case IRW_LE: if (rhs.hi < v->hi) { v->hi = rhs.hi; v->wide = rhs.wide; } break;
         case IRW_GT: if (rhs.lo < INT64_MAX && rhs.lo + 1 > v->lo) v->lo = rhs.lo + 1; break;
         case IRW_GE: if (rhs.lo > v->lo) v->lo = rhs.lo; break;
-        case IRW_EQ: { iv_t m = { v->lo > rhs.lo ? v->lo : rhs.lo, v->hi < rhs.hi ? v->hi : rhs.hi, 0 };
+        case IRW_EQ: { iv_t m = { v->lo > rhs.lo ? v->lo : rhs.lo, v->hi < rhs.hi ? v->hi : rhs.hi,
+                                  v->hi < rhs.hi ? v->wide : rhs.hi < v->hi ? rhs.wide : (proven_u8)(v->wide && rhs.wide) };
                        if (m.lo <= m.hi) { *v = m; }
                        break; }
         case IRW_NE:   // ★ W-20261116-0607 — 끝값 하나를 빼는 것은 구간으로 말할 수 있다(`guard ne b. 0 .` ⇒ b ≥ 1)
@@ -1565,7 +1594,7 @@ static void iv_narrow(ivstate_t *st, proven_u8 op, proven_i32 slot, iv_t rhs, pr
     switch (e) {
         // ★ **진짜 사실로 좁히면 자름 표시가 꺼진다** — 새 hi 의 출처가 우변이기 때문이다.
         //   우변 자신이 자른 것이면(`rhs.wide`) 그 성질을 물려받는다.
-        case IRW_LT: if (rhs.hi > INT64_MIN && rhs.hi - 1 < v->hi) { v->hi = rhs.hi - 1; v->wide = rhs.wide; } break;
+        case IRW_LT: iv_below(v, rhs); break;
         case IRW_LE: if (rhs.hi < v->hi) { v->hi = rhs.hi; v->wide = rhs.wide; } break;
         case IRW_GT: if (rhs.lo < INT64_MAX && rhs.lo + 1 > v->lo) v->lo = rhs.lo + 1; break;
         case IRW_GE: if (rhs.lo > v->lo) v->lo = rhs.lo; break;
@@ -1700,6 +1729,25 @@ static bool       g_ecap_bad;             // 검증 실패 — 쓰기가 상계�
 static proven_i64 g_ewr_at[IR_MAXLOCALS]; // 이 슬라이스에 쓰는 첫 자리(0 = 안 씀)
 static bool       g_ewr_out[IR_MAXLOCALS];// 루프 **밖**에서도 쓰는가(그러면 못 묶는다)
 
+// 이 읽기의 값이 드는 범위를 명령에 남긴다. 타입이 이미 말하는 것과 같으면 적지 않는다. 표시 패스에서만 부른다(진입 상태가 수렴한 뒤).
+static void iv_range_note(low_ir_def_t *d, low_ir_ins_t *in, iv_t v, ityp_t t) {
+    in->rng = 0;
+    if (!t.known || t.flt || t.bits < 8 || t.bits > 64) return;
+    const bool u64 = t.bits == 64 && !t.sign;
+    const proven_i64 tlo = ity_lo(t.bits, t.sign), thi = u64 ? INT64_MAX : ity_hi(t.bits, t.sign);
+    const bool capped = !v.wide && v.hi < thi;   // `wide` 의 hi 는 잘라 온 것이라 못 믿는다
+    if (v.lo > v.hi || v.lo < tlo || (v.lo == tlo && !capped)) return;   // 닿지 않는 자리 · 모르는 값 · 타입만큼만 아는 값
+    const low_ir_rng_t r = { v.lo, capped ? v.hi : u64 ? -1 : thi };
+    if (d->nrng && d->rng[d->nrng - 1].lo == r.lo && d->rng[d->nrng - 1].hi == r.hi) { in->rng = d->nrng; return; }
+    if (d->nrng == d->crng) {
+        const proven_u32 nc = d->crng ? d->crng * 2 : 16;
+        low_ir_rng_t *nr = low_realloc(d->rng, d->crng * sizeof *nr, nc * sizeof *nr);
+        if (!nr) return;   // 적지 못하면 모르는 것으로 둔다
+        d->rng = nr; d->crng = nc;
+    }
+    d->rng[d->nrng++] = r;
+    in->rng = d->nrng;
+}
 static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, proven_size_t bend,
                               ivstate_t *st, ivs_t *pred_out, bool mark_all,
                               proven_size_t *proven, proven_size_t *total) {
@@ -1720,11 +1768,14 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
         // RFC-0187 M2 — 일반 식 계약 안의 검사는 지우지 않는다. 진입 식은 **뒤의** `requires` 가 심은 사실 위에 설 수 있고(아직 안 잰 사실),
         //   «정해진 모양만 사실 · 증명» 이 그 절의 약속이다.
         const bool mark = mark_all && !in->gct;
-        if (in->w == IRW_BR || in->w == IRW_BRZ || in->w == IRW_RET || in->w == IRW_PANIC) break;   // ★ panic 도 끝이다(돌아오지 않는다)
+        if (in->w == IRW_BR || in->w == IRW_BRZ || in->w == IRW_SWITCH || in->w == IRW_RET || in->w == IRW_PANIC) break;   // ★ panic 도 끝이다(돌아오지 않는다)
         int ar = ir_word_arity(c->out, in->w, in->a);
         if (mark_all && in->w == IRW_STORE && in->st != IR_ST_NONE && d->nsens) {   // `ensures static` — 저장되는 것이 결과다
             bool all = sp > 0;
-            for (proven_u8 q = 0; all && q < d->nsens; q++) all = iv_always(d->sens[q].cmp, stk[sp - 1].v, iv_of(d->sens[q].n));
+            for (proven_u8 q = 0; all && q < d->nsens; q++) {
+                const bool ru = (proven_size_t)in->a < c->nlocals && iv_is_u64(c->locals[in->a].ty);
+                all = iv_always(d->sens[q].cmp, iv_as(stk[sp - 1].v, ru), iv_as(iv_of(d->sens[q].n), ru));
+            }
             in->st = all ? IR_ST_OK : IR_ST_BAD;
         }
         if (in->w == IRW_STORE) {
@@ -1786,7 +1837,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     if (inc_self)
                         for (proven_size_t k2 = 0; k2 < IR_MAXLOCALS; k2++)
                             if (keep_p2[k2] >= 0 && k2 != sl) { st->lerel2[k2] = keep_p2[k2]; st->leoff2[k2] = keep_o2[k2]; }
-                    st->loc[sl] = stk[sp - 1].v;
+                    st->loc[sl] = iv_as(stk[sp - 1].v, sl < c->nlocals && iv_is_u64(c->locals[sl].ty));
                     st->lenlt[sl] = stk[sp - 1].lenlt;   // 사실은 값을 따라간다 (`var j be i`)
                     st->lenstr[sl] = stk[sp - 1].lenstr; // ★ 엄격/비엄격도 함께 따라간다
                     st->lenoff[sl] = stk[sp - 1].lenoff; // ★ 여백도 — 셋은 한 사실의 세 칸이다
@@ -1894,9 +1945,24 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     if (sl < 0 || (proven_size_t)sl >= IR_MAXLOCALS) { all = false; break; }
                     a = st->lenv[sl];
                 }
-                if (!iv_always(x->cmp, a, x->q >= 0 ? stk[sp + (proven_size_t)x->q].v : iv_of(x->n))) all = false;
+                const bool pu = x->len || ((t->param_u64 >> x->p) & 1u);
+                if (!iv_always(x->cmp, iv_as(a, pu), iv_as(x->q >= 0 ? stk[sp + (proven_size_t)x->q].v : iv_of(x->n), pu))) all = false;
             }
             if (t->nsreq) in->st = all ? IR_ST_OK : IR_ST_BAD;
+        }
+        // ★ 부호 없는 64 비트로 읽는 자리 — 피연산자를 그 뜻으로 옮긴다(iv_u64). `eq` · `ne` 는 폭을 싣지 않으므로 견주는 지역의 타입을 본다.
+        if (ar >= 1 && ar <= 3) {
+            bool u64 = false;
+            switch (in->w) {
+                case IRW_ADD: case IRW_SUB: case IRW_MUL: case IRW_DIV: case IRW_MOD: case IRW_NEG: case IRW_SHL: case IRW_SHR:
+                case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE:
+                    u64 = (in->a & IR_TY_KNOWN) && !(in->a & (IR_TY_SIGNED | IR_TY_FLT)) && (in->a & 0xff) == 64; break;
+                case IRW_EQ: case IRW_NE:
+                    for (int k = 0; k < 2; k++) if (ops[k].slot >= 0 && (proven_size_t)ops[k].slot < c->nlocals && iv_is_u64(c->locals[ops[k].slot].ty)) u64 = true;
+                    break;
+                default: break;
+            }
+            if (u64) for (int k = 0; k < ar; k++) if (ops[k].v.lo < 0) { ops[k].v = iv_u64(ops[k].v); if (ops[k].slot == -2) ops[k].slot = -1; }
         }
         ivs_t res = zero_ivs;
         // ★★★ **레인 수는 값을 따라 흐른다** (2026-08-17, SIMD-0001).
@@ -1939,6 +2005,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     if (res.v.hi > g_cmax[in->a]) { res.v.hi = g_cmax[in->a]; res.v.wide = 0; }
                     if (res.v.lo < 0) res.v.lo = 0;
                 }
+                if ((proven_size_t)in->a < c->nlocals && iv_is_u64(c->locals[in->a].ty)) res.v = iv_u64_load(res.v);
                 res.slot = (proven_i32)in->a;
                 res.lenlt = ((proven_size_t)in->a < IR_MAXLOCALS) ? st->lenlt[in->a] : -1;
                 res.lenstr = ((proven_size_t)in->a < IR_MAXLOCALS) ? st->lenstr[in->a] : 0;
@@ -1952,6 +2019,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                     res.hdiff_c = st->hdiffloc_c[in->a];
                     res.prod_l = st->prodloc_l[in->a]; res.prod_r = st->prodloc_r[in->a];
                 }
+                if (mark && g_rng_on && (proven_size_t)in->a < c->nlocals) iv_range_note(d, in, res.v, c->locals[in->a].ty);
                 break;
             // ★★★★★ **배타 수정 참조를 넘기는 순간 그 지역은 남의 것이 된다** (2026-08-13, D0a).
             //   `mut_ref a` 를 만들면 그 뒤로 `a` 가 **내 본문의 STORE 없이** 바뀔 수 있다 —
@@ -1969,6 +2037,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 res.lenof = ops[0].slot;
                 if (ops[0].slot >= 0 && (proven_size_t)ops[0].slot < IR_MAXLOCALS)
                     res.v = st->lenv[ops[0].slot];
+                if (mark && g_rng_on) iv_range_note(d, in, res.v, (ityp_t){ .known = true, .bits = 64 });
                 break;
             case IRW_VLOAD: {
                 // ★★★★★ **벡터 로드의 경계 검사** (2026-08-16, WO-0056 P2).
@@ -2251,16 +2320,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                      (ops[0].lenpred >= 0 && (proven_size_t)ops[0].lenpred < IR_MAXLOCALS))) {
                     iv_t v = ops[0].slot >= 0 ? st->loc[ops[0].slot] : st->lenv[ops[0].lenpred];   // ★ 지역이 있으면 지역(옛 차례 그대로)
                     iv_t r = ops[0].rhs;
-                    bool ok = false;
-                    switch (ops[0].pred) {
-                        case IRW_LT: ok = v.hi <  r.lo; break;
-                        case IRW_LE: ok = v.hi <= r.lo; break;
-                        case IRW_GT: ok = v.lo >  r.hi; break;
-                        case IRW_GE: ok = v.lo >= r.hi; break;
-                        case IRW_EQ: ok = v.lo == v.hi && r.lo == r.hi && v.lo == r.lo; break;
-                        case IRW_NE: ok = v.hi < r.lo || v.lo > r.hi; break;
-                        default: break;
-                    }
+                    const bool ok = iv_always(ops[0].pred, v, r);   // 잘라 온 위끝(`wide`)은 믿지 않는다
                     if (ok && mark) {
                         in->a |= IR_POL_PROVEN; (*proven)++;
                         // ★ R-ASSERT-CMP-*: **완전히 재도출 가능한** 산술이다.
@@ -2640,7 +2700,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 // ★★ op 경계 전파의 **나머지 반쪽**: requires 는 계약을 callee 안으로 나르고,
                 //   ensures 는 그것을 **호출자에게 되돌려 준다.** callee 가 출구에서 강제하므로
                 //   호출자는 그것을 사실로 써도 된다(RFC-0053 §6.6 — 사실로 쓰려면 강제해야 한다).
-                if (cal->eret.has_rng) res.v = (iv_t){ cal->eret.rlo, cal->eret.rhi, 0 };
+                if (cal->eret.has_rng) res.v = (iv_t){ cal->eret.rlo, cal->eret.rhi, cal->eret.rhi == INT64_MAX };   // 그 끝은 타입에서 잘라 온 것이다
 
                 // ★★★ **세 번째 쌍대 — `errors E when C .` 도 호출자에게 넘어간다.**
                 //   호출자가 **모든 when 조건이 거짓임을 증명하면** 그 호출은 **실패할 수 없다.**
@@ -2659,16 +2719,8 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                         proven_size_t pi = (proven_size_t)cal->ewhen[wi].p;
                         if (!cw || pi >= 3 || pi >= cal->nparams) { all_false = false; break; }
                         iv_t av = ops[pi].v; proven_i64 nn = cal->ewhen[wi].n;
-                        bool f_ = false;                       // 조건이 **언제나 거짓**인가
-                        switch (cw) {
-                            case IRW_LT: f_ = av.lo >= nn;     break;   // ¬(a < n)  ⇔  a ≥ n
-                            case IRW_LE: f_ = av.lo >  nn;     break;
-                            case IRW_GT: f_ = av.hi <= nn;     break;
-                            case IRW_GE: f_ = av.hi <  nn;     break;
-                            case IRW_EQ: f_ = av.hi <  nn || av.lo > nn; break;
-                            case IRW_NE: f_ = av.lo == nn && av.hi == nn; break;
-                            default: break;
-                        }
+                        const bool pu = (cal->param_u64 >> pi) & 1u;
+                        const bool f_ = iv_always(iv_negate(cw), iv_as(av, pu), iv_as(iv_of(nn), pu));   // 조건이 **언제나 거짓**인가 — ¬(a < n) ⇔ a ≥ n
                         if (!f_) { all_false = false; break; }
                     }
                     res.nofail = all_false;
@@ -2766,6 +2818,8 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 //   (ASan 에서는 섰고 -O2 에서는 안 섰다 → 정의 지문이 달랐다 · MSan 이 low_iv.c:112 에서 잡았다).
                 //   모르는 r 은 타입 전체다 — mid_bound 가 거기서 좁힌다.
                 if (!ok) r = iv_ty(t);
+                // 1 이상을 뺀 값은 2^64 − 2 이하다(멈추는 뺄셈일 때 — 되감기지 않는다)
+                if (r.wide && iv_is_u64(t) && in->w == IRW_SUB && ops[1].v.lo >= 1 && !(in->a & (IR_POL_WRAP | IR_POL_CHK))) r.wide = 2;
                 // ★★ R5 — **차분 제약을 여기서 쓴다.** `sub x y` 에서 y ≤ x 를 알면 x − y ≥ 0.
                 //   구간만 보면 x,y ∈ [0,255] 이므로 x − y ∈ [−255,255] 다 → u8 언더플로 검사가
                 //   **절대** 안 지워졌다. `requires le a b .` 를 써도 소용없었다: 그 사실이
@@ -2801,7 +2855,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 //   `x.lo ≥ y.hi` 면 `x − y ≥ 0` 이고, 위 논리로 상계는 볼 필요가 없다.
                 //   `sub hi 1`(우변이 **상수**)이 정확히 이 모양이고, `qsort` 안에 넷 있었다.
                 //   ☞ lo 쪽은 `wide` 와 무관하다 — 자른 것은 hi 다.
-                if (sub_trap && ops[0].v.lo >= ops[1].v.hi)
+                if (sub_trap && !ops[1].v.wide && ops[0].v.lo >= ops[1].v.hi)   // ★ 2026-12-28 — 빼는 쪽의 위끝은 진짜여야 한다(`sub 9223372036854775807 b`)
                     diff_int = true;
                 // ★★★ **덧셈의 짝** (2026-08-17). `x + c ≤ p` 이고 `p` 가 그 타입의 값이면
                 //   `x + c` 는 넘칠 수 없다 — 무부호 뺄셈과 **같은 논거**(상한을 볼 필요가 없다).
@@ -2948,6 +3002,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                             if (!st->loc[hd_r].wide && st->loc[hd_r].hi > 0 && st->loc[hd_r].hi - 1 < r.hi) {
                                 r.hi = st->loc[hd_r].hi - 1; r.wide = 0;
                             }
+                            if (r.wide && iv_is_u64(t)) r.wide = 2;   // 가운데 < 위끝
                             proven_i32 ls = st->lenlt[hd_r];
                             proven_i64 lm = (ls >= 0 && (proven_size_t)ls < IR_MAXLOCALS) ? iv_margin(st, (proven_size_t)hd_r, ls) : -1;
                             if (ls < 0 || lm < 0) {
@@ -2966,7 +3021,18 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                         }
                     }
                 }
-                if (diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || mid_bound || (ok && iv_in(r, t))) {
+                // ★ 2026-12-28 — `i < x` 가 참인 가지의 `add i 1`: i ≤ 2^64 − 2 이므로 넘치지 않는다(위끝의 수를 몰라도 된다 — `iv_wjoin` 위의 글).
+                const bool u64_step = in->w == IRW_ADD && t.bits == 64 && !t.sign && !(in->a & (IR_POL_WRAP | IR_POL_SAT | IR_POL_CHK)) &&
+                                      ((ops[0].v.wide == 2 && !ops[1].v.wide && ops[1].v.lo >= 0 && ops[1].v.hi <= 1) ||
+                                       (ops[1].v.wide == 2 && !ops[0].v.wide && ops[0].v.lo >= 0 && ops[0].v.hi <= 1));
+                if (u64_step && !(diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || mid_bound || (ok && iv_in(r, t)))) {
+                    if (mark && !(in->a & IR_ENTRY_CHECK)) {
+                        in->a |= IR_POL_PROVEN; (*proven)++;
+                        const iv_t s_ = ops[0].v.wide == 2 ? ops[1].v : ops[0].v;
+                        cert_put(d, i, in->w, "R-U64-STEP", 4, (proven_i64)s_.lo, (proven_i64)s_.hi, (proven_i64)t.bits, (proven_i64)0);
+                    }
+                    res.v = iv_ty(t);
+                } else if (diff_int || diff_rel || add_rel || mul_cap || row_cap || modid || mid_bound || (ok && iv_in(r, t))) {
                     if (mark && !(in->a & IR_ENTRY_CHECK)) {
                         in->a |= IR_POL_PROVEN; (*proven)++;
                         bool diff_used = (in->w == IRW_SUB &&
@@ -2992,7 +3058,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                                      (proven_i64)t.bits, (proven_i64)(t.sign ? 1 : 0));
                         }
                     }
-                    res.v = (mid_bound || (ok && iv_in(r, t))) ? r : iv_ty(t);   // 상한을 못 담으면 모른다고 둔다
+                    res.v = (mid_bound || r.wide == 2 || (ok && iv_in(r, t))) ? r : iv_ty(t);   // 상한을 못 담으면 모른다고 둔다
                 } else {
                     res.v = iv_ty(t);
                     // ★★★ **마지막 수단으로 SMT** — 특수 경우(부록 E·F)가 못 넘은 자리만 온다.
@@ -3278,6 +3344,8 @@ void iv_state_blank(ivstate_t *st) {
             proven_size_t t = (proven_size_t)d->code[i].a;
             if (t < n) leader[t] = true;
             if (i + 1 < n) leader[i + 1] = true;
+        } else if (w == IRW_SWITCH) {   // 뒤의 `br` 하나하나가 표의 칸이다
+            for (proven_size_t q = 0; q <= (proven_size_t)d->code[i].a && i + 1 + q < n; q++) leader[i + 1 + q] = true;
         } else if ((w == IRW_RET || w == IRW_PANIC) && i + 1 < n) leader[i + 1] = true;
     }
 
@@ -3359,7 +3427,7 @@ void iv_state_blank(ivstate_t *st) {
                             iv_t _o = ent[_t].loc[_i];                                     \
                             iv_t _j = iv_join2(_o, (S).loc[_i]);                           \
                             iv_t _w = (_t <= b) ? iv_widen(_o, _j) : _j; /* 뒤로 = 위드닝 */ \
-                            if (_w.lo != _o.lo || _w.hi != _o.hi) { ent[_t].loc[_i] = _w; changed = true; } \
+                            if (_w.lo != _o.lo || _w.hi != _o.hi || _w.wide != _o.wide) { ent[_t].loc[_i] = _w; changed = true; } \
                             /* ★ 관계 사실은 두 경로가 같을 때만 살아남는다(합류=meet). */  \
                             if (ent[_t].lenlt[_i] != (S).lenlt[_i] && ent[_t].lenlt[_i] != -1) { \
                                 ent[_t].lenlt[_i] = -1; ent[_t].lenstr[_i] = 0;            \
@@ -3473,7 +3541,7 @@ void iv_state_blank(ivstate_t *st) {
                                   if (_ew.hi > g_emax[_i]) { _ew.hi = g_emax[_i]; _ew.wide = 0; } \
                                   if (_ew.lo < 0) _ew.lo = 0;                              \
                               }                                                            \
-                              if (_ew.lo != _e0.lo || _ew.hi != _e0.hi) {                  \
+                              if (_ew.lo != _e0.lo || _ew.hi != _e0.hi || _ew.wide != _e0.wide) {                \
                                   ent[_t].elemv[_i] = _ew; changed = true; } }             \
                         }                                                                  \
                         /* ★ 술어 기억도 두 경로가 **일치할 때만** 살아남는다. */          \
@@ -3497,6 +3565,9 @@ void iv_state_blank(ivstate_t *st) {
             //   `collect into` 의 «받는 자리가 찼다» 가드 뒤 합류가 거짓 가지의 사실과 섞여 `j < len out` 을 잃었다(편집 거리의 마지막 검사).
             if (tm->w == IRW_RET || tm->w == IRW_PANIC) continue;
             if (tm->w == IRW_BR) { IV_PUSH((proven_size_t)tm->a, st); continue; }
+            // ★★★ 2026-12-28 (known-defects/interval-switch-blind) — **표로 뛰는 `match`.** 뒤에 `br` 이 a + 1 개(마지막은 `_`) 있고 어느 것으로든 간다.
+            //   이 낱말을 몰라서 첫 `br` 로만 흘렀다: 나머지 갈래를 본 적이 없는데도 합류 뒤에서는 첫 갈래의 값만 사실로 믿어 경계 검사를 지웠다.
+            if (tm->w == IRW_SWITCH) { for (proven_size_t q = 0; q <= (proven_size_t)tm->a; q++) IV_PUSH(term + 1 + q, st); continue; }
             if (tm->w == IRW_BRZ) {
                 ivstate_t tk = st, ft = st;                     // ★ 분기 조건 내로잉
                 { bool _ok = pr.slot >= 0 && (proven_size_t)pr.slot < IR_MAXLOCALS;

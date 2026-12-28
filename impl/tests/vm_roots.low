@@ -65,7 +65,7 @@ do
         let cv mut slice u8 some_value c. . .
         set idx cv. 3 . 11 .
       end .
-      set held. add mul narrow u64 idx av. 3 . . 100 . 1 . .
+      set held. add mul widen u64 idx av. 3 . . 100 . 1 . .
     end .
   end .
   return held. .

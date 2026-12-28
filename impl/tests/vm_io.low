@@ -1,4 +1,4 @@
-rem ★★★ **IO 의 mem 절반이 돈다** — lib/io.low (RFC-0069 §1·§2) 를 `use` 로 끌어와 쓴다.
+rem ★★★ **IO 의 mem 절반이 돈다** — lib/memread.low (RFC-0069 §1·§2) 를 `use` 로 끌어와 쓴다.
 rem   이 파일이 증명하는 것:
 rem   ① 읽기 표면이 `read(buf)→n` 이 아니라 **peek/take/toss → 뷰**로 돌아간다(복사 0).
 rem   ② **EOF 는 오류가 아니라 none** 이다 — 부분읽기+EOF 동시 반환 문제가 발생하지 않는다.
@@ -7,23 +7,23 @@ rem      diff-sweep 이 이 파일의 op 을 자동으로 VM·네이티브 양�
 
 module vm_io .
 
-use io from "../../lib/io.low" .
+use memread from "../../lib/memread.low" .
 
 rem ── 순수 프레이밍 원시연산 (커서가 값이다 — RFC-0069 §4) ──────────────
 
 fn t_scan output u64 . do
-  let a option usize io.scan_until "ab,cd" 0 44 100 . .
+  let a option usize memread.scan_until "ab,cd" 0 44 100 . .
   guard is_some a. . else return 90 . .
   guard eq some_value a. . 2 . else return 91 . .
-  guard eq is_some io.scan_until "ab,cd" 3 44 100 . . false . else return 92 . .
-  guard eq is_some io.scan_until "ab,cd" 0 44 2 . . false . else return 93 . .
+  guard eq is_some memread.scan_until "ab,cd" 3 44 100 . . false . else return 92 . .
+  guard eq is_some memread.scan_until "ab,cd" 0 44 2 . . false . else return 93 . .
   return 1 .
 end .
 
 rem ── 리더: peek 는 소비하지 않고, take 는 소비한다 ──────────────────────
 
 proc t_peek_take output u64 . effects state . do
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let d u64 send r. attach "abcdef" . .
   guard eq send r. remaining . 6 . else return 90 . .
   let p1 option slice u8 send r. peek 3 . .
@@ -41,7 +41,7 @@ end .
 rem ── EOF 는 오류가 아니라 none ──────────────────────────────────────────
 
 proc t_eof output u64 . effects state . do
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let d u64 send r. attach "ab" . .
   let t1 option slice u8 send r. take 2 . .
   guard is_some t1. . else return 90 . .
@@ -57,7 +57,7 @@ rem ★ 버퍼를 **인자로 받는다** — diff-sweep 이 이 op 을 자기 �
 rem   (한때는 **어쩔 수 없어서** 그랬다: 소스에 개행을 담을 방법이 없었다. 그 결함 둘을
 rem    2026-07-19 에 닫았으므로 — vm_lit 참조 — 이제는 **고른 것**이다. 리터럴 판은 아래 t_lines_lit.)
 proc t_lines input buf slice u8 . output usize . effects state . do
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let d u64 send r. attach buf. . .
   var lines usize 0 .
   var bytes usize 0 .
@@ -74,7 +74,7 @@ end .
 rem ── 상한이 무는가 · toss ──────────────────────────────────────────────
 
 proc t_limit_toss output u64 . effects state . do
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let d u64 send r. attach "abcdefghij" . .
   guard eq is_some send r. take_until 106 3 . . false . else return 90 . .
   guard eq send r. remaining . 10 . else return 91 . .
@@ -88,7 +88,7 @@ end .
 rem ── 뷰인가 복사인가 — 원본을 가리켜야 한다 ─────────────────────────────
 
 proc t_view output u64 . effects state . do
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let d u64 send r. attach "hello world" . .
   let w option slice u8 send r. take_until 32 100 . .
   guard is_some w. . else return 90 . .
@@ -102,7 +102,7 @@ rem ── ★ 같은 것을 **리터럴로** — 이스케이프·텍스트 리
 
 proc t_lines_lit output usize . effects state . do
   rem 이스케이프 판: "aa\nb\n\ncc" 를 한 줄로 쓴다.
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let d u64 send r. attach "aa\nb\n\ncc" . .
   var lines usize 0 .
   var bytes usize 0 .
@@ -117,7 +117,7 @@ end .
 
 proc t_lines_textlit output usize . effects state . do
   rem 텍스트 리터럴 판: **원문 그대로** — 같은 데이터를 이스케이프 없이 쓴다.
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let src slice u8 text END
 aa
 b

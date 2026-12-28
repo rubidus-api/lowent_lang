@@ -1,0 +1,17 @@
+module find_byte_test .
+rem 바이트 찾기 — 있는 자리 · 뒤의 자리 · 없음 · 끝을 넘은 시작 · 빈 조각. 여섯이 모두 맞으면 63.
+use strings .
+fn at input s slice u8 . input b u8 . input from usize . output u64 . do
+  return cast u64 value_or strings.find_byte s. b. from. . 99 . . .
+end .
+fn has input s slice u8 . input b u8 . output u64 . do if strings.has_byte s. b. . do return 1 . end . return 0 . end .
+export fn main output u8 . do
+  var t u64 0 .
+  if eq at "abcab" 98 0 . 1 . do set t. add t. 1 . . end .
+  if eq at "abcab" 98 2 . 4 . do set t. add t. 2 . . end .
+  if eq at "abcab" 120 0 . 99 . do set t. add t. 4 . . end .
+  if eq at "ab" 97 2 . 99 . do set t. add t. 8 . . end .
+  if eq at "" 97 0 . 99 . do set t. add t. 16 . . end .
+  if and eq has "abc" 99 . 1 . eq has "abc" 100 . 0 . . do set t. add t. 32 . . end .
+  return cast u8 t. . .
+end .

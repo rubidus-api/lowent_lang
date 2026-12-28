@@ -1,0 +1,81 @@
+module vm_classalloc .
+rem ★ RFC-0193 B — 조각마다 돌려받는 할당기 `allocs.class_bytes`: 어느 차례로 돌려줘도 다시 쓰이고, 남의 조각 · 두 번 돌려주기는 false 다.
+use allocs .
+use vecgen .
+
+rem 받고 채우고 뒤섞어 돌려주기를 되풀이한다. 산 조각끼리 겹치면 값이 깨진다.
+export proc churn input seed u64 . output u64 . effects state . do
+  var back lit array 40000 u8 _ . .
+  var al allocs.class_bytes spawn actor allocs.class_bytes . .
+  let cap usize send al. init back. . .
+  var x u64 seed. .
+  var bad u64 0 .
+  var full u64 0 .
+  var i usize 0 .
+  let base mut slice u8 some_value send al. reserve 8 . . .
+  while lt i. 600 . do
+    set x. wrap_add wrap_mul x. 6364136223846793005 . 1442695040888963407 . .
+    let k usize cast usize mod shr x. 33 . 16 . . .
+    let n usize add 1 cast usize mod shr x. 40 . 900 . . . .
+    let r option mut slice u8 send al. reserve n. . .
+    if is_some r. . do
+      var p mut slice u8 some_value r. . .
+      for b mut p. do set b. cast u8 k. . . end .
+      let q option mut slice u8 send al. grow p. add n. 100 . . .
+      if is_some q. . do
+        var g mut slice u8 some_value q. . .
+        if ne idx g. sub n. 1 . . cast u8 k. . . do set bad. add bad. 1 . . end .
+        if send al. release subslice g. 0 len g. . . . do
+          if send al. release subslice g. 0 len g. . . . do set bad. add bad. 100 . . end .
+        end else do set bad. add bad. 1000 . . end .
+      end else do
+        set full. add full. 1 . .
+        if not send al. release p. . . do set bad. add bad. 10000 . . end .
+      end .
+    end else do set full. add full. 1 . . end .
+    set i. add i. 1 . .
+  end .
+  return add add mul bad. 1000000 . mul full. 1000 . . cast u64 send al. used . . . .
+end .
+
+rem 돌려받지 않는 조각: 남의 버퍼, 조각의 가운데, 빈 조각.
+export proc refuse output u64 . effects state . do
+  var back lit array 4096 u8 _ . .
+  var other lit array 64 u8 _ . .
+  var al allocs.class_bytes spawn actor allocs.class_bytes . .
+  let cap usize send al. init back. . .
+  let r option mut slice u8 send al. reserve 64 . .
+  guard is_some r. . else return 9 . .
+  var p mut slice u8 some_value r. . .
+  var out u64 0 .
+  if send al. release other. . do set out. add out. 1 . . end .
+  if send al. release subslice p. 16 32 . . do set out. add out. 10 . . end .
+  if send al. release subslice p. 0 0 . . do set out. add out. 100 . . end .
+  if is_some send al. grow other. 65 . . do set out. add out. 1000 . . end .
+  if send al. release p. . do set out. add out. 10000 . . end .
+  return add out. mul cast u64 send al. used . . 100000 . . .
+end .
+
+rem 벡터 둘이 번갈아 자라도 두 배의 창이면 선다 — 옛 조각이 돌아오기 때문이다(범프로는 모자란다).
+export proc two_vecs input n u64 . output u64 . effects state . do
+  var back lit array 60000 u8 _ . .
+  var al allocs.class_bytes spawn actor allocs.class_bytes . .
+  let cap usize send al. init back. . .
+  let a0 use al. option (vecgen.vec u32 allocs.class_bytes) vecgen.open u32. 1 . .
+  let b0 use al. option (vecgen.vec u32 allocs.class_bytes) vecgen.open u32. 1 . .
+  guard and is_some a0. . is_some b0. . . else return 1 . .
+  var a (vecgen.vec u32 allocs.class_bytes) some_value a0. . .
+  var b (vecgen.vec u32 allocs.class_bytes) some_value b0. . .
+  var i u64 0 .
+  while lt i. n. . do
+    guard vecgen.append u32. allocs.class_bytes. a. cast u32 i. . . else return add 1000 i. . . .
+    guard vecgen.append u32. allocs.class_bytes. b. cast u32 mul i. 2 . . . else return add 2000 i. . . .
+    set i. add i. 1 . .
+  end .
+  var s u64 0 .
+  let av slice u32 vecgen.view_of u32. allocs.class_bytes. a. . .
+  let bv slice u32 vecgen.view_of u32. allocs.class_bytes. b. . .
+  for v av. do set s. add s. cast u64 v. . . . end .
+  for v bv. do set s. add s. cast u64 v. . . . end .
+  return s. .
+end .

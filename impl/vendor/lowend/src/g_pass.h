@@ -12,11 +12,19 @@
 
 #include <stddef.h>
 
+/* When a pass runs. The passes of every round may come in any order and end at the same text; what a
+ * settled pass is given is that text, or what the settled ones before it made of it. */
+typedef enum {
+    G_PASS_EVERY,   /* in every round */
+    G_PASS_SETTLED, /* in a round in which no pass of every round changed anything */
+    G_PASS_LAST     /* in a round in which nothing before it changed anything */
+} g_pass_when;
+
 typedef struct {
     const char *name;
     bool drops_check; /* true if the pass removes runtime checks (requires certificates) */
     g_err (*run)(g_mod *m, bool *changed);
-    bool settled;     /* true: runs only in a round in which no pass before it changed anything */
+    uint8_t settled;  /* g_pass_when */
 } g_pass;
 
 typedef struct {
@@ -63,16 +71,28 @@ bool g_pass_known(const char *name);
 typedef g_err (*g_pass_node_cb)(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
                                 bool *handled);
 [[nodiscard]] g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx);
+/* The values an exit, a next or a loop gives its operands to, one after another: the results of the
+ * region left, or the parameters of the loop. G_NONE for any other node. */
+[[nodiscard]] uint32_t g_pass_given_to(const g_mod *m, uint32_t n);
+/* The same copy without the loop parameters and results of regions v with gone[v] != G_NONE: what asks
+ * for v asks for the value gone[v] instead, which is not itself gone and is seen where v is given; nothing
+ * that stays asks for a v with gone[v] == G_PASS_UNASKED. */
+enum { G_PASS_UNASKED = G_NONE - 1 };
+[[nodiscard]] g_err g_pass_leave_out(const g_mod *src, g_mod *dst, uint32_t sym, const uint32_t *gone);
 /* Writes the checks the passes left out, one line each: `drop: @f trapif code=1 at a.c:3: WHY`. */
 void g_pass_put_drops(const g_mod *m, g_sink *s);
 
 /* Built-in passes. */
+[[nodiscard]] g_err g_pass_merge(g_mod *m, bool *changed); /* parameters and results of one value */
 [[nodiscard]] g_err g_pass_aegraph(g_mod *m, bool *changed);
 [[nodiscard]] g_err g_pass_mem(g_mod *m, bool *changed);
 [[nodiscard]] g_err g_pass_loads(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_skip(g_mod *m, bool *changed); /* past a question the way there has answered */
 [[nodiscard]] g_err g_pass_short(g_mod *m, bool *changed); /* an if on what the if before it decided */
 [[nodiscard]] g_err g_pass_checks(g_mod *m, bool *changed);
 [[nodiscard]] g_err g_pass_div(g_mod *m, bool *changed); /* division by a constant */
+[[nodiscard]] g_err g_pass_fill(g_mod *m, bool *changed); /* a loop that writes one byte over and over: memset */
+[[nodiscard]] g_err g_pass_late(g_mod *m, bool *changed); /* a sum only the ways out ask for: made there */
 [[nodiscard]] g_err g_pass_facts(g_mod *m, bool *changed); /* takes the facts out; run it last */
 [[nodiscard]] g_err g_pass_inline(g_mod *m, bool *changed);
 

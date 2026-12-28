@@ -931,6 +931,12 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_SAMESL:
                 low_puts(out, "    { lw_sl b_ = ss[--ssp]; lw_sl a_ = ss[--ssp]; st[sp++] = (a_.p == b_.p && a_.n == b_.n) ? 1 : 0; }\n");
                 break;
+            case IRW_OFFIN:
+                low_puts(out, "    { lw_sl b_ = ss[--ssp]; lw_sl a_ = ss[--ssp]; st[sp++] = (long long)lw_offin((const unsigned char *)a_.p, a_.n, (const unsigned char *)b_.p, b_.n); }\n");
+                break;
+            case IRW_FINDBYTE:
+                low_puts(out, "    { lw_sl s_ = ss[--ssp]; st[sp-1] = (long long)lw_findbyte(s_.p, s_.n, st[sp-1]); }\n");
+                break;
             case IRW_CRC32: case IRW_HASH64:
                 low_fpf(out, "    {{ lw_sl s_ = ss[--ssp]; st[sp++] = (long long){}(s_.p, s_.n); }}\n",
                         proven_arg_cstr(in->w == IRW_CRC32 ? "lw_crc32" : "lw_hash64"));
@@ -1044,19 +1050,24 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_WRITE:
                 low_puts(out, "    { lw_sl b_ = ss[--ssp]; long long f_ = st[--sp]; st[sp++] = lw_h_write(f_, b_.p, b_.n); }\n");
                 break;
-            case IRW_RDIN: case IRW_FREAD: case IRW_DREAD: case IRW_NRECV:
+            case IRW_RDIN: case IRW_DREAD: case IRW_NRECV:
                 low_fpf(out, "    {{ lw_sl b_ = ss[--ssp]; long long h_ = st[--sp]; long long r_ = 0;\n"
                              CBE_WSOPT_F("{}(h_, (unsigned char *)b_.p, b_.n, &r_)"),
-                        proven_arg_cstr(in->w == IRW_RDIN ? "lw_h_rdin" : in->w == IRW_FREAD ? "lw_h_fread" : in->w == IRW_DREAD ? "lw_h_dread" : "lw_h_nrecv"));
+                        proven_arg_cstr(in->w == IRW_RDIN ? "lw_h_rdin" : in->w == IRW_DREAD ? "lw_h_dread" : "lw_h_nrecv"));
                 break;
-            case IRW_FWRITE: case IRW_NSEND:
-                low_fpf(out, "    {{ lw_sl b_ = ss[--ssp]; long long h_ = st[--sp]; long long r_ = 0;\n"
-                             CBE_WSOPT_F("{}(h_, b_.p, b_.n, &r_)"),
-                        proven_arg_cstr(in->w == IRW_FWRITE ? "lw_h_fwrite" : "lw_h_nsend"));
+            case IRW_NSEND:
+                low_puts(out, "    { lw_sl b_ = ss[--ssp]; long long h_ = st[--sp]; long long r_ = 0;\n"
+                      CBE_WSOPT("lw_h_nsend(h_, b_.p, b_.n, &r_)"));
+                break;
+            // ★ RFC-0191 D8 — 답이 정수 하나다(음수 = 까닭). `cap file_system` 으로 부른 자리(a = 1)는 파일만 만진다.
+            case IRW_FREAD:
+                low_fpf(out, "    {{ lw_sl b_ = ss[--ssp]; st[sp-1] = lw_io_read({}(st[sp-1]), (unsigned char *)(uintptr_t)b_.p, b_.n); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
+                break;
+            case IRW_FWRITE:
+                low_fpf(out, "    {{ lw_sl b_ = ss[--ssp]; st[sp-1] = lw_io_write({}(st[sp-1]), b_.p, b_.n); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
                 break;
             case IRW_FOPEN:
-                low_puts(out, "    { long long m_ = st[--sp]; lw_sl p_ = ss[--ssp]; long long r_ = 0;\n"
-                      CBE_WSOPT("lw_h_fopen(p_.p, p_.n, m_, &r_)"));
+                low_puts(out, "    { lw_sl p_ = ss[--ssp]; st[sp-1] = lw_io_open(p_.p, p_.n, st[sp-1]); }\n");
                 break;
             case IRW_DOPEN: case IRW_NRESOLVE:
                 low_fpf(out, "    {{ lw_sl p_ = ss[--ssp]; long long r_ = 0;\n"
@@ -1111,9 +1122,12 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
             case IRW_PRENAME:
                 low_puts(out, "    { lw_sl n_ = ss[--ssp]; lw_sl o_ = ss[--ssp]; st[sp++] = lw_h_prename(o_.p, o_.n, n_.p, n_.n); }\n");
                 break;
-            case IRW_FCLOSE: case IRW_DCLOSE: case IRW_NCLOSE:
+            case IRW_FCLOSE:
+                low_fpf(out, "    st[sp-1] = lw_io_close({}(st[sp-1]));\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
+                break;
+            case IRW_DCLOSE: case IRW_NCLOSE:
                 low_fpf(out, "    st[sp-1] = {}(st[sp-1]);\n",
-                        proven_arg_cstr(in->w == IRW_FCLOSE ? "lw_h_fclose" : in->w == IRW_DCLOSE ? "lw_h_dclose" : "lw_h_nclose"));
+                        proven_arg_cstr(in->w == IRW_DCLOSE ? "lw_h_dclose" : "lw_h_nclose"));
                 break;
             case IRW_NLISTEN: case IRW_NPORT: case IRW_NACCEPT:
                 low_fpf(out, "    {{ long long h_ = st[--sp]; long long r_ = 0;\n"
@@ -1125,8 +1139,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                       CBE_WSOPT("lw_h_nconnect(a_, p_, &r_)"));
                 break;
             case IRW_FSEEK:
-                low_puts(out, "    { long long w_ = st[--sp]; long long o_ = st[--sp]; long long h_ = st[--sp]; long long r_ = 0;\n"
-                      CBE_WSOPT("lw_h_fseek(h_, o_, w_, &r_)"));
+                low_fpf(out, "    sp -= 2; st[sp-1] = lw_io_seek({}(st[sp-1]), st[sp], st[sp+1]);\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
                 break;
             case IRW_NPAIR:
                 low_puts(out, "    { long long r_ = 0;\n"
@@ -1934,7 +1947,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                             low_fpf(out, "      rssl[rsp][{}].p = LW_UNINIT; rssl[rsp][{}].n = 0;\n", PROVEN_ARG((int)(sl)), PROVEN_ARG((int)(sl)));
                     }
                     if (cbe_struct_has_sl(ir, sx) && kc_aid(sx))   // 제 자리가 없다(종류 실행이 CBE_FL_NOID 로 막는다)
-                        low_fpf(out, "      rssl[rsp][{}].p = 0; rssl[rsp][{}].n = 0;\n", PROVEN_ARG((int)(CBE_AID)), PROVEN_ARG((int)(CBE_AID)));
+                        low_puts(out, "      rssl[rsp][LW_AIDX].p = 0; rssl[rsp][LW_AIDX].n = 0;\n");
                 } else
                 for (proven_size_t q = nf; q-- > 0; ) {
                     int sl = cbe_slot_by_name(ir, sx, ir->makes[in->a].fields[q]);
@@ -1968,7 +1981,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     }
                     if (cbe_aref_sidx(ir, F) >= 0) {   // ★ 2026-11-01 — 액터를 가리키는 칸: 칸에서 읽은 자리 그대로, 또는 액터 레코드의 제 자리
                         if (ks.k[ks.n - nf + q] == K_AREF) low_fpf(out, "      tsl_[{}] = ss[--ssp];\n", PROVEN_ARG((int)(sl)));
-                        else low_fpf(out, "      rsp--; tsl_[{}] = rssl[rsp][{}];\n", PROVEN_ARG((int)(sl)), PROVEN_ARG((int)(CBE_AID)));
+                        else low_fpf(out, "      rsp--; tsl_[{}] = rssl[rsp][LW_AIDX];\n", PROVEN_ARG((int)(sl)));
                         continue;
                     }
                     if (F->arrn) {   // ★ 2026-11-01 (W-20261101-1828) — 배열 칸: 그 바이트를 레코드 안에 베낀다(VM 의 `vm_arr_copy` — 길이가 꼭 같아야 한다)
@@ -2450,8 +2463,14 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                              "      else {{ ws[wsp].s.p = b_; ws[wsp].s.n = (size_t)n_; ws[wsp].v = 0; ws[wsp].tag = 1; }} wsp++; }}\n",
                         PROVEN_ARG((int)((int)in->a)));
                 break;
+            case IRW_GROWB:   // RFC-0193 A
+                low_fpf(out, "    {{ long long n_ = st[--sp]; lw_sl o_ = ss[--ssp]; unsigned char *b_ = (n_ < 0 || LW_NOFIT(n_)) ? 0 : lw_root_grow({}, (const unsigned char *)o_.p, o_.n, (size_t)n_);\n"
+                             "      if (!b_) {{ ws[wsp].v = 0; ws[wsp].tag = 2; }}\n"
+                             "      else {{ ws[wsp].s.p = b_; ws[wsp].s.n = (size_t)n_; ws[wsp].v = 0; ws[wsp].tag = 1; }} wsp++; }}\n",
+                        PROVEN_ARG((int)((int)in->a)));
+                break;
             case IRW_RMARK:
-                low_fpf(out, "    st[sp++] = (long long)lw_root_mark({});\n", PROVEN_ARG((int)((int)in->a)));
+                low_fpf(out, "    st[sp++] = (long long)lw_root_open({});\n", PROVEN_ARG((int)((int)in->a)));
                 break;
             case IRW_RRESET:
                 low_fpf(out, "    lw_root_reset({}, (size_t)st[--sp]);\n", PROVEN_ARG((int)((int)in->a)));
@@ -3002,7 +3021,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 // ★ 2026-11-01 — 피호출자가 태그 쪽 액터 레코드를 짓고(g_abox) 수를 돌려주면, 그 레코드는 아무도 못 본다 — VM 처럼(rec_wm)
                 //   부른 뒤 풀을 되감는다. 안 그러면 되풀이 안에서 부른 op 이 풀을 다 쓴다(VM 은 되감아 계속 돈다).
                 const bool crwm_ = cidx < g_optab_n && g_abox[cidx] && (cscal || cflt || g_kc.retk[cidx] == K_INT);
-                if (crwm_) low_puts(out, "      int rwm_ = lw_nrec;\n");
+                if (crwm_) low_puts(out, "      int rwm_ = lw_nrec; unsigned rwf_ = lw_refw;\n");
                 if (pd_defer_) {   // ★ RFC-0171 — 인자를 갈래 칸에 옮기고 부름은 미룬다(끝 갈래 뒤에 한꺼번에 돈다)
                     low_fpf(out, "      pd{}_[{}].j = {}; pd{}_[{}].dep = lw_depth; pd{}_[{}].sb = lw_sbytes;",
                             PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j), PROVEN_ARG(g_pd_j), PROVEN_ARG(g_pd_cur), PROVEN_ARG(g_pd_j),
@@ -3027,7 +3046,7 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 cbe_put_args(out, cam, true, cbe_depparam((proven_size_t)cidx) ? "lw_depth" : NULL);
                 low_puts(out, ");\n");
                 }
-                if (crwm_) low_puts(out, "      LW_REC_REWIND(rwm_);\n");
+                if (crwm_) low_puts(out, "      if (lw_refw == rwf_) LW_REC_REWIND(rwm_);\n");
                 if (cbe_pmut(ce))   // ★ 2026-11-01 — 칸이 가리키는 액터에 쓴 것을 그 태그 쪽 레코드로 되쓴다
                     for (proven_size_t q = 0; q < ce->nparams; q++)
                         if (((ce->param_struct >> q) & 1u) && ks.k[ks.n - ce->nparams + q] == K_AREF) {

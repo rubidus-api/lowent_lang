@@ -16,11 +16,10 @@ rem   종료 코드: 0 모두 성공 · 1 실패가 있었다(또는 목록이 �
 
 module lowtasks .
 
-use outbuf .
+use io .
 use fmt .
 use args .
 use clock .
-use stdio .
 
 fn max_tasks output usize . do
   return 256 .
@@ -307,36 +306,31 @@ end .
 rem ── 돌리기 ───────────────────────────────────────────────────────────────
 
 rem 끝난 작업 하나를 알린다: «== 이름: exit N» (또는 signal N · could not start) + 모은 출력 + 넘친 수.
-proc report input out cap io . input name slice u8 . input how u64 . input status u64 . input kept slice u8 . input dropped u64 . input line mut slice u8 . output void . effects io . do
-  let p1 option usize fmt.put_str line. 0 "== " . .
-  let p2 option usize fmt.put_str line. value_or p1. 0 . name. . .
-  var p usize value_or p2. 0 . .
+proc report input out cap io . input name slice u8 . input how u64 . input status u64 . input kept slice u8 . input dropped u64 . input line mut slice u8 . output bool . effects io . do
+  var w owned io.writer io.open_writer 1 line. . .
+  set w. io.write out. w. "== " . .
+  set w. io.write out. w. name. . .
   if eq how. 0 . do
-    let p3 option usize fmt.put_str line. p. ": could not start\n" . .
-    set p. value_or p3. p. . .
-  end else if lt status. 4294967296 . do
-    let p4 option usize fmt.put_str line. p. ": exit " . .
-    let p5 option usize fmt.put_u64 line. value_or p4. p. . bit_and status. 4294967295 . . .
-    let p6 option usize fmt.put_str line. value_or p5. p. . "\n" . .
-    set p. value_or p6. p. . .
+    set w. io.write out. w. ": could not start\n" . .
   end else do
-    let p7 option usize fmt.put_str line. p. ": signal " . .
-    let p8 option usize fmt.put_u64 line. value_or p7. p. . bit_and status. 4294967295 . . .
-    let p9 option usize fmt.put_str line. value_or p8. p. . "\n" . .
-    set p. value_or p9. p. . .
+    if lt status. 4294967296 . do
+      set w. io.write out. w. ": exit " . .
+    end else do
+      set w. io.write out. w. ": signal " . .
+    end .
+    set w. io.write_u64 out. w. bit_and status. 4294967295 . . .
+    set w. io.write out. w. "\n" . .
   end .
-  let w1 option usize outbuf.write_all out. 1 subslice line. 0 min p. len line. . . . . .
-  let w2 option usize outbuf.write_all out. 1 kept. . .
+  set w. io.write out. w. kept. . .
   if and gt len kept. . 0 . ne idx kept. sub len kept. . 1 . . '\n' . . do
-    let w3 option usize outbuf.write_all out. 1 "\n" . .
+    set w. io.write out. w. "\n" . .
   end .
   if gt dropped. 0 . do
-    let q1 option usize fmt.put_str line. 0 "== (" . .
-    let q2 option usize fmt.put_u64 line. value_or q1. 0 . dropped. . .
-    let q3 option usize fmt.put_str line. value_or q2. 0 . " more bytes of output were not kept)\n" . .
-    let w4 option usize outbuf.write_all out. 1 subslice line. 0 min value_or q3. 0 . len line. . . . . .
+    set w. io.write out. w. "== (" . .
+    set w. io.write_u64 out. w. dropped. . .
+    set w. io.write out. w. " more bytes of output were not kept)\n" . .
   end .
-  return .
+  return is_ok io.finish out. w. . . .
 end .
 
 rem 작업 t 의 출력을 읽을 수 있는 만큼 읽어 모은다(64 KiB 넘은 것은 수만 센다). 출력이 끝났으면 참.
@@ -369,6 +363,13 @@ fn parse_num input s slice u8 . output u64 . do
   return v. .
 end .
 
+fn is_too_big input e io.io_error . output bool . do
+  match e. do
+    case too_long do return true . end .
+    case _ do return false . end .
+  end .
+end .
+
 fn usage_text output slice u8 . do
   return "usage: lowtasks [-j N] < tasks.txt   (each line: <name>: <deps>... -- <program> <args>...)\n" .
 end .
@@ -381,25 +382,6 @@ fn parse_err input kind u64 . output slice u8 . do
     return "lowtasks: too many tasks, dependencies or argument bytes (line " .
   end .
   return "lowtasks: a line is not `<name>: <deps>... -- <program> <args>...` (line " .
-end .
-
-rem 표준 입력을 끝까지 읽는다(최대 len buf). 읽은 수, 넘치면 len buf + 1.
-proc read_all input out cap io . input buf mut slice u8 . output usize . effects io . do
-  var got usize 0 .
-  while lt got. len buf. . . do
-    let r option usize stdio.read out. 0 subslice buf. got. len buf. . . . .
-    guard is_some r. . else break . .
-    let n usize some_value r. . .
-    guard gt n. 0 . else break . .
-    set got. add got. n. . .
-  end .
-  if eq got. len buf. . . do
-    let probe option usize stdio.read out. 0 subslice buf. 0 1 . . .
-    if and is_some probe. . gt value_or probe. 0 . 0 . . do
-      return add len buf. . 1 . .
-    end .
-  end .
-  return got. .
 end .
 
 rem 돌리기의 몸. 0 = 모두 성공 · 1 = 실패가 있었다.
@@ -422,6 +404,7 @@ do
   var running u64 0 .
   var stopping bool false .
   var any_fail bool false .
+  var lost bool false .
   while true do
     var progress bool false .
     rem ① 띄울 수 있는 것을 파일 차례로 띄운다.
@@ -443,7 +426,8 @@ do
           set idx phase. t. . s_fail. .
           set any_fail. true .
           set stopping. true .
-          report out. subslice src. cast usize idx noff. t. . . cast usize add idx noff. t. . idx nlen. t. . . . . 0 0 "" 0 line. .
+          let told0 bool report out. subslice src. cast usize idx noff. t. . . cast usize add idx noff. t. . idx nlen. t. . . . . 0 0 "" 0 line. . .
+          set lost. or lost. not told0. . . .
           break .
         end .
         set idx handle. t. . some_value h. . .
@@ -474,7 +458,8 @@ do
         set stopping. true .
       end .
       let ko usize mul t2. keep_bytes. . .
-      report out. subslice src. cast usize idx noff. t2. . . cast usize add idx noff. t2. . idx nlen. t2. . . . . 1 status. subslice held. ko. add ko. min cast usize idx kept. t2. . . keep_bytes. . . . idx dropped. t2. . line. .
+      let told2 bool report out. subslice src. cast usize idx noff. t2. . . cast usize add idx noff. t2. . idx nlen. t2. . . . . 1 status. subslice held. ko. add ko. min cast usize idx kept. t2. . . keep_bytes. . . . idx dropped. t2. . line. . .
+      set lost. or lost. not told2. . . .
     end .
     rem ③ 끝났는가
     if eq running. 0 . do
@@ -497,14 +482,21 @@ do
     end .
   end .
   rem 건너뛴 것을 알린다.
+  var lb lit array 1024 u8 _ . .
+  var w owned io.writer io.open_writer 1 lb. . .
   repeat t4 usize n. do
     if eq idx phase. t4. . s_skip. . do
-      let w1 option usize outbuf.write_all out. 1 "== " . .
-      let w2 option usize outbuf.write_all out. 1 subslice src. cast usize idx noff. t4. . . cast usize add idx noff. t4. . idx nlen. t4. . . . . . .
-      let w3 option usize outbuf.write_all out. 1 ": skipped\n" . .
+      set w. io.write out. w. "== " . .
+      set w. io.write out. w. subslice src. cast usize idx noff. t4. . . cast usize add idx noff. t4. . idx nlen. t4. . . . . . .
+      set w. io.write out. w. ": skipped\n" . .
     end .
   end .
+  let told bool is_ok io.finish out. w. . . .
   guard not any_fail. . else return 1 . .
+  if or lost. not told. . . do
+    let w9 bool is_ok io.write_all out. 2 "lowtasks: every task succeeded, but the report could not be written\n" . . .
+    return 4 .
+  end .
   return 0 .
 end .
 
@@ -522,12 +514,12 @@ do
   if is_some a0. . do
     let a1 option slice u8 args.get a. 1 . .
     guard and same_bytes some_value a0. . "-j" . is_some a1. . . else do
-      let w0 option usize outbuf.write_all out. 2 usage_text. . .
+      let w0 bool is_ok io.write_all out. 2 usage_text. . . .
       return 2 .
     end .
     set jobs. parse_num some_value a1. . . .
     guard and ge jobs. 1 . le jobs. 32 . . else do
-      let w1 option usize outbuf.write_all out. 2 usage_text. . .
+      let w1 bool is_ok io.write_all out. 2 usage_text. . . .
       return 2 .
     end .
   end .
@@ -552,11 +544,16 @@ do
   for z mut tb. do
     set z. 0 .
   end .
-  let n_in usize read_all out. src. . .
-  guard le n_in. len src. . . else do
-    let w2 option usize outbuf.write_all out. 2 "lowtasks: the task list is larger than 256 KiB\n" . .
-    return 3 .
+  let all result usize io.io_error io.read_all out. 0 src. . .
+  guard is_ok all. . else do
+    if is_too_big error_value all. . . do
+      let w2 bool is_ok io.write_all out. 2 "lowtasks: the task list is larger than 256 KiB\n" . . .
+      return 3 .
+    end .
+    let w8 bool is_ok io.write_all out. 2 "lowtasks: cannot read the task list\n" . . .
+    return 4 .
   end .
+  let n_in usize ok_value all. . .
   rem 줄마다 푼다
   var ls usize 0 .
   var lineno u64 0 .
@@ -577,29 +574,30 @@ do
       continue .
     end .
     if not parse_line subslice src. l0. line_end. . l0. tb. noff. nlen. aoff. alen. doff. dcnt. depn. depl. argv. . . do
-      let pe option usize fmt.put_str argv. 0 parse_err idx tb. 4 . . . .
-      let pn option usize fmt.put_u64 argv. value_or pe. 0 . lineno. . .
-      let pc option usize fmt.put_str argv. value_or pn. 0 . ")\n" . .
-      let w3 option usize outbuf.write_all out. 2 subslice argv. 0 min value_or pc. 0 . len argv. . . . . .
+      var w owned io.writer io.open_writer 2 argv. . .
+      set w. io.write out. w. parse_err idx tb. 4 . . . .
+      set w. io.write_u64 out. w. lineno. . .
+      set w. io.write out. w. ")\n" . .
+      let told bool is_ok io.finish out. w. . . .
       guard eq idx tb. 4 . 3 . else return 1 . .
       return 3 .
     end .
   end .
   let n usize cast usize idx tb. 0 . . .
   guard gt n. 0 . else do
-    let w4 option usize outbuf.write_all out. 2 "lowtasks: no tasks\n" . .
+    let w4 bool is_ok io.write_all out. 2 "lowtasks: no tasks\n" . . .
     return 1 .
   end .
   guard resolve src. tb. noff. nlen. depn. depl. . else do
     if eq idx tb. 4 . 4 . do
-      let w5 option usize outbuf.write_all out. 2 "lowtasks: two tasks have the same name\n" . .
+      let w5 bool is_ok io.write_all out. 2 "lowtasks: two tasks have the same name\n" . . .
     end else do
-      let w6 option usize outbuf.write_all out. 2 "lowtasks: a dependency names no task\n" . .
+      let w6 bool is_ok io.write_all out. 2 "lowtasks: a dependency names no task\n" . . .
     end .
     return 1 .
   end .
   guard not has_cycle n. doff. dcnt. depn. indeg. queue. . . else do
-    let w7 option usize outbuf.write_all out. 2 "lowtasks: the dependencies form a cycle — nothing was run\n" . .
+    let w7 bool is_ok io.write_all out. 2 "lowtasks: the dependencies form a cycle — nothing was run\n" . . .
     return 1 .
   end .
   let rc u64 run_all k. out. ck. src. n. jobs. noff. nlen. aoff. alen. doff. dcnt. depn. argv. runm. . .

@@ -15,7 +15,7 @@ rem   종료 코드: 0 됐다(search 는 찾은 것이 없어도 0) · 1 색인�
 module lowindex .
 
 use files .
-use outbuf .
+use io .
 use args .
 
 fn max_docs output usize . do
@@ -350,10 +350,14 @@ fn usage_text output slice u8 . do
   return "usage: lowindex build <index> <dir> | search <index> <word>...\n" .
 end .
 
+rem 표준 오류로 한 줄(한 번에 나간다).
 proc say input out cap io . input a slice u8 . input b slice u8 . output void . effects io . do
-  let w1 option usize outbuf.write_all out. 2 a. . .
-  let w2 option usize outbuf.write_all out. 2 b. . .
-  let w3 option usize outbuf.write_all out. 2 "\n" . .
+  var lb lit array 1024 u8 _ . .
+  var w owned io.writer io.open_writer 2 lb. . .
+  set w. io.write out. w. a. . .
+  set w. io.write out. w. b. . .
+  set w. io.write_byte out. w. '\n' . .
+  let told bool is_ok io.finish out. w. . . .
   return .
 end .
 
@@ -859,25 +863,15 @@ proc do_search input fs cap file_system . input out cap io . input a cap args . 
     set idx hlen. hi2. . get_le b. cast usize dp. . . .
   end .
   sort_by_name b. hoff. hlen. horder. htmp. nh. .
-  var fill usize 0 .
+  var w owned io.writer io.open_writer 1 obuf2. . .
   repeat r usize nh. do
     let hix usize cast usize idx horder. r. . . .
     let pl usize cast usize idx hlen. hix. . . .
-    let po u64 idx hoff. hix. . .
-    if gt add add fill. pl. . 1 . len obuf2. . . do
-      let wf option usize outbuf.write_all out. 1 subslice obuf2. 0 fill. . . .
-      guard is_some wf. . else return 4 . .
-      set fill. 0 .
-    end .
-    guard le add add fill. pl. . 1 . len obuf2. . . else return 3 . .
-    repeat c3 usize pl. do
-      set idx obuf2. add fill. c3. . . idx b. add cast usize po. . c3. . . .
-    end .
-    set idx obuf2. add fill. pl. . . '\n' .
-    set fill. add add fill. pl. . 1 . .
+    let po usize cast usize idx hoff. hix. . . .
+    set w. io.write out. w. subslice b. po. add po. pl. . . . .
+    set w. io.write_byte out. w. '\n' . .
   end .
-  let wl option usize outbuf.write_all out. 1 subslice obuf2. 0 fill. . . .
-  guard is_some wl. . else return 4 . .
+  guard is_ok io.finish out. w. . . else return 4 . .
   return 0 .
 end .
 
@@ -893,7 +887,7 @@ do
   let a1 option slice u8 args.get a. 1 . .
   let a2 option slice u8 args.get a. 2 . .
   guard and is_some a0. . and is_some a1. . is_some a2. . . . else do
-    let w0 option usize outbuf.write_all out. 2 usage_text. . .
+    let w0 bool is_ok io.write_all out. 2 usage_text. . . .
     return 2 .
   end .
   let cmd slice u8 some_value a0. . .
@@ -954,7 +948,7 @@ do
     return 0 .
   end .
   guard same_bytes cmd. "search" . else do
-    let w1 option usize outbuf.write_all out. 2 usage_text. . .
+    let w1 bool is_ok io.write_all out. 2 usage_text. . . .
     return 2 .
   end .
   return do_search fs. out. a. hp. index_path. . .

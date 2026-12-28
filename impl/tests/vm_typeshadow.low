@@ -1,0 +1,24 @@
+module vm_typeshadow .
+rem ★ 2026-12-28 — 시각을 묻는 잎과 `comptime` 부름의 답은 타입이 없었다. 그 뒤의 셈은 같은 op 안에서 폭을 잃어
+rem   `u8` 이 300 을 내고 `sat_add` 가 되감겼다(VM 과 C 가 같은 답을 내어 견주기가 못 보았다). ops/known-defects/type-shadow-lost.md.
+
+fn two input x u8 . output u8 . do return mul x. 2 . . end .
+
+rem 시각과 무관한 뒤의 셈: 200 + 100 은 `u8` 에서 멈춘다
+export proc after_clock input k cap clock . input x u8 . output u8 . effects none . do
+  let t u64 add call_builtin time_now k. . 1 . .
+  return add x. 100 . .
+end .
+
+rem 시각 + 끝값은 끝값에서 멈춘다
+export proc sat_clock input k cap clock . input x u64 . output u64 . effects none . do
+  return sat_add call_builtin time_now k. . x. . .
+end .
+
+rem 번역 때 돈 답도 받는 자리의 폭에서 셈한다: 200 + 180
+export fn ct_ret output u8 . do return add comptime two 100 . . comptime two 90 . . . . end .
+export fn ct_let output u8 . do
+  let x u8 add comptime two 100 . . 180 . .
+  return x. .
+end .
+export fn ct_fits output u8 . do return add comptime two 100 . . comptime two 20 . . . . end .

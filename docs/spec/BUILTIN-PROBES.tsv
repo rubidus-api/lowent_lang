@@ -517,3 +517,11 @@ lane_lookup	a u8	u8	let t vec 16 u8 lit vec 16 u8 0 10 20 30 40 50 60 70 80 90 1
 lane_lookup	a u8	u8	let t vec 4 u8 splat a. . . ␤ let r vec 4 u8 lane_lookup t. t. . . ␤ return reduce_max r. . .	1	CHECK E-TYPE-KIND
 min	a u8, b i16	i16	return min a. b. . .	3 5	CHECK E-TYPE-SIGN
 max	a u8, b i8	i16	return widen i16 max a. b. . . .	3 5	CHECK E-TYPE-SIGN
+find_byte		usize	return call_builtin find_byte "abcb" 98 . .		= 1
+find_byte		usize	return call_builtin find_byte "abc" 122 . .		= 3
+find_byte		usize	return call_builtin find_byte "" 97 . .		= 0
+offset_in	w slice u8	usize	return call_builtin offset_in subslice w. 2 4 . w. . .	[1,2,3,4,5]	= 2
+offset_in	w slice u8	usize	return call_builtin offset_in subslice w. 2 2 . w. . .	[1,2,3,4,5]	= 5
+offset_in	w slice u8	usize	return call_builtin offset_in w. subslice w. 1 3 . . .	[1,2,3,4,5]	= 2
+offset_in		usize	return call_builtin offset_in "ab" "ab" . .		CHECK E-LIT-IDENTITY
+offset_in	w slice u16	usize	return call_builtin offset_in w. w. . .	[1,2]	CHECK E-TYPE-ARG

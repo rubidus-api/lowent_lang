@@ -1,0 +1,59 @@
+rem 액터가 상태에 구조체를 넣은 뒤 정수를 돌려줘도 그 구조체는 남는다 (2026-12-28 · 부름이 끝날 때의 풀 돌려받기)
+module actor_state_struct .
+struct pt do
+  x u64 .
+  y u64 .
+end .
+struct qt do
+  a u64 .
+  b u64 .
+  c u64 .
+end .
+actor holder do
+  state do
+    p pt .
+  end .
+  proc init input v u64 . output u64 . effects state . do
+    set p. lit pt do x v. . y 7 . end . .
+    return field p. x . .
+  end .
+  proc get output u64 . effects none . do return field p. y . . end .
+end .
+proc mk input k u64 . output qt . effects none . do return lit qt do a k. . b k. . c k. . end . . end .
+export proc one input v u64 . output u64 . effects state . do
+  var h holder spawn actor holder . .
+  let a u64 send h. init v. . .
+  let q qt mk 3 . .
+  let r qt mk 4 . .
+  return add add field q. a . field r. b . . send h. get . . .
+end .
+proc ask input h mut holder . output u64 . effects state . do
+  let q qt mk 3 . .
+  return add field q. a . send h. get . . .
+end .
+export proc two input v u64 . output u64 . effects state . do
+  var h holder spawn actor holder . .
+  let a u64 send h. init v. . .
+  return ask h. . .
+end .
+rem 되풀이마다 상태를 갈아 끼워도 풀이 바닥나지 않는다. 답은 0 부터 n - 1 까지의 합과 7 이다.
+export proc many input n usize . output u64 . effects state . do
+  var h holder spawn actor holder . .
+  var s u64 0 .
+  repeat i usize n. do set s. add s. send h. init cast u64 i. . . . . end .
+  return add s. send h. get . . .
+end .
+rem 같은 일을 액터를 넘겨받은 op 이 한다
+proc many_in input h mut holder . input n usize . output u64 . effects state . do
+  var s u64 0 .
+  repeat i usize n. do
+    set s. add s. send h. init cast u64 i. . . . .
+    let q qt mk 1 . .
+    set s. add s. field q. a . . .
+  end .
+  return add s. send h. get . . .
+end .
+export proc many_ref input n usize . output u64 . effects state . do
+  var h holder spawn actor holder . .
+  return many_in h. n. . .
+end .

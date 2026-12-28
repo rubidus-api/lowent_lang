@@ -1,8 +1,8 @@
 module effect_dup .
 rem expect: E-EFFECT-DUP
 
-use stdio .
+use io .
 
-proc shout input out cap io . output usize . effects io io . do
-  return stdio.write out. 1 "hi\n" . .
+proc shout input out cap io . output bool . effects io io . do
+  return is_ok io.write_all out. 1 "hi\n" . . .
 end .

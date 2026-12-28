@@ -28,7 +28,8 @@
  * machine they run on; docs/manual/tool.md says what the other two do not take.
  *
  * build links with the machine's glibc (musl where there is none), or with the C library --libc names:
- * a static library makes a static program.
+ * a static library makes a static program. With --libc none there is no C library: a Linux program calls the
+ * kernel, a Windows program kernel32.dll.
  *
  * opt, asm and build optimise (-O1) unless -O0 is given, which translates the module as written.
  *
@@ -70,10 +71,10 @@ static_assert(EXIT_RUN_OTHER == G_RUN_EXIT_NOCODE, "a trap without a code exits 
 static int usage(void) {
     fputs("usage: lowend check FILE...\n"
           "       lowend fmt [--check] FILE\n"
-          "       lowend opt [-O0|-O1] [--no-pass NAME]... [--drops OUT] FILE [-o OUT.gir]\n"
+          "       lowend opt [-O0|-O1] [--no-pass NAME]... [--no-places] [--drops OUT] FILE [-o OUT.gir]\n"
           "       lowend run [--steps N] FILE @F [ARG]...\n"
-          "       lowend asm [--target NAME] [-O0|-O1] [--no-pass NAME]... [--drops OUT] [--preserve-none] FILE [-o OUT.s]\n"
-          "       lowend build [--target NAME] [--libc FILE] [-O0|-O1] [--no-pass NAME]... [--drops OUT] [--preserve-none] FILE [@F] -o EXE [OBJECT]...\n"
+          "       lowend asm [--target NAME] [-O0|-O1] [--no-pass NAME]... [--no-places] [--drops OUT] [--preserve-none] FILE [-o OUT.s]\n"
+          "       lowend build [--target NAME] [--libc FILE|none] [-O0|-O1] [--no-pass NAME]... [--no-places] [--drops OUT] [--preserve-none] FILE [@F] -o EXE [OBJECT]...\n"
           "       lowend --version\n",
           stderr);
     return EXIT_USAGE;
@@ -265,17 +266,10 @@ static void print_result(g_word w, g_ty t, unsigned ptr_bits) {
     printf("\n");
 }
 
-/* " at FILE:LINE" for node n when it has a location, else nothing, into s. */
+/* Where node n comes from, when it has a location, else nothing, into s. */
 static void where(const g_mod *m, uint32_t n, g_sink *s) {
     if (n == G_NONE || n >= m->nodes.len) return;
-    uint32_t loc = g_mod_node(m, (g_node){n})->loc;
-    if (loc == G_NONE || loc >= m->locs.len) return;
-    const g_locinfo *li = g_vec_at(&m->locs, loc);
-    const char *file = li->file < m->files.len ? *(const char *const *)g_vec_at(&m->files, li->file) : "?";
-    g_put(s, " at ");
-    g_put(s, file);
-    g_put(s, ":");
-    g_put_u64(s, li->line);
+    g_put_loc(m, g_mod_node(m, (g_node){n})->loc, s);
 }
 
 static int cmd_run(int argc, char **argv) {
@@ -406,7 +400,7 @@ done:
     return rc;
 }
 
-/* Parses -O0 / -O1 / --no-pass NAME / --drops OUT (and --target NAME and --preserve-none when xflags is not null,
+/* Parses -O0 / -O1 / --no-pass NAME / --no-places / --drops OUT (and --target NAME and --preserve-none when xflags is not null,
  * for asm and build, which also take the back end's passes; and --libc FILE when libc is not). Returns 0 on ok, EXIT_USAGE on a bad
  * option or an unknown pass name. */
 static int parse_opt_flags(int *argc, char ***argv, lowend_options *o, const char **dis, const char **drops, uint32_t *xflags,
@@ -420,6 +414,8 @@ static int parse_opt_flags(int *argc, char ***argv, lowend_options *o, const cha
             o->level = 0;
         } else if (strcmp(flag, "-O1") == 0) {
             o->level = 1;
+        } else if (strcmp(flag, "--no-places") == 0) {
+            o->no_places = 1;
         } else if (strcmp(flag, "--no-pass") == 0) {
             if (*argc < 2) return usage();
             const char *name = (*argv)[1];
@@ -486,10 +482,28 @@ static char *joined(const char *a, const char *b) {
     return s;
 }
 
+/* Puts __lw_ before the names g asks libc for: a program without libc has those functions under such names, so that
+ * its own may be called write or exit. Nothing looks a name up after the passes. */
+static bool own_names(g_mod *g, g_arena *a) {
+    for (uint32_t s = 0; s < g->syms.len; s++) {
+        g_syminfo *si = g_vec_at(&g->syms, s);
+        if (si->kind != G_SK_EXTERN || (si->len > 5 && memcmp(si->name, "__lw_", 5) == 0)) continue;
+        void *p;
+        if (g_arena_alloc(a, si->len + 6, 1, &p) != G_OK) return false;
+        char *name = p;
+        memcpy(name, "__lw_", 5), memcpy(name + 5, si->name, si->len), name[si->len + 5] = '\0';
+        si->name = name;
+        si->len += 5;
+    }
+    return true;
+}
+
 /* Writes the library lib of lowend's own runtime (src/rt/) for the target of o: the start, the trap
  * routine and, for a program that calls one function, its main; for Windows also the way to the C
- * library: the Universal CRT, or msvcrt.dll when old, unless libc names the file of one. s_path and o_path are files to work in. */
-static int own_runtime(const lowend_options *o, const o_tool *as, const char *libc, bool old, bool with_main, const char *s_path, const char *o_path,
+ * library: the Universal CRT, or msvcrt.dll when old, unless libc names the file of one.
+ * With none the program has no libc: the floor of system calls takes its place, or of kernel32.dll, whose
+ * functions every Windows program can call. s_path and o_path are files to work in. */
+static int own_runtime(const lowend_options *o, const o_tool *as, const char *libc, bool old, bool none, bool with_main, const char *s_path, const char *o_path,
                        const char *lib, g_arena *a, const char **why) {
     bool win = as->machine == O_X86_64_WIN;
     struct part {
@@ -498,32 +512,51 @@ static int own_runtime(const lowend_options *o, const o_tool *as, const char *li
         size_t len;
         bool gir;
         const char *const *more;
-    } parts[7] = {{"trap.o", "__lw_trap", rt_trap, sizeof rt_trap, true, nullptr}};
+    } parts[8] = {{"trap.o", "__lw_trap", rt_trap, sizeof rt_trap, true, nullptr}};
     size_t n = 1; /* a part comes before what it calls, so that one pass of the linker finds all */
     if (with_main) parts[n++] = (struct part){"main.o", "main", rt_main, sizeof rt_main, true, nullptr};
-    if (as->machine == O_AARCH64) parts[n++] = (struct part){"start.o", "_start", rt_start_aarch64, sizeof rt_start_aarch64, false, nullptr};
-    else if (!win) parts[n++] = (struct part){"start.o", "_start", rt_start_x86_64, sizeof rt_start_x86_64, false, nullptr};
-    if (win) {
-        if (old) parts[n++] = (struct part){"start.o", "mainCRTStartup", rt_start_msvcrt_x86_64_windows, sizeof rt_start_msvcrt_x86_64_windows, false, nullptr};
-        else parts[n++] = (struct part){"start.o", "mainCRTStartup", rt_start_x86_64_windows, sizeof rt_start_x86_64_windows, false, nullptr};
+#define PART(file, symbol, text, others) (struct part){file, symbol, text, sizeof text, false, others}
+    static const char *const floor[] = {"__lw_write", "__lw_exit", "__lw__exit", "__lw_fflush", "__lw_strlen", nullptr};
+    if (as->machine == O_AARCH64) {
+        parts[n++] = none ? PART("start.o", "_start", rt_start_none_aarch64, nullptr) : PART("start.o", "_start", rt_start_aarch64, nullptr);
+        parts[n++] = PART("floor.o", "__lw_syscall", rt_floor_aarch64, floor);
+        if (none) parts[n++] = PART("memcpy.o", "memcpy", rt_memcpy_aarch64, nullptr);
+        if (none) parts[n++] = PART("memset.o", "memset", rt_memset_aarch64, nullptr);
+    } else if (!win) {
+        parts[n++] = none ? PART("start.o", "_start", rt_start_none_x86_64, nullptr) : PART("start.o", "_start", rt_start_x86_64, nullptr);
+        parts[n++] = PART("floor.o", "__lw_syscall", rt_floor_x86_64, floor);
+        if (none) parts[n++] = PART("memcpy.o", "memcpy", rt_memcpy_x86_64, nullptr);
+        if (none) parts[n++] = PART("memset.o", "memset", rt_memset_x86_64, nullptr);
+    }
+    if (win && none) {
+        parts[n++] = PART("start.o", "mainCRTStartup", rt_start_none_x86_64_windows, nullptr);
+        parts[n++] = (struct part){"args.o", "__lw_args", rt_args, sizeof rt_args, true, nullptr};
+        parts[n++] = PART("floor.o", "__lw_write", rt_floor_x86_64_windows, floor + 1);
+        parts[n++] = PART("memcpy.o", "memcpy", rt_memcpy_x86_64_windows, nullptr);
+        parts[n++] = PART("memset.o", "memset", rt_memset_x86_64_windows, nullptr);
+    } else if (win) {
+        if (old) parts[n++] = PART("start.o", "mainCRTStartup", rt_start_msvcrt_x86_64_windows, nullptr);
+        else parts[n++] = PART("start.o", "mainCRTStartup", rt_start_x86_64_windows, nullptr);
         static const char *const more[] = {"vfscanf", "vprintf", "vscanf", "vsprintf", "vsscanf", "vsnprintf", "_vsnprintf", "printf", "scanf", "fprintf", "fscanf",
                                            "sprintf", "sscanf", "snprintf", "_snprintf", nullptr}, *const module[] = {"__mingw_module_is_dll", nullptr};
-        if (!old && !libc) parts[n++] = (struct part){"stdio.o", "vfprintf", rt_stdio_x86_64_windows, sizeof rt_stdio_x86_64_windows, false, more};
-        if (!old) parts[n++] = (struct part){"atexit.o", "atexit", rt_atexit_x86_64_windows, sizeof rt_atexit_x86_64_windows, false, module};
-        parts[n++] = (struct part){"write.o", "write", rt_write_x86_64_windows, sizeof rt_write_x86_64_windows, false, nullptr};
-        parts[n++] = (struct part){"gccmain.o", "__main", rt_main_x86_64_windows, sizeof rt_main_x86_64_windows, false, nullptr};
+        if (!old && !libc) parts[n++] = PART("stdio.o", "vfprintf", rt_stdio_x86_64_windows, more);
+        if (!old) parts[n++] = PART("atexit.o", "atexit", rt_atexit_x86_64_windows, module);
+        parts[n++] = PART("write.o", "write", rt_write_x86_64_windows, nullptr);
     }
+    if (win) parts[n++] = PART("gccmain.o", "__main", rt_main_x86_64_windows, nullptr);
+#undef PART
     lowend_options own = {.size = sizeof own, .level = 1, .target = o->target};
-    const o_dll *dlls = old ? &o_msvcrt : o_ucrt;
-    size_t ndll = !win || libc ? 0 : old ? 1 : o_ucrt_count, nimp = 0; /* a library given with --libc has it all */
-    for (size_t k = 0; k < ndll; k++) nimp += dlls[k].n + 3;
+    const o_dll *dlls = old ? &o_msvcrt : o_ucrt, *dll;
+    size_t ndll = !win ? 0 : libc || none ? 1 : old ? 2 : o_ucrt_count + 1, nimp = 0; /* the first is kernel32.dll; a library given with --libc has the rest */
+    for (size_t k = 0; k < ndll; k++) nimp += (k ? dlls[k - 1].n : o_kernel32.n) + 3;
     void *mp;
     if (g_arena_alloc(a, (n + nimp) * sizeof(o_member), alignof(o_member), &mp) != G_OK) return EXIT_TOOL;
     o_member *m = mp;
-    for (size_t k = 0, at = n; k < ndll; at += dlls[k++].n + 3) {
+    for (size_t k = 0, at = n; k < ndll; k++, at += dll->n + 3) {
         o_member *imp;
-        if (o_import_members(&dlls[k], a, &imp) != G_OK) return EXIT_TOOL;
-        memcpy(m + at, imp, (dlls[k].n + 3) * sizeof *imp);
+        dll = k ? &dlls[k - 1] : &o_kernel32;
+        if (o_import_members(dll, a, &imp) != G_OK) return EXIT_TOOL;
+        memcpy(m + at, imp, (dll->n + 3) * sizeof *imp);
     }
     g_filesink say;
     g_filesink_init(&say, stderr);
@@ -534,7 +567,7 @@ static int own_runtime(const lowend_options *o, const o_tool *as, const char *li
             g_memsink t;
             g_memsink_init(&t, a);
             ok = api_load(&g, (const char *)parts[k].text, parts[k].len, true, parts[k].name, &say.sink) == LOWEND_OK &&
-                 api_passes(&g, &own, parts[k].name, &say.sink) == LOWEND_OK;
+                 api_passes(&g, &own, parts[k].name, &say.sink) == LOWEND_OK && (!none || own_names(&g, a));
             bool *exported = ok ? calloc(g.syms.len + 1, sizeof *exported) : nullptr;
             ok = exported != nullptr;
             for (uint32_t s = 0; ok && s < g.syms.len; s++) exported[s] = g_mod_sym(&g, (g_sym){s})->exported;
@@ -652,13 +685,14 @@ static int cmd_build(int argc, char **argv) {
     o_result res;
     const char *pv = o_getenv("PATH", &a);
     bool old = mach == O_X86_64_WIN && libc && strcmp(libc, "msvcrt.dll") == 0; /* by its name: lowend knows it */
-    if (old) libc = nullptr;
+    bool none = libc && strcmp(libc, "none") == 0;
+    if (old || none) libc = nullptr;
     rc = EXIT_TOOL;
     if (o_tool_find(O_ROLE_AS, mach, nullptr, o_getenv("LOWEND_AS", &a), pv, &a, &as, &why) != G_OK || why) goto tool;
     if (o_tool_find(O_ROLE_LD, mach, nullptr, o_getenv("LOWEND_LD", &a), pv, &a, &ld, &why) != G_OK || why) goto tool;
-    if ((libc ? o_tool_libc_given(mach, libc, &loader, &why) : o_tool_libc(mach, &loader, &libc, &why)) != G_OK || why) goto tool;
+    if (!none && ((libc ? o_tool_libc_given(mach, libc, &loader, &why) : o_tool_libc(mach, &loader, &libc, &why)) != G_OK || why)) goto tool;
     if (mach == O_X86_64_WIN && libc) old = !o_tool_libc_has(libc, "_configure_narrow_argv"); /* the start follows the library */
-    if ((rc = own_runtime(&o, &as, libc, old, !whole, s_path, o_path, lib, &a, &why)) == EXIT_TOOL) goto tool;
+    if ((rc = own_runtime(&o, &as, libc, old, none, !whole, s_path, o_path, lib, &a, &why)) == EXIT_TOOL) goto tool;
     if (rc || !write_whole(s_path, t.data ? t.data : "", t.len)) {
         rc = EXIT_BAD_FILE;
         goto done;
@@ -673,6 +707,9 @@ static int cmd_build(int argc, char **argv) {
     objs[nobj - 1] = lib; /* last: only for what the others leave out */
     g_err le = o_tool_link(&ld, objs, nobj, exe, loader, libc, &a, &res, &why);
     free(objs);
+    if (none && why && (strstr(why, "undefined reference") || strstr(why, "undefined symbol")))
+        fprintf(stderr, "lowend: a name is missing: with --libc none a program has none of libc's functions, only memcpy, memset and %s\n",
+                mach == O_X86_64_WIN ? "those of kernel32.dll" : "__lw_syscall");
     if (le != G_OK || why) goto tool;
     (void)o_remove(s_path);
     (void)o_remove(o_path);

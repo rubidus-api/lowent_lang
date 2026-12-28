@@ -1,0 +1,19 @@
+module gir_void .
+
+rem G-IR 뒤끝이 **빈 값**을 담은 `result` 를 나르는 자리 (lowend 묶음 1 · W-20261227-0919). `gir-pierce.py` 가 VM · C · lowend 를 맞댄다.
+rem `tests/` 가 아니라 여기 있는 까닭: 값 없는 `return ok. .` 는 정규화기가 늘 «피연산자가 모자란 구간» 으로 세는데, 골든이 `tests/*.low` 의 그 수를 2 로 묶어 둔다.
+
+enum er do
+  bad .
+end .
+
+fn must input n u64 . output result void er . errors bad . do
+  guard gt n. 3 . else return error bad . . .
+  return ok. .
+end .
+fn musts input n u64 . output result u64 er . errors bad . do
+  let r result void er must n. . .
+  guard is_ok r. . else return error bad . . .
+  return ok n. . .
+end .
+

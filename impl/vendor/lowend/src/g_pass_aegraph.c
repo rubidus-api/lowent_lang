@@ -259,7 +259,10 @@ typedef struct {
     uint32_t emitted_v; /* G_NONE until emitted in dst */
     uint32_t first_slot;
     uint32_t mark_rgn, mark_slot; /* the last walk of mark_slot_needs that came here */
+    bool leaves_out;     /* the constants below it are written */
 } ae_node;
+
+enum { GIVEN_MANY = G_NONE - 1 };
 
 typedef struct { uint32_t hash, idx; } h_entry; /* idx = e-node id + 1, 0 = empty */
 
@@ -300,11 +303,13 @@ typedef struct {
     h_entry *ht;
     uint32_t ht_cap;
     uint32_t *val_en; /* by src g_val */
+    uint32_t *given;  /* by result of a region in src: the e-node every exit so far gave, G_NONE, GIVEN_MANY */
     uint32_t *st_alias; /* by src g_val: resolved state token value after constant `if` folding */
     g_vec rgns;     /* sk_rgn */
     g_vec sk_args;  /* uint32_t e-node IDs */
     g_vec sk_res;   /* uint32_t e-node IDs */
     g_vec sk_params; /* uint32_t e-node IDs */
+    g_vec order;      /* the nodes of the regions being written, as they are first asked for */
     g_vec *rgn_placed; /* allocated per sk_rgn during emission */
     uint32_t body_rgn;
 } ae;
@@ -374,6 +379,18 @@ static bool ht_grow(ae *x) {
     return true;
 }
 
+/* The region of what n needs that lies deepest: no place outside it can compute n. */
+static uint32_t deepest(const ae *x, const ae_node *n) {
+    if (n->kind == AE_CONST || n->kind == AE_SYMADDR) return x->body_rgn;
+    if (n->kind == AE_OPAQUE || n->pinned) return n->def_rgn;
+    uint32_t r = x->body_rgn;
+    for (uint32_t k = 0; k < n->nargs; k++) {
+        uint32_t a = en_at(x, n->args[k])->min_rgn;
+        if (rg_at(x, a)->depth > rg_at(x, r)->depth) r = a;
+    }
+    return r;
+}
+
 static uint32_t ae_intern(ae *x, const ae_node *key) {
     if (x->err != G_OK) return 0;
     if (key->kind != AE_OPAQUE) {
@@ -387,7 +404,7 @@ static uint32_t ae_intern(ae *x, const ae_node *key) {
             slot = (slot + 1) & mask;
         }
         ae_node n = *key;
-        n.min_rgn = G_NONE;
+        n.min_rgn = deepest(x, key);
         n.place_rgn = G_NONE;
         n.emitted_v = G_NONE;
         n.first_slot = UINT32_MAX;
@@ -398,7 +415,7 @@ static uint32_t ae_intern(ae *x, const ae_node *key) {
         return id;
     }
     ae_node n = *key;
-    n.min_rgn = G_NONE;
+    n.min_rgn = deepest(x, key);
     n.place_rgn = G_NONE;
     n.emitted_v = G_NONE;
     n.first_slot = UINT32_MAX;
@@ -697,6 +714,14 @@ static uint32_t new_sk_rgn(ae *x, g_rkind kind, uint32_t parent_rgn, uint32_t de
     return id;
 }
 
+static bool rgn_is_ancestor(const ae *x, uint32_t anc, uint32_t dec) {
+    while (dec != G_NONE) {
+        if (dec == anc) return true;
+        dec = rg_at(x, dec)->parent_rgn;
+    }
+    return false;
+}
+
 static bool has_any_non_yield_exit(const g_mod *m, uint32_t rg, uint32_t depth_from_arm) {
     const g_regioninfo *ri = g_mod_rgn(m, (g_region){rg});
     for (uint32_t n = ri->first; n != G_NONE; n = g_mod_node(m, (g_node){n})->next) {
@@ -832,6 +857,14 @@ static void build_rgn(ae *x, uint32_t src_rg, uint32_t sk_id, uint32_t exit_shif
             ab[k] = g_mod_val(x->src, (g_val){av})->ty == G_TY_ST ? G_NONE : x->val_en[av];
         }
 
+        if (op == G_EXIT) {
+            const uint32_t to = g_pass_given_to(x->src, n);
+            for (uint32_t k = 0; k < ni->nargs; k++) {
+                uint32_t *one = &x->given[to + k];
+                *one = *one == G_NONE || *one == ab[k] ? ab[k] : GIVEN_MANY;
+            }
+        }
+
         sk_item it = {.src_node = n, .nargs = ni->nargs, .nres = ni->nres, .exit_shift = exit_shift};
         push_sk_args(x, ab, ni->nargs, &it.args_off);
         if (x->err != G_OK) return;
@@ -867,7 +900,11 @@ static void build_rgn(ae *x, uint32_t src_rg, uint32_t sk_id, uint32_t exit_shif
             uint32_t rv = ni->res + k;
             g_ty rt = (g_ty)g_mod_val(x->src, (g_val){rv})->ty;
             uint32_t eid = rt == G_TY_ST ? G_NONE : ae_opaque(x, rv, rt, sk_id);
-            x->val_en[rv] = eid;
+            /* What every way out gives, if it can be had out here, is the result; g_pass_merge then
+             * leaves the result out. */
+            const uint32_t one = x->given[rv];
+            const bool same = rt != G_TY_ST && kind == G_OPK_REGION && one < GIVEN_MANY && rgn_is_ancestor(x, en_at(x, one)->min_rgn, sk_id);
+            x->val_en[rv] = same ? one : eid;
             rb[k] = eid;
         }
         push_sk_res(x, rb, ni->nres, &it.res_en_off);
@@ -888,14 +925,6 @@ static uint32_t rgn_lca(const ae *x, uint32_t a, uint32_t b) {
         b = rg_at(x, b)->parent_rgn;
     }
     return a;
-}
-
-static bool rgn_is_ancestor(const ae *x, uint32_t anc, uint32_t dec) {
-    while (dec != G_NONE) {
-        if (dec == anc) return true;
-        dec = rg_at(x, dec)->parent_rgn;
-    }
-    return false;
 }
 
 static void require_en(ae *x, uint32_t eid, uint32_t rgn) {
@@ -923,24 +952,7 @@ static uint32_t hoist_out_of_loops(const ae *x, uint32_t r, uint32_t min_r) {
 
 static void compute_placement(ae *x) {
     uint32_t ne = x->nodes.len;
-    /* 1. Compute min_rgn ascending (operands always have smaller IDs than users). */
-    for (uint32_t id = 0; id < ne; id++) {
-        ae_node *n = en_at(x, id);
-        if (n->kind == AE_CONST || n->kind == AE_SYMADDR) {
-            n->min_rgn = x->body_rgn;
-        } else if (n->kind == AE_OPAQUE || n->pinned) {
-            n->min_rgn = n->def_rgn;
-        } else {
-            uint32_t mr = x->body_rgn;
-            for (uint32_t k = 0; k < n->nargs; k++) {
-                uint32_t am = en_at(x, n->args[k])->min_rgn;
-                if (am != G_NONE && rg_at(x, am)->depth > rg_at(x, mr)->depth) mr = am;
-            }
-            n->min_rgn = mr;
-        }
-    }
-
-    /* 2. Seed demand from all skeleton items in all regions. */
+    /* 1. Seed demand from all skeleton items in all regions. */
     for (uint32_t r = 0; r < x->rgns.len; r++) {
         const sk_rgn *rg = rg_at(x, r);
         for (uint32_t i = 0; i < rg->items.len; i++) {
@@ -952,7 +964,7 @@ static void compute_placement(ae *x) {
         }
     }
 
-    /* 3. Walk descending ID: hoist pure nodes out of loops and propagate demand to operands. */
+    /* 2. Walk descending ID: hoist pure nodes out of loops and propagate demand to operands. */
     for (uint32_t idx = ne; idx > 0; idx--) {
         uint32_t id = idx - 1;
         ae_node *n = en_at(x, id);
@@ -1002,10 +1014,11 @@ static void mark_slot_needs(ae *x, uint32_t eid, uint32_t target_rgn, uint32_t s
     if (n->mark_rgn == target_rgn && n->mark_slot <= slot) return; /* all below it holds already */
     n->mark_rgn = target_rgn;
     n->mark_slot = slot;
-    if (n->place_rgn == target_rgn) {
-        if (slot < n->first_slot) n->first_slot = slot;
-    }
     for (uint32_t k = 0; k < n->nargs; k++) mark_slot_needs(x, n->args[k], target_rgn, slot);
+    if (n->place_rgn == target_rgn && n->first_slot == G_NONE && x->err == G_OK) {
+        n->first_slot = slot;
+        x->err = g_vec_push(&x->order, &x->a, &eid, nullptr);
+    }
 }
 
 static void mark_rgn_needs(ae *x, uint32_t src_rgn, uint32_t anc_rgn, uint32_t anc_slot) {
@@ -1021,34 +1034,69 @@ static void mark_rgn_needs(ae *x, uint32_t src_rgn, uint32_t anc_rgn, uint32_t a
     }
 }
 
-static void emit_rgn(ae *x, uint32_t sk_id, g_val *st_map) {
-    sk_rgn *rg = rg_at(x, sk_id);
-    /* Reset first_slot for nodes placed in this region, then mark per skeleton item. */
+/* Whether operand k of a `next` is made of parameter k and constants alone, as i + 1 is. */
+static bool steps_param(const ae *x, const sk_item *it, uint32_t k, uint32_t eid) {
+    const g_nodeinfo *ni = g_mod_node(x->src, (g_node){it->src_node});
+    if (ni->op != G_NEXT || eid == G_NONE || en_at(x, eid)->kind != AE_PURE) return false;
+    const uint32_t own = x->val_en[g_mod_rgn(x->src, (g_region){ni->rgn})->params + k];
+    const ae_node *n = en_at(x, eid);
+    bool has = false;
+    for (uint32_t j = 0; j < n->nargs; j++) {
+        if (n->args[j] == own) has = true;
+        else if (en_at(x, n->args[j])->kind != AE_CONST) return false;
+    }
+    return has;
+}
+
+static void emit_leaf_args(ae *x, uint32_t eid) {
+    ae_node *n = en_at(x, eid);
+    if (n->kind == AE_OPAQUE || n->leaves_out || x->err != G_OK) return;
+    n->leaves_out = true;
+    if (n->kind == AE_CONST || n->kind == AE_SYMADDR) (void)emit_en(x, eid, x->body_rgn);
+    for (uint32_t k = 0; k < n->nargs; k++) emit_leaf_args(x, n->args[k]);
+}
+
+static void emit_leaves(ae *x, uint32_t src_rgn) {
+    const sk_rgn *rg = rg_at(x, src_rgn);
     for (uint32_t i = 0; i < rg->items.len; i++) {
         const sk_item *it = g_vec_at(&rg->items, i);
         for (uint32_t k = 0; k < it->nargs; k++) {
             uint32_t eid = *(const uint32_t *)g_vec_at(&x->sk_args, it->args_off + k);
-            mark_slot_needs(x, eid, sk_id, i);
+            if (eid != G_NONE) emit_leaf_args(x, eid);
         }
+        for (uint32_t s = 0; s < it->nsub; s++) emit_leaves(x, it->sub_off + s);
+    }
+}
+
+static void emit_rgn(ae *x, uint32_t sk_id, g_val *st_map) {
+    sk_rgn *rg = rg_at(x, sk_id);
+    /* The nodes placed in this region, in the order they are first asked for: that depends on the
+     * program alone, not on which pass brought a node here first. */
+    uint32_t next = x->order.len;
+    for (uint32_t i = 0; i < rg->items.len; i++) {
+        const sk_item *it = g_vec_at(&rg->items, i);
+        /* What only steps a parameter of the loop comes last: before the others it would keep the old
+         * value and the new one alive together. */
+        for (int last = 0; last < 2; last++)
+            for (uint32_t k = 0; k < it->nargs; k++) {
+                uint32_t eid = *(const uint32_t *)g_vec_at(&x->sk_args, it->args_off + k);
+                if (steps_param(x, it, k, eid) == (last == 1)) mark_slot_needs(x, eid, sk_id, i);
+            }
         for (uint32_t s = 0; s < it->nsub; s++) mark_rgn_needs(x, it->sub_off + s, sk_id, i);
     }
 
-    /* Emit constants and symaddrs placed in the function body first. */
-    if (sk_id == x->body_rgn) {
-        for (uint32_t id = 0; id < x->nodes.len && x->err == G_OK; id++) {
-            const ae_node *n = en_at(x, id);
-            if ((n->kind == AE_CONST || n->kind == AE_SYMADDR) && n->place_rgn == sk_id)
-                (void)emit_en(x, id, sk_id);
-        }
-    }
+    const uint32_t end = x->order.len;
+
+    /* Constants and symaddrs, all placed in the function body, first and in such an order too. */
+    if (sk_id == x->body_rgn) emit_leaves(x, sk_id);
 
     for (uint32_t i = 0; i < rg->items.len && x->err == G_OK; i++) {
         const sk_item *it = g_vec_at(&rg->items, i);
         /* Emit pure e-nodes placed in this region whose first consumer is item i. */
-        for (uint32_t id = 0; id < x->nodes.len && x->err == G_OK; id++) {
-            const ae_node *n = en_at(x, id);
-            if (n->kind == AE_PURE && n->place_rgn == sk_id && n->first_slot == i)
-                (void)emit_en(x, id, sk_id);
+        for (; next < end && x->err == G_OK; next++) {
+            uint32_t id = *(const uint32_t *)g_vec_at(&x->order, next);
+            if (en_at(x, id)->first_slot != i) break;
+            (void)emit_en(x, id, sk_id);
         }
 
         const g_nodeinfo *ni = g_mod_node(x->src, (g_node){it->src_node});
@@ -1173,21 +1221,25 @@ static g_err opt_func(const g_mod *src, g_mod *dst, uint32_t sym_idx) {
     g_arena_init(&x.a, 0);
     g_vec_init(&x.nodes, sizeof(ae_node), alignof(ae_node));
     g_vec_init(&x.rgns, sizeof(sk_rgn), alignof(sk_rgn));
+    g_vec_init(&x.order, sizeof(uint32_t), alignof(uint32_t));
     g_vec_init(&x.sk_args, sizeof(uint32_t), alignof(uint32_t));
     g_vec_init(&x.sk_res, sizeof(uint32_t), alignof(uint32_t));
     g_vec_init(&x.sk_params, sizeof(uint32_t), alignof(uint32_t));
 
-    void *p1, *p2, *p3;
+    void *p1, *p2, *p3, *p4;
     size_t nvals = (size_t)src->vals.len + 1;
     if ((x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p1)) != G_OK ||
         (x.err = g_arena_alloc(&x.a, nvals * sizeof(g_val), alignof(g_val), &p2)) != G_OK ||
-        (x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p3)) != G_OK) {
+        (x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p3)) != G_OK ||
+        (x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p4)) != G_OK) {
         g_arena_free(&x.a);
         return x.err;
     }
     x.val_en = p1;
     g_val *st_map = p2;
     x.st_alias = p3;
+    x.given = p4;
+    memset(x.given, 0xff, nvals * sizeof(uint32_t));
     memset(x.val_en, 0xff, nvals * sizeof(uint32_t));
     memset(st_map, 0xff, nvals * sizeof(g_val));
     for (size_t i = 0; i < nvals; i++) x.st_alias[i] = (uint32_t)i;

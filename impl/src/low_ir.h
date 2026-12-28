@@ -76,6 +76,13 @@ _Static_assert(IR_MAXOPS <= 0x10000, "IR_MAXOPS: an op index must fit the 16 bit
 #define LOW_FIXED_BYTES        (64u * 1024u)
 #define LOW_FIXED_BYTES_BOARD  4096u
 #define LOW_HEAP_CHUNK         (64u * 1024u)
+// 새 청크의 크기: 지금까지 받은 만큼(위아래 끝 안에서). 청이 그보다 크면 네 배를 잡아 제자리에서 자랄 자리를 둔다(안 쓰는 쪽은 메모리를 먹지 않는다).
+// VM 과 생성된 C 가 같은 식을 쓴다 — `grow_bytes` 의 답이 여기에 달렸다(RFC-0193 A).
+#define LOW_HEAP_CHUNK_FOR(base, n) \
+    ((n) > (proven_size_t)LOW_HEAP_CHUNK_MAX ? (n) : \
+     (base) >= (proven_size_t)4 * (n) && (base) >= LOW_HEAP_CHUNK ? ((base) > LOW_HEAP_CHUNK_MAX ? (proven_size_t)LOW_HEAP_CHUNK_MAX : (base)) : \
+     (n) > (proven_size_t)LOW_HEAP_CHUNK / 4 ? (proven_size_t)4 * (n) : (proven_size_t)LOW_HEAP_CHUNK)
+#define LOW_HEAP_CHUNK_MAX     (64u * 1024u * 1024u)   // W-20261227-2355 — 청크는 이만큼까지 커진다
 // 이 실행의 고정 창 크기 — `--fixed-bytes N` 이 정하고, 안 정하면 타깃이 정한다.
 void          low_ir_set_fixed_bytes(proven_size_t n);
 proven_size_t low_ir_fixed_bytes(void);
@@ -88,14 +95,14 @@ proven_size_t low_ir_fixed_bytes(void);
 //   ⇒ 숫자를 **여기 하나만** 둔다. 베끼지 않고 흘려보낸다.
 #define LOW_BOXPOOL 4096u
 
-/* Single-source-of-truth opcode list: impl/src/low_ir_ops.def (207 rows, NEVER reorder).
+/* Single-source-of-truth opcode list: impl/src/low_ir_ops.def (210 rows, NEVER reorder).
  * IRW_OP_COUNT lives in a SEPARATE enum so `-Werror=switch` stays exact on `low_irw_t`. */
 typedef enum {
 #define IRW_OP(id, name, pops, pushes, trap, backends, flags) id,
 #include "low_ir_ops.def"
 #undef IRW_OP
 } low_irw_t;
-enum { IRW_OP_COUNT = (int)IRW_SFENCE + 1 };
+enum { IRW_OP_COUNT = (int)IRW_OFFIN + 1 };
 
 /* Dynamic pop-count sentinels stored in `low_ir_opinfo_t.pops`. */
 #define IR_POP_CALL    (-2)   /* ir->defs[IR_CALL_IDX(a)].nparams */
@@ -174,7 +181,9 @@ typedef struct {
     proven_u16  fileid;   // low_ir_t.files 의 색인 (0 = 모름)
     proven_u8   st;       // `static` 등급: IR_ST_* (아래)
     proven_u8   gct;      // RFC-0187 M2 — 일반 식 계약 절을 셈하는 명령(그 검사는 지우지 않고, 여기서 멈추면 «계약을 셈하다» 고 말한다)
+    proven_u32  rng;      // 이 읽기(`load` · `len`)가 언제나 드는 범위 — low_ir_def_t.rng 의 자리 + 1 (0 = 타입이 말하는 것뿐). 구간 분석이 적고 G-IR 의 `fact` 가 된다
 } low_ir_ins_t;
+typedef struct { proven_i64 lo, hi; } low_ir_rng_t;   // lo 부터 hi 까지(부호 없는 64 비트에서 hi = -1 은 «끝까지»)
 enum { IR_ST_NONE = 0, IR_ST_OK = 1, IR_ST_BAD = 2, IR_ST_RET = 3 };   // RET = 증명할 `ensures` 의 자리(아직 안 봄)
 // `requires static` · `ensures static` 한 절: `cmp <p | len p> <n | q>`. p·q 는 매개변수 자리(`ensures` 의 p 는 0 = 결과).
 typedef struct { proven_u16 cmp; proven_i16 p, q; bool len; proven_i64 n; } low_ir_stat_t;
@@ -558,6 +567,7 @@ typedef struct {
     proven_u8           param_esz[LOW_MAX_PARAMS];
     // ★ 2026-11-01 (W-20261101-1150) — `slice (array T M)`(줄의 나열 — 배열 안의 배열 입력과 배열 답의 결과 자리가 이 꼴로 다시 적힌다):
     //   줄 바이트(M × |T|, 0 = 줄 매개변수가 아니다) · 원소 폭 |T| · 표식(1 부동 · 2 부호). C 뒤끝의 빠른 경로만 읽는다(오라클의 param_esz 는 그대로).
+    proven_u32          param_rowlen[LOW_MAX_PARAMS];   // 줄 바이트(길이 제한 없음 — 입구가 쓴다). 아래 `param_rowb` 는 빠른 경로가 드는 255 까지만
     proven_u8           param_rowb[LOW_MAX_PARAMS], param_rowe[LOW_MAX_PARAMS], param_rowfl[LOW_MAX_PARAMS];
     proven_u8           param_rowsub[LOW_MAX_PARAMS];   // ★ 2026-11-02 (W-20261102-0024) — 줄이 다시 줄이면 그 줄 꼴의 칸(ir->rowsh_* · 0 = 두 겹)
     // ★★★ **원소 술어의 구간** — `requires elem_lt s N` 이 심은 슬라이스 s 의 원소 [lo,hi].
@@ -692,6 +702,8 @@ typedef struct {
     proven_u16          nxpairs;
     struct low_ir_xsite *xsites;
     proven_u32          nxsites;
+    low_ir_rng_t       *rng;       // 읽기마다 드는 범위(low_ir_ins_t.rng 이 가리킨다) — `low_ir_set_ranges(true)` 일 때만
+    proven_u32          nrng, crng;
     low_ir_stat_t       sreq[4], sens[4];
     proven_u8           nsreq, nsens;
     bool                sreq_other, sens_other;   // 증명기가 못 읽는 모양의 `static` 절이 있다
@@ -732,6 +744,8 @@ typedef struct {
     bool        ret_flt;          // 그 심볼의 반환이 double 인가       (아니면 long long)
     // ★ RFC-0132 P4d (2026-10-24) — 그 심볼이 구조체를 값으로 돌려주는가: 구조체 인덱스 + 1(0 = 아니다). C 쪽 모양은 `struct lw_sty_N`.
     int         ret_sty1;
+    // ★ 2026-12-28 (W-20261228-1544) — 콜백으로 넘기는 op 인데 태그 경로에 있다: 심볼은 태그 몸(`lw_op_…`)을 부르는 껍데기다.
+    bool        tagged_door;
     const char *why;              // export 인데 심볼이 안 나오면 **왜** (없으면 NULL)
 } low_ir_plan_t;
 
@@ -913,6 +927,7 @@ const char *low_ir_target_name(proven_size_t i);
 //   ☞ 그리고 대조군은 게이트에도 쓰인다: 끈 판이 지운 것을 켠 판이 못 지우면 그것은 **회귀**다
 //     (SMT 는 마지막 수단으로만 불리므로, 켜서 줄어드는 일은 있을 수 없다).
 void low_ir_set_smt(bool on);
+void low_ir_set_ranges(bool on);   // 증명한 범위를 명령에 남긴다(G-IR 의 `fact` 재료). 기본은 끔
 // ★ `--emit-smt` — 지운 자리마다 SMT-LIB2 질의를 낸다(외부 솔버와의 대조용).
 void low_ir_set_smt_emit(bool on);
 
@@ -991,6 +1006,7 @@ void low_ir_mark_notrap(const low_ir_t *ir, bool *notrap);
 bool low_ir_cast_never_traps(const low_ir_ins_t *in);
 void low_ir_mark_notrap_pardo(const low_ir_t *ir, bool *notrap);
 // ★ 증명 운반 검사(RFC-0086): 지운 검사마다 **규칙 id + 쓴 수**를 낸다.
+int low_ir_emit_key(const low_ir_t *ir, low_out_t *out);   // low_ir_key.c — VM 이 보는 IR 전체의 지문
 int low_ir_emit_proof(const low_ir_t *ir, low_out_t *out);
 // ★ 검사 원장(RFC-0162 §8-6 · RFC-0182): lowledger 2 — 검사 자리 + 저자 선언·검사기 밖 자리.
 int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *out, bool program);   // low_gir.c — `--emit-gir[-program]`; program: -1 = no buildable `main`
@@ -1044,11 +1060,13 @@ void low_vm_forget_ir(const low_ir_t *ir);
 //   계약 오라클은 op 을 실제로 돌린다. 반복 횟수가 입력인 op 에 경계값(2^64−1)을 먹이면
 //   그 실행이 끝나지 않아 **도구가 멈춘다**(실측). 예산을 넘긴 케이스는 건너뛰고 **센다**.
 void low_ir_set_run_budget(proven_u64 steps);
+void low_ir_mute_output(bool on);   // 계약 시험이 op 을 돌리는 동안: 1 · 2 번에 쓰는 글은 썼다고 답하고 버린다(`--ir` 의 글에 섞이지 않게)
 proven_u64 low_ir_run_budget_hits(void);
 proven_u64 low_ir_run_steps_max_ok(void);
 proven_u64 low_ir_iv_stack_full(void);
 // ★ 호스트 잎이 요구하는 **권한의 종류**(없으면 0) — 검사기가 이 표를 빌려 쓴다(RFC-0077 §P1-2).
 const char *low_ir_leaf_cap_kind(proven_u8str_view_t name);   // 구간 분석이 스택 한계로 포기한 횟수
+const char *low_ir_leaf_cap_alt(proven_u8str_view_t name);   // 그 잎이 받아 주는 둘째 권한 (RFC-0191 D4)
 void low_ir_reset_steps_max_ok(void);
 
 [[nodiscard]] low_ir_run_result_t low_ir_run(const low_ir_t *ir, proven_u8str_view_t op,

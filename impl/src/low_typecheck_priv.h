@@ -10,6 +10,7 @@
 #include "low_diag.h"
 #include "low_ir.h"
 #include "low_arity.h"
+#include "low_refs.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -272,6 +273,7 @@ ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_v
 void tc_cast_enum_note(const void *nd, proven_u8str_view_t en);
 void tc_unk_mark(const low_cst_t *nd);
 void tc_push_ctx(low_cst_t *const *k, proven_size_t start, proven_size_t n, ty_t decl, ty_t actual);
+bool tc_slice_ro(tc_ctx_t *c, const low_cst_t *place, const tc_var_t *env, proven_size_t nenv);
 ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size_t nenv);
 const tc_struct_t *tc_struct_find(tc_ctx_t *c, proven_u8str_view_t name);
 bool tc_ctfe_find(const low_ctfe_names_t *nm, proven_u8str_view_t name, proven_i64 *out, bool *uns);

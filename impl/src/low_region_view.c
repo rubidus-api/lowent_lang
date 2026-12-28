@@ -99,6 +99,54 @@ static bool xv_holds(const xv_t *x, const low_cst_t *f, proven_size_t a, proven_
     }
     return false;
 }
+// ★ W-20261227-1943 — **타입만 봐도 이 인자의 조각은 결과로 흘러들 수 없는가.** 두 사실을 쓴다(정본 §6.2 가 둘 다 막는다):
+//   ① 읽기 전용 조각은 `mut slice` 칸에 못 들어간다 ⇒ 결과가 든 조각이 모두 `mut` 이면 `slice T` 인자는 안 흐른다
+//      (`set w. io.write k. w. io.item r. . . .` 의 `w` 는 `r` 의 버퍼를 들지 않는다).
+//   ② 바이트를 수의 나열로 보는 길(`view_array`)은 있어도 그 반대는 없다 ⇒ u8 이 아닌 수의 조각은 원소가 다른 조각으로 안 흐른다.
+//   모르는 낱말이 하나라도 있으면 «흐를 수 있다» 로 답한다.
+typedef struct { sv_t el; bool ro, same, unk; } xv_ty_t;
+static void xv_ty_walk(const low_parse_result_t *pr, const low_cst_t *f, proven_size_t a, proven_size_t b, int depth, xv_ty_t *r) {
+    static const char *OK[] = { "usize", "isize", "owned", "option", "result", "void", "array", "vec", "mask" };
+    if (depth > 4) { r->unk = true; return; }
+    for (proven_size_t i = a; i < b && i < f->nkids && !r->unk; i++) {
+        const low_cst_t *k = f->kids[i];
+        if (k->kind == LOW_CST_GROUP || k->kind == LOW_CST_FORM) { xv_ty_walk(pr, k, 0, k->nkids, depth, r); continue; }
+        if (!ck_atom(k)) { r->unk = true; return; }
+        if (k->tok.kind == LOW_TOK_NUMBER || ck_type_word_scalar(k->tok.lex)) continue;
+        if (veq(k->tok.lex, "mut")) { if (i + 1 >= b || !xv_is(f->kids[i + 1], "slice")) r->unk = true; continue; }
+        if (veq(k->tok.lex, "slice")) {
+            if (i == a || !xv_is(f->kids[i - 1], "mut")) r->ro = true;
+            if (i + 1 >= f->nkids || !ck_atom(f->kids[i + 1]) || !ck_type_word_scalar(f->kids[i + 1]->tok.lex)) { r->unk = true; return; }
+            if (sveq(f->kids[i + 1]->tok.lex, r->el)) r->same = true;
+            continue;
+        }
+        bool known = false;
+        for (proven_size_t z = 0; z < sizeof OK / sizeof OK[0]; z++) if (veq(k->tok.lex, OK[z])) known = true;
+        for (proven_size_t q = 0; q < pr->nforms; q++) {      // 같은 이름의 선언이 여럿이면 모두 본다
+            const low_cst_t *s = pr->forms[q];
+            if (s->kind != LOW_CST_FORM || s->nkids < 3 || !ck_atom(s->kids[1]) || !sveq(s->kids[1]->tok.lex, k->tok.lex)) continue;
+            if (xv_is(s->kids[0], "enum")) { known = true; continue; }
+            if (!xv_is(s->kids[0], "struct")) continue;
+            known = true;
+            for (proven_size_t j = 2; j < s->nkids; j++)
+                if (s->kids[j]->kind == LOW_CST_BLOCK)
+                    for (proven_size_t d = 0; d < s->kids[j]->nkids; d++)
+                        if (s->kids[j]->kids[d]->kind == LOW_CST_FORM) xv_ty_walk(pr, s->kids[j]->kids[d], 1, s->kids[j]->kids[d]->nkids, depth + 1, r);
+        }
+        if (!known) { r->unk = true; return; }
+    }
+}
+bool ck_noflow_by_type(const low_parse_result_t *pr, const low_cst_t *form, const low_op_header_t *h, proven_size_t q) {
+    if (!pr || !form || q >= h->np || h->out_s >= h->out_e) return false;
+    proven_size_t t = h->p[q].ts; const proven_size_t e = h->p[q].te;
+    const bool mut = t < e && xv_is(form->kids[t], "mut");
+    if (mut) t++;
+    if (t + 2 != e || !xv_is(form->kids[t], "slice") || !ck_atom(form->kids[t + 1]) || !ck_type_word_scalar(form->kids[t + 1]->tok.lex)) return false;
+    xv_ty_t r = { .el = form->kids[t + 1]->tok.lex };
+    xv_ty_walk(pr, form, h->out_s, h->out_e, 0, &r);
+    if (r.unk) return false;
+    return (!mut && !r.ro) || (!veq(r.el, "u8") && !r.same);
+}
 // 이 이름의 칸에 무엇이 들 수 있나 — 1 배열 · 2 조각 · 4 다른 것(수 하나가 아닌 것). 0 = 수 하나뿐(저장소를 바꾸지 않는다).
 static int xv_field_kind(const xv_t *x, sv_t fl) {
     int r = 0; bool seen = false;
@@ -145,6 +193,25 @@ static bool xv_num(const low_cst_t *n, long long *v) {
     *v = r; return true;
 }
 
+// ★ 2026-12-28 (W-20261228-0229) — 끝이 **최상위 상수의 이름**(`let HEADS usize 1024 .`)이어도 수다. 이름 가리기가 없으므로(`E-NAME-SHADOW`)
+//   이름이 같은 최상위 선언은 바로 그것이다. 선언이 둘(다른 모듈의 같은 이름)이거나 값이 수 하나가 아니면 모른다고 둔다.
+static bool xv_const(const xv_t *x, const low_cst_t *n, long long *v) {
+    if (xv_num(n, v)) return true;
+    n = xv_peel(n);
+    if (!n || !ck_atom(n) || !x->pr) return false;
+    int hits = 0; bool good = false; long long r = 0;
+    for (proven_size_t i = 0; i < x->pr->nforms; i++) {
+        const low_cst_t *f = x->pr->forms[i];
+        if (!f || ck_atom(f) || f->nkids < 3) continue;
+        proven_size_t h = (ck_atom(f->kids[0]) && veq(f->kids[0]->tok.lex, "export")) ? 1 : 0;
+        if (f->nkids < h + 3 || !ck_atom(f->kids[h]) || !ck_atom(f->kids[h + 1])) continue;
+        if (!veq(f->kids[h]->tok.lex, "let") || !sveq(f->kids[h + 1]->tok.lex, n->tok.lex)) continue;
+        hits++; good = f->nkids == h + 5 && xv_is(f->kids[h + 3], "be") && xv_num(f->kids[h + 4], &r);   // `let 이름 타입 be 수`
+    }
+    if (hits != 1 || !good) return false;
+    *v = r; return true;
+}
+
 /* ── 식의 출처 ─────────────────────────────────────────────────────────── */
 static void xv_sources(xv_t *x, const low_cst_t *nd, xv_set_t *out);
 static void xv_run(xv_t *x, const low_cst_t *const *k, proven_size_t n, xv_set_t *out);
@@ -166,7 +233,7 @@ static void xv_run(xv_t *x, const low_cst_t *const *k, proven_size_t n, xv_set_t
     const sv_t w = h->tok.lex;
     if (veq(w, "subslice") && n >= 4) {
         xv_set_t in = { 0 }; xv_sources(x, k[1], &in);
-        long long a = 0, b = 0; const bool ka = xv_num(k[2], &a), kb = xv_num(k[3], &b);
+        long long a = 0, b = 0; const bool ka = xv_const(x, k[2], &a), kb = xv_const(x, k[3], &b);
         for (unsigned i = 0; i < in.n; i++) {
             xv_src_t s = in.s[i];
             if (s.exact && ka && kb && a <= b) {
@@ -225,6 +292,7 @@ static void xv_run(xv_t *x, const low_cst_t *const *k, proven_size_t n, xv_set_t
     if (!xv_holds(x, op->form, hh.out_s, hh.out_e, 0)) return;
     unsigned long long all = 0; const bool known = ck_r1_flow_mask(op, &all);
     for (proven_size_t q = 1; q < n && q - 1 < hh.np && q - 1 < 64; q++) {
+        if (ck_noflow_by_type(x->pr, op->form, &hh, q - 1)) continue;
         const bool holds = xv_holds(x, op->form, hh.p[q - 1].ts, hh.p[q - 1].te, 0) || xv_word(op->form, hh.p[q - 1].ts, hh.p[q - 1].te, "array");
         if (!holds || (known && !(all >> (q - 1) & 1ull))) continue;
         xv_set_t in = { 0 }; xv_sources(x, k[q], &in);
@@ -271,7 +339,7 @@ static void xv_bind(xv_t *x, sv_t name, const xv_set_t *set, bool mut, bool exem
         if (!set->n) return;
         if (x->nviews >= XV_VIEW) { x->full = true; return; }
         v = &x->views[x->nviews++]; memset(v, 0, sizeof *v); v->name = name; v->exempt = exempt; v->holder = holder;
-    }
+    } else if (!v->src.n) { v->exempt = exempt; v->holder = holder; }     // 닫힌 블록의 이름을 다시 선언했다
     for (unsigned i = 0; i < set->n; i++) {
         xv_src_t s = set->s[i];
         if (!xv_writable(x, s.root) || sveq(s.root, name)) continue;      // 아무도 못 쓰는 저장소는 겹칠 것이 없다
@@ -413,7 +481,7 @@ static void xv_set_place(xv_t *x, const low_cst_t *f, proven_size_t ls) {
         o = xv_peel(o->kids[1]); nested = true;
     }
     if (!o || !ck_atom(o)) return;
-    long long ix = 0; const bool kx = isidx && !nested && pl->nkids >= 3 && xv_num(pl->kids[2], &ix);
+    long long ix = 0; const bool kx = isidx && !nested && pl->nkids >= 3 && xv_const(x, pl->kids[2], &ix);
     const xv_view_t *v = xv_find(x, o->tok.lex);
     if (v) {
         for (unsigned z = 0; z < v->src.n; z++) {
@@ -449,6 +517,7 @@ static void xv_if(xv_t *x, const low_cst_t *f, proven_size_t ls) {
 }
 static void xv_block(xv_t *x, const low_cst_t *blk, proven_size_t ls) {
     if (!blk) return;
+    const proven_size_t b0 = x->nbors;
     for (proven_size_t i = 0; i < blk->nkids; i++) {
         const low_cst_t *f = blk->kids[i];
         if (f->kind != LOW_CST_FORM || f->nkids == 0 || !ck_atom(f->kids[0])) continue;
@@ -510,6 +579,16 @@ static void xv_block(xv_t *x, const low_cst_t *blk, proven_size_t ls) {
         for (proven_size_t j = 0; j < f->nkids; j++)
             if (f->kids[j]->kind == LOW_CST_BLOCK)
                 xv_block(x, f->kids[j], (kw == LOW_KW_WHILE || kw == LOW_KW_FOR) ? x->tick : ls);
+    }
+    // ★ W-20261227-1943 — **블록이 닫히면 거기서 선언한 이름도 끝난다.** 전엔 이름만 보고 이어서, 갈래마다 `let o …` 를 새로 선언하면
+    //   뒤 갈래의 `o` 를 앞 갈래의 `o` 가 쓰인 것으로 세어 옳은 글을 `E-EXCL` 로 거절했다.
+    for (proven_size_t i = 0; i < blk->nkids; i++) {
+        const low_cst_t *f = blk->kids[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0]) || !ck_atom(f->kids[1])) continue;
+        if (f->kids[0]->tok.kw != LOW_KW_LET && f->kids[0]->tok.kw != LOW_KW_VAR) continue;
+        for (proven_size_t b = b0; b < x->nbors; b++) if (sveq(x->bors[b].name, f->kids[1]->tok.lex)) x->bors[b].dead = true;
+        xv_view_t *v = xv_find(x, f->kids[1]->tok.lex);
+        if (v) { v->src.n = 0; v->src.full = false; }
     }
 }
 

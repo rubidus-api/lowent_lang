@@ -79,6 +79,7 @@ lowend_status api_passes(g_mod *m, const lowend_options *o, const char *file, g_
     g_arena_init(&a, 0);
     g_memsink diag;
     g_memsink_init(&diag, &a);
+    if (o->no_places) g_mod_no_places(m);
     g_pass_opts po = {.opt_level = (unsigned)o->level, .disabled = o->disabled, .ndisabled = o->ndisabled, .verify_each = true};
     g_pass_stats ps = {0};
     g_err e = g_pass_run(m, &po, &diag.sink, &ps);
@@ -130,7 +131,8 @@ static bool take_options(const lowend_options *given, lowend_options *o, g_sink 
     *o = (lowend_options){.size = sizeof *o, .level = 1, .file_name = "input"};
     if (!given) return true;
     const char *why = nullptr, *name = nullptr;
-    if (given->size < sizeof *o && given->size != offsetof(lowend_options, target)) { /* the first one ended there */
+    if (given->size < sizeof *o && given->size != offsetof(lowend_options, target) &&
+        given->size != offsetof(lowend_options, no_places)) { /* earlier ones ended there */
         why = "options: size is not sizeof(lowend_options)";
     } else {
         /* members this version does not know: fine as long as they ask for nothing */
@@ -143,6 +145,7 @@ static bool take_options(const lowend_options *given, lowend_options *o, g_sink 
         o->size = sizeof *o;
         if (!o->file_name) o->file_name = "input";
         if (o->level != 0 && o->level != 1) why = "options: level is neither 0 nor 1";
+        else if (o->no_places != 0 && o->no_places != 1) why = "options: no_places is neither 0 nor 1";
         else if (o->ndisabled && !o->disabled) why = "options: disabled is null";
         for (size_t k = 0; !why && k < o->ndisabled; k++) {
             if (!o->disabled[k]) why = "options: a disabled pass is null";

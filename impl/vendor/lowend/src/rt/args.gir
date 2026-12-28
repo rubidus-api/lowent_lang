@@ -1,0 +1,222 @@
+; args.gir - argc and argv from the one line Windows gives a program, for a program without a C library.
+;
+; The line is split as the Universal CRT splits it. Spaces and tabs end an argument, except between quotes. Before
+; a quote two backslashes stand for one, and one left over makes the quote a character; between quotes, two quotes
+; are one character. In the program's name, which comes first, a quote only opens and closes. UTF-16 becomes UTF-8,
+; and half of a surrogate pair U+FFFD.
+gir 1 ptrbits=64
+
+func @unit(%line: ptr, %k: i64, $s) -> (i32, st) {
+  %one: i64 = const 1
+  %by: i64 = shl %k, %one
+  %p: ptr = ptradd %line, %by
+  %u: i16, $a = load %p, $s align=2
+  %c: i32 = zext %u
+  return %c, $a
+}
+
+func @put(%o: ptr, %c: i32, $s) -> (ptr, st) {
+  %one: i64 = const 1
+  %b: i8 = trunc %c
+  $a = store %o, %b, $s align=1
+  %p: ptr = ptradd %o, %one
+  return %p, $a
+}
+
+ ; A byte after the first: the six bits of c from bit `from` on.
+func @more(%o: ptr, %c: i32, %from: i32, $s) -> (ptr, st) {
+  %six: i32 = const 63
+  %mark: i32 = const 128
+  %a: i32 = shr.u %c, %from
+  %b: i32 = and %a, %six
+  %d: i32 = or %b, %mark
+  %p: ptr, $a = call @put(%o, %d, $s)
+  return %p, $a
+}
+
+ ; The character at place k in UTF-8: the next place in the line and in the text.
+func @char(%line: ptr, %k: i64, %o: ptr, $s) -> (i64, ptr, st) {
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %b0: i32 = const 0
+  %b6: i32 = const 6
+  %b10: i32 = const 10
+  %b12: i32 = const 12
+  %b18: i32 = const 18
+  %lim1: i32 = const 0x80
+  %lim2: i32 = const 0x800
+  %lead2: i32 = const 0xc0
+  %lead3: i32 = const 0xe0
+  %lead4: i32 = const 0xf0
+  %kind: i32 = const 0xfc00
+  %high: i32 = const 0xd800
+  %low: i32 = const 0xdc00
+  %half: i32 = const 0xf800
+  %lost: i32 = const 0xfffd
+  %base: i32 = const 0x35fdc00 ; 0xd800 << 10, and 0xdc00, less 0x10000
+  %k1: i64 = add %k, %one
+  %k2: i64 = add %k, %two
+  %c: i32, $a = call @unit(%line, %k, $s)
+  %is1: i1 = icmp.ult %c, %lim1
+  if %is1 {
+    %p: ptr, $b = call @put(%o, %c, $a)
+    return %k1, %p, $b
+  } else {
+    yield
+  }
+  %is2: i1 = icmp.ult %c, %lim2
+  if %is2 {
+    %t: i32 = shr.u %c, %b6
+    %l: i32 = or %t, %lead2
+    %p_2: ptr, $b_2 = call @put(%o, %l, $a)
+    %q: ptr, $c = call @more(%p_2, %c, %b0, $b_2)
+    return %k1, %q, $c
+  } else {
+    yield
+  }
+  %ck: i32 = and %c, %kind
+  %ishigh: i1 = icmp.eq %ck, %high
+  $d = if %ishigh {
+    %d: i32, $e = call @unit(%line, %k1, $a)
+    %dk: i32 = and %d, %kind
+    %pair: i1 = icmp.eq %dk, %low
+    if %pair {
+      %up: i32 = shl %c, %b10
+      %sum: i32 = add %up, %d
+      %v: i32 = sub %sum, %base
+      %t_2: i32 = shr.u %v, %b18
+      %l_2: i32 = or %t_2, %lead4
+      %p1: ptr, $f = call @put(%o, %l_2, $e)
+      %p2: ptr, $g = call @more(%p1, %v, %b12, $f)
+      %p3: ptr, $h = call @more(%p2, %v, %b6, $g)
+      %p4: ptr, $i = call @more(%p3, %v, %b0, $h)
+      return %k2, %p4, $i
+    } else {
+      yield
+    }
+    yield $e
+  } else {
+    yield $a
+  }
+  %ch: i32 = and %c, %half
+  %alone: i1 = icmp.eq %ch, %high
+  %w: i32 = select %alone, %lost, %c
+  %t_3: i32 = shr.u %w, %b12
+  %l_3: i32 = or %t_3, %lead3
+  %q1: ptr, $j = call @put(%o, %l_3, $d)
+  %q2: ptr, $k = call @more(%q1, %w, %b6, $j)
+  %q3: ptr, $l = call @more(%q2, %w, %b0, $k)
+  return %k1, %q3, $l
+}
+
+func @is_space(%c: i32, $s) -> (i1, st) {
+  %space: i32 = const 32
+  %tab: i32 = const 9
+  %a: i1 = icmp.eq %c, %space
+  %b: i1 = icmp.eq %c, %tab
+  %r: i1 = or %a, %b
+  return %r, $s
+}
+
+ ; One argument from place k on, or the program's name, and a 0 after it. Backslashes are written as they come;
+ ; a quote takes half of those before it back.
+func @word(%line: ptr, %k0: i64, %o0: ptr, %name: i1, $s) -> (i64, ptr, st) {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %nul: i32 = const 0
+  %quote: i32 = const 34
+  %slash: i32 = const 92
+  %yes: i1 = const 1
+  %no: i1 = const 0
+  %arg: i1 = xor %name, %yes
+  %end: i64, %to: ptr, $end = loop (%k: i64 = %k0, %o: ptr = %o0, %in: i1 = %no, %n: i64 = %zero, $a = $s) {
+    %c: i32, $b = call @unit(%line, %k, $a)
+    %k1: i64 = add %k, %one
+    %isq: i1 = icmp.eq %c, %quote
+    %kn: i64, %on: ptr, %inn: i1, %nn: i64, $next = if %isq {
+      %d: i32, $c = call @unit(%line, %k1, $b)
+      %half: i64 = shr.u %n, %one
+      %back: i64 = sub %half, %n
+      %p: ptr = ptradd %o, %back
+      %left: i64 = and %n, %one
+      %odd: i1 = icmp.ne %left, %zero
+      %even: i1 = xor %odd, %yes
+      %isq2: i1 = icmp.eq %d, %quote
+      %t1: i1 = and %in, %isq2
+      %t2: i1 = and %t1, %even
+      %pair: i1 = and %t2, %arg
+      %char: i1 = or %odd, %pair
+      %q: ptr, $e = call @put(%p, %quote, $c) ; undone by what is written next, if it is no character
+      %o1: ptr = select %char, %q, %p
+      %turn: i1 = xor %char, %yes
+      %in1: i1 = xor %in, %turn
+      %skip: i64 = zext %pair
+      %k2: i64 = add %k1, %skip
+      yield %k2, %o1, %in1, %zero, $e
+    } else {
+      %out: i1 = xor %in, %yes
+      %sp: i1, $y = call @is_space(%c, $b)
+      %stop: i1 = and %sp, %out
+      %over: i1 = icmp.eq %c, %nul
+      %done: i1 = or %stop, %over
+      if %done {
+        exit 2, %k, %o, $y
+      } else {
+        yield
+      }
+      %k3: i64, %o3: ptr, $f = call @char(%line, %k, %o, $y)
+      %iss: i1 = icmp.eq %c, %slash
+      %counts: i1 = and %iss, %arg
+      %n1: i64 = add %n, %one
+      %n2: i64 = select %counts, %n1, %zero
+      yield %k3, %o3, %in, %n2, $f
+    }
+    next %kn, %on, %inn, %nn, $next
+  }
+  %after: ptr, $z = call @put(%to, %nul, $end)
+  return %end, %after, $z
+}
+
+ ; argc for a line of `units` units with a 0 after them. room has 7 * units + 17 bytes: argv, a 0 at its end, in
+ ; the first 4 * units + 16, since two units at least make one more argument; then the text, at most three bytes
+ ; for a unit, and the last 0.
+func @__lw_args(%line: ptr, %units: i64, %room: ptr, $s) -> (i32, st) export {
+  %zero: i64 = const 0
+  %one: i64 = const 1
+  %two: i64 = const 2
+  %three: i64 = const 3
+  %c16: i64 = const 16
+  %nul: i32 = const 0
+  %yes: i1 = const 1
+  %no: i1 = const 0
+  %u4: i64 = shl %units, %two
+  %off: i64 = add %u4, %c16
+  %text: ptr = ptradd %room, %off
+  $a = store %room, %text, $s align=8
+  %k0: i64, %o0: ptr, $b = call @word(%line, %zero, %text, %yes, $a)
+  %argc: i64, $end = loop (%k: i64 = %k0, %o: ptr = %o0, %n: i64 = %one, $c = $b) {
+    %c: i32, $x = call @unit(%line, %k, $c)
+    %sp: i1, $d = call @is_space(%c, $x)
+    %kn: i64, %on: ptr, %nn: i64, $next = if %sp {
+      %k1: i64 = add %k, %one
+      yield %k1, %o, %n, $d
+    } else {
+      %by: i64 = shl %n, %three
+      %at: ptr = ptradd %room, %by
+      %over: i1 = icmp.eq %c, %nul
+      if %over {
+        $e = store %at, %zero, $d align=8
+        exit 2, %n, $e
+      } else {
+        yield
+      }
+      $f = store %at, %o, $d align=8
+      %k2: i64, %o2: ptr, $g = call @word(%line, %k, %o, %no, $f)
+      %n1: i64 = add %n, %one
+      yield %k2, %o2, %n1, $g
+    }
+    next %kn, %on, %nn, $next
+  }
+  %r: i32 = trunc %argc
+  return %r, $end
+}

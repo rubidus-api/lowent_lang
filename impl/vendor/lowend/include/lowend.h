@@ -41,6 +41,8 @@ typedef struct {
     const char *file_name;       /* what messages call the input; NULL: "input" */
     const char *target;          /* the machine lowend_assemble writes for: "x86-64", "aarch64" (Linux
                                   * both) or "x86-64-windows"; NULL: "x86-64" */
+    int no_places;               /* 1: forget the places (file, line, function) of the text: smaller code and
+                                  * data, traps that give their reason only and no line numbers */
 } lowend_options;
 
 /* Every string ends in a zero byte and is NULL when there is nothing to say. */

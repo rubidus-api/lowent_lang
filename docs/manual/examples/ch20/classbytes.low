@@ -1,0 +1,28 @@
+module classbytes .
+rem run: reuse
+
+use allocs .
+
+proc reuse output u8 . effects state .
+do
+  var back mut slice u8 lit array 4096 u8 _ . .
+  var pool allocs.class_bytes spawn actor allocs.class_bytes . .
+  let cap usize send pool. init back. . .
+  let a option mut slice u8 send pool. reserve 100 . .
+  guard is_some a. . else return 1 . .
+  let av mut slice u8 some_value a. . .
+  let b option mut slice u8 send pool. reserve 100 . .
+  guard is_some b. . else return 2 . .
+  rem ko: 마지막 조각이 아니어도 돌려받는다 /// en: it takes a piece back even when it is not the last one
+  let gone bool send pool. release av. . .
+  let twice bool send pool. release av. . .
+  let c option mut slice u8 send pool. reserve 100 . .
+  guard is_some c. . else return 3 . .
+  let same bool same_slice some_value c. . av. . .
+  rem ko: 돌려받음 1 · 두 번째는 거절 0 · 같은 자리를 다시 줌 1 /// en: taken back 1 · refused the second time 0 · the same place handed out again 1
+  var r u8 0 .
+  if gone. do set r. add r. 100 . . end .
+  if twice. do set r. add r. 10 . . end .
+  if same. do set r. add r. 1 . . end .
+  return r. .
+end .

@@ -1,0 +1,66 @@
+rem 증인 — `build --backend lowend` 의 암호 낱말 열하나. 길이 0~150 과 3000, 길이가 어긋난 그릇까지 — 답과 고친 자리를 바이트로 낸다.
+rem C 로 지은 실행 파일과 한 바이트도 다르지 않아야 한다.
+
+proc show input o cap io . input n usize . input b slice u8 . output void . effects io . do
+  let v lit array 2 u8 narrow_wrap u8 n. . narrow_wrap u8 shr n. 8 . . . .
+  let a usize call_builtin write_out o. 1 v. . .
+  let c usize call_builtin write_out o. 1 b. . .
+end .
+
+proc round input o cap io . input src slice u8 . input dst mut slice u8 . output void . effects io . do
+  var key lit array 32 u8 _ . .
+  var big lit array 64 u8 _ . .
+  var c lit array 16 u8 do _ 255 . end . .
+  var h lit array 16 u8 _ . .
+  var z lit array 16 u8 do _ 3 . end . .
+  var st lit array 10 u64 do _ 1234567 . end . .
+  repeat i usize 32 do set idx key. i. . narrow_wrap u8 mul i. 37 . . . end .
+  repeat j usize 16 do set idx h. j. . narrow_wrap u8 add mul j. 91 . 5 . . . end .
+  let k16 slice u8 subslice key. 0 16 . .
+  show o. call_builtin sha256 src. key. . key. .
+  show o. call_builtin sha384 src. big. . big. .
+  show o. call_builtin sha512 src. big. . big. .
+  show o. call_builtin sha384 src. key. . key. .
+  show o. call_builtin sha512 src. subslice big. 0 63 . . big. .
+  show o. call_builtin chacha20 key. c. src. dst. . key. .
+  show o. 0 dst. .
+  show o. 0 c. .
+  show o. call_builtin aes_ctr k16. c. src. dst. . key. .
+  show o. 0 dst. .
+  show o. 0 c. .
+  show o. call_builtin ghash h. z. src. . key. .
+  show o. 0 z. .
+  show o. call_builtin poly1305 st. src. . key. .
+  show o. call_builtin aes_gcm k16. c. h. z. src. dst. . key. .
+  show o. 0 dst. .
+  show o. 0 c. .
+  show o. 0 z. .
+  show o. call_builtin chacha_poly key. c. st. src. dst. . key. .
+  show o. 0 dst. .
+  show o. 0 c. .
+  show o. call_builtin aes_round c. h. . key. .
+  show o. 0 c. .
+  show o. call_builtin aes_round_last c. h. . key. .
+  show o. 0 c. .
+  show o. call_builtin sha256 src. c. . key. .
+  show o. 0 c. .
+  show o. call_builtin chacha20 k16. c. src. dst. . key. .
+  show o. 0 dst. .
+  show o. 0 c. .
+  show o. call_builtin aes_ctr key. c. src. dst. . key. .
+  show o. 0 dst. .
+  show o. 0 c. .
+  show o. call_builtin ghash key. z. src. . key. .
+  show o. 0 z. .
+  repeat q usize 10 do show o. cast usize bit_and idx st. q. . 65535 . . k16. . end .
+end .
+
+proc main input o cap io . output u8 . effects io . do
+  var src lit array 3000 u8 _ . .
+  var dst lit array 3000 u8 _ . .
+  repeat i usize 3000 do set idx src. i. . narrow_wrap u8 add mul i. 151 . shr i. 3 . . . . end .
+  repeat n usize 151 do round o. subslice src. 0 n. . subslice dst. 0 n. . . end .
+  round o. src. dst. .
+  round o. subslice src. 1 2999 . subslice dst. 1 2990 . .
+  return 0 .
+end .

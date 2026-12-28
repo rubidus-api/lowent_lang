@@ -20,10 +20,10 @@ typedef struct {
     uint32_t head; /* loops: the block of the body's first node; M_NONE otherwise */
 } l_ctl;
 
-/* A trap record made, and the cold block that traps with it in the function being lowered. */
+/* A trap record made (or a reason or a name, which stand in the same table), and the cold block that traps with it in the function being lowered. */
 typedef struct {
     uint32_t sym;  /* its M-IR data symbol */
-    uint32_t hash; /* of its bytes */
+    uint32_t hash; /* of its bytes and distances */
     uint32_t func; /* the function (its symbol) that cold belongs to */
     uint32_t cold;
 } trap_rec;

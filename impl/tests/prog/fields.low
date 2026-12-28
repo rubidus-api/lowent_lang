@@ -5,7 +5,7 @@ rem   `match` 함정은 진짜 프로그램만이 찾았다 — 유닛 테스트
 rem   여기 엮이는 넷은 각각 자기 픽스처에선 초록이었고, **서로 만난 적이 없다**:
 rem     · `cap args`(RFC-0030 D2′)  — 구분자를 인자로 받는다
 rem     · `cap env` (RFC-0030 D2′)  — 동작 스위치를 환경에서 읽는다
-rem     · `lib/io.low`(RFC-0069)    — 입력을 **줄 단위**로 훑는다(mem 리더)
+rem     · `lib/memread.low`(RFC-0069)    — 입력을 **줄 단위**로 훑는다(mem 리더)
 rem     · `lib/str.low`(RFC-0068)   — 줄을 **필드로 자르고** 다듬는다
 rem
 rem 하는 일: 여러 줄 텍스트를 줄로 쪼개고, 각 줄을 구분자로 필드로 쪼개어 **빈 필드가 아닌 것을 센다**.
@@ -21,7 +21,7 @@ rem ★ 빌트인 op 증가 **0** — 라이브러리 둘과 cap 둘만으로 �
 module fields .
 
 use strings from "../../../lib/str.low" .
-use io from "../../../lib/io.low" .
+use memread from "../../../lib/memread.low" .
 
 rem 잘라낼 공백 집합 — 라이브러리의 trim 은 "집합" 을 받는다(문자 하나가 아니라).
 fn ws output slice u8 . do
@@ -65,7 +65,7 @@ proc main input a cap args . input e cap env . output u8 . effects state . do
   let trim bool is_some sw. . .
 
   rem ── 입력을 줄 단위로 (텍스트 리터럴 — 원문 그대로, 이스케이프 불요)
-  var r io.mem_reader spawn actor io.mem_reader . .
+  var r memread.mem_reader spawn actor memread.mem_reader . .
   let src slice u8 text DATA
 a, b,,c
  x , ,y

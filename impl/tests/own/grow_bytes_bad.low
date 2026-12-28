@@ -1,0 +1,23 @@
+module grow_bytes_bad .
+export fn sneaky input s mut slice u8 . output u64 . do
+  region r arena do
+    let a option mut slice u8 call_builtin grow_bytes r. s. 4 . .
+    if is_some a. . do return 1 . end .
+  end .
+  return 0 .
+end .
+export proc noheap input h cap heap . input s mut slice u8 . output u64 . effects none . do
+  let a option mut slice u8 call_builtin grow_bytes h. s. 4 . .
+  if is_some a. . do return 1 . end .
+  return 0 .
+end .
+export proc ro input h cap heap . input s slice u8 . output u64 . effects heap . do
+  let a option mut slice u8 call_builtin grow_bytes h. s. 4 . .
+  if is_some a. . do return 1 . end .
+  return 0 .
+end .
+export proc noroot input s mut slice u8 . output u64 . effects heap . do
+  let a option mut slice u8 call_builtin grow_bytes s. s. 4 . .
+  if is_some a. . do return 1 . end .
+  return 0 .
+end .

@@ -2,7 +2,7 @@ rem lowget — https:// 주소에 TLS 1.3 으로 붙어 본문을 받는다. 인
 rem
 rem   차례: 이름 풀기 → 붙기 → 손잡기(CH → SH → {EE, Cert, CV, Fin} → {우리 Fin}) → 인증서 확인 → GET → 응답 흘리기.
 rem   확인하는 것: 이름(SAN, 와일드카드 한 단계) · 기간(`cap clock` 의 지금) · 사슬 마디마다 서명과 CA 표시 · 사슬이
-rem   믿는 뿌리(시스템 묶음, `--cafile` 로 갈아탄다)에 닿는가. 서명은 RSA(v1.5)·ECDSA 의 SHA-256/384 를 확인하고 그 밖은 거절한다.
+rem   믿는 뿌리(시스템 묶음, `--cafile` 로 갈아탄다)에 닿는가 · 서버가 그 인증서의 비밀 열쇠를 쥐었는가(CertificateVerify). 서명은 RSA(v1.5)·ECDSA 의 SHA-256/384 를 확인하고 그 밖은 거절한다.
 rem   `--insecure` 는 확인을 건너뛰고, 건너뛴다고 stderr 에 적는다.
 rem
 rem   스위트는 ChaCha20-Poly1305 를 먼저, AES-128-GCM 을 다음으로 제안한다 — 이 언어의 두 구현은 처리량이 크게 다르다
@@ -18,7 +18,7 @@ rem
 rem   버퍼(자라는 뿌리에서 한 덩이 262144):
 rem     [0..20000) 전사 · [20000..36700) 레코드 한 장 · [36700..53100) 복호한 평문 · [53100..54400) 작업 공간 ·
 rem     [54400..55800) x25519 작업 · [55800..56200) 레코드 작업 · [56200..56596) 열쇠들(아래) · 56592..56596 인증서 메시지 자리 ·
-rem     56596 고른 스위트 · [56600..58600) 요청 · [59900..59932) 수 적기 · [60000..60096) 씨에서 편 재료 ·
+rem     56596 고른 스위트 · [56600..58600) 요청 · [59900..59932) 수 적기 · [59932..59936) CertificateVerify 자리 · [60000..60096) 운영체제가 준 난수 ·
 rem     [70000..170008) 인증서 확인 · [180000..196576) 응답 풀기.
 rem     열쇠: c_hs 56200 · s_hs 56232 · hs 56264 · 서버 손잡기 키 56296(44) · 클라이언트 손잡기 키 56340(44) ·
 rem           우리 Finished 56400(36, 보낸 뒤 비운다) · c_ap 56440 · s_ap 56472 · 클라이언트 트래픽 키 56504(44) · 서버 트래픽 키 56548(44).
@@ -33,10 +33,12 @@ use tls13 .
 use x25519 .
 rem `http` 모듈은 들이지 않는다 — `value_off`·`body_off` 가 `der`·`pem` 의 같은 이름과 부딪친다(평평한 이름 공간).
 use verify .
+use random .
+use hash .
 use trust .
 use x509 .
 use clock .
-use outbuf .
+use io .
 use fmt .
 use args .
 
@@ -75,6 +77,7 @@ proc handshake input k cap net . input fd u64 . input buf mut slice u8 . input h
   guard eq len priv. . 32 . else return 90 . .
   repeat z usize 4 do
     set idx buf. add 56592 z. . . 0 .
+    set idx buf. add 59932 z. . . 0 .
   end .
   let xw mut slice u64 view_array u64 subslice buf. 54400 55800 . . .
   let u mut slice u64 view_array u64 subslice buf. 55800 56200 . . .
@@ -128,6 +131,7 @@ proc handshake input k cap net . input fd u64 . input buf mut slice u8 . input h
   rem ⑤ EE · Certificate · CertificateVerify · Finished 를 연다. ChangeCipherSpec(20)은 1.3 에서 뜻이 없어 버린다.
   var seq u64 0 .
   var fin_at usize 0 .
+  var turn u64 tlscli.cst_wait_ee . .
   var fin_len usize 0 .
   repeat rounds u64 64 do
     guard eq fin_at. 0 . else break . .
@@ -150,6 +154,9 @@ proc handshake input k cap net . input fd u64 . input buf mut slice u8 . input h
       guard and gt hsz. 0 . le add at. hsz. . body. . . else return 104 . .
       guard le add mn. hsz. . 20000 . else return 96 . .
       let ht u64 tls13.hs_type plain. at. . .
+      rem 차례를 지킨다: EE → Certificate → CertificateVerify → Finished. 하나를 빼먹은 서버와는 말하지 않는다(RFC 8446 부록 A.1).
+      guard tlscli.cnext_ok turn. ht. . else return 114 . .
+      set turn. tlscli.cstep turn. . .
       copy subslice buf. mn. add mn. hsz. . . subslice plain. at. add at. hsz. . . .
       if eq ht. 20 . do
         set fin_at. mn. .
@@ -160,6 +167,12 @@ proc handshake input k cap net . input fd u64 . input buf mut slice u8 . input h
         set idx buf. 56593 . cast u8 bit_and shr mn. 16 . 255 . . .
         set idx buf. 56594 . cast u8 bit_and shr mn. 8 . 255 . . .
         set idx buf. 56595 . cast u8 bit_and mn. 255 . . .
+      end else if eq ht. 15 . do
+        rem CertificateVerify 의 자리도 남긴다. 그 서명은 여기 바로 앞까지의 전사 위에 선다.
+        set idx buf. 59932 . cast u8 shr mn. 24 . . .
+        set idx buf. 59933 . cast u8 bit_and shr mn. 16 . 255 . . .
+        set idx buf. 59934 . cast u8 bit_and shr mn. 8 . 255 . . .
+        set idx buf. 59935 . cast u8 bit_and mn. 255 . . .
       end .
       set mn. add mn. hsz. . .
       set at. add at. hsz. . .
@@ -195,17 +208,18 @@ end .
 rem ── 말하기
 
 proc say input out cap io . input msg slice u8 . output void . effects io . do
-  let w option usize outbuf.write_all out. 2 msg. . .
+  let w bool is_ok io.write_all out. 2 msg. . . .
   return .
 end .
 
 rem «<tag> (step N)» 한 줄 — 어디서 멈췄는지(N 은 소스의 `return N` 자리).
 proc say_step input out cap io . input tag slice u8 . input n u64 . input d mut slice u8 . output void . effects io . do
-  let p1 option usize fmt.put_str d. 0 tag. . .
-  let p2 option usize fmt.put_str d. value_or p1. 0 . " (step " . .
-  let p3 option usize fmt.put_u64 d. value_or p2. 0 . cast u64 n. . . .
-  let p4 option usize fmt.put_str d. value_or p3. 0 . ")\n" . .
-  let w option usize outbuf.write_all out. 2 subslice d. 0 min value_or p4. 0 . len d. . . . . .
+  var w owned io.writer io.open_writer 2 d. . .
+  set w. io.write out. w. tag. . .
+  set w. io.write out. w. " (step " . .
+  set w. io.write_u64 out. w. n. . .
+  set w. io.write out. w. ")\n" . .
+  let told bool is_ok io.finish out. w. . . .
   return .
 end .
 
@@ -225,20 +239,26 @@ fn chain_text input v u64 . output slice u8 . do
   if eq v. 6 . do
     return "lowget: the server sent no certificate this build could read\n" .
   end .
+  if eq v. 8 . do
+    return "lowget: the server did not prove that it holds the certificate's private key (CertificateVerify)\n" .
+  end .
   return "lowget: the certificate check ran out of room (a working area was too small) — not checked\n" .
 end .
 
 rem ── 한 판: 붙고, 손잡고, 확인하고, 받고, 닫는다. 종료 코드(또는 6 = 따라갈 자리가 있다)를 낸다.
-rem    열쇠 재료는 씨(seed)에서 편다 — 시험이 되풀이될 수 있게.
-proc session input k cap net . input fs cap file_system . input hp cap heap . input out cap io . input ip u64 . input port u64 . input host slice u8 . input path slice u8 . input now u64 . input bundle slice u8 . input seed u64 . input hdrs bool . input follow bool . input loc mut slice u8 . output u64 . effects heap io . do
+rem    열쇠 재료 96 바이트(비밀 열쇠 · ClientHello 의 난수 · 세션 이름)는 이음마다 운영체제에서 새로 받는다. 전에는 상수에서 펴서
+rem    비밀 열쇠가 늘 같았고, 이 글을 읽은 누구나 엿들은 통신을 풀 수 있었다(2026-12-28).
+proc session input k cap net . input rk cap random . input fs cap file_system . input hp cap heap . input out cap io . input ip u64 . input port u64 . input host slice u8 . input path slice u8 . input now u64 . input bundle slice u8 . input hdrs bool . input follow bool . input loc mut slice u8 . output u64 . effects heap io . do
   rem 손잡기는 64 KiB 안에서 끝나지만 인증서 확인은 그렇지 않다(RSA-4096 뿌리 하나에 큰수 조각 1820 개) — 자라는 뿌리에서 받는다.
   let g option mut slice u8 alloc_bytes hp. capacity 262144 . .
-  guard is_some g. . else return 3 . .
+  guard is_some g. . else do
+    say out. "lowget: cannot allocate the buffers\n" .
+    return 70 .
+  end .
   let buf mut slice u8 some_value g. . .
-  repeat i usize 32 do
-    set idx buf. add 60000 i. . . narrow u8 bit_and add mul seed. 7 . cast u64 add i. 1 . . . 255 . . .
-    set idx buf. add 60032 i. . . narrow u8 bit_and add mul seed. 11 . cast u64 add i. 41 . . . 255 . . .
-    set idx buf. add 60064 i. . . narrow u8 bit_and add mul seed. 13 . cast u64 add i. 91 . . . 255 . . .
+  guard eq random.bytes rk. subslice buf. 60000 60096 . . 96 . else do
+    say out. "lowget: the operating system gave no random bytes — no safe key can be made\n" .
+    return 3 .
   end .
   rem x25519 비밀 열쇠 다듬기(RFC 7748 §5)
   set idx buf. 60000 . narrow u8 bit_and widen u64 idx buf. 60000 . . 248 . . .
@@ -264,7 +284,7 @@ proc session input k cap net . input fs cap file_system . input hp cap heap . in
       drop s1. .
       return 4 .
     end .
-    say out. "lowget: certificate checked — name, dates, chain, trust anchor\n" .
+    say out. "lowget: certificate checked — name, dates, chain, trust anchor, proof of the key\n" .
   end .
   let got u64 http_get k. out. cfd. buf. host. path. hdrs. follow. loc. . .
   let s2 result void net.net_error net.shut k. c. . .
@@ -392,8 +412,7 @@ fn chunk_size input l slice u8 . output u64 . do
 end .
 
 proc put_all input out cap io . input b slice u8 . output bool . effects io . do
-  let r option usize outbuf.write_all out. 1 b. . .
-  return is_some r. . .
+  return is_ok io.write_all out. 1 b. . . .
 end .
 
 rem 머리가 다 왔다 — 이 답의 모양(몸통 · 청크 · 끝)을 정한다. 거짓 = 쓰기 실패.
@@ -578,6 +597,7 @@ proc http_get input k cap net . input out cap io . input fd u64 . input buf mut 
   let s1 option usize net.send_all k. fd. subslice buf. 20000 cast usize add 20000 sn. . . . . .
   guard is_some s1. . else return 121 . .
 
+  var said_bye bool false .
   var seq u64 0 .
   repeat rounds u64 4096 do
     let rn usize recv_rec k. fd. subslice buf. 20000 36700 . . .
@@ -591,6 +611,7 @@ proc http_get input k cap net . input out cap io . input fd u64 . input buf mut 
     let it u64 tls13.inner_type subslice buf. 36700 cast usize add 36700 pl. . . . . .
     rem 21 = alert(close_notify 는 정상 종료) · 23 = 응용 자료
     if eq it. 21 . do
+      set said_bye. and ge pl. 3 . eq idx buf. 36701 . 0 . . .
       break .
     end .
     if eq it. 23 . do
@@ -611,6 +632,11 @@ proc http_get input k cap net . input out cap io . input fd u64 . input buf mut 
   end .
   if eq idx st. 0 . 2 . do
     say out. "lowget: the chunked body stopped early — the final 0-sized chunk never arrived\n" .
+    return 5 .
+  end .
+  rem 길이를 말하지 않은 본문은 닫힘이 곧 끝이다. 그 닫힘이 진짜인지는 close_notify 만이 말해 준다(RFC 8446 §6.1) — 없으면 가운데서 잘린 것과 가를 수 없다.
+  if and eq idx st. 0 . 1 . and ne idx st. 7 . 1 . not said_bye. . . . do
+    say out. "lowget: the connection was cut before the server said it was done — the body may be incomplete\n" .
     return 5 .
   end .
   if and follow. and and ge status. 300 . lt status. 400 . . gt idx st. 8 . 0 . . . do
@@ -730,6 +756,7 @@ end .
 
 proc main
   input k  cap net .
+  input rk cap random .
   input fs cap file_system .
   input ck cap clock .
   input hp cap heap .
@@ -768,6 +795,11 @@ do
       end .
       set cabundle. some_value cx. . .
       set ai. add ai. 1 . .
+    end else do
+      say out. "lowget: unknown option — " .
+      say out. f. .
+      say out. "\n" .
+      return 2 .
     end .
   end .
   var now u64 0 .
@@ -779,7 +811,10 @@ do
   end .
   rem 자리 셋: [0..4096) 서버가 준 Location · [4096..6144) 다음에 부를 url · [6144..6400) 지금 url 의 권한부 사본.
   let gw option mut slice u8 alloc_bytes hp. capacity 8192 . .
-  guard is_some gw. . else return 3 . .
+  guard is_some gw. . else do
+    say out. "lowget: cannot allocate the buffers\n" .
+    return 70 .
+  end .
   let wk mut slice u8 some_value gw. . .
   var cur slice u8 some_value a0. . .
   var rc u64 0 .
@@ -801,7 +836,7 @@ do
     if gt po. 0 . do
       set path. subslice cur. po. cut_frag cur. po. . . .
     end .
-    set rc. session k. fs. hp. out. some_value ipo. . port. host. path. now. cabundle. 7 hdrs. follow. subslice wk. 0 4096 . . .
+    set rc. session k. rk. fs. hp. out. some_value ipo. . port. host. path. now. cabundle. hdrs. follow. subslice wk. 0 4096 . . .
     guard eq rc. 6 . else return narrow u8 rc. . . .
     guard lt hop. 8 . else do
       say out. "lowget: too many redirects\n" .
@@ -819,7 +854,7 @@ end .
 
 rem ── 인증서를 확인한다. 손잡기가 끝난 뒤의 위쪽 자리를 빌려 쓴다(아래 전사는 살아 있어야 한다 — 인증서가 거기 있다).
 rem    1 = 믿을 만하다 · 2 = 이름이 안 맞다 · 3 = 기간 밖 · 4 = 사슬이 끊겼다 · 5 = 믿는 뿌리에 닿지 못했다 ·
-rem    6 = 인증서를 못 찾았다 · 7 = 확인할 자리가 모자랐다(믿지 못한다와 다른 사실이다).
+rem    6 = 인증서를 못 찾았다 · 8 = 비밀 열쇠의 주인임을 증명하지 못했다 · 7 = 확인할 자리가 모자랐다(믿지 못한다와 다른 사실이다).
 rem    wu 1820 칸: RSA-4096 뿌리를 만나면 큰수 조각이 (k+4)×7 = 1820 든다.
 proc check_chain input fs cap file_system . input buf mut slice u8 . input host slice u8 . input now u64 . input bundle slice u8 . output u64 . effects io . do
   let co usize cast usize add add mul widen u64 idx buf. 56592 . . 16777216 . mul widen u64 idx buf. 56593 . . 65536 . . add mul widen u64 idx buf. 56594 . . 256 . widen u64 idx buf. 56595 . . . . . .
@@ -832,23 +867,44 @@ proc check_chain input fs cap file_system . input buf mut slice u8 . input host 
   guard verify.host_ok leaf. host. . else return 2 . .
   guard verify.dates_ok leaf. now. . else return 3 . .
   let wu mut slice u64 view_array u64 subslice buf. 70000 100000 . . .
+  rem 내민 쪽이 그 인증서의 주인인가 — 전사(ClientHello … Certificate)의 해시에 한 서명을 leaf 의 공개 열쇠로 확인한다.
+  let vo usize cast usize add add mul widen u64 idx buf. 59932 . . 16777216 . mul widen u64 idx buf. 59933 . . 65536 . . add mul widen u64 idx buf. 59934 . . 256 . widen u64 idx buf. 59935 . . . . . .
+  guard and gt vo. co. . lt add vo. 8 . 20000 . . else return 8 . .
+  let sgn usize add mul cast usize idx buf. add vo. 6 . . . 256 . cast usize idx buf. add vo. 7 . . . . .
+  guard and gt sgn. 0 . and le add add vo. 8 . sgn. . 20000 . eq tls13.hs_size msgs. vo. . add 8 sgn. . . . . else return 8 . .
+  let scheme u64 add mul widen u64 idx buf. add vo. 4 . . . 256 . widen u64 idx buf. add vo. 5 . . . . .
+  guard eq hash.sha256 subslice buf. 0 vo. . subslice buf. 104000 104032 . . 32 . else return 7 . .
+  guard eq tlssrv.cv_content subslice buf. 104000 104032 . subslice buf. 104032 104162 . . 130 . else return 7 . .
+  let held u64 verify.signed_text scheme. subslice buf. 104032 104162 . subslice buf. add vo. 8 . add add vo. 8 . sgn. . . leaf. subslice buf. 100000 104000 . wu. . else return 7 . .
+  guard eq held. 1 . else return 8 . .
   let dn mut slice u64 view_array u64 subslice buf. 170000 170008 . . .
-  rem 받은 사슬을 위로 오른다(여덟 마디까지).
-  var cur_o usize l0. .
-  var cur_n usize n0. .
-  cycle ci u64 1 while le ci. 8 . next add ci. 1 . do
-    let uo usize tlscli.cert_at msgs. co. ci. . .
+  rem 받은 사슬을 위로 오른다(여덟 마디까지). 지나온 마디의 자리를 적어 둔다.
+  var ats lit array 9 usize _ . .
+  var lens lit array 9 usize _ . .
+  set idx ats. 0 . l0. .
+  set idx lens. 0 . n0. .
+  var tall usize 1 .
+  while lt tall. 9 . do
+    let uo usize tlscli.cert_at msgs. co. cast u64 tall. . . .
     guard gt uo. 0 . else break . .
-    let un usize tlscli.cert_len msgs. co. ci. . .
-    guard eq verify.link_ok subslice buf. cur_o. add cur_o. cur_n. . . subslice buf. uo. add uo. un. . . now. subslice buf. 100000 104000 . wu. . 1 . else return 4 . .
-    set cur_o. uo. .
-    set cur_n. un. .
+    let un usize tlscli.cert_len msgs. co. cast u64 tall. . . .
+    let lo usize idx ats. sub tall. 1 . . .
+    let ln usize idx lens. sub tall. 1 . . .
+    guard eq verify.link_ok subslice buf. lo. add lo. ln. . . subslice buf. uo. add uo. un. . . now. subslice buf. 100000 104000 . wu. . 1 . else return 4 . .
+    set idx ats. tall. . uo. .
+    set idx lens. tall. . un. .
+    set tall. add tall. 1 . .
   end .
-  rem 그 꼭대기를 믿는 뿌리에 잇는다. «없다»(0)와 «재지 못했다»(오류)를 가른다.
-  let top slice u8 subslice buf. cur_o. add cur_o. cur_n. . . .
-  let ao u64 trust.find_anchor fs. bundle. top. x509.issuer_off top. . subslice buf. 104000 134000 . subslice buf. 134000 154000 . subslice buf. 154000 170000 . dn. . else return 7 . .
-  guard gt ao. 0 . else return 5 . .
-  let anchor slice u8 subslice buf. 154000 cast usize add 154000 ao. . . . .
-  guard eq verify.link_ok top. anchor. now. subslice buf. 28800 30000 . wu. . 1 . else return 5 . .
-  return 1 .
+  rem 믿는 뿌리에 잇는다. 꼭대기부터 내려오며 본다: 서버가 옛 뿌리로 이어지는 교차 서명을 덧붙이면 믿는 뿌리는 가운데 마디 위에 있다.
+  rem 어느 마디든 leaf 에서 거기까지는 위에서 확인했다. «없다»(0)와 «재지 못했다»(오류)를 가른다.
+  while gt tall. 0 . do
+    set tall. sub tall. 1 . .
+    let mo usize idx ats. tall. . .
+    let node slice u8 subslice buf. mo. add mo. idx lens. tall. . . . .
+    let ao u64 trust.find_anchor fs. bundle. node. x509.issuer_off node. . subslice buf. 104000 134000 . subslice buf. 134000 154000 . subslice buf. 154000 170000 . dn. . else return 7 . .
+    guard gt ao. 0 . else continue . .
+    let anchor slice u8 subslice buf. 154000 cast usize add 154000 ao. . . . .
+    guard ne verify.link_ok node. anchor. now. subslice buf. 28800 30000 . wu. . 1 . else return 1 . .
+  end .
+  return 5 .
 end .

@@ -260,25 +260,25 @@ end .
 ```lowent 예제: it can be produced only with a capability received
 module ex_io .
 
-use stdio .
+use io .
 
 rem To output, `cap io` shall be received as an argument.
 proc main input out cap io . output u8 . effects io .
 do
-  let n usize stdio.write out. 1 "hello\n" . .
-  return cast u8 n. . .
+  guard is_ok io.write_all out. 1 "hello\n" . . else return 1 . .
+  return 0 .
 end .
 ```
 
 ```lowent-거부: without a capability not one byte can be put out · E-EFFECT-NO-CAP
 module ex_io_bad .
 
-use stdio .
+use io .
 
 proc main output u8 . effects io .
 do
-  let n u64 stdio.write 1 "hello\n" . .   rem no capability was received
-  return narrow u8 n. . .
+  guard is_ok io.write_all 1 "hello\n" . . else return 1 . .   rem no capability was received
+  return 0 .
 end .
 ```
 
@@ -293,34 +293,33 @@ end .
 ```lowent 예제: capabilities go down along the chain
 module ex_cap_chain .
 
-use stdio .
+use io .
 
 rem The capability is received as an argument — its name is `k`, its type `cap io`.
-proc say input k cap io . input msg slice u8 . output usize . effects io .
+proc say input k cap io . input msg slice u8 . output bool . effects io .
 do
-  return stdio.write k. 1 msg. . .
+  return is_ok io.write_all k. 1 msg. . . .
 end .
 
 rem The caller **just passes on by name** the `k` it received.
-proc say_twice input k cap io . input msg slice u8 . output usize . effects io .
+proc say_twice input k cap io . input msg slice u8 . output bool . effects io .
 do
-  let a usize say k. msg. . .
-  let b usize say k. msg. . .
-  return add a. b. . .
+  let a bool say k. msg. . .
+  let b bool say k. msg. . .
+  return and a. b. . .
 end .
 
 rem The entry point receives the capability **from outside** — nobody can make one themselves.
 proc main input k cap io . output u8 . effects io .
 do
-  let n usize say_twice k. "hi\n" . .
-  guard eq n. 6 . else return 1 . .
+  guard say_twice k. "hi\n" . else return 1 . .
   return 0 .
 end .
 ```
 
 > [!산문]
 > The chain looks like this — outside → `k` of `main` → `k` of `say_twice` → `k` of `say` →
-> `stdio.write` → the builtin op `write_out`. An op that did not receive the capability cannot call `say`. **There is nothing to pass on.**
+> `io.write_all` → the builtin op `io_write`. An op that did not receive the capability cannot call `say`. **There is nothing to pass on.**
 > That is, what guards the boundary is not grammar but **arguments**. There is no rule to memorise, and by looking at the call sites
 > one can follow by eye where the right came from.
 

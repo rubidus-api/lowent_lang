@@ -287,7 +287,7 @@ end .
 (5d) `win64`: C source for that machine is emitted, built and run. The ops for files, directories, sockets, the terminal, the clock and random
       bytes answer from that machine. On this target the bytes of a path or a name are **WTF-8** — UTF-8 plus the three-byte form of an unpaired
       surrogate. A name a directory gave opens again from those same bytes. Bytes that are not WTF-8, given as a path, make the op answer a failure.
-      Reads and writes that wait for I/O (`r_read` · `r_write`) and their place (`reactor_new`) are refused at translation (`E-TARGET-LEAF`).
+      Reads and writes that wait for I/O (`r_read` · `r_write` · `reactor_new`) give the same answers too.
 
 (6) `cheriot` too has meaning **only as far as crossing** — emitting C source for that machine and building it. This machine's
       pointers are capabilities (⟦§5.3⟧ (4a)), and `machine.ptr_caps` is true. The pointer of a register block is derived from the

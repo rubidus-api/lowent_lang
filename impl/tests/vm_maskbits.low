@@ -1,0 +1,68 @@
+module maskbits .
+rem 가림막의 레인마다의 논리(정본 6.2.11 (3c)) — `bit_and` · `bit_or` · `bit_xor` · `bit_not`
+
+rem 네 낱말을 한 번에: 레인마다 한 자리씩 — 차례로 그리고 · 또는 · 하나만 · 아니다
+fn four input a u32 . input b u32 . output u32 .
+do
+  let v vec 4 u32 lit vec 4 u32 a. 15 b. 25 . .
+  let lo vec 4 u32 splat 10 . .
+  let hi vec 4 u32 splat 30 . .
+  let zero vec 4 u32 splat 0 . .
+  let w vec 4 u32 lit vec 4 u32 1 2 4 8 . .
+  let p mask 4 gt v. lo. . .
+  let q mask 4 lt v. hi. . .
+  let within mask 4 bit_and p. q. . .
+  let either mask 4 bit_or p. q. . .
+  let just mask 4 bit_xor p. q. . .
+  let below mask 4 bit_not p. . .
+  let r1 u32 reduce_add lane_select within. w. zero. . . .
+  let r2 u32 reduce_add lane_select either. w. zero. . . .
+  let r3 u32 reduce_add lane_select just. w. zero. . . .
+  let r4 u32 reduce_add lane_select below. w. zero. . . .
+  return add r1. add mul r2. 16 . add mul r3. 256 . mul r4. 4096 . . . . .
+end .
+
+rem 겹쳐 적기 · 이름을 두지 않기 — 바깥이 안쪽의 가림막을 그대로 받는다
+fn nested input a i16 . input b i16 . output bool .
+do
+  let v vec 8 i16 splat a. . .
+  let lim vec 8 i16 splat b. . .
+  let least vec 8 i16 splat -5 . .
+  return lane_all bit_not bit_or lt v. lim. . gt v. least. . . . . .
+end .
+
+rem 부동 레인의 비교에서 온 가림막 — NaN 이 아닌 수의 범위 안인가
+fn inside input a f64 . input b f64 . output u32 .
+do
+  let v vec 2 f64 lit vec 2 f64 a. b. . .
+  let lo vec 2 f64 splat 0.0 . .
+  let hi vec 2 f64 splat 1.0 . .
+  let m mask 2 bit_and ge v. lo. . le v. hi. . . .
+  var n u32 0 .
+  if lane_any m. .
+  do
+    set n. 1 .
+  end .
+  if lane_all m. .
+  do
+    set n. 2 .
+  end .
+  return n. .
+end .
+
+rem 되풀이가 가림막을 들고 간다 — `var` 의 가림막
+fn carry input n usize . output u32 .
+  requires le n. 16 . .
+do
+  let at vec 16 u8 lit vec 16 u8 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 . .
+  let zero vec 16 u8 splat 0 . .
+  let one vec 16 u8 splat 1 . .
+  var seen mask 16 ne at. at. . .
+  var i usize 0 .
+  while lt i. n. . do
+    let k vec 16 u8 splat cast u8 i. . . .
+    set seen. bit_xor seen. ge at. k. . . .
+    set i. add i. 1 . .
+  end .
+  return widen u32 reduce_add lane_select bit_not seen. . one. zero. . . . .
+end .

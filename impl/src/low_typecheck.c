@@ -21,6 +21,29 @@ int64_t tc_x_next(const low_nidx_t *ix, const void *base, size_t stride, size_t 
 //   **자기 정체성**을 갖는다: core 의 int 로 해소하되 **새 nominal id**(≥2)를 찍어, u64/다른 newtype 과
 //   섞이면 E-TYPE-NOMINAL 이 뜬다. 투명 `type` 별칭은 TK_NAMED 그대로(불투명·허용) — 안 건드린다.
 typedef struct { proven_u8str_view_t name; proven_u8 bits; bool sign; bool flt; proven_u32 nominal; } tc_nt_t;
+// 조건은 참거짓 하나다(정본 §6.3.10 (2)). 수는 제 글이 따로 있고, 여기서는 그 밖의 «아는데 참거짓이 아닌 것» 을 본다 — 지나가서 돌다가 멈췄다
+// (2026-12-29 · W-20261229-0802). 이름만 아는 타입은 `bool` 의 별명일 수 있어 묻지 않는다.
+#define TC_COND_NOT_BOOL(t) ((t).k != TK_UNKNOWN && (t).k != TK_BOOL && (t).k != TK_NAMED && (t).k != TK_INT && (t).k != TK_FLOAT)
+#define TC_COND_MSG(t) ((t).k == TK_MASK || (t).k == TK_VEC \
+    ? "a condition must be one bool, and this value has an answer for every lane — ask `lane_any` or `lane_all` of a mask" \
+    : "a condition must be bool — say what the test is: `is_some o.`, `is_ok r.`, `gt len s. . 0 .`")
+
+// ★ `and` · `or` · `not` 의 피연산자 하나(정본 §6.3.10 (1)) — 전위 · 섬 · 섬의 가름이 모두 여기로 온다. 가림막의 레인마다의 논리는 비트 낱말이다
+//   (정본 §6.2.11 (3c) · 소유자 결정 2026-12-29 · W-20261229-0802). 전에는 수만 물어 가림막이 지나갔고, 돌다가 멈췄다.
+void tc_logic_operand(tc_ctx_t *c, ty_t o, proven_u32 line) {
+    if (o.k == TK_INT || o.k == TK_FLOAT)
+        tc_emit(c, "E-TYPE-LOGICAL",
+                "`and`/`or`/`not` take bool, not a number — this language has no "
+                "truthiness (D12: no implicit int↔bool). Say what the test is: "
+                "`ne x 0` instead of `x`", line);
+    else if (o.k == TK_MASK)
+        tc_emit(c, "E-TYPE-LOGICAL",
+                "`and`/`or`/`not` take one bool, and a mask has an answer for every lane — combine masks lane by lane with "
+                "`bit_and`, `bit_or`, `bit_xor`, `bit_not`, or ask for one bool with `lane_any` / `lane_all`", line);
+    else if (TC_COND_NOT_BOOL(o))
+        tc_emit(c, "E-TYPE-LOGICAL", "`and`/`or`/`not` take bool — say what the test is: `is_some o.`, `is_ok r.`, `gt len s. . 0 .`", line);
+}
+
 static tc_nt_t *g_nt; static proven_size_t g_nt_cap; static low_nidx_t g_ntix;   // ★ W-20261209-2214 — 단위 크기만큼 · 이름 색인
 // ★ 그 newtype 이 **값 타입으로** 쓰였는가(RFC-0104 §8-2 브랜드 판별 — 위 ty_of_word 주석).
 static bool *g_ntval; static proven_size_t g_ntval_cap;
@@ -961,12 +984,7 @@ static bool tc_expr_logic_split(tc_ctx_t *c, low_cst_t *const *k, proven_size_t 
     ty_t L = tc_infer_expr(c, k, at, env, nenv);
     ty_t R = tc_infer_expr(c, k + at + 1, n - at - 1, env, nenv);
     for (int s = 0; s < 2; s++) {
-        ty_t o = s ? R : L;
-        if (o.k == TK_INT || o.k == TK_FLOAT)
-            tc_emit(c, "E-TYPE-LOGICAL",
-                    "`and`/`or` take bool on BOTH sides, not a number — this language has no "
-                    "truthiness (D12: no implicit int↔bool). Say what the test is: `ne x 0` "
-                    "instead of `x`", k[at]->line);
+        tc_logic_operand(c, s ? R : L, k[at]->line);
     }
     *out = tk(TK_BOOL);
     return true;
@@ -993,12 +1011,7 @@ ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_v
                     }
                     // ★ RFC-0148 S4 (2026-10-14) — 피연산자는 **소리 내어** 잰다. 전에는 타입만 묻고(quiet) 다른 길이 재 주기를 바랐는데,
                     //   어느 길도 재지 않아 `and lt add r. i. . 3 . true .` 의 `u64 + usize` 가 섰다.
-                    ty_t o = tc_infer(c, k[q], env, nenv);
-                    if (o.k == TK_INT || o.k == TK_FLOAT)
-                        tc_emit(c, "E-TYPE-LOGICAL",
-                                "`and`/`or`/`not` take bool, not a number — this language has no "
-                                "truthiness (D12: no implicit int↔bool). Say what the test is: "
-                                "`ne x 0` instead of `x`", k[q]->line);
+                    tc_logic_operand(c, tc_infer(c, k[q], env, nenv), k[q]->line);
                 }
                 return tk(TK_BOOL);
             }
@@ -2252,6 +2265,8 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
                                 "a condition must be bool, not a number — this language has no "
                                 "truthiness (D12: no implicit int↔bool). Say what the test is: "
                                 "`ne x 0`", f->line);
+                    if (TC_COND_NOT_BOOL(ct))   // 2026-12-29 (W-20261229-0802) — 지나가서 돌다가 멈췄다
+                        tc_emit(c, "E-TYPE-COND", TC_COND_MSG(ct), f->line);
                 }
             }
             // ★★★ RFC-0148 S5 (2026-10-14) — **갈래가 꺼낸 이름에도 타입이 있다.** `match s. do case rect w h do … end . end .` 의 `w` · `h` 는
@@ -3343,6 +3358,8 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                     if (!veq(kj->tok.lex, "errors") && (ct.k == TK_INT || ct.k == TK_FLOAT))
                         tc_emit(&c, "E-TYPE-COND", "a contract clause must be `bool`, not a number — say what the test is "
                                 "(`ne x. 0 .`)", kj->tok.line);
+                    if (!veq(kj->tok.lex, "errors") && TC_COND_NOT_BOOL(ct))
+                        tc_emit(&c, "E-TYPE-COND", TC_COND_MSG(ct), kj->tok.line);
                 }
                 nenv = nsave;
             }

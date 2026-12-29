@@ -618,6 +618,13 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
             case IRW_ROTL: case IRW_ROTR: {
                 if (sp < 2) return false;
                 vmv_t bv = stack[--sp], av = stack[--sp];
+                // ★ 2026-12-29 (정본 §6.2.11 (3c)) — 가림막 둘: 레인마다의 논리. 비트마스크라 낱말 하나로 셈한다.
+                if (av.tag == VMV_MASK && bv.tag == VMV_MASK && (in->w == IRW_BAND || in->w == IRW_BOR || in->w == IRW_BXOR)) {
+                    if (av.box != bv.box) { vm_diag(vm->diags, "E-VM-TYPE", "mask lane counts differ"); return false; }
+                    av.i = in->w == IRW_BAND ? (av.i & bv.i) : in->w == IRW_BOR ? (av.i | bv.i) : (av.i ^ bv.i);
+                    stack[sp++] = av;
+                    break;
+                }
                 // ★ 2026-11-25 (RFC-0157 §8-17 · 정본 §6.2.11 (3a)) — 레인마다: `bit_and` · `bit_or` · `bit_xor` · `wrap_shl` · `wrap_shr`.
                 //   칸 수 레인은 그 레인 폭으로 가린다(스칼라 `wrap_*` 와 같다) · 부호 있는 레인의 `wrap_shr` 는 산술 시프트.
                 if (av.tag == VMV_VEC && bv.tag == VMV_VEC &&
@@ -732,6 +739,12 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
             case IRW_BNOT: case IRW_POPCNT: case IRW_CLZ: case IRW_CTZ: case IRW_BSWAP: {
                 if (sp < 1) return false;
                 vmv_t av = stack[--sp];
+                if (av.tag == VMV_MASK && in->w == IRW_BNOT) {   // ★ 2026-12-29 (정본 §6.2.11 (3c))
+                    const proven_u64 lm = av.box >= 64 ? ~0ull : ((1ull << av.box) - 1);
+                    av.i = (proven_i64)(~(proven_u64)av.i & lm);
+                    stack[sp++] = av;
+                    break;
+                }
                 if (av.tag == VMV_VEC && in->w == IRW_BNOT && !vm->vecs[av.box].flt) {   // ★ 2026-11-25 (RFC-0157 §8-17) — 레인마다
                     if (vm->nvec >= 32) { vm_diag(vm->diags, "E-VM-VIEW", "vector pool exhausted — the VM keeps vectors in a 32-slot pool (docs/runtime-pools.md)"); return false; }
                     const proven_u8 n_ = vm->vecs[av.box].n, ez_ = vm->vecs[av.box].esz;

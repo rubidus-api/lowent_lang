@@ -1,0 +1,11 @@
+module mistake_maskand .
+rem expect: E-TYPE-LOGICAL
+
+fn between input v vec 4 u32 . input lo vec 4 u32 . input hi vec 4 u32 . output u32 .
+do
+  let above mask 4 gt v. lo. . .
+  let under mask 4 lt v. hi. . .
+  rem ko: ✘ `and` 는 참거짓 하나를 받는다 --- 가림막에는 레인마다 답이 있다 /// en: ✘ `and` takes one truth value --- a mask has an answer per lane
+  if and above. under. . do return 1 . end .
+  return 0 .
+end .

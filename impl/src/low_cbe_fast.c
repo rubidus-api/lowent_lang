@@ -1384,6 +1384,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                     }
                     break;
                 }
+                if (ks.n >= 2 && ks.k[ks.n-1] == K_MASK && ks.k[ks.n-2] == K_MASK) {   // ★ 2026-12-29 (정본 §6.2.11 (3c)) — `st[]` 위의 비트마스크 둘
+                    low_fpf(out, "    st[sp-2] = st[sp-2] {} st[sp-1]; sp--;\n", proven_arg_cstr(in->w == IRW_BAND ? "&" : in->w == IRW_BOR ? "|" : "^"));
+                    break;
+                }
                 int op2 = in->w == IRW_BAND ? 0 : in->w == IRW_BOR ? 1 : in->w == IRW_BXOR ? 2
                         : in->w == IRW_SHL ? 3 : in->w == IRW_SHR ? 4 : in->w == IRW_WSHL ? 5
                         : in->w == IRW_WSHR ? 6 : in->w == IRW_ROTL ? 7
@@ -1393,6 +1397,12 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                 break;
             }
             case IRW_BNOT: case IRW_POPCNT: case IRW_CLZ: case IRW_CTZ: case IRW_BSWAP: {
+                if (in->w == IRW_BNOT && ks.n >= 1 && ks.k[ks.n-1] == K_MASK) {   // ★ 2026-12-29 — 있는 레인의 비트만 뒤집는다
+                    const unsigned ln_ = ks.vn[ks.n-1];
+                    low_fpf(out, "    st[sp-1] = (long long)(~(unsigned long long)st[sp-1] & {}ull);\n",
+                            PROVEN_ARG((unsigned long long)(ln_ >= 64 ? ~0ull : ((1ull << ln_) - 1))));
+                    break;
+                }
                 if (in->w == IRW_BNOT && ks.n >= 1 && ks.k[ks.n-1] == K_VEC) {   // ★ 2026-11-25 (RFC-0157 §8-17) — 레인마다
                     const char *m_ = lw_vmem((unsigned)ks.ve[ks.n-1]);
                     low_fpf(out, "    {{ for (int k_ = 0; k_ < {}; k_++) vs[vsp-1].{}[k_] = ~vs[vsp-1].{}[k_]; }}\n",

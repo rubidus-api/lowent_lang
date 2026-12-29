@@ -703,11 +703,6 @@ end .
 > keeps shall be the same whatever the machine, and here that promise is let go — so the fact of letting go
 > shall be written in the source.
 
-> [!주의]
-> Among the library leaves that reach the host, some today go down **only to POSIX** (`r_read` · `r_write` · `reactor_new`, which wait for several io at once). Trying to build such
-> a leaf for a machine without it is refused (`E-TARGET-LEAF`) — what is not there is not sent down
-> pretending it is.
-
 
 ## 6.9.4 Decided but not built — `raw` · `addr` · `adopt` · `clone`
 

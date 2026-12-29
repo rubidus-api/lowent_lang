@@ -16,7 +16,6 @@
  *     IR_OF_NO_ARITY — `ir_word_arity()` returns -1 (control/stmt words, plus 5 historical
  *                      non-control words RANDBYTES/SPOP/TIMELOCAL/TIMENOW/TIMESLEEP kept
  *                      to preserve existing `def_hash` fingerprints)
- *     IR_OF_POSIX    — host leaf currently emitted with POSIX (refused on --target win64)
  *     IR_OF_POOL     — unconditionally allocates from a runtime pool (box/record/stack)
  *     IR_OF_POOL_CHK — allocates from a runtime pool when IR_POL_CHK is set
  *     IR_OF_PRE_VM   — handled before main VM switch (`vm_is_w128`)
@@ -77,9 +76,9 @@ IRW_OP(IRW_ENVGET, "env.get", 1, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_C
 IRW_OP(IRW_WRITE, "io.write", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_CFAST, IR_OF_WORLD)
 IRW_OP(IRW_ALLOCB, "alloc.bytes", 1, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_CFAST, IR_OF_POOL)
 IRW_OP(IRW_RDIN, "io.read", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_CFAST, IR_OF_POOL | IR_OF_WORLD)
-IRW_OP(IRW_RNEW, "io.reactor", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG, IR_OF_POOL | IR_OF_POSIX | IR_OF_WORLD)
-IRW_OP(IRW_RREAD, "io.rread", 3, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG, IR_OF_POOL | IR_OF_POSIX | IR_OF_WORLD)
-IRW_OP(IRW_RWRITE, "io.rwrite", 3, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG, IR_OF_POOL | IR_OF_POSIX | IR_OF_WORLD)
+IRW_OP(IRW_RNEW, "io.reactor", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG, IR_OF_POOL | IR_OF_WORLD)
+IRW_OP(IRW_RREAD, "io.rread", 3, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG, IR_OF_POOL | IR_OF_WORLD)
+IRW_OP(IRW_RWRITE, "io.rwrite", 3, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG, IR_OF_POOL | IR_OF_WORLD)
 IRW_OP(IRW_FOPEN, "file.open", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_CFAST, IR_OF_WORLD)
 IRW_OP(IRW_FREAD, "file.read", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_CFAST, IR_OF_WORLD)
 IRW_OP(IRW_FWRITE, "file.write", 2, 1, IR_TRAP_MAY, IR_BE_VM | IR_BE_CTAG | IR_BE_CFAST, IR_OF_WORLD)

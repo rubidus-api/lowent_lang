@@ -1389,6 +1389,89 @@ end .
       (⟦§6.3.5⟧). 부호 있는 레인의 `wrap_shr` 는 산술 밀기다. 멈추는 `shl` · `shr` 와 돌리기 `rotl` · `rotr` 는 벡터를 받지 않고, 부동소수점 레인에는
       비트 연산이 없다 — 번역이 거부된다(`E-TYPE-KIND`).
 
+(3c) 두 벡터를 견주는 `eq` · `ne` · `lt` · `le` · `gt` · `ge` 의 값은 `bool` 이 아니라 **가림막**(`mask <레인 수>`)이다 — 레인마다 참거짓을 하나씩
+      담은 값이며, 참인 레인을 «켜졌다» 고 한다. 가림막끼리의 논리는 비트 연산의 네 낱말로 적고, 레인마다 따로 셈한다(2026-12-29).
+
+> [!표] 가림막의 논리
+> #table(columns: (auto, auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*낱말*], [*모양*], [*결과의 레인이 켜지는 때*],
+> [`bit_and`], [`bit_and <가림막> <가림막>`], [두 가림막의 그 레인이 모두 켜졌을 때],
+> [`bit_or`], [`bit_or <가림막> <가림막>`], [둘 가운데 하나라도 켜졌을 때],
+> [`bit_xor`], [`bit_xor <가림막> <가림막>`], [둘 가운데 하나만 켜졌을 때],
+> [`bit_not`], [`bit_not <가림막>`], [그 레인이 꺼졌을 때],
+> )
+
+(3c-1) 결과는 레인 수가 같은 가림막이다. 그래서 가림막을 받는 자리(`lane_select` · `lane_any` · `lane_all` · `load_masked` · `store_masked`)와
+      이 네 낱말의 피연산자 자리에 그대로 쓴다. 두 피연산자는 레인 수가 같은 가림막이다 — 레인 수가 다르면 `E-TYPE-LANES`, 한쪽이 수 · `bool` ·
+      벡터이면 `E-TYPE-MASK` 로 번역이 거부된다. 견준 벡터의 원소 타입은 따지지 아니한다: `vec 4 u32` 의 견줌과 `vec 4 f32` 의 견줌은 모두
+      `mask 4` 이고 서로 묶인다. 밀기와 돌리기는 가림막을 받지 않는다.
+
+(3c-2) `and` · `or` · `not` 은 가림막을 받지 않는다(`E-TYPE-LOGICAL`, ⟦§6.3.10⟧ (1)). `and` 와 `or` 는 앞쪽만으로 답이 정해지면 뒤쪽을 계산하지
+      아니하는데(⟦§6.3.3⟧ (4)), 가림막은 레인마다 답이 달라 «앞쪽만으로 정해졌다» 고 말할 수 없다. (3c) 의 네 낱말은 **두 피연산자를 늘 모두
+      계산한다.** 뒤쪽의 계산이 멈출 수 있으면(정수 레인의 `div` 처럼) 앞쪽 가림막이 꺼진 레인에서도 멈춘다.
+
+(3c-3) 가림막 전체에 대해 참거짓 하나를 물으려면 `lane_any`(하나라도 켜졌나) · `lane_all`(모두 켜졌나)로 묻는다. 그 답은 `bool` 이므로
+      조건 자리와 `and` · `or` · `not` 에 쓴다: `and lane_any m. . ready. .`.
+
+```lowent 예제: 레인마다 «그리고» 와 «아니다» · 결과: band() = 40 · outside() = 40
+module ex_mask_bits .
+
+fn band output u32 . do
+  let v vec 4 u32 lit vec 4 u32 5 15 25 35 . .
+  let lo vec 4 u32 splat 10 . .
+  let hi vec 4 u32 splat 30 . .
+  let zero vec 4 u32 splat 0 . .
+  let above mask 4 gt v. lo. . .            rem 꺼짐 켜짐 켜짐 켜짐
+  let under mask 4 lt v. hi. . .            rem 켜짐 켜짐 켜짐 꺼짐
+  let both mask 4 bit_and above. under. . . rem 꺼짐 켜짐 켜짐 꺼짐 — 15 + 25
+  return reduce_add lane_select both. v. zero. . . .
+end .
+
+fn outside output u32 . do
+  let v vec 4 u32 lit vec 4 u32 5 15 25 35 . .
+  let lo vec 4 u32 splat 10 . .
+  let hi vec 4 u32 splat 30 . .
+  let zero vec 4 u32 splat 0 . .
+  let m mask 4 bit_not bit_and gt v. lo. . lt v. hi. . . . .   rem 켜짐 꺼짐 꺼짐 켜짐 — 5 + 35
+  return reduce_add lane_select m. v. zero. . . .
+end .
+```
+
+```lowent-거부: 가림막은 참거짓 하나가 아니다 — `bit_and` 로 묶는다 · E-TYPE-LOGICAL
+module ex_mask_and .
+
+fn f input a vec 4 u32 . input b vec 4 u32 . input z vec 4 u32 . output u32 . do
+  let p mask 4 gt a. b. . .
+  let q mask 4 lt a. z. . .
+  let m mask 4 and p. q. . .
+  return reduce_add lane_select m. a. b. . . .
+end .
+```
+
+```lowent-거부: 레인 수가 다른 두 가림막 · E-TYPE-LANES
+module ex_mask_lanes .
+
+fn f input a vec 4 u32 . input b vec 8 u32 . output bool . do
+  let p mask 4 gt a. a. . .
+  let q mask 8 gt b. b. . .
+  return lane_any bit_or p. q. . . .
+end .
+```
+
+```lowent-거부: 가림막과 벡터는 묶이지 않는다 · E-TYPE-MASK
+module ex_mask_vec .
+
+fn f input a vec 4 u32 . input b vec 4 u32 . input z vec 4 u32 . output u32 . do
+  let p mask 4 gt a. b. . .
+  return reduce_add lane_select bit_and p. a. . a. b. . . .
+end .
+```
+
+> [!산문]
+> 왜 `and` 에 가림막의 뜻을 하나 더 주지 않았는가. 같은 낱말이 한 자리에서는 뒤쪽을 건너뛰고 다른 자리에서는 건너뛰지 않으면, 읽는 사람은
+> 피연산자의 타입을 찾아보아야 뒤쪽이 계산되는지 안다. 비트 연산의 낱말은 본디 두 쪽을 모두 계산하므로 그 뜻이 그대로 맞는다 —
+> 레인 하나를 참거짓 한 비트로 보면 `bit_and` 의 뜻은 정수에서와 같다.
+
 ```lowent 예제: 레인마다의 비트 연산 · 결과: lanes() = 254
 module ex_vec_bits .
 

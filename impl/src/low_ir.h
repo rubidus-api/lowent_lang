@@ -131,7 +131,6 @@ typedef enum {
 
 #define IR_OF_NONE        0u
 #define IR_OF_NO_ARITY    (1u << 0)  /* `ir_word_arity()` returns -1 (preserves historical def_hash) */
-#define IR_OF_POSIX       (1u << 1)  /* host leaf emitted with POSIX (refused on win64) */
 #define IR_OF_POOL        (1u << 2)  /* unconditionally allocates from a runtime pool */
 #define IR_OF_POOL_CHK    (1u << 3)  /* allocates from a runtime pool when IR_POL_CHK is set */
 #define IR_OF_PRE_VM      (1u << 4)  /* handled before main VM switch (vm_is_w128) */

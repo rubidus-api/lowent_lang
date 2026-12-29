@@ -51,8 +51,7 @@ const char LW_HDR_FREE[] =
 //   `LW_HDR_HOSTED` 는 OS 가 **POSIX** 라고 가정하고 `dirent.h`·`sys/socket.h`·`termios.h` 를
 //   넣는다. Windows 엔 그 셋이 없다. 그런데 `stdio`·`stdlib`·`string`·`time` 은 있다 —
 //   즉 이 칸은 프리스탠딩(아무것도 없음)도 POSIX(다 있음)도 아닌 **세 번째 칸**이다.
-//   ⇒ 표준 C 가 주는 것만 넣는다. POSIX 전용 잎은 방출 전에 **거절된다**(E-TARGET-LEAF)
-//     — 헤더가 없어 mingw 에서 터지게 두는 것보다, 이유를 아는 자리에서 먼저 우는 편이 낫다.
+//   ⇒ 여기에는 표준 C 가 주는 것만 넣는다. 호스트에 닿는 잎은 Win32 헤더와 함께 저마다의 블록이 낸다(RFC-0069 §6.6).
 const char LW_HDR_WIN[] =
 "#include <stdio.h>\n"
 "#include <stdlib.h>\n"
@@ -846,7 +845,7 @@ const char LW_PRELUDE[] =
 // ★ **호스트 전용**이다 — 베어메탈에는 `clock_gettime` 도 `nanosleep` 도 없다.
 //   처음엔 공통 영역에 뒀다가 프리스탠딩 ISR 방출이 깨졌다(골든이 즉시 울었다).
 // ★★ RFC-0136 (2026-10-03) — **Windows 의 잠자기**. `time_sleep` 만 Win32 `Sleep` 으로 내린다: lowtasks 가 자식을 지켜보며
-//   바쁜 대기를 하지 않게. 시계 읽기(`time_now`·`time_local`)와 난수는 그대로 POSIX 전용이다(E-TARGET-LEAF).
+//   바쁜 대기를 하지 않게. 시계 읽기와 난수는 저마다의 블록이 낸다.
 "#if !defined(LW_FREESTANDING) && defined(LW_NOPOSIX) && defined(_WIN32)\n"
 "#ifndef WIN32_LEAN_AND_MEAN\n#define WIN32_LEAN_AND_MEAN\n#endif\n"
 "#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n"
@@ -2599,8 +2598,7 @@ const char LW_CONC_T0[] =
 const char LW_CONC[] =
 "#define LW_HAS_GSCHED 1\n"
 // ★★ 2026-12-28 (W-20261228-2009) — **Windows 는 Fiber 로 돈다.** 문맥 바꾸기만 다르고 스케줄러 · 통로 · 우편함은 같은 글이다.
-//   그 대상에는 작업을 여러 스레드에 나누는 것(LOWENT_THREADS)과 io 대기(epoll · poll · aio)가 없다: 앞의 것은 답을 바꾸지 않고, 뒤의 것(`r_read` · `r_write` ·
-//   `reactor_new`)은 E-TARGET-LEAF 가 먼저 거절한다.
+//   그 대상에는 작업을 여러 스레드에 나누는 것(LOWENT_THREADS)이 없다 — 답을 바꾸지 않는다. io 대기는 epoll · poll · aio 대신 도우미 스레드로 한다(아래 `lw_w_rio`).
 "#if defined(_WIN32)\n"
 "#ifndef WIN32_LEAN_AND_MEAN\n#define WIN32_LEAN_AND_MEAN\n#endif\n#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n"
 "#include <windows.h>\n"
@@ -2819,7 +2817,7 @@ const char LW_CONC[] =
 // ★ RFC-0069 §8-12 — 취소된 읽기가 남긴 통로(fd)의 표. 4096 미만의 fd 만 적는다 — 넘으면 멈춘다(조용히 잊지 않는다).
 "#ifndef LW_RD_POISON_DECL\n#define LW_RD_POISON_DECL\nstatic unsigned char lw_rd_poison[4096];\n#endif\n"
 "static void lw_rd_poison_set(int fd) { if (fd < 0) return; if (fd >= 4096) lw_panic(\"a cancelled read left fd >= 4096 — the poisoned-channel table holds fds below 4096 (RFC-0069 §8-12)\"); lw_rd_poison[fd] = 1; }\n"
-"static void lw_aio_drop(int s);\n"
+"static void lw_aio_drop(int s, int q);\n"
 "static void lw_gt_tramp(void) {\n"
 "    int gi = lw_cur_gthr; lowv cargs[LW_MAXP + 1]; int base = 0;\n"
 "    if (lw_gthr[gi].box >= 0) { cargs[0] = (lowv){0}; cargs[0].tag = LWV_REC; cargs[0].box = lw_gthr[gi].box; base = 1; }\n"
@@ -2840,7 +2838,7 @@ const char LW_CONC[] =
 //     다음 `epoll_wait` 가 그것 때문에 깨어난다(유령 깨움).
 "        for (int q = 0; q < lw_ngthr; q++) { if (q == gi) continue;\n"
 "            if (lw_gthr[q].state == 1 || lw_gthr[q].state == 5 || lw_gthr[q].state == 6 || lw_gthr[q].state == 7 || lw_gthr[q].state == 8) {\n"
-"                if (lw_gthr[q].state == 7) { lw_io_forget(lw_gthr[q].blk_fd); lw_aio_drop(lw_gthr[q].blk_aio);\n"
+"                if (lw_gthr[q].state == 7) { lw_io_forget(lw_gthr[q].blk_fd); lw_aio_drop(lw_gthr[q].blk_aio, q);\n"
 // ★★ RFC-0069 §8-12 (2026-12-16 · 소유자 2-③) — `r_read` 안에서 기다리다 취소된 태스크의 통로는 **못 쓰게 됨** 이다.
 //   그 태스크가 이미 가져간 바이트(진행량)는 방출 C 의 지역에만 있어 아무도 모른다 — 다시 읽으면 중간부터 받는다
 //   (poll·epoll 60 바이트, aio 2 바이트를 잃었다). 틀린 데이터 대신 **오류(none)** 를 주고, 세 백엔드의 답을 같게 한다.
@@ -3127,10 +3125,85 @@ const char LW_CONC[] =
 //     의미 축이 아니다"* 이고, 골든이 **같은 프로그램을 두 백엔드로 돌려 바이트 대조**한다.
 //   ☞ `LOWENT_REACTOR=poll|epoll` 로 **강제**할 수 있다 — 그래야 그 대조가 가능하다.
 //     (io_uring·IOCP·kqueue 는 같은 자리에 끼우면 된다. **여기서 검증할 수 없는 것은 안 짓는다.**)
-"#if defined(_WIN32)\n"   /* io 대기는 이 대상에 없다 — 깨울 것도 없다 */
+// ★★ 2026-12-29 (W-20261229-0556) — **Windows 의 reactor.** 이 대상의 표준 입출력은 동기 핸들이라 «읽을 수 있음» 을 여러 개 한꺼번에 기다릴 수 없고,
+//   파이프에는 자리가 있는지 물을 길도 없다. 그래서 **멈출 수 있는 한 번**만 도우미 스레드에 맡기고, 스케줄러는 그 스레드들이 끝나기를
+//   한꺼번에 기다린다(WaitForMultipleObjects). 스케줄러 밖 · 디스크 파일 · 이미 온 바이트(PeekNamedPipe)는 스레드 없이 바로 한다.
+//     · 스레드가 읽고 쓰는 자리는 호출자의 것이 아니라 **칸이 가진 버퍼**다 — 태스크가 취소돼도 그 자리는 살아 있다(RFC-0022 D-B 와 같은 까닭).
+//     · fd 하나에 한 번에 하나다: 동기 핸들은 스스로 줄을 세우고, 누가 읽는 중이면 들여다보기(Peek)조차 멈춘다. 다른 태스크는 그 칸이 끝나기를 기다린다.
+//     · 취소는 CancelSynchronousIo 다. 스레드가 아직 읽기에 들어가지 않았으면 못 찾으므로 끝날 때까지 되풀이하고, 끝내 안 멈추면 그 칸을 버려 둔다.
+//     · 쓰기는 5 ms 를 먼저 기다린다: 자리가 있으면 곧 끝나므로 형제에게 넘기지 않는다 — POSIX 에서 막히지 않은 쓰기가 양보하지 않는 것과 같다.
+"#if defined(_WIN32)\n"
+"static struct { HANDLE th, h; int used, gi, out, ok; DWORD n, got, err; unsigned char *buf; } lw_wio[3];   /* used: 1 running, 2 given up */\n"
+"enum { LW_WIO_MAX = 65536 };\n"
+"static _Thread_local unsigned char *lw_rmem; static _Thread_local size_t lw_rmem_n;\n"
+"static void lw_rb_pick(void) {}\n"
 "static void lw_io_forget(int fd) { (void)fd; }\n"
-"static void lw_aio_drop(int s) { (void)s; }\n"
-"static int lw_io_poll_once(void) { return 0; }\n"
+"static DWORD WINAPI lw_w_run(LPVOID a) {\n"
+"    int s = (int)(intptr_t)a;\n"
+"    lw_wio[s].ok = (lw_wio[s].out ? WriteFile(lw_wio[s].h, lw_wio[s].buf, lw_wio[s].n, &lw_wio[s].got, 0) : ReadFile(lw_wio[s].h, lw_wio[s].buf, lw_wio[s].n, &lw_wio[s].got, 0)) != 0;\n"
+"    lw_wio[s].err = lw_wio[s].ok ? 0 : GetLastError(); return 0;\n"
+"}\n"
+"static void lw_w_sleep(int s) {\n"
+"    int gi = lw_cur_gthr; lw_gthr[gi].state = 7; lw_gthr[gi].blk_fd = -1; lw_gthr[gi].blk_aio = s;\n"
+"    lw_gt_swap(LW_CTX(gi), &lw_sched_ctx);\n"
+"}\n"
+/* 칸 s 의 스레드에 맡기고 끝날 때까지 이 태스크만 잔다. 0 이면 맡기지 못했다(호출자가 바로 한다). */
+"static int lw_w_hand(int s, HANDLE h, unsigned char *p, DWORD n, int out) {\n"
+"    if (!lw_wio[s].buf && !(lw_wio[s].buf = malloc(LW_WIO_MAX))) return 0;\n"
+"    if (out) memcpy(lw_wio[s].buf, p, n);\n"
+"    lw_wio[s].h = h; lw_wio[s].n = n; lw_wio[s].got = 0; lw_wio[s].out = out; lw_wio[s].gi = lw_cur_gthr;\n"
+"    lw_wio[s].th = CreateThread(0, 65536, lw_w_run, (LPVOID)(intptr_t)s, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);\n"
+"    if (!lw_wio[s].th) return 0;\n"
+"    lw_wio[s].used = 1;\n"
+"    if (!out || WaitForSingleObject(lw_wio[s].th, 5) != WAIT_OBJECT_0)\n"
+"        do lw_w_sleep(s); while (WaitForSingleObject(lw_wio[s].th, 0) != WAIT_OBJECT_0);\n"
+"    CloseHandle(lw_wio[s].th); lw_wio[s].used = 0;\n"
+"    if (!out && lw_wio[s].got) memcpy(p, lw_wio[s].buf, lw_wio[s].got);\n"
+"    return 1;\n"
+"}\n"
+/* n 바이트를 다 옮길 때까지(읽기는 끝을 만날 때까지) — 옮긴 수는 *done, 오류면 1. fd 0 · 1 · 2 만 있다. */
+"static int lw_w_rio(int fd, unsigned char *p, size_t n, int out, size_t *done) {\n"
+"    HANDLE h = fd == 0 ? GetStdHandle(STD_INPUT_HANDLE) : fd == 1 ? GetStdHandle(STD_OUTPUT_HANDLE) : fd == 2 ? GetStdHandle(STD_ERROR_HANDLE) : INVALID_HANDLE_VALUE;\n"
+"    *done = 0;\n"
+"    if (!h || h == INVALID_HANDLE_VALUE) return 1;\n"
+"    DWORD ty = GetFileType(h);\n"
+"    while (*done < n) {\n"
+"        DWORD k = n - *done > LW_WIO_MAX ? LW_WIO_MAX : (DWORD)(n - *done), got = 0, err = 0, av = 0; int ok, handed = 0;\n"
+"        if (lw_in_gsched && ty != FILE_TYPE_DISK) {\n"
+"            if (lw_wio[fd].used == 2) return 1;\n"
+"            if (lw_wio[fd].used) { lw_w_sleep(fd); continue; }\n"
+"            if (!out && ty == FILE_TYPE_PIPE && !PeekNamedPipe(h, 0, 0, 0, &av, 0)) { if (GetLastError() == ERROR_BROKEN_PIPE) return 0; av = 0; }\n"
+"            if (av) { if (k > av) k = av; }\n"
+"            else handed = lw_w_hand(fd, h, p + *done, k, out);\n"
+"        }\n"
+"        if (handed) { ok = lw_wio[fd].ok; got = lw_wio[fd].got; err = lw_wio[fd].err; }\n"
+"        else { ok = (out ? WriteFile(h, p + *done, k, &got, 0) : ReadFile(h, p + *done, k, &got, 0)) != 0; err = ok ? 0 : GetLastError(); }\n"
+"        *done += got;\n"
+"        if (!ok) return out || (err != ERROR_BROKEN_PIPE && err != ERROR_HANDLE_EOF);\n"
+"        if (!got && (out || ty != FILE_TYPE_PIPE)) return out;   /* a zero-byte write by the other side is not the end of a pipe */\n"
+"    }\n"
+"    return 0;\n"
+"}\n"
+"static void lw_aio_drop(int s, int q) {\n"
+"    if (s < 0 || lw_wio[s].used != 1 || lw_wio[s].gi != q) return;   /* q may only be waiting for its turn */\n"
+"    for (int k = 0; k < 1000; k++) {\n"
+"        (void)CancelSynchronousIo(lw_wio[s].th);\n"
+"        if (WaitForSingleObject(lw_wio[s].th, 1) == WAIT_OBJECT_0) { CloseHandle(lw_wio[s].th); lw_wio[s].used = 0; return; }\n"
+"    }\n"
+"    lw_wio[s].used = 2;\n"
+"}\n"
+"static int lw_io_poll_once(void) {\n"
+"    HANDLE w[3]; int on[3] = { 0, 0, 0 }, any = 0, woke = 0; DWORD n = 0;\n"
+"    for (int i = 0; i < lw_ngthr; i++) if (lw_gthr[i].state == 7) {\n"
+"        int s = lw_gthr[i].blk_aio; any = 1;\n"
+"        if (lw_wio[s].used != 1) { lw_gthr[i].state = 2; woke = 1; } else if (!on[s]) { on[s] = 1; w[n++] = lw_wio[s].th; }\n"
+"    }\n"
+"    if (woke || !any) return woke;\n"
+"    if (WaitForMultipleObjects(n, w, FALSE, INFINITE) == WAIT_FAILED) return 0;\n"
+"    for (int i = 0; i < lw_ngthr; i++)\n"
+"        if (lw_gthr[i].state == 7 && WaitForSingleObject(lw_wio[lw_gthr[i].blk_aio].th, 0) == WAIT_OBJECT_0) { lw_gthr[i].state = 2; woke = 1; }\n"
+"    return woke;\n"
+"}\n"
 "#else\n"
 "enum { LW_RB_POLL = 0, LW_RB_EPOLL = 1, LW_RB_AIO = 2 };\n"
 "static int lw_rb = -1;\n"
@@ -3208,8 +3281,8 @@ const char LW_CONC[] =
 // ★★★ **취소 — 그리고 커널이 아직 쓰고 있으면 버퍼를 살려 둔다**(D-B).
 //   `AIO_NOTCANCELED` 는 *"못 멈춘다"* 이고, 그때 우리가 할 수 있는 정직한 일은
 //   **그 자리를 반납하지 않는 것**이다. 슬롯은 완료가 수확될 때까지 살아 있다.
-"static void lw_aio_drop(int s) {\n"
-"    if (s < 0 || !lw_aio[s].used) return;\n"
+"static void lw_aio_drop(int s, int q) {\n"
+"    (void)q; if (s < 0 || !lw_aio[s].used) return;\n"
 "    lw_aio[s].dst = 0;\n"          /* 호출자 자리로는 더 안 옮긴다 — 그 태스크는 죽었다 */
 "    lw_aio[s].gi = -1;\n"
 "    if (aio_cancel(lw_aio[s].cb.aio_fildes, &lw_aio[s].cb) == AIO_CANCELED) { (void)aio_return(&lw_aio[s].cb); lw_aio[s].used = 0; }\n"
@@ -3573,6 +3646,8 @@ const char LW_PRELUDE2[] =
 "LW_HOT long long lw_bit2(long long meta, int op, long long a, long long b);\n"
 "static long long lw_bit1(long long meta, int op, long long a);\n"
 "static lowv lw_vbit2(long long meta, int op, lowv a, lowv b) {\n"
+"    if (a.tag == LWV_MASK && b.tag == LWV_MASK && op <= 2) { if (a.box != b.box) lw_panic(\"mask lane counts differ\");\n"
+"        a.i = op == 0 ? (a.i & b.i) : op == 1 ? (a.i | b.i) : (a.i ^ b.i); return a; }\n"
 "    if (a.tag != LWV_VEC || b.tag != LWV_VEC) return lw_int(lw_bit2(meta, op, lw_want_int(a, \"ints\"), lw_want_int(b, \"ints\")));\n"
 "    if (lw_vecs[a.box].n != lw_vecs[b.box].n || lw_vecs[a.box].esz != lw_vecs[b.box].esz || lw_vecs[a.box].flt || lw_vecs[b.box].flt) lw_panic(\"a lane bit operation needs two integer vectors of the same shape\");\n"
 "    if (op != 0 && op != 1 && op != 2 && op != 5 && op != 6) lw_panic(\"this bit operation does not take vectors\");\n"
@@ -3584,6 +3659,8 @@ const char LW_PRELUDE2[] =
 "        lw_vecs[s].l[k] = r & lw_emask(esz); }\n"
 "    lw_vecs[s].n = n; lw_vecs[s].esz = esz; lw_vecs[s].flt = 0; lw_vecs[s].sign = sg; return lw_vecv(s); }\n"
 "static lowv lw_vbit1(long long meta, int op, lowv a) {\n"
+"    if (a.tag == LWV_MASK && op == 0) { unsigned long long lm = a.box >= 64 ? ~0ull : ((1ull << a.box) - 1);\n"
+"        a.i = (long long)(~(unsigned long long)a.i & lm); return a; }\n"
 "    if (a.tag != LWV_VEC || op != 0) return lw_int(lw_bit1(meta, op, lw_want_int(a, \"ints\")));\n"
 "    if (lw_vecs[a.box].flt) lw_panic(\"bit_not takes an integer vector\");\n"
 "    int s = lw_vecslot(); int n = lw_vecs[a.box].n, esz = lw_vecs[a.box].esz;\n"

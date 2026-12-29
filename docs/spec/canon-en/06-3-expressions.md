@@ -226,6 +226,7 @@ end .
 
 (4) The logical operations are `and` `or` `not`, and their operands and results are all `bool`. `and` and `or`
       ⟦단락 평가|short-circuit⟧ — if the first part alone decides the result, the second is not computed.
+      They do not take masks — logic per lane is `bit_and` · `bit_or` · `bit_xor` · `bit_not` (⟦§6.2.11⟧ (3c)).
 
 (5) The slice operations are `len` `idx` (⟦§6.2.6⟧).
 
@@ -343,7 +344,7 @@ end .
       a negative number stays negative when shifted right.
 
 (2) The bitwise logical operations are `bit_and` `bit_or` `bit_xor` `bit_not`. The first three take two values
-      and `bit_not` takes one.
+      and `bit_not` takes one. The four also take vectors of integer lanes (⟦§6.2.11⟧ (3b)) and masks (⟦§6.2.11⟧ (3c)), computing per lane.
 
 (3) The shifts are `shl` (left) and `shr` (right). The rotations are `rotl` and `rotr`, in which the bits pushed out
       come back in on the opposite side.
@@ -520,6 +521,8 @@ fn endian input a u32 . output u32 . do return byte_swap a. . . end .
 > [`splat`], [`splat <value>`], [fills every lane with one value],
 > [`load`], [`load <piece> <position>`], [reads lanes from memory],
 > [`store`], [`store <piece> <position> <value>`], [writes lanes to memory],
+> [`lane_select`], [`lane_select <mask> <value> <value>`], [picks per lane — the first value where the lane is on, the second where it is off],
+> [`lane_any` · `lane_all`], [`lane_any <mask>`], [is any lane on · are all lanes on — the answer is one `bool`],
 > [`load_masked` · `store_masked`], [＋ a mask and a default], [reads or writes only the lanes whose mask is on],
 > [`lane_reverse`], [`lane_reverse <value>`], [reverses the order of the lanes],
 > [`lane_rotate`], [`lane_rotate <value> <places>`], [rotates the lanes by that much],
@@ -687,7 +690,8 @@ end .
 ## 6.3.10 A truth value is not a number
 
 (1) `and` · `or` · `not` take **only truth values**. Passing an integer is refused
-      (`E-TYPE-LOGICAL`).
+      (`E-TYPE-LOGICAL`). So are a mask, a vector, a slice, an `option` and a `result`. Masks are combined with `bit_and` · `bit_or` · `bit_xor` · `bit_not`
+      (⟦§6.2.11⟧ (3c)); to ask one truth value, use `lane_any` · `lane_all`.
 
 (2) Places where a condition comes (⟦§6.5⟧) likewise take only truth values (`E-TYPE-COND`).
 
@@ -717,7 +721,7 @@ end .
 
 (1) Two `vec`s with different lane counts are different types and do not mix (`E-TYPE-LANES`).
 
-(2) Only a mask can come in a place that takes a mask (`E-TYPE-MASK`).
+(2) Only a mask can come in a place that takes a mask (`E-TYPE-MASK`). Two masks with different lane counts are different types too (`E-TYPE-LANES`, ⟦§6.2.11⟧ (3c-1)).
 
 (3) Even with the same field layout, **different names are different types** (`E-TYPE-WRAP`) — the same
       layout does not make the same type (⟦§8.9⟧).

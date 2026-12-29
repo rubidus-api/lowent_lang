@@ -1423,6 +1423,7 @@ static bool o4_stmt_writes(const low_cst_t *st, proven_u8str_view_t x, const low
             proven_size_t j = i;
             // `subslice` 도 자리를 그대로 가리킨다(복사하지 않는다) — `set idx subslice x … . i . v .` 는 x 를 쓴다
             while (j && (veq(a[j - 1]->tok.lex, "idx") || veq(a[j - 1]->tok.lex, "field") || veq(a[j - 1]->tok.lex, "subslice"))) j--;
+            if (j >= 2 && veq(a[j - 2]->tok.lex, "view_array")) j -= 2;   // `view_array T x` 도 x 의 자리를 그대로 가리킨다
             if (j && a[j - 1]->tok.kw == LOW_KW_SET) return true;
             // `let w mut slice t subslice x … .` — 쓸 수 있는 보기로 묶는 것도 x 를 쓰는 길이다(그 이름으로 쓴다)
             if (j && a[j - 1]->tok.kw == LOW_KW_BE)

@@ -302,6 +302,17 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 bool bb_ = tc_enum_as_num(c, b, "E-TYPE-KIND", k[start]->line);
                 if (ba_ || bb_) { ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
                 // ★ 2026-11-25 (RFC-0157 §8-17 · 소유자 «2번 추천대로») — `vec` 에서는 레인마다(정본 §6.2.11 (3a)). 부동 레인에는 비트가 없다.
+                // ★ 2026-12-29 (소유자 «1번으로» · 정본 §6.2.11 (3c)) — 가림막 둘이면 레인마다의 논리이고, 답도 가림막이다.
+                if (a.k == TK_MASK || b.k == TK_MASK) {
+                    ty_t o = a.k == TK_MASK ? b : a;
+                    if (o.k == TK_MASK) {
+                        if (a.lanes != b.lanes) tc_emit(c, "E-TYPE-LANES", "the two masks have different lane counts", k[start]->line);
+                        return a;
+                    }
+                    if (o.k != TK_UNKNOWN && o.k != TK_NAMED)
+                        tc_emit(c, "E-TYPE-MASK", "a mask is combined with another mask of the same lane count — not with a number, a bool or a vector (canon §6.2.11 (3c))", k[start]->line);
+                    return a.k == TK_MASK ? a : b;
+                }
                 if (a.k == TK_VEC || b.k == TK_VEC) {
                     if (a.k != TK_VEC || b.k != TK_VEC || a.vflt || b.vflt) {
                         tc_emit(c, "E-TYPE-KIND", "a lane bit operation takes two integer vectors of the same shape (canon §6.2.11 (3a))", k[start]->line);
@@ -769,6 +780,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             }
             if (!sig_find(c, h2) && n == 2 && veq(h2, "bit_not")) {
                 ty_t a = tc_infer(c, k[start + 1], env, nenv);
+                if (a.k == TK_MASK) return a;   // ★ 2026-12-29 (정본 §6.2.11 (3c)) — 켜진 레인과 꺼진 레인을 바꾼다
                 if (a.k == TK_VEC) {   // ★ 2026-11-25 (RFC-0157 §8-17) — 레인마다
                     if (a.vflt) { tc_emit(c, "E-TYPE-KIND", "`bit_not` takes an integer vector — float lanes have no bits to flip", k[start]->line); ty_t u = tk(TK_UNKNOWN); u.bydecl = true; return u; }
                     return a;
@@ -1456,12 +1468,8 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             bool logic = veq(h, "and") || veq(h, "or") || veq(h, "not");
             if (logic && n >= 2 && !sig_find(c, h)) {
                 for (proven_size_t q = 1; q < n; q++) {
-                    ty_t o = tc_infer(c, k[start + q], env, nenv);   // ★ 소리 내어 잰다 — 섬 쪽(위)과 같은 까닭(RFC-0148 S4)
-                    if (o.k == TK_INT || o.k == TK_FLOAT)
-                        tc_emit(c, "E-TYPE-LOGICAL",
-                                "`and`/`or`/`not` take bool, not a number — this language has no "
-                                "truthiness (D12: no implicit int↔bool). Say what the test is: "
-                                "`ne x 0` instead of `x`", k[start + q]->line);
+                    ty_t o = tc_infer(c, k[start + q], env, nenv);   // ★ 소리 내어 잰다 — 섬 쪽과 같은 까닭(RFC-0148 S4)
+                    tc_logic_operand(c, o, k[start + q]->line);
                 }
                 return tk(TK_BOOL);
             }

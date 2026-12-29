@@ -1,0 +1,20 @@
+rem ★ 짝 — `and` · `or` · `not` 은 참거짓 하나만 받고(E-TYPE-LOGICAL), 가림막은 레인 수가 같은 가림막하고만 묶인다(E-TYPE-LANES · E-TYPE-MASK). 정본 6.2.11 (3c)
+module vm_maskbits_bad .
+
+fn masks input v vec 4 u32 . input w vec 8 u32 . input flag bool . output u32 . do
+  let a mask 4 gt v. v. . .
+  let b mask 4 lt v. v. . .
+  let c mask 8 gt w. w. . .
+  let l1 mask 4 and a. b. . .
+  let l2 bool or a. b. . .
+  let l3 mask 4 not a. . .
+  let l4 bool and flag. a. . .
+  let l5 bool expr flag. and lane_any a. . . .
+  let k1 mask 4 bit_and a. c. . .
+  let k2 mask 4 bit_or a. v. . .
+  let k3 mask 4 bit_xor a. flag. . .
+  let k4 mask 4 bit_and 1 a. . .
+  let k5 mask 8 bit_not a. . .
+  if and a. b. . do return 1 . end .
+  return 0 .
+end .

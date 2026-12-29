@@ -1,0 +1,24 @@
+rem 두 작업이 같은 표준 입력을 읽는다 — 하나가 읽는 중이면 다른 하나는 제 차례를 기다린다(W-20261229-0556 · Windows 의 reactor).
+rem   받은 바이트의 합을 끝값으로 답한다. 상대가 열 바이트를 나눠 보내면 10 이다.
+module tworead .
+use reactor from "../../../lib/reactor.low" .
+proc take input k cap io . input r u64 . input buf mut slice u8 . output u64 . effects io . do
+  let n option usize reactor.read k. r. 0 buf. . .
+  guard is_some n. . else return 90 . .
+  return cast u64 some_value n. . . .
+end .
+proc main input k cap io . input al cap allocator . output u8 . effects alloc io state . do
+  let b0 option mut slice u8 alloc_bytes al. capacity 74 . .
+  guard is_some b0. . else return 69 . .
+  let m mut slice u8 some_value b0. . .
+  let r option u64 reactor.new k. subslice m. 0 64 . 1 . .
+  guard is_some r. . else return 70 . .
+  let rh u64 some_value r. . .
+  var a task u64 0 .
+  var b task u64 0 .
+  task_group do
+    set a. spawn take k. rh. subslice m. 64 69 . . .
+    set b. spawn take k. rh. subslice m. 69 74 . . .
+  end .
+  return narrow u8 add await a. . await b. . . . .
+end .

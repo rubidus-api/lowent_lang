@@ -267,6 +267,7 @@ bool tc_nz_given(const low_cst_t *dv, ty_t t);
 void tc_wrap_payload(ty_t *w, ty_t pv);
 bool tc_enum_as_num(tc_ctx_t *c, ty_t t, const char *code, proven_u32 line);
 ty_t tc_binop(tc_ctx_t *c, ty_t a, ty_t b, bool is_cmp, proven_u32 line);
+void tc_logic_operand(tc_ctx_t *c, ty_t o, proven_u32 line);
 ty_t tc_slice_of_elem(ty_t e);
 void tc_view_operand(tc_ctx_t *c, ty_t sx, ty_t e, proven_u8str_view_t ename, proven_u32 line);
 ty_t tc_infer_expr(tc_ctx_t *c, low_cst_t *const *k, proven_size_t n, const tc_var_t *env, proven_size_t nenv);

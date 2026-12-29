@@ -1,0 +1,215 @@
+rem 벡터 · 마스크 · `swap` 을 lowend 로 — 세 길(VM · C · lowend)의 답과 멈춤이 같다(W-20261229-0556, 받은 요청 2026-12-28).
+rem 16 바이트보다 작은 벡터는 레인 타입의 아래쪽에 담긴다: 위쪽 레인이 답에 섞이면 여기서 드러난다.
+module gir_vec .
+
+rem ── swap: 원소 폭마다 · 같은 자리 · 범위 밖
+fn sum8 input a slice u8 . output u64 . do
+  var t u64 0 .
+  for x a. do set t. wrap_add wrap_mul t. 31 . widen u64 x. . . . end .
+  return t. .
+end .
+proc sw8 input a mut slice u8 . input i usize . input j usize . output u64 . effects none . do
+  swap a. i. j. .
+  return sum8 a. . .
+end .
+proc sw32 input a mut slice u32 . input i usize . input j usize . output u64 . effects none . do
+  swap a. i. j. .
+  var t u64 0 .
+  for x a. do set t. wrap_add wrap_mul t. 31 . widen u64 x. . . . end .
+  return t. .
+end .
+proc sw64 input a mut slice i64 . input i usize . input j usize . output i64 . effects none . do
+  swap a. i. j. .
+  var t i64 0 .
+  for x a. do set t. wrap_add wrap_mul t. 31 . x. . . end .
+  return t. .
+end .
+proc rev16 input a mut slice u16 . output u64 . effects none . do
+  var i usize 0 .
+  var j usize len a. . .
+  while gt j. add i. 1 . . do
+    set j. sub j. 1 . .
+    swap a. i. j. .
+    set i. add i. 1 . .
+  end .
+  var t u64 0 .
+  for x a. do set t. wrap_add wrap_mul t. 31 . widen u64 x. . . . end .
+  return t. .
+end .
+
+rem 구조체 원소(열한 바이트) — 여덟 · 둘 · 하나로 나눠 옮긴다
+struct wide11 do
+  aa u8 .
+  bb u8 .
+  cc u8 .
+  dd u8 .
+  ee u8 .
+  ff u8 .
+  gg u8 .
+  hh u8 .
+  ii u8 .
+  jj u8 .
+  kk u8 .
+end .
+proc swst input a slice u8 . input i usize . input j usize . output u64 . effects none . do
+  var buf lit array 44 u8 1 8 15 22 29 36 43 50 57 64 71 78 85 92 99 106 113 120 127 134 141 148 155 162 169 176 183 190 197 204 211 218 225 232 239 246 253 4 11 18 25 32 39 46 . .
+  let ts mut slice wide11 view_array wide11 buf. . .
+  swap ts. i. j. .
+  return add sum8 a. . sum8 buf. . . .
+end .
+
+rem ── 레인 셈: 부호 · 폭 · 감기
+fn mix4 input a slice u32 . input k u32 . output u64 . do
+  let v vec 4 u32 load a. 0 . .
+  let s vec 4 u32 splat k. . .
+  let up vec 4 u32 add v. s. . .
+  let dn vec 4 u32 sub v. s. . .
+  let p vec 4 u32 mul up. dn. . .
+  let q vec 4 u32 bit_xor bit_and p. v. . bit_or p. s. . . .
+  return bit_xor widen u64 reduce_max q. . . wrap_mul widen u64 reduce_min q. . . 3 . . .
+end .
+fn mix8 input a slice i8 . input k i8 . output i64 . do
+  let v vec 4 i8 load a. 0 . .
+  let s vec 4 i8 splat k. . .
+  let up vec 4 i8 mul v. s. . .
+  let dn vec 4 i8 abs v. . .
+  let p vec 4 i8 sub up. dn. . .
+  return add mul widen i64 reduce_max p. . . 1000 . widen i64 reduce_min p. . . . .
+end .
+fn mix16 input a slice i16 . input k i16 . output i64 . do
+  let v vec 4 i16 load a. 0 . .
+  let s vec 4 i16 splat k. . .
+  let p vec 4 i16 max min v. s. . neg v. . . .
+  return add mul widen i64 reduce_max p. . . 100000 . widen i64 reduce_min p. . . . .
+end .
+fn mix64 input a slice i64 . input k i64 . output i64 . do
+  let v vec 2 i64 load a. 1 . .
+  let s vec 2 i64 splat k. . .
+  let p vec 2 i64 mul v. s. . .
+  return bit_xor reduce_max p. . reduce_min bit_not p. . . . .
+end .
+
+rem ── 축약: 레인 타입에 안 들어가면 멈춘다. 부호 있는 합은 **중간에서도** 멈춘다
+fn radd8 input a slice u8 . output u8 . do
+  let v vec 4 u8 load a. 0 . .
+  return reduce_add v. . .
+end .
+fn radds8 input a slice i8 . output i8 . do
+  let v vec 4 i8 load a. 0 . .
+  return reduce_add v. . .
+end .
+fn radd64 input a slice u64 . output u64 . do
+  let v vec 2 u64 load a. 0 . .
+  return reduce_add v. . .
+end .
+fn radds64 input a slice i64 . output i64 . do
+  let v vec 2 i64 load a. 0 . .
+  return reduce_add v. . .
+end .
+fn rmul32 input a slice u32 . output u32 . do
+  let v vec 4 u32 load a. 0 . .
+  return reduce_mul v. . .
+end .
+fn rmuls16 input a slice i16 . output i16 . do
+  let v vec 2 i16 load a. 0 . .
+  return reduce_mul v. . .
+end .
+
+rem ── 마스크: 폭이 좁아도 any · all 이 아래쪽 레인만 본다
+fn bits input any_ bool . input all_ bool . output u64 . do
+  var t u64 0 .
+  if any_. do set t. add t. 1 . . end .
+  if all_. do set t. add t. 2 . . end .
+  return t. .
+end .
+fn m8 input a slice u8 . input k u8 . output u64 . do
+  let v vec 4 u8 load a. 0 . .
+  let s vec 4 u8 splat k. . .
+  let lt_ mask 4 lt v. s. . .
+  let ne_ mask 4 ne v. s. . .
+  let u vec 4 u8 lane_select lt_. v. s. . .
+  return add add mul bits lane_any lt_. . lane_all lt_. . . 1000 . mul bits lane_any ne_. . lane_all ne_. . . 10000 . . widen u64 reduce_max u. . . . .
+end .
+fn ms8 input a slice i8 . input k i8 . output u64 . do
+  let v vec 2 i8 load a. 0 . .
+  let s vec 2 i8 splat k. . .
+  let m mask 2 ge v. s. . .
+  let n mask 2 le v. s. . .
+  return add bits lane_any m. . lane_all m. . . mul bits lane_any n. . lane_all n. . . 10 . . .
+end .
+fn m64 input a slice i64 . input k i64 . output u64 . do
+  let v vec 2 i64 load a. 0 . .
+  let s vec 2 i64 splat k. . .
+  let m mask 2 gt v. s. . .
+  let n mask 2 eq v. s. . .
+  return add bits lane_any m. . lane_all m. . . mul bits lane_any n. . lane_all n. . . 10 . . .
+end .
+
+rem ── 루프가 나르는 벡터 · 레인을 주고받는 op · 되쓰기
+fn turn input acc vec 4 u8 . input v vec 4 u8 . output vec 4 u8 . do
+  return add lane_rotate acc. 1 . v. . .
+end .
+proc loop8 input a mut slice u8 . input n u8 . output u64 . effects none . do
+  var acc vec 4 u8 splat 1 . .
+  var i u8 0 .
+  while lt i. n. . do
+    let v vec 4 u8 load a. 0 . .
+    set acc. turn acc. v. . .
+    set i. add i. 1 . .
+  end .
+  store a. 0 lane_reverse acc. . .
+  return sum8 a. . .
+end .
+proc at32 input a mut slice u32 . input i usize . output u64 . effects none . do
+  let v vec 2 u32 load a. i. . .
+  store a. i. shuffle v. 1 0 . .
+  var t u64 0 .
+  for x a. do set t. wrap_add wrap_mul t. 31 . widen u64 x. . . . end .
+  return t. .
+end .
+
+rem ── 열여섯 레인: 찾기표 · 뒤집기 · bit_cast
+fn look input a u8 . input k u8 . output u64 . do
+  let t vec 16 u8 lit vec 16 u8 216 127 41 179 242 143 207 42 126 163 184 131 17 179 202 3 . .
+  let x vec 16 u8 lit vec 16 u8 a. 15 0 2 15 5 11 128 0 255 15 128 k. 127 16 1 . .
+  let r vec 16 u8 lane_lookup t. x. . .
+  let z vec 16 u8 lane_reverse lane_rotate r. 3 . . .
+  let m mask 16 gt z. r. . .
+  let w vec 16 u8 lane_select m. z. sub r. z. . . .
+  return add mul widen u64 reduce_max w. . . 1000 . add widen u64 reduce_min w. . . bits lane_any m. . lane_all m. . . . . .
+end .
+fn cast4 input a u8 . output u64 . do
+  let x vec 4 u8 lit vec 4 u8 a. 1 2 128 . .
+  let y vec 4 u16 lit vec 4 u16 widen u16 a. . 7 65535 9 . .
+  return bit_xor widen u64 bit_cast u32 x. . . bit_cast u64 y. . . .
+end .
+
+rem ── 부동 레인: f32 는 레인마다 f32 로 깎이고, NaN 이 끼면 `min` · `max` 는 둘째를 준다
+fn fl input a slice u32 . output u64 . do
+  let v vec 4 u32 load a. 0 . .
+  var t f32 1.5 .
+  let f vec 4 f32 splat t. . .
+  let g vec 4 f32 lit vec 4 f32 0.1 -2.5 1e30 -0.0 . .
+  let h vec 4 f32 sub mul add f. g. . g. . div f. add g. f. . . . .
+  let s vec 4 f32 call_builtin sqrt g. . .
+  let lo vec 4 f32 min s. h. . .
+  let hi vec 4 f32 max abs h. . neg s. . . .
+  let m mask 4 lt lo. hi. . .
+  let e mask 4 ne s. s. . .
+  let num mask 4 eq hi. hi. . .              rem NaN 의 부호 비트는 정해진 것이 없다 — 레인째 골라 낸 뒤에 읽는다
+  let hn vec 4 f32 lane_select num. hi. f. . .
+  return bit_xor widen u64 bit_xor bit_cast u32 reduce_add hn. . . bit_cast u32 reduce_min lo. . . . . add mul bits lane_any e. . lane_all m. . . 7 . widen u64 reduce_max v. . . . . .
+end .
+fn fd2 input a u32 . output u64 . do
+  let x f64 cast f64 a. . .
+  let v vec 2 f64 splat x. . .
+  let c vec 2 f64 lit vec 2 f64 0.5 3.0 . .
+  let r vec 2 f64 div add v. c. . mul c. c. . . .
+  return bit_xor bit_cast u64 reduce_mul r. . . bit_cast u64 reduce_max r. . . . .
+end .
+fn f2 input a u32 . output u64 . do
+  let c vec 2 f32 lit vec 2 f32 0.1 0.7 . .
+  let r vec 2 f32 mul c. c. . .
+  let m mask 2 ge r. c. . .
+  return add widen u64 bit_cast u32 reduce_add r. . . . add bits lane_any m. . lane_all m. . . widen u64 a. . . . .
+end .

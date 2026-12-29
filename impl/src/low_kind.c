@@ -1237,10 +1237,15 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
                     if (st.fl[st.n-1] == CBE_FL_FLT) return false;
                     st.n--; st.o[st.n-1] = -1; break;
                 }
+                if (st.n >= 2 && st.k[st.n-1] == K_MASK && st.k[st.n-2] == K_MASK && (in->w == IRW_BAND || in->w == IRW_BOR || in->w == IRW_BXOR)) {
+                    if (st.vn[st.n-1] != st.vn[st.n-2]) return false;   // ★ 2026-12-29 (정본 §6.2.11 (3c)) — 가림막 둘은 레인마다, 답도 가림막
+                    st.n--; st.o[st.n-1] = -1; break;
+                }
                 if (st.n < 2 || st.k[st.n-1] != K_INT || st.k[st.n-2] != K_INT) return false;
                 st.n--; st.o[st.n-1] = -1; break;
             case IRW_BNOT: case IRW_POPCNT: case IRW_CLZ: case IRW_CTZ: case IRW_BSWAP:
                 if (in->w == IRW_BNOT && st.n >= 1 && st.k[st.n-1] == K_VEC && st.fl[st.n-1] != CBE_FL_FLT) { st.o[st.n-1] = -1; break; }
+                if (in->w == IRW_BNOT && st.n >= 1 && st.k[st.n-1] == K_MASK) { st.o[st.n-1] = -1; break; }
                 if (st.n < 1 || st.k[st.n-1] != K_INT) return false;
                 st.o[st.n-1] = -1; break;
             case IRW_ALOAD:   // atomic: [slice, i] → int

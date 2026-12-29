@@ -674,31 +674,7 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
     return found;
 }
 
-// ★★★★★ **POSIX 전용 잎은 POSIX 아닌 호스트에서 거절한다** (2026-08-19, RFC-0069 §6.7 ②).
-//   `win64` 는 호스트지만 `dirent.h`·`sys/socket.h`·`termios.h`·`clock_gettime` 이 없다.
-//   그대로 방출하면 mingw 가 *"헤더가 없다"* 로 터지고, 그 진단은 **원인을 안 말한다**.
-//   ⇒ 여기서 먼저 운다.
-//
-//   ★ 관문이 **`ir_emit` 하나**인 것이 요점이다. 처음엔 제네릭 빌트인 경로에 걸었는데,
-//     잎들은 각자 자기 표(FOPS·NOPS·TOPS·CLOPS…)에서 낮아지므로 **하나도 안 걸렸다**
-//     (`ls`·`copy`·`nettcp` 가 전부 조용히 통과했다). 이 저장소가 두 번 당한
-//     *"목록에서 한 줄 빠뜨림"* 의 세 번째 얼굴이다 — 표가 여럿이면 검사는 **그 아래**에 둔다.
-//   ☞ 이 목록은 *지금 방출이 POSIX 를 쓰는 잎*이지 *"Windows 에서 불가능한 일"* 이 아니다.
-//     Win32 로 다시 쓰면 목록에서 빠진다(그때가 §6.7 의 ③④다).
-static bool ir_leaf_needs_posix(low_irw_t w) {
-    const low_ir_opinfo_t *info = low_ir_opinfo(w);
-    return info && (info->flags & IR_OF_POSIX) != 0;
-}
-
  proven_size_t ir_emit(ir_ctx_t *c, low_irw_t w, proven_i64 a) {
-    if (ir_leaf_needs_posix(w) && !low_ir_target()->posix && !low_ir_target()->no_heap)
-        ir_fail(c, "E-TARGET-LEAF",
-                "this op waits for I/O inside the scheduler (`r_read` / `r_write` / `reactor_new`), and "
-                "that part is emitted with POSIX `poll`; the target asked for is a host WITHOUT POSIX "
-                "(`--target win64`). It is refused HERE — where the reason is known — instead of failing in "
-                "the cross-compiler as a missing header. Files, directories, sockets, the terminal, the clock "
-                "and random bytes all work on that target: use the plain reads and sends (RFC-0069 §6.6)",
-                0);
     // 타입 그림자 스택 갱신 — 이항 수치 op 에는 부호를 실어 준다(S2).
     // ★ 2026-12-28 (known-defects/type-shadow-lost) — 값을 내는데도 `ir_word_arity` 가 -1 인 낱말(시각 · 난수 · 스택 꺼내기 · C 부름)이 있다: 그 답은
     //   def_hash 가 쓰므로 고치지 않고, 그림자는 표의 수를 따른다. 전엔 문장 경계로 보고 그림자를 비워서, 그 뒤의 셈이 모자란 칸을 꺼내다

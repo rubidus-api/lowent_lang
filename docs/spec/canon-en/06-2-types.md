@@ -1386,6 +1386,90 @@ end .
       same as the scalar `wrap_shl` · `wrap_shr` (⟦§6.3.5⟧). `wrap_shr` of a signed lane is an arithmetic shift. The stopping `shl` · `shr` and the rotations
       `rotl` · `rotr` do not take vectors, and floating-point lanes have no bit operations — translation is refused (`E-TYPE-KIND`).
 
+(3c) The value of `eq` · `ne` · `lt` · `le` · `gt` · `ge` comparing two vectors is not a `bool` but **a mask** (`mask <lane count>`) — a value holding one truth
+      value per lane; a lane that is true is said to be «on». Logic between masks is written with the four words of the bit operations, and is computed
+      separately per lane (2026-12-29).
+
+> [!표] Logic of masks
+> #table(columns: (auto, auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*word*], [*shape*], [*when a lane of the result is on*],
+> [`bit_and`], [`bit_and <mask> <mask>`], [when that lane is on in both masks],
+> [`bit_or`], [`bit_or <mask> <mask>`], [when it is on in at least one],
+> [`bit_xor`], [`bit_xor <mask> <mask>`], [when it is on in exactly one],
+> [`bit_not`], [`bit_not <mask>`], [when that lane is off],
+> )
+
+(3c-1) The result is a mask of the same lane count. So it is used as it is in the places that take a mask (`lane_select` · `lane_any` · `lane_all` · `load_masked` ·
+      `store_masked`) and as an operand of these four words. The two operands are masks of the same lane count — if the lane counts differ, translation is
+      refused with `E-TYPE-LANES`; if one side is a number, a `bool` or a vector, with `E-TYPE-MASK`. The element type of the compared vectors does not matter:
+      a comparison of `vec 4 u32` and one of `vec 4 f32` are both `mask 4`, and combine. Shifts and rotations do not take masks.
+
+(3c-2) `and` · `or` · `not` do not take masks (`E-TYPE-LOGICAL`, ⟦§6.3.10⟧ (1)). `and` and `or` do not compute the second part when the first alone decides the
+      answer (⟦§6.3.3⟧ (4)), but a mask has a different answer in each lane, so one cannot say «the first alone decided it». The four words of (3c)
+      **always compute both operands.** If computing the second can stop (such as `div` of integer lanes), it stops even for a lane that is off in the first mask.
+
+(3c-3) To ask one truth value about a whole mask, ask `lane_any` (is any lane on) · `lane_all` (are all lanes on). The answer is a `bool`, so it is used
+      in a condition and in `and` · `or` · `not`: `and lane_any m. . ready. .`.
+
+```lowent 예제: «and» and «not» per lane · 결과: band() = 40 · outside() = 40
+module ex_mask_bits .
+
+fn band output u32 . do
+  let v vec 4 u32 lit vec 4 u32 5 15 25 35 . .
+  let lo vec 4 u32 splat 10 . .
+  let hi vec 4 u32 splat 30 . .
+  let zero vec 4 u32 splat 0 . .
+  let above mask 4 gt v. lo. . .            rem off on  on  on
+  let under mask 4 lt v. hi. . .            rem on  on  on  off
+  let both mask 4 bit_and above. under. . . rem off on  on  off — 15 + 25
+  return reduce_add lane_select both. v. zero. . . .
+end .
+
+fn outside output u32 . do
+  let v vec 4 u32 lit vec 4 u32 5 15 25 35 . .
+  let lo vec 4 u32 splat 10 . .
+  let hi vec 4 u32 splat 30 . .
+  let zero vec 4 u32 splat 0 . .
+  let m mask 4 bit_not bit_and gt v. lo. . lt v. hi. . . . .   rem on  off off on — 5 + 35
+  return reduce_add lane_select m. v. zero. . . .
+end .
+```
+
+```lowent-거부: a mask is not one truth value — combine with `bit_and` · E-TYPE-LOGICAL
+module ex_mask_and .
+
+fn f input a vec 4 u32 . input b vec 4 u32 . input z vec 4 u32 . output u32 . do
+  let p mask 4 gt a. b. . .
+  let q mask 4 lt a. z. . .
+  let m mask 4 and p. q. . .
+  return reduce_add lane_select m. a. b. . . .
+end .
+```
+
+```lowent-거부: two masks with different lane counts · E-TYPE-LANES
+module ex_mask_lanes .
+
+fn f input a vec 4 u32 . input b vec 8 u32 . output bool . do
+  let p mask 4 gt a. a. . .
+  let q mask 8 gt b. b. . .
+  return lane_any bit_or p. q. . . .
+end .
+```
+
+```lowent-거부: a mask and a vector do not combine · E-TYPE-MASK
+module ex_mask_vec .
+
+fn f input a vec 4 u32 . input b vec 4 u32 . input z vec 4 u32 . output u32 . do
+  let p mask 4 gt a. b. . .
+  return reduce_add lane_select bit_and p. a. . a. b. . . .
+end .
+```
+
+> [!산문]
+> Why was `and` not given one more meaning for masks? If the same word skips its second part in one place and does not in another, a reader has to
+> look up the operand's type to know whether the second part is computed. The words of the bit operations always compute both sides anyway, so their
+> meaning fits as it is — seeing one lane as a single truth bit, `bit_and` means the same as for integers.
+
 ```lowent 예제: bit operations per lane · 결과: lanes() = 254
 module ex_vec_bits .
 

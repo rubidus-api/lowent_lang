@@ -1,16 +1,8 @@
 rem ★★★★★ **win64 자기시험 — 방출된 PE 가 같은 답을 내는가** (2026-08-20).
 rem
-rem   §6.7 은 ①타깃 ②크로스 빌드까지 열려 있다. 이 파일은 **③④ 가 아니다** —
-rem   ③ 은 경로 왕복(UTF-16 ↔ WTF-8)이고 ④ 는 host-fault 인데, 경로·파일 잎은 win64 에서
-rem   `E-TARGET-LEAF` 로 **거절되므로** 지금 구조로는 잴 방법이 아예 없다. §6.7 은 Proposed 다.
-rem   ☞ 대신 그 사이의 **작고 진짜인 칸**을 연다: *지어진다* 의 다음 한 칸 =
-rem     **VM · 리눅스 네이티브 · PE 세 갈래가 같은 답을 낸다.**
-rem
-rem ★ 채널이 왜 종료 코드인가 — `io` 는 POSIX 잎이라 win64 에서 `E-TARGET-LEAF` 로 거절된다.
-rem   즉 **찍을 수가 없다.** 그러니 계산 결과를 `main` 의 반환값(u8)으로 낸다.
-rem   세 갈래가 같아야 한다: VM · 리눅스 네이티브 · **wine 아래의 PE**.
-rem
-rem ★★ 이 파일은 POSIX 잎을 **하나도** 쓰지 않는다. 그것이 win64 로 갈 수 있는 조건이다.
+rem   **VM · 리눅스 네이티브 · PE 세 갈래가 같은 답을 낸다.** 셈만 하고 호스트에 닿지 않는다 — 여기서 갈리면
+rem   잎이 아니라 셈이 갈린 것이다. 답은 `main` 의 반환값(u8), 곧 종료 코드다.
+rem   이름 · 소켓 · 작업 · reactor 는 `win_paths` · `prog/nettcp` · `win_tasks` · `win_reactor.c` 가 본다.
 
 module win_selftest .
 

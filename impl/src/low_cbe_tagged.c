@@ -133,8 +133,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     bool freestanding = low_ir_target()->no_heap;
     if (freestanding) low_puts(out, "#define LW_FREESTANDING 1\n");
     // ★ 호스트이지만 POSIX 가 아닌 칸(Windows)도 표시한다 — POSIX 전용 도우미 블록이
-    //   이 매크로로 닫힌다. 잎 자체는 이미 `E-TARGET-LEAF` 로 거절됐으므로 여기 오는 것은
-    //   *POSIX 를 안 쓰는 프로그램* 뿐이다.
+    //   이 매크로로 닫히고, 그 잎들은 Win32 쪽 블록이 낸다(RFC-0069 §6.6).
     else {
         // ★★ Windows 는 **호스티드이지만 POSIX 가 아니다** — 두 축은 직교한다.
         //   처음엔 `LW_NOPOSIX` 로 `LW_HOSTED` 를 **대체**했다가 `lw_fmt_f_hosted`
@@ -1912,6 +1911,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           //   ☞ 완료 백엔드에 슬롯이 없으면(`s_ < 0`) 남은 범위를 준비성 경로가 잇는다 — 옛 판은
                           //     거기서 멈춰 짧은 `some` 을 냈다. 새 규칙에서 짧은 `some` 은 "끝" 이므로 그러면 안 된다.
                           "        int err_ = 0;\n"
+                          "#if defined(_WIN32)\n"
+                          "        (void)eof_; err_ = lw_w_rio(fd_, d_, dv.n, 0, &g_);\n"
+                          "#else\n"
                           "        if (lw_rb == LW_RB_AIO) {\n"
                           "          while (g_ < dv.n) {\n"
                           "            int s_ = lw_aio_submit(fd_, d_ + g_, dv.n - g_);\n"
@@ -1934,6 +1936,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "            err_ = 1; break;\n"
                           "          }\n"
                           "        }\n"
+                          "#endif\n"
                           "        if (lw_in_gsched) lw_gthr[lw_cur_gthr].blk_rd = 0;\n"
                           "        if (err_ && g_ == 0) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
                           "        else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
@@ -1961,6 +1964,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "      if (fv.i < 0) lw_panic(\"not a file descriptor\");\n"
                           "      { int fd_ = (int)fv.i; const unsigned char *s_ = (const unsigned char *)(const void *)(uintptr_t)sv.p;\n"
                           "        size_t p_ = 0; int err_ = 0;\n"
+                          "#if defined(_WIN32)\n"
+                          "        err_ = lw_w_rio(fd_, (unsigned char *)(void *)(uintptr_t)sv.p, sv.n, 1, &p_); (void)s_;\n"
+                          "#else\n"
                           "        lw_rb_pick();\n"
                           "        lw_nonblock(fd_);\n"
                           "        while (p_ < sv.n) {\n"
@@ -1970,6 +1976,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "          if (w_ < 0 && errno == EINTR) continue;\n"
                           "          err_ = 1; break;\n"
                           "        }\n"
+                          "#endif\n"
                           "        if (err_ && p_ == 0) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
                           "        else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
                           "               lw_boxes[lw_nbox] = lw_int((long long)p_);\n"

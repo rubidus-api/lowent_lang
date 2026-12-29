@@ -855,7 +855,7 @@ fn twice input a u64 . output u64 . do return mul a. 2 ; end .
 > [`E-TEXTLIT-TAIL` · `E-NOTE-TAIL`], [other characters came after the tag that closes a text literal or note block — only the tag stands on the closing line],
 > [`E-TEXTLIT-OPENER`], [on the line that opens a text literal, something that is not a processor came after the tag],
 > [`E-BLOCK-UNCLOSED`], [a block was not closed],
-> [`E-GROUP-UNCLOSED`], [a group was not closed],
+> [`E-PAREN-UNCLOSED` · `E-PAREN-ESCAPE`], [a `(` was not closed — the first up to the end of the file, the second up to the `end` of the block that holds it],
 > )
 
 ### Notes

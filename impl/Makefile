@@ -15,7 +15,7 @@ WARN    := -Wall -Wextra -Wshadow -Werror=switch
 #   1.4–2.5 배 빠르다). 디버거로 볼 때는 `make clean && make OPT='-g -O0'`. `asan` · `alloccheck` 는 제 OPT 를 따로 쓴다.
 OPT     ?= -g -O2
 PROVEN  := vendor/proven
-INC     := -Isrc -I$(PROVEN)/include -I$(PROVEN)/io/include -I$(PROVEN)/fmt/include -I$(PROVEN)/float/include -I$(PROVEN)/platform
+INC     := -Isrc -I$(PROVEN)/include -I$(PROVEN)/io/include -I$(PROVEN)/fs/include -I$(PROVEN)/fmt/include -I$(PROVEN)/float/include -I$(PROVEN)/platform -I$(PROVEN)/fs/platform
 # ★ 지연 확장(=)이어야 한다 — `dist: OPT := -O2` 같은 **목표별 변수**가 CFLAGS 에 반영되려면.
 #   `:=` 로는 파스 시점의 OPT(-O0)가 박제돼, dist 가 -O2 를 말하고 -O0 를 짓고 있었다.
 # ★★★ **POSIX feature 매크로가 돌아왔다** (RFC-0090 N1, 2026-08-07). 아래 주석이 v26.07.13m
@@ -53,12 +53,12 @@ PROVEN_SRC := \
   $(PROVEN)/io/src/stream_string.c \
   $(PROVEN)/io/src/stream_text.c \
   $(PROVEN)/io/src/sysio.c \
-  $(PROVEN)/io/src/fs.c \
+  $(PROVEN)/fs/src/fs.c \
   $(PROVEN)/fmt/src/scan.c \
   $(PROVEN)/src/proven/algorithm.c \
   $(PROVEN)/src/proven/random.c \
   $(PROVEN)/platform/proven_sys_env.c \
-  $(PROVEN)/platform/proven_sys_fs.c \
+  $(PROVEN)/fs/platform/proven_sys_fs.c \
   $(PROVEN)/platform/proven_sys_io.c \
   $(PROVEN)/platform/proven_sys_mem.c \
   $(PROVEN)/platform/proven_sys_time.c \

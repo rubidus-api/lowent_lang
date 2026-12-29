@@ -209,6 +209,7 @@ typedef struct {
     X(PASSED, "the same condition has passed the trapif")                                      \
     X(ELSE,   "its condition is 0 where the if goes on")                                       \
     X(FACT,   "its condition is 0 by what is proved of its operands")                          \
+    X(ORDER,  "its condition is 0 by the order of the values on every way to it")              \
     X(DEAD,   "no input reaches it: the if above it is decided")
 
 #define G_ENUM_DROP_(id, s) G_DROP_##id,

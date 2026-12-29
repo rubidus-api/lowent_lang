@@ -530,6 +530,7 @@ g_err l_lower(const l_lowering *t, const g_mod *g, m_mod *m, const bool *exporte
             done = t->mark_lazy(&x, g_mod_sym(g, (g_sym){s})->body);
         }
         done = done && t->func(&x, s);
+        if (done && x.isel && t->finish && x.err == G_OK) x.err = t->finish(m, x.f);
         if (x.err != G_OK) return x.err;
         if (done) out->funcs[s] = x.f;
         else out->refused[out->nrefused++] = (l_refusal){s, x.why_node, x.why ? x.why : "not lowered"};

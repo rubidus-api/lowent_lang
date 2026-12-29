@@ -4,8 +4,9 @@
 
 #include "proven/types.h"
 #include "proven/error.h"
-#include "proven_sys_io.h"
+#include "../../platform/proven_sys_io.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 /**
  * @file proven_sys_fs.h
@@ -47,7 +48,13 @@ typedef enum {
      * current user and SYSTEM and no one else, with the current user as owner, given to the
      * creating call. Again only for a file this call creates.
      */
-    PROVEN_SYS_FS_OWNER_ONLY = 1 << 7
+    PROVEN_SYS_FS_OWNER_ONLY = 1 << 7,
+    /**
+     * Open to look at the object, not to wait for it: a FIFO without a writer does not block (POSIX
+     * O_NONBLOCK, taken off again once open). The caller looks at the type before it reads. Without
+     * READ, Windows asks for the attributes only, which no sharing mode refuses; POSIX opens for reading.
+     */
+    PROVEN_SYS_FS_PROBE = 1 << 8
 } proven_sys_fs_mode_t;
 
 /** @brief Why an open did not happen. The three a caller can actually act on, and everything else. */
@@ -63,7 +70,10 @@ typedef enum {
     PROVEN_SYS_FS_OPEN_IS_LINK,    /**< a link stands at a name the call does not follow (the _at calls) */
     PROVEN_SYS_FS_OPEN_IS_DIR,     /**< a directory where the call wants anything else */
     PROVEN_SYS_FS_OPEN_NOT_DIR,    /**< anything else where the call wants a directory */
-    PROVEN_SYS_FS_OPEN_UNSUPPORTED /**< this system or file system does not do it (a no-replace rename) */
+    PROVEN_SYS_FS_OPEN_UNSUPPORTED,/**< this system or file system does not do it (a no-replace rename) */
+    PROVEN_SYS_FS_OPEN_NO_SPACE,   /**< ENOSPC / EDQUOT / ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL */
+    PROVEN_SYS_FS_OPEN_NOT_LINK,   /**< target exists and is not a symbolic link / reparse link */
+    PROVEN_SYS_FS_OPEN_INVALID_ENCODING /**< OS target string cannot be represented cleanly in UTF-8 */
 } proven_sys_fs_open_result_t;
 
 /**
@@ -103,6 +113,10 @@ proven_sys_file_handle_t proven_sys_fs_open(const char *path, int flags);
 [[nodiscard]]
 bool proven_sys_fs_close(proven_sys_file_handle_t handle);
 
+/** @brief Closes the handle, distinguishing PROVEN_ERR_NO_SPACE from generic PROVEN_ERR_IO. */
+[[nodiscard]]
+proven_err_t proven_sys_fs_close_checked(proven_sys_file_handle_t handle);
+
 [[nodiscard]]
 proven_sys_result_size_t proven_sys_fs_read(proven_sys_file_handle_t handle, void *buf, size_t size);
 
@@ -119,7 +133,8 @@ typedef enum {
     PROVEN_SYS_FS_RENAME_BUSY,     /**< something else holds it open right now */
     PROVEN_SYS_FS_RENAME_NOT_FOUND, /**< the source, or the destination's directory, is not there */
     PROVEN_SYS_FS_RENAME_CROSS_DEVICE, /**< source and destination are on different file systems */
-    PROVEN_SYS_FS_RENAME_ERROR     /**< anything else */
+    PROVEN_SYS_FS_RENAME_NO_SPACE,     /**< destination filesystem ran out of space or quota */
+    PROVEN_SYS_FS_RENAME_ERROR         /**< anything else */
 } proven_sys_fs_rename_result_t;
 
 /**
@@ -256,10 +271,33 @@ typedef struct {
      * follow it (POSIX). */
     unsigned long long dev;
     unsigned long long ino;
+    uint64_t file_size;
+    long long mtime;
+    unsigned int mtime_ns;
+    long long ctime;
+    unsigned int ctime_ns;
+    long long atime;
+    unsigned int atime_ns;
+    bool has_times;
+    unsigned int attrs;
+    unsigned int attrs_supported;
+    uint64_t on_disk_bytes;
+    bool has_on_disk;
+    uint64_t file_id_hi;
+    bool obj_id_reliable;
 } proven_sys_dir_entry_t;
 
+#define PROVEN_SYS_FS_DIR_OPT_NONE    0u
+#define PROVEN_SYS_FS_DIR_OPT_TIMES   (1u << 0)
+#define PROVEN_SYS_FS_DIR_OPT_SIZE    (1u << 1)
+#define PROVEN_SYS_FS_DIR_OPT_ATTRS   (1u << 2)
+#define PROVEN_SYS_FS_DIR_OPT_OBJ_ID  (1u << 3)
+#define PROVEN_SYS_FS_DIR_OPT_FOLLOW  (1u << 4)
+#define PROVEN_SYS_FS_DIR_OPT_ON_DISK (1u << 5)
+
+/** @brief Open a directory to list it. `*reason` says why not, NOT_DIR for anything that is no directory. */
 [[nodiscard]]
-proven_sys_dir_handle_t proven_sys_fs_dir_open(const char *path);
+proven_sys_dir_handle_t proven_sys_fs_dir_open(const char *path, proven_sys_fs_open_result_t *reason);
 
 /**
  * @brief Open a subdirectory of an already-open directory, by name, WITHOUT following a
@@ -306,6 +344,10 @@ void proven_sys_fs_dir_close(proven_sys_dir_handle_t handle);
 [[nodiscard]]
 int proven_sys_fs_dir_step(proven_sys_dir_handle_t handle, proven_sys_dir_entry_t *out_entry);
 
+/** @brief Single step of a directory walk with explicit PROVEN_SYS_FS_DIR_OPT_* flags. */
+[[nodiscard]]
+int proven_sys_fs_dir_step_ex(proven_sys_dir_handle_t handle, unsigned int flags, proven_sys_dir_entry_t *out_entry);
+
 /** @brief Convenience wrapper: an entry was produced. Cannot report failure; prefer proven_sys_fs_dir_step. */
 [[nodiscard]]
 bool proven_sys_fs_dir_next(proven_sys_dir_handle_t handle, proven_sys_dir_entry_t *out_entry);
@@ -331,6 +373,9 @@ bool proven_sys_fs_chmod(const char *path, unsigned int perms);
 [[nodiscard]]
 bool proven_sys_fs_fchmod(proven_sys_file_handle_t handle, unsigned int perms);
 
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_fchmod_checked(proven_sys_file_handle_t handle, unsigned int perms);
+
 /**
  * @brief Take or release a whole-file advisory lock, saying WHY when it fails.
  *
@@ -344,6 +389,18 @@ proven_sys_fs_open_result_t proven_sys_fs_lock_checked(proven_sys_file_handle_t 
 /** @brief Convenience wrapper over proven_sys_fs_lock_checked; it cannot say why. */
 [[nodiscard]]
 bool proven_sys_fs_lock(proven_sys_file_handle_t handle, int type, bool wait);
+
+#define PROVEN_SYS_FS_ATTR_NONE       0u
+#define PROVEN_SYS_FS_ATTR_READONLY   (1u << 0)
+#define PROVEN_SYS_FS_ATTR_HIDDEN     (1u << 1)
+#define PROVEN_SYS_FS_ATTR_SYSTEM     (1u << 2)
+#define PROVEN_SYS_FS_ATTR_ARCHIVE    (1u << 3)
+#define PROVEN_SYS_FS_ATTR_COMPRESSED (1u << 4)
+#define PROVEN_SYS_FS_ATTR_ENCRYPTED  (1u << 5)
+#define PROVEN_SYS_FS_ATTR_OFFLINE    (1u << 6)
+#define PROVEN_SYS_FS_ATTR_REPARSE    (1u << 7)
+#define PROVEN_SYS_FS_ATTR_SPARSE     (1u << 8)
+#define PROVEN_SYS_FS_ATTR_ALL        0x1FFu
 
 typedef struct {
     size_t size;
@@ -362,6 +419,8 @@ typedef struct {
     unsigned int ctime_ns;
     unsigned long long nlink; /* hard links */
     bool is_link;             /* the name itself is a link (only from a call that does not follow) */
+    unsigned int attrs;
+    unsigned int attrs_supported;
 } proven_sys_fs_stat_t;
 
 /** @brief What a metadata lookup found: the file, nothing, or an error that is not "nothing". */
@@ -460,7 +519,8 @@ proven_sys_fs_open_result_t proven_sys_fs_mkdir_at(proven_sys_dirh_t dir, const 
 proven_sys_fs_open_result_t proven_sys_fs_remove_at(proven_sys_dirh_t dir, const char *name, bool is_dir);
 
 /** @brief Rename `from_name` of `from` to `to_name` of `to`. Without `replace` a taken name is EXISTS,
- *         decided by the system in the one call; where it cannot be, UNSUPPORTED. */
+ *         decided by the system in the one call; where POSIX has no such call, by a hard link and
+ *         then the first name's removal; where that cannot be either (a directory), UNSUPPORTED. */
 [[nodiscard]]
 proven_sys_fs_open_result_t proven_sys_fs_rename_at(proven_sys_dirh_t from, const char *from_name,
                                                     proven_sys_dirh_t to, const char *to_name, bool replace);
@@ -498,6 +558,233 @@ proven_sys_dir_handle_t proven_sys_fs_dir_open_dirh(proven_sys_dirh_t dir);
 [[nodiscard]]
 size_t proven_sys_fs_final_name(proven_sys_file_handle_t file, char *out, size_t cap, bool *unsupported);
 
+#define PROVEN_SYS_FS_STATFS_NONE              0u
+#define PROVEN_SYS_FS_STATFS_READ_ONLY         (1u << 0)
+#define PROVEN_SYS_FS_STATFS_CASE_SENSITIVE    (1u << 1)
+#define PROVEN_SYS_FS_STATFS_REMOTE            (1u << 2)
+#define PROVEN_SYS_FS_STATFS_SUPPORTS_FILE_IDS (1u << 3)
+#define PROVEN_SYS_FS_STATFS_SUPPORTS_SYMLINKS (1u << 4)
+#define PROVEN_SYS_FS_STATFS_SUPPORTS_PERMS    (1u << 5)
+
+typedef struct {
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+    uint64_t avail_bytes;
+    uint64_t block_size;
+    uint32_t max_name_bytes;
+    uint32_t flags;
+} proven_sys_fs_statfs_t;
+
+/**
+ * @brief Make the link `name` of `from` again as `new_name` in `to`, never following it.
+ *
+ * `target` is the link's text (proven_sys_fs_readlink_at). POSIX: a symbolic link with that text.
+ * Windows: a junction as a junction with the same data, which needs no privilege; a symbolic link of
+ * the same kind (file or directory) at `new_path`, the full path of `new_name`, which needs Developer
+ * Mode or the privilege. DENIED or UNSUPPORTED: the system or the file system makes none here.
+ */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_copy_link_at(proven_sys_dirh_t from, const char *name, const char *target,
+                                                       proven_sys_dirh_t to, const char *new_name, const char *new_path);
+
+[[nodiscard]]
+size_t proven_sys_fs_readlink_at(proven_sys_dirh_t dir, const char *name, char *out, size_t cap,
+                                 proven_sys_fs_open_result_t *reason);
+
+[[nodiscard]]
+size_t proven_sys_fs_readlink(const char *path, char *out, size_t cap,
+                              proven_sys_fs_open_result_t *reason);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_chmod_at(proven_sys_dirh_t dir, const char *name, unsigned int perms);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_set_attrs(proven_sys_file_handle_t handle,
+                                                    unsigned int mask, unsigned int values);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_set_attrs_at(proven_sys_dirh_t dir, const char *name,
+                                                       unsigned int mask, unsigned int values);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_statfs_dirh(proven_sys_dirh_t dir, proven_sys_fs_statfs_t *out);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_statfs_file(proven_sys_file_handle_t handle, proven_sys_fs_statfs_t *out);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_statfs(const char *path, proven_sys_fs_statfs_t *out);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_make_owner_only_at(proven_sys_dirh_t dir, const char *name);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_is_owner_only_at(proven_sys_dirh_t dir, const char *name, bool *out);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_is_owner_only_dirh(proven_sys_dirh_t dir, bool *out);
+
+typedef struct {
+    uint64_t volume_id;
+    uint64_t file_id_lo;
+    uint64_t file_id_hi;
+    uint64_t nlink;
+    bool     reliable;
+} proven_sys_fs_obj_id_t;
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_obj_id_file(proven_sys_file_handle_t file, proven_sys_fs_obj_id_t *out);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_obj_id_dirh(proven_sys_dirh_t dir, proven_sys_fs_obj_id_t *out);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_obj_id_path(const char *path, proven_sys_fs_obj_id_t *out);
+
+[[nodiscard]]
+proven_sys_dirh_t proven_sys_fs_dirh_dup(proven_sys_dirh_t dir, proven_sys_fs_open_result_t *reason);
+
+[[nodiscard]]
+size_t proven_sys_fs_dirh_final_name(proven_sys_dirh_t dir, char *out, size_t cap, bool *unsupported);
+
+[[nodiscard]]
+proven_sys_dirh_t proven_sys_fs_dirh_open_at_ex(proven_sys_dirh_t dir, const char *name, bool follow_symlinks,
+                                                bool allow_non_link_reparse, proven_sys_fs_open_result_t *reason);
+
+[[nodiscard]]
+proven_sys_file_handle_t proven_sys_fs_open_at_ex(proven_sys_dirh_t dir, const char *name, int flags,
+                                                   bool follow_symlinks, bool allow_non_link_reparse,
+                                                   proven_sys_fs_open_result_t *reason);
+
+/* --- OS Discovery, Remote Predicate, Absolute Path & On-Disk Size (RFC-0078 Phase 3) --- */
+
+typedef enum {
+    PROVEN_SYS_FS_ROOT_UNKNOWN = 0,
+    PROVEN_SYS_FS_ROOT_FIXED,
+    PROVEN_SYS_FS_ROOT_REMOVABLE,
+    PROVEN_SYS_FS_ROOT_REMOTE,
+    PROVEN_SYS_FS_ROOT_OPTICAL,
+    PROVEN_SYS_FS_ROOT_RAM,
+    PROVEN_SYS_FS_ROOT_POSIX_MOUNT
+} proven_sys_fs_root_kind_t;
+
+typedef struct {
+    const char              *path;
+    size_t                   path_len;
+    const char              *label;
+    size_t                   label_len;
+    proven_sys_fs_root_kind_t kind;
+    bool                     writable;
+} proven_sys_fs_root_entry_t;
+
+typedef bool (*proven_sys_fs_root_cb_t)(void *ctx, const proven_sys_fs_root_entry_t *entry);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_roots(proven_sys_fs_root_cb_t cb, void *ctx);
+
+typedef enum {
+    PROVEN_SYS_FS_KNOWN_HOME = 0,
+    PROVEN_SYS_FS_KNOWN_DESKTOP,
+    PROVEN_SYS_FS_KNOWN_DOCUMENTS,
+    PROVEN_SYS_FS_KNOWN_DOWNLOADS,
+    PROVEN_SYS_FS_KNOWN_PICTURES,
+    PROVEN_SYS_FS_KNOWN_VIDEOS,
+    PROVEN_SYS_FS_KNOWN_MUSIC,
+    PROVEN_SYS_FS_KNOWN_CONFIG,
+    PROVEN_SYS_FS_KNOWN_DATA,
+    PROVEN_SYS_FS_KNOWN_CACHE,
+    PROVEN_SYS_FS_KNOWN_TEMP
+} proven_sys_fs_known_dir_t;
+
+[[nodiscard]]
+size_t proven_sys_fs_known_dir(proven_sys_fs_known_dir_t kind, char *out, size_t cap,
+                               proven_sys_fs_open_result_t *reason);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_is_remote(const char *path, bool *out_remote);
+
+[[nodiscard]]
+size_t proven_sys_fs_absolute(const char *path, char *out, size_t cap,
+                              proven_sys_fs_open_result_t *reason);
+
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_on_disk_size(const char *path, uint64_t *out_bytes);
+
+// --- File operations (RFC-0078 phase 4, proven/fs_ops.h) ---
+
+/**
+ * Copy up to `max` bytes from `in`'s position to `out`'s position inside the kernel (Linux
+ * copy_file_range), advancing both. `*copied` 0 with OK is the end of `in`. UNSUPPORTED where
+ * the system or this pair of file systems cannot, and then the caller copies through user space.
+ */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_copy_range(proven_sys_file_handle_t in, proven_sys_file_handle_t out,
+                                                     size_t max, size_t *copied);
+
+/** Asked during a native copy with the bytes copied so far (every stream); false cancels it. */
+typedef bool (*proven_sys_fs_copy_progress_fn)(void *ctx, uint64_t copied);
+
+/**
+ * Windows: CopyFileExW from the file `in` is open on to the new file `name` in `dir`, refused when
+ * `name` exists (COPY_FILE_FAIL_IF_EXISTS) - alternate streams, attributes and a server-side copy
+ * kept. Both paths come from the open handles (GetFinalPathNameByHandleW); the call reopens them by
+ * name, so it is meant for callers that were given paths. A cancel from `progress` returns ERROR
+ * with `*cancelled` set and nothing left at `name`. UNSUPPORTED where the handles have no path the
+ * call can use or the file system refuses the copy before writing (the caller copies itself), and
+ * everywhere but Windows.
+ */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_copy_native(proven_sys_file_handle_t in, proven_sys_dirh_t dir,
+                                                      const char *name, proven_sys_fs_copy_progress_fn progress,
+                                                      void *ctx, bool *cancelled);
+
+/**
+ * Windows ReplaceFileW(target, replacement, backup): afterwards `target` holds the replacement and
+ * `backup` the old target. A failure that left the old target under `backup` is rolled back here.
+ * UNSUPPORTED elsewhere (the caller links and renames).
+ */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_replace_keeping(const char *target, const char *replacement,
+                                                          const char *backup);
+
+/** Windows: whether the shell keeps a Recycle Bin for `path` (a fixed drive). UNSUPPORTED elsewhere. */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_trash_supported(const char *path, bool *out);
+
+/** Windows: send `path` to the Recycle Bin with no UI (IFileOperation, loaded at run time); UNSUPPORTED, the item
+ *  left in place, where it would be deleted for good instead. A path the shell cannot take as it is goes by its
+ *  8.3 form or, with `allow_rename`, after one rename on its volume (else UNSUPPORTED); when the bin then refuses
+ *  and the rename back fails, the result is ERROR and `left_at` (may be NULL) holds where the item is now.
+ *  UNSUPPORTED elsewhere. */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_trash_path(const char *path, bool allow_rename, char *left_at, size_t left_cap);
+
+/** Windows: proven_sys_fs_trash_path for `n` paths, the ones the shell takes as they are in as few shell runs as
+ *  it takes; `res[i]` is each one's result. One that needs a rename is not tried: `literal[i]` is set, and the
+ *  caller sends it alone. Elsewhere every `res[i]` is UNSUPPORTED. */
+void proven_sys_fs_trash_paths(const char *const *paths, size_t n, proven_sys_fs_open_result_t *res, bool *literal);
+
+/** The local time now as "YYYY-MM-DDThh:mm:ss" (19 bytes and a NUL) - a trash entry's DeletionDate. */
+[[nodiscard]]
+bool proven_sys_fs_local_time_text(char out[20]);
+
+/** POSIX: the effective user id, the `$uid` of a freedesktop.org trash at a mount point. false on Windows. */
+[[nodiscard]]
+bool proven_sys_fs_user_id(unsigned long long *out);
+
+/** POSIX: whether the caller may create and remove names in the open directory `dir`
+ *  (faccessat W_OK|X_OK with the effective ids; false on a read-only mount). false on Windows. */
+[[nodiscard]]
+bool proven_sys_fs_dirh_writable(proven_sys_dirh_t dir);
+
+/**
+ * A second name `to_name` in `to` for the entry `from_name` in `from`, neither followed (POSIX
+ * linkat). UNSUPPORTED on Windows and where the file system has no hard links.
+ */
+[[nodiscard]]
+proven_sys_fs_open_result_t proven_sys_fs_link_at(proven_sys_dirh_t from, const char *from_name,
+                                                  proven_sys_dirh_t to, const char *to_name);
+
 // --- Memory Mapping PAL ---
 typedef struct {
     void *ptr;
@@ -522,5 +809,11 @@ bool proven_sys_fs_destroy(void *ptr, size_t size, void *internal_handle);
 
 [[nodiscard]]
 bool proven_sys_fs_sync(void *ptr, size_t size);
+
+#if defined(_WIN32) || defined(_WIN64)
+/** @brief `path` (UTF-8) as an absolute UTF-16 path, with the long-path prefix when it needs one. NULL when it
+ *         cannot be converted or memory is out. HeapFree on the process heap frees it. */
+wchar_t *proven_sys_fs_win_path(const char *path);
+#endif
 
 #endif /* PROVEN_PLATFORM_SYS_FS_H */

@@ -957,35 +957,6 @@ void ck_warn_at(low_check_result_t *out, const char *code, const char *msg,
     (void)proven_array_push(&out->diags, &d);
 }
 
-// ★★★ **`.head` 는 검사되는 주장이다.**
-//
-//   `.name` 은 *"이 이름은 머리다(적용이다)"* 라고 **말한다.** 말했으면 **확인해야 한다** —
-//   확인하지 않는 주장은 이 저장소가 평생 쫓는 바로 그것(검사되지 않는 중복)이다.
-//
-//   전엔 거짓 표시가 **오진**을 냈다: `.a 5`(a 는 지역) → **"extra operands"**.
-//   진짜 이유는 *"a 를 머리라 했는데 a 는 op 이 아니다"* 다. (교훈 5 — 오진이 최악이다.)
-static void ck_head_claims(low_check_result_t *out, const low_cst_t *nd,
-                           const low_opinfo_t *tab, proven_size_t nops) {
-    if (!nd) return;
-    // ★ **저자가 `.head` 라고 주장한 것만** 검사한다. 정규화가 만든 괄호는 이미 아는 머리다.
-    if (nd->kind == LOW_CST_GROUP && nd->synth && nd->tok.kind == LOW_TOK_HEAD &&
-        nd->nkids == 1 &&
-        nd->kids[0]->kind == LOW_CST_FORM && nd->kids[0]->nkids &&
-        nd->kids[0]->kids[0]->kind == LOW_CST_ATOM) {
-        proven_u8str_view_t h = nd->kids[0]->kids[0]->tok.lex;
-        bool known = low_ir_is_builtin_name(h);
-        for (proven_size_t i = 0; i < nops && !known; i++)
-            if (proven_u8str_view_eq(tab[i].name, h)) known = true;
-        if (!known && !low_is_clause_word(h))
-            emit(out, "E-HEAD-NOT-AN-OP",
-                 "`.name` says THIS NAME IS A HEAD (an application) — but this name is not an op "
-                 "and not a builtin. A head marker is a CLAIM, and a claim that is not checked is "
-                 "the defect this language exists to remove. (If you meant the value, drop the dot.)",
-                 nd->kids[0]->kids[0]->tok.line);
-    }
-    for (proven_size_t i = 0; i < nd->nkids; i++) ck_head_claims(out, nd->kids[i], tab, nops);
-}
-
 // ★★★ **이름은 맨 식별자다** (사용자 결정, 2026-07-14).
 //
 //   *"모듈 이름, 구조체 이름 모두 변수랑 똑같은 제한조건을 걸어요.
@@ -1769,7 +1740,6 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
     //   (그리고 이것이 효과 전파를 성립시킨다: 원자가 op 이름이면 **그것은 그 op 다.**
     //    가림이 가능하면 그 추론이 깨진다 — 그래서 두 규칙은 한 몸이다.)
     {
-        const low_opinfo_t *tab0 = (const low_opinfo_t *)ops.data;
         // ★★★★ **여기 한계가 있었다** (RFC-0077 P1-5 감사, 2026-08-14). 최상위 이름을 512 개까지만
         //   모으고 **넘치면 조용히 그만뒀다** — 그러면 그 뒤의 이름들은 가림(shadow) 검사를
         //   **안 받는다**. 검사가 줄어드는데 아무 소리도 안 난다.
@@ -1854,8 +1824,6 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             }
             if (mine_ok) proven_array_destroy(&minea);
         }
-        for (proven_size_t i = 0; i < ops.len; i++)
-            ck_head_claims(&out, tab0[i].body, tab0, ops.len);
         ck_trait_satisfy(&out, pr);   // ★★★ trait 의 **구조적 충족을 실제로 검사한다**
         ck_trait_bound(&out, pr);     // ★★★ 제네릭의 **경계**를 강제한다 (RFC-0021 §6.3)
         // (가시성·no-shadow 는 narrow 전에 이미 돌았다 — 위 ck_removed_words 직후.)

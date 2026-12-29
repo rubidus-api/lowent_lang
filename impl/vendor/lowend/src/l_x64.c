@@ -1,5 +1,6 @@
 /* l_x64.c - lowering G-IR to x86-64 M-IR (see l_x64.h). */
 #include "l_x64.h"
+#include "l_x64_two.h"
 
 #include "l_ctx.h"
 #include "t_x64.h"
@@ -309,12 +310,37 @@ static m_opnd addr(L *x, uint32_t p, uint32_t node) {
     return failed(x) ? m_memop(M_NONE) : mem_at(x, r, M_NONE, M_NONE, 0);
 }
 
+/* Whether icmp d can be asked so that the answer is the carry: *a compared with *b, or with *k when
+ * *b is M_NONE, after an xor of the two when *same; the carry is the answer, or its opposite (*not). */
+static bool as_carry(const L *x, const g_nodeinfo *d, uint32_t *a, uint32_t *b, int64_t *k, bool *same, bool *not) {
+    *a = g_mod_arg(x->g, d, 0);
+    *b = g_mod_arg(x->g, d, 1);
+    if (bytes_of(ty_of(x, *a)) <= 0 || (d->sub > G_ICMP_NE && d->sub < G_ICMP_ULT) || kval(x, *a, k)) return false;
+    *same = d->sub <= G_ICMP_NE;
+    *not = d->sub == G_ICMP_NE || d->sub == G_ICMP_UGE || d->sub == G_ICMP_ULE;
+    if (kval(x, *b, k)) {
+        *b = M_NONE;
+        if (d->sub != G_ICMP_UGT && d->sub != G_ICMP_ULE) return true;
+        if (*k < 0 || *k >= INT32_MAX) return false; /* a > k is !(a < k + 1) */
+        ++*k;
+        *not = !*not;
+    } else if (d->sub == G_ICMP_UGT || d->sub == G_ICMP_ULE) { /* a > b is b < a */
+        uint32_t t = *a;
+        *a = *b;
+        *b = t;
+    }
+    return true;
+}
+
 /* Which arguments of node u (in region rg) can fold their value's definition d (in drg). */
 static bool can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_nodeinfo *d, bool same_rgn) {
     uint32_t v;
     unsigned sh;
     int64_t disp;
     lane_k c;
+    if (d->op == G_ZEXT) /* a comparison's bit to add or subtract */
+        return (u->op == G_ADD || (u->op == G_SUB && k == 1)) && same_rgn && bytes_of((g_ty)d->ty) >= 4 &&
+               ty_of(x, g_mod_arg(x->g, d, 0)) == G_TY_I1;
     switch ((g_op)u->op) {
     case G_BITCAST: return g_ty_is_lane((g_ty)u->ty) && d->op == G_CONST && is_wide((g_ty)d->ty);
     case G_SHUFFLE: return k == 1 && d->op == G_BITCAST && lane_const(x, g_mod_arg(x->g, u, 1), &c);
@@ -338,6 +364,11 @@ static bool can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_nodein
         if (k != 0) return false;
         if (d->op == G_FCMP) return same_rgn && d->sub != G_FCMP_OEQ && d->sub != G_FCMP_UNE; /* these two need two codes */
         return d->op == G_ICMP && bytes_of(ty_of(x, g_mod_arg(x->g, d, 0))) > 0;
+    case G_ZEXT: {
+        uint32_t a, b;
+        bool same, not;
+        return x->lazy[u->res] == LZ_BIT && d->op == G_ICMP && as_carry(x, d, &a, &b, &disp, &same, &not);
+    }
     case G_ICMP: /* an and compared with 0: test */
         return d->op == G_AND && same_rgn && u->sub <= G_ICMP_NE && bytes_of((g_ty)d->ty) > 0 && kval(x, g_mod_arg(x->g, u, 1 - k), &disp) && disp == 0;
     default: return false;
@@ -364,6 +395,7 @@ static bool mark_lazy(L *x, uint32_t body) {
             else if (ni->op == G_ICMP) x->lazy[r] = LZ_CMP; /* a cmp at each use costs what a test of the bit does */
             else if (ni->op == G_FCMP) x->lazy[r] = x->uses[r] == 1 ? LZ_CMP : LZ_NO;
             else if (ni->op == G_AND) x->lazy[r] = x->uses[r] == 1 ? LZ_TST : LZ_NO;
+            else if (ni->op == G_ZEXT) x->lazy[r] = x->uses[r] == 1 ? LZ_BIT : LZ_NO;
             else if (ni->op == G_CONST || ni->op == G_BITCAST) x->lazy[r] = LZ_LANES;
             else x->lazy[r] = LZ_ADDR;
         }
@@ -535,6 +567,36 @@ static uint32_t two_k(L *x, unsigned op, unsigned w, uint32_t a, int64_t k, unsi
     uint32_t r = newreg(x, rw, M_RC_INT);
     if (!failed(x))
         ok(x, m_emit(x->m, x->f, x->b, op, w, 0, (const m_opnd[]){DT(r), U(a), m_imm(imm_at(k, w))}, 3, x->loc, nullptr));
+    return r;
+}
+
+/* v + z or v - z, where z is the bit of a comparison widened (LZ_BIT): the comparison leaves it in the
+ * carry, which adc and sbb take in one instruction. */
+static uint32_t with_bit(L *x, bool sub, g_ty t, uint32_t v, uint32_t z, uint32_t node) {
+    uint32_t c = g_mod_arg(x->g, def_of(x, z), 0), rv = reg(x, v, node), a, b;
+    unsigned w = opw(t), rb = (unsigned)bytes_of(t);
+    bool same, not;
+    int64_t k = 0;
+    if (x->lazy[c] != LZ_CMP || !as_carry(x, def_of(x, c), &a, &b, &k, &same, &not)) { /* it is in a register */
+        uint32_t rc = reg(x, c, node);
+        return failed(x) ? M_NONE : two(x, sub ? T_X64_SUB : T_X64_ADD, w, rv, rc, rb);
+    }
+    g_ty at = ty_of(x, a);
+    unsigned aw = opw(at), ab = (unsigned)bytes_of(at);
+    uint32_t ra = reg(x, a, node), fl = newreg(x, 0, M_RC_FLAGS), out = newreg(x, 0, M_RC_FLAGS), r = newreg(x, rb, M_RC_INT);
+    uint32_t rk = b != M_NONE ? reg(x, b, node) : M_NONE;
+    if (failed(x)) return M_NONE;
+    if (same) { /* equal when the bits that differ, as a number, are below 1 */
+        if (b != M_NONE) ra = two(x, T_X64_XOR, aw, ra, rk, ab);
+        else if (k != 0) ra = two_k(x, T_X64_XOR, aw, ra, k, ab);
+        E(x, CMP, aw, 0, U(ra), m_imm(1), m_flags_def(fl));
+    } else if (b != M_NONE) {
+        E(x, CMP, aw, 0, U(ra), U(rk), m_flags_def(fl));
+    } else {
+        E(x, CMP, aw, 0, U(ra), m_imm(imm_at(k, aw)), m_flags_def(fl));
+    }
+    /* v + CF, v - CF; and with 1 - CF for the bit: v - -1 - CF, v + -1 + CF */
+    emit(x, sub == not ? T_X64_ADC : T_X64_SBB, w, 0, (const m_opnd[]){DT(r), U(rv), m_imm(not ? -1 : 0), m_flags_use(fl), m_flags_def(out)}, 5);
     return r;
 }
 
@@ -2598,6 +2660,13 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
             bind(x, res, narrow(x, r, t));
             return true;
         }
+        for (unsigned j = 2; x->isel && j-- > 0 && (op == G_ADD || op == G_SUB);) {
+            if (x->lazy[g_mod_arg(x->g, ni, j)] != LZ_BIT) continue;
+            uint32_t r = with_bit(x, op == G_SUB, t, g_mod_arg(x->g, ni, 1 - j), g_mod_arg(x->g, ni, j), n);
+            if (failed(x)) return false;
+            bind(x, res, narrow(x, r, t));
+            return true;
+        }
         bool imm = with_k(x, ni, op != G_SUB, &kv, &k);
         uint32_t a = imm ? reg(x, kv, n) : arg(x, ni, 0, n), b = imm ? M_NONE : arg(x, ni, 1, n);
         if (failed(x)) return false;
@@ -3307,7 +3376,7 @@ static bool tailcall(L *x, uint32_t n, const g_nodeinfo *ni) { return lower_call
 const l_lowering *l_x64_lowering(void) {
     static const l_lowering t = {
         .target = t_x64_target, .jump = T_X64_JMP, .branch = T_X64_JCC, .equal = T_CC_E,
-        .mark_lazy = mark_lazy, .force = force, .func = lower_func, .plain = lower_plain, .cond = cond,
+        .mark_lazy = mark_lazy, .force = force, .func = lower_func, .finish = l_x64_two, .plain = lower_plain, .cond = cond,
         .is_case = is_case, .ret = emit_return, .tailcall = tailcall, .trap = trap_body, .abi = &sysv,
     };
     return &t;
@@ -3316,7 +3385,7 @@ const l_lowering *l_x64_lowering(void) {
 const l_lowering *l_x64w_lowering(void) {
     static const l_lowering t = {
         .target = t_x64w_target, .jump = T_X64_JMP, .branch = T_X64_JCC, .equal = T_CC_E,
-        .mark_lazy = mark_lazy, .force = force, .func = lower_func, .plain = lower_plain, .cond = cond,
+        .mark_lazy = mark_lazy, .force = force, .func = lower_func, .finish = l_x64_two, .plain = lower_plain, .cond = cond,
         .is_case = is_case, .ret = emit_return, .tailcall = tailcall, .trap = trap_body, .abi = &win64,
     };
     return &t;

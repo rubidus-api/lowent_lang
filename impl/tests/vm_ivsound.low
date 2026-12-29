@@ -43,3 +43,35 @@ export fn kept input a u64 . input n u64 . output u64 . do
   if eq a. 1 . do set r. 18446744073709551614 . end .
   return add r. n. . .
 end .
+
+rem 비교의 결과를 이름에 담는다 (2026-12-29 · ops/known-defects/interval-predicate-as-copy.md). `a` 를 `tf` 의 복사로 읽어 `tf` 를 0 ~ 1 로 믿었다.
+fn named_not input tf u64 . output u64 . do
+  let a bool eq tf. 1 . .
+  guard a. else do return mul tf. 9223372036854775807 . . end .
+  return 77 .
+end .
+fn named_or input tf usize . input s slice u8 . output u8 . do
+  let a bool eq tf. 1 . .
+  let b bool eq tf. 12 . .
+  if lt len s. . 2 . do return 0 . end .
+  guard or a. b. . else do return idx s. tf. . . end .
+  return 77 .
+end .
+fn named_div input tf u64 . output u64 . do
+  let a bool eq tf. 1 . .
+  guard a. else do
+    let k u64 sub 5 tf. . .
+    return div 100 k. . .
+  end .
+  return 77 .
+end .
+rem 비교와 비교를 견준다 — 왼쪽 비교가 묻는 이름이 0 ~ 1 이 되었다.
+fn cmp_of_cmp input tf u64 . output u64 . do
+  if eq eq tf. 12 . eq tf. 13 . . do return mul tf. 9223372036854775807 . . end .
+  return 77 .
+end .
+rem 이름에 담지 않은 비교는 그대로 좁힌다 — 검사가 남지 않아야 할 자리다.
+fn plain_guard input i usize . input s slice u8 . output u8 . do
+  guard lt i. len s. . . else do return 0 . end .
+  return idx s. i. . .
+end .

@@ -336,10 +336,11 @@ typedef struct {
     uint32_t *more;  /* by exit: the next exit of the same node; by node with regions: its last exit */
 } carry;
 
-/* What a copy leaves out (gone, see g_pass_leave_out) or carries out of its regions besides. */
+/* What a copy leaves out (gone, see g_pass_leave_out), carries out of its regions besides, or round its loops. */
 typedef struct {
     const uint32_t *gone;
     const carry *out;
+    const g_pass_more *more;
 } shape;
 
 static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
@@ -381,7 +382,8 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
     const uint32_t first = !out ? G_NONE : leaves ? next_needed(out, out->first[out->to[n]]) : next_needed(out, out->first[n]);
     uint32_t nmore = 0;
     for (uint32_t i = first; i != G_NONE; i = next_needed(out, ((const carried *)g_vec_at(&out->all, i))->next)) nmore++;
-    const uint32_t cap_a = ni->nargs + nmore, cap_r = ni->nres + nmore;
+    const uint32_t ngrow = sh && sh->more ? sh->more->count[n] : 0;
+    const uint32_t cap_a = ni->nargs + nmore + ngrow, cap_r = ni->nres + nmore;
     g_val abuf[64];
     g_ty rbuf[64];
     g_arena tmp;
@@ -421,6 +423,14 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
         if (st && leaves) av[na++] = last;
         if (st && !leaves) rt[nr++] = G_TY_ST;
     }
+    uint32_t before = na; /* the operands before the ones a loop carries besides */
+    if (ngrow) {
+        const bool st = na > 0 && g_mod_val(src, (g_val){g_mod_arg(src, ni, ni->nargs - 1)})->ty == G_TY_ST;
+        before = st ? na - 1 : na;
+        if (st) av[na - 1 + ngrow] = av[na - 1];
+        memcpy(av + before, sh->more->vals, ngrow * sizeof *av);
+        na += ngrow;
+    }
     if (op == G_IF) {
         g_region tr, er;
         if ((e = g_b_if(b, av[0], rt, nr, &out_n, &tr, &er)) != G_OK) goto out;
@@ -448,7 +458,12 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
         if ((e = g_b_loop(b, av, na, rt, nr, &out_n, &lr)) != G_OK) goto out;
         const g_regioninfo *sri = g_mod_rgn(src, (g_region){ni->sub_rgn});
         for (uint32_t p = 0, q = 0; p < sri->nparams; p++)
-            if (!is_gone(gone, sri->params + p, vmap)) vmap[sri->params + p] = g_region_param(dst, lr, q++);
+            if (!is_gone(gone, sri->params + p, vmap)) {
+                vmap[sri->params + p] = g_region_param(dst, lr, q < before ? q : q + ngrow);
+                q++;
+            }
+        for (uint32_t k = 0; k < ngrow; k++) sh->more->vals[k] = g_region_param(dst, lr, before + k);
+        if (ngrow) sh->more->made(ctx, n);
         if ((e = clone_rgn(src, dst, ni->sub_rgn, lr, vmap, cb, ctx, sh)) != G_OK) goto out;
     } else {
         uint32_t aux = ni->aux;
@@ -495,6 +510,10 @@ static g_err rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_nod
 
 g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx) {
     return rewrite_func(src, dst, sym, cb, ctx, nullptr);
+}
+
+g_err g_pass_rewrite_more(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx, const g_pass_more *more) {
+    return rewrite_func(src, dst, sym, cb, ctx, &(shape){.more = more});
 }
 
 g_err g_pass_leave_out(const g_mod *src, g_mod *dst, uint32_t sym, const uint32_t *gone) {

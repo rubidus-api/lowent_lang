@@ -1748,6 +1748,21 @@ static void iv_range_note(low_ir_def_t *d, low_ir_ins_t *in, iv_t v, ityp_t t) {
     d->rng[d->nrng++] = r;
     in->rng = d->nrng;
 }
+// 비교의 결과는 `slot` · `lenlt` · `aff_*` … 에 **무엇에 관한 조건인가**를 싣는다. 보통 값에서는 같은 칸이 **어디서 온 값인가**를 말한다.
+// 조건으로 읽는 낱말(`not` · `assert` · 분기)이 아니면 떼어 낸다 — 참거짓으로서의 값(`v`)과 식의 지문(`eid`)만 남는다.
+//   ★ 2026-12-29 (known-defects/interval-predicate-as-copy) — `let a bool eq x 1` 을 «a 는 x 의 복사» 로 읽어 x 를 0 ~ 1 로 좁혔고,
+//     그 뒤의 넘침 · 경계 · 0 나눗셈 검사가 네이티브에서 지워졌다.
+static void iv_drop_pred(ivs_t *x) {
+    if (!x->pred) return;
+    const ivs_t o = *x;
+    *x = (ivs_t){ .v = o.v, .rhs = IV_TOP,
+                  .slot = -1, .lenof = -1, .lenlt = -1, .lenpred = -1, .rslot = -1,
+                  .aff_s = -1, .raff_s = -1, .dif_l = -1, .dif_r = -1,
+                  .prod_l = -1, .prod_r = -1, .divof_s = -1, .dmul_s = -1,
+                  .hdiff_l = -1, .hdiff_r = -1, .mid_hi = -1,
+                  .row_i = -1, .row_q = -1, .row_k = -1,
+                  .eid = o.eid, .deps = o.deps, .pneg = o.pneg, .ifrom = o.ifrom, .ito = o.ito };
+}
 static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, proven_size_t bend,
                               ivstate_t *st, ivs_t *pred_out, bool mark_all,
                               proven_size_t *proven, proven_size_t *total) {
@@ -1780,6 +1795,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
         }
         if (in->w == IRW_STORE) {
             if (sp) {
+                iv_drop_pred(&stk[sp - 1]);
                 proven_size_t sl = (proven_size_t)in->a;
                 if (sl < IR_MAXLOCALS) {
                     // ★★★ **죽이고 나서 싣는다** (2026-08-13). 예전엔 이 자리가 무효화를
@@ -1932,6 +1948,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
         ivs_t ops[3] = { zero_ivs, zero_ivs, zero_ivs };
         if ((proven_size_t)ar > sp) { sp = 0; continue; }
         for (int k = ar - 1; k >= 0; k--) { ivs_t v = stk[--sp]; if (k < 3) ops[k] = v; }
+        if (in->w != IRW_NOT && in->w != IRW_ASSERT) for (int k = 0; k < ar && k < 3; k++) iv_drop_pred(&ops[k]);
         // `requires static` — 이 부름의 인자들이 callee 의 조건을 언제나 만족하는가(빼낸 인자는 stk[sp..] 에 그대로 있다).
         if (mark_all && in->w == IRW_CALL && IR_CALL_IDX(in->a) < c->out->ndefs) {
             const low_ir_def_t *t = &c->out->defs[IR_CALL_IDX(in->a)];

@@ -1,8 +1,15 @@
 # Vendored: proven_c_lib
 
 - Upstream: `../../../../proven_c_lib`
-- Version: `proven_c_lib-v0.137.1` (릴리스 커밋 `afd927f2` — 상류 사본에 `v0.137.1` 태그가 없다)
-- Vendored: 2026-12-16 v0.137.1 (was v0.129.0 / 2026-12-06 · 그전 v0.115.0 / 2026-11-15 · 그전 v0.114.2 / 2026-11-14 · 그전 v0.114.1 / 2026-11-13 · 그전 v0.114.0 / 2026-11-12 · 그전 v0.113.0 / 같은 날 · 그전 2026-11-02 v0.108.0 · was v0.107.3 / `9d26e22f` / 같은 날 · 그전 v0.107.2 / `def42831` / 같은 날 · 그전 전체 재벤더 was v0.6.0 / `e62cee2` / 2026-10-02 · 그전 v0.1.1 / `22f964e` / 2026-09-22 · 그전 v0.1.0 / `e30a517` / 2026-09-12 · v26.07.23d / `c0e4d09` / 2026-07-24 · v26.07.13m+두파일 혼합 / v26.06.24b / 1d64286)
+- Version: `proven_c_lib-v0.153.0` (릴리스 커밋 `f3ce1b98` — 상류 사본에 `v0.153.0` 태그가 없다)
+- Vendored: 2026-12-29 v0.153.0 (was v0.137.1 / 2026-12-16 · 그전 v0.129.0 / 2026-12-06 · 그전 v0.115.0 / 2026-11-15 · 그전 v0.114.2 / 2026-11-14 · 그전 v0.114.1 / 2026-11-13 · 그전 v0.114.0 / 2026-11-12 · 그전 v0.113.0 / 같은 날 · 그전 2026-11-02 v0.108.0 · was v0.107.3 / `9d26e22f` / 같은 날 · 그전 v0.107.2 / `def42831` / 같은 날 · 그전 전체 재벤더 was v0.6.0 / `e62cee2` / 2026-10-02 · 그전 v0.1.1 / `22f964e` / 2026-09-22 · 그전 v0.1.0 / `e30a517` / 2026-09-12 · v26.07.23d / `c0e4d09` / 2026-07-24 · v26.07.13m+두파일 혼합 / v26.06.24b / 1d64286)
+
+> **2026-12-29 재벤더 (v0.137.1 → v0.153.0 · W-20261229-1211 · 소유자 «4가»).** `git archive f3ce1b98 include src platform io fmt float fs LICENSE THIRD_PARTY_NOTICES.md`
+> 로 꺼내 통째로 바꿨다. 옛 사본은 `afd927f2` 와 바이트까지 같았다.
+> ★ **모양이 바뀌었다**: 상류가 파일 모듈을 `fs/` 로 갈랐다. `impl/Makefile` 의 `-I` 에 `fs/include` · `fs/platform` 을 더하고 `fs.c` · `proven_sys_fs.c` 의 자리를 옮겼다.
+> 상류의 `codec/` `crypto/` `db/` `locale/` `math/` `net/` `proc/` `regex/` 는 처리기가 짓지 않으므로 가져오지 않았다.
+> ★ 짓는 파일의 결함 고침 하나: `u16str` 에 자기 자신과 일부 겹치는 자료를 덧붙이면 풀린 메모리를 읽었다. 처리기는 `u16str` 을 쓰지 않으므로 닿지 않는다.
+> ★ 확인: 앞뒤 처리기의 출력이 같다(1,237 파일 × 여덟 모드, 다름 0) · `make test` 통과 · 짓기 경고 0.
 
 > **2026-12-16 재벤더 (v0.129.0 → v0.137.1 · W-20261216-1449 · 소유자 결정 «2A»).** 상류의 알림 둘(RFC-0077 · v0.137.0)이 예고한
 > 깨지는 변경을 받았다. `git archive afd927f2 include src platform io fmt float LICENSE THIRD_PARTY_NOTICES.md` 로 꺼내 통째로 바꿨다.
@@ -154,11 +161,12 @@ is exactly proven's region allocator. We reuse proven for: arena/allocator (memo
 *"짓는 것은 한 줄도 안 바뀌었다"* 는 잘못된 안심이 세 곳에 퍼졌다(실제로는 `proven_sys_random.c` 가 바뀌었다).
 ☞ *같은 목록을 두 곳에 두면 한 곳만 낡고, 낡은 쪽이 인용된다*(교훈 7).
 
-오늘(2026-12-16, v0.137.1) `PROVEN_SRC` 가 짓는 것: `arena · buffer · u8str · array · panic · heap · utf · u16str · alloc_check · algorithm · random`(11)
+오늘(2026-12-29, v0.153.0) `PROVEN_SRC` 가 짓는 것: `arena · buffer · u8str · array · panic · heap · utf · u16str · alloc_check · algorithm · random`(11)
 + `float/src/{float_parse,decimal_common,decimal_input,decimal_output,float_format}.c`(5)
 + `fmt/src/{fmt,fmt_float,fmt_grow,scan}.c`(4)
-+ `io/src/{stream,stream_file,stream_input,stream_output,stream_memory,stream_string,stream_text,sysio,fs}.c`(9)
-+ `platform/proven_sys_{mem,time,random,fs,io,env}.c`(6).
++ `io/src/{stream,stream_file,stream_input,stream_output,stream_memory,stream_string,stream_text,sysio}.c`(8)
++ `fs/src/{fs}.c`(1)
++ `platform/proven_sys_{mem,time,random,io,env}.c`(5) + `fs/platform/{proven_sys_fs}.c`(1).
 (v0.129.0 까지 `src/proven/` 에 있던 `float_parse · float_decimal · fmt · float_format · stream · sysio · fs · scan` 여덟이 상류 RFC-0076 으로
 `float/` · `fmt/` · `io/` 모듈로 옮겨 갔고, 몇은 여러 파일로 나뉘었다.)
 (`float_parse`·`float_decimal` 은 부동 리터럴과 부동 인자 읽기 · `utf` 는 소스 검증과 `u"…"` 리터럴의 해독 · `u16str` 은 `utf` 가 부르는 덧붙이기 하나 · `buffer` 는 `u8str`·`u16str` 이 부른다 ·
@@ -194,7 +202,7 @@ present but not compiled.
 
 ## Updating
 
-Re-copy `include/ src/ platform/ LICENSE THIRD_PARTY_NOTICES.md` from upstream and
+Re-copy `include/ src/ platform/ io/ fmt/ float/ fs/ LICENSE THIRD_PARTY_NOTICES.md` from upstream and
 bump the version line above. If upstream layering changes, re-verify the compiled
 set. Report defects found while using proven back to upstream (per prov_text_editor
 vendor convention: a REPORT.md).

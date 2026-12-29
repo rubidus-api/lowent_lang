@@ -71,6 +71,15 @@ bool g_pass_known(const char *name);
 typedef g_err (*g_pass_node_cb)(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
                                 bool *handled);
 [[nodiscard]] g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx);
+/* The same copy with loops that carry more: loop and next n are given count[n] further values, which
+ * cb, asked at n, has put into vals; they stand before the state token. Once the loop is made vals holds
+ * its new parameters, and made(ctx, n) is called before anything of its body is copied. */
+typedef struct {
+    const uint32_t *count;
+    g_val *vals;
+    void (*made)(void *ctx, uint32_t n);
+} g_pass_more;
+[[nodiscard]] g_err g_pass_rewrite_more(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx, const g_pass_more *more);
 /* The values an exit, a next or a loop gives its operands to, one after another: the results of the
  * region left, or the parameters of the loop. G_NONE for any other node. */
 [[nodiscard]] uint32_t g_pass_given_to(const g_mod *m, uint32_t n);
@@ -90,8 +99,11 @@ void g_pass_put_drops(const g_mod *m, g_sink *s);
 [[nodiscard]] g_err g_pass_skip(g_mod *m, bool *changed); /* past a question the way there has answered */
 [[nodiscard]] g_err g_pass_short(g_mod *m, bool *changed); /* an if on what the if before it decided */
 [[nodiscard]] g_err g_pass_checks(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_order(g_mod *m, bool *changed); /* checks the order of values decides */
 [[nodiscard]] g_err g_pass_div(g_mod *m, bool *changed); /* division by a constant */
 [[nodiscard]] g_err g_pass_fill(g_mod *m, bool *changed); /* a loop that writes one byte over and over: memset */
+[[nodiscard]] g_err g_pass_count(g_mod *m, bool *changed); /* x + 1 if c, x otherwise: x + zext c */
+[[nodiscard]] g_err g_pass_strength(g_mod *m, bool *changed); /* n * counter as a sum carried round the loop */
 [[nodiscard]] g_err g_pass_late(g_mod *m, bool *changed); /* a sum only the ways out ask for: made there */
 [[nodiscard]] g_err g_pass_facts(g_mod *m, bool *changed); /* takes the facts out; run it last */
 [[nodiscard]] g_err g_pass_inline(g_mod *m, bool *changed);

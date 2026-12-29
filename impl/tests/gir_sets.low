@@ -1,0 +1,28 @@
+module gir_sets .
+rem 조각에서 읽은 값을 상수 여럿과 견주고, 아니면 부수 효과를 남기고 나가는 모양 (W-20261229-1211). `lowpack` 의 헤더 읽기에서 나왔다.
+rem lowend `5f8c35c` 의 `sets` 패스가 `folder` 의 비교를 잃어 2 대신 0 을 냈다. 그때의 관통 시험은 모두 통과했다.
+rem 상수는 gir-pierce 가 조각에 넣는 값(0 · 1 · 2 · 3 · 4 · 5 · 끝값) 안에서 골랐다. 밖에서 고르면 이 시험은 아무것도 못 본다.
+
+proc kind8 input hdr mut slice u8 . output u64 . effects none . do
+  let tf u8 idx hdr. 1 . .
+  let plain bool or eq tf. 1 . eq tf. 0 . . .
+  let folder bool eq tf. 2 . .
+  guard or plain. folder. . else do
+    set idx hdr. 0 . 9 .
+    return 0 .
+  end .
+  if folder. do return 2 . end .
+  return 1 .
+end .
+
+proc kind64 input hdr mut slice u64 . output u64 . effects none . do
+  let tf u64 idx hdr. 1 . .
+  let plain bool or eq tf. 4 . eq tf. 0 . . .
+  let folder bool or eq tf. 2 . eq tf. 1 . . .
+  guard or plain. folder. . else do
+    set idx hdr. 0 . 9 .
+    return 0 .
+  end .
+  if folder. do return 2 . end .
+  return 1 .
+end .

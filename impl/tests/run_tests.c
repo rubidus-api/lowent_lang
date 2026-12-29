@@ -891,6 +891,19 @@ int main(void) {
         proven_array_destroy(&p.diags); if (p.forms) heap.free_fn(heap.ctx, p.forms);
     }
     {
+        // ★ 2026-12-29 (W-20261229-1211) — 나무를 지을 자리가 모자라면 이름으로 거절한다(E-PARSE-LIMIT · 정본 §4.5). 명령줄의 아레나는 소스의 256 배라
+        //   거기서는 채우지 못한다 — 그래서 여기서 작은 아레나로 묻는다. 한 번만 말하고, 읽은 데까지를 성공이라 하지 않는다.
+        static _Alignas(16) proven_byte_t tiny[1024];
+        proven_arena_t ta = proven_arena_create((proven_mem_mut_t){ .ptr = tiny, .size = sizeof tiny });
+        low_lex_result_t l = LEX("let x add a b . let y add a b . let z add a b . let w add a b . let v add a b .");
+        low_parse_result_t p = (low_parse)(proven_arena_as_allocator(&ta), heap, &l.tokens);
+        int said = 0;
+        for (proven_size_t i = 0; i < p.diags.len; i++) said += strcmp(PROVEN_ARRAY_GET(&p.diags, low_diag_t, i)->code, "E-PARSE-LIMIT") == 0;
+        check(!p.ok && said == 1, "a full node arena is refused by name, once (E-PARSE-LIMIT)");
+        proven_array_destroy(&l.tokens); proven_array_destroy(&l.diags);
+        proven_array_destroy(&p.diags); if (p.forms) heap.free_fn(heap.ctx, p.forms);
+    }
+    {
         low_parse_result_t p = PARSE("let x (add a b) .");
         low_cst_t *val = (p.nforms && p.forms[0]->nkids == 3) ? p.forms[0]->kids[2] : NULL;
         check(val && val->kind == LOW_CST_GROUP, "parens bracket value: let/x/(group) = 3 kids");

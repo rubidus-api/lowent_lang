@@ -856,7 +856,7 @@ fn twice input a u64 . output u64 . do return mul a. 2 ; end .
 > [`E-TEXTLIT-TAIL` · `E-NOTE-TAIL`], [텍스트 리터럴이나 적바림 뭉치를 닫는 태그 뒤에 다른 글자가 왔다 — 닫는 줄에는 태그만 선다],
 > [`E-TEXTLIT-OPENER`], [텍스트 리터럴을 여는 줄에서 태그 뒤에 처리기가 아닌 것이 왔다],
 > [`E-BLOCK-UNCLOSED`], [블록이 닫히지 아니하였다],
-> [`E-GROUP-UNCLOSED`], [묶음이 닫히지 아니하였다],
+> [`E-PAREN-UNCLOSED` · `E-PAREN-ESCAPE`], [`(` 가 닫히지 아니하였다 — 앞은 파일 끝까지, 뒤는 그것을 품은 블록의 `end` 까지],
 > )
 
 ### 참고

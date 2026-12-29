@@ -1013,8 +1013,8 @@ end .
 
 (3) What comes at the outermost level shall begin with **the head of a declaration** (`E-TOPLEVEL`).
 
-(4) If something that cannot come inside a form comes, it is refused (`E-FORM-UNEXPECTED`). So is a name that is not an op coming in
-      the head position (`E-HEAD-NOT-AN-OP`).
+(4) If something that cannot come inside a form comes, it is refused (`E-FORM-UNEXPECTED`). A name that is not an op
+      in the head position is refused too — `E-IR-UNDEF` when no such name exists, `E-TYPE-UNKNOWN` when it is the name of a value.
 
 > [!산문]
 > Without (1), the declaration «it gives a value» becomes something true **only on some paths**. The caller

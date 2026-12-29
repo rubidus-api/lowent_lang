@@ -78,6 +78,8 @@ typedef struct {
 
 /**
  * @brief Opens a file at the specified path with the given mode.
+ *
+ * A child process does not inherit it (close-on-exec on POSIX, as on Windows).
  */
 [[nodiscard]]
 proven_result_file_t proven_fs_open(proven_allocator_t scratch, proven_u8str_view_t path, proven_fs_mode_t mode);
@@ -219,7 +221,9 @@ proven_err_t proven_fs_sync(proven_file_t file);
  * leaves a window in which the data is safe and the name that points at it is not.
  *
  * @note POSIX only in effect. On Windows a directory handle cannot be flushed this
- *       way, and this returns PROVEN_ERR_UNSUPPORTED rather than pretending.
+ *       way, and this returns PROVEN_ERR_UNSUPPORTED rather than pretending. There, open
+ *       the renamed file for writing and proven_fs_sync it: on NTFS that puts the rename on
+ *       the disk too. proven_fs_write_file_durable does so.
  */
 [[nodiscard]]
 proven_err_t proven_fs_sync_dir(proven_allocator_t scratch, proven_u8str_view_t path);
@@ -255,7 +259,8 @@ proven_err_t proven_fs_remove(proven_allocator_t scratch, proven_u8str_view_t pa
  *       your own and proven_fs_rename it over `dest` when a reader must never see that.
  * @note Symbolic links are followed at both ends: a symlinked `src` copies the file it points
  *       to, and a symlinked `dest` is written through to its target.
- * @note `dest` gets the source's permission bits. A `src` and `dest` that are the same file
+ * @note `dest` gets the source's permission bits when it is a regular file; a device or a FIFO keeps
+ *       its own. A `src` and `dest` that are the same file
  *       (the same path, or two hard links to one file) are PROVEN_ERR_INVALID_ARG and nothing
  *       is touched.
  * @note A read-only `dest` is refused with PROVEN_ERR_PERMISSION - see "ONE RULE FOR ALL THREE
@@ -364,6 +369,9 @@ typedef struct {
  * a config directory and useless for a mail spool.
  *
  * This walks it one entry at a time and allocates nothing per entry.
+ *
+ * @return PROVEN_ERR_NOT_FOUND, PROVEN_ERR_PERMISSION, PROVEN_ERR_INVALID_STATE when it is not a
+ *         directory, PROVEN_ERR_IO otherwise.
  */
 [[nodiscard]]
 proven_result_dir_t proven_fs_dir_open(proven_allocator_t scratch, proven_u8str_view_t path);
@@ -524,6 +532,7 @@ void proven_fs_walk_close(proven_fs_walk_t *walk);
  *       call PROVEN_ERR_INVALID_ENCODING - leaving it out would be a listing that hides a
  *       file. To list such a directory anyway, use proven_fs_dir_next, which reports that
  *       one entry and goes on.
+ * @note A directory that cannot be opened: the errors of proven_fs_dir_open.
  */
 [[nodiscard]]
 proven_result_array_t proven_fs_list(proven_allocator_t alloc, proven_u8str_view_t path);
@@ -572,6 +581,14 @@ typedef enum {
 proven_err_t proven_fs_chmod(proven_allocator_t scratch, proven_u8str_view_t path, proven_fs_perms_t perms);
 
 /**
+ * @brief Set permissions on an open file handle.
+ * @return PROVEN_ERR_INVALID_ARG for an invalid handle or unsupported permission bit;
+ *         PROVEN_ERR_PERMISSION when the caller may not change it; PROVEN_ERR_IO otherwise.
+ */
+[[nodiscard]]
+proven_err_t proven_fs_fchmod(proven_file_t file, proven_fs_perms_t perms);
+
+/**
  * @brief Apply or release a file lock.
  * @return PROVEN_ERR_BUSY when `wait` is false and another holder has a conflicting lock -
  *         nothing is wrong and the call may be made again; PROVEN_ERR_INVALID_ARG for an
@@ -581,6 +598,23 @@ proven_err_t proven_fs_chmod(proven_allocator_t scratch, proven_u8str_view_t pat
 proven_err_t proven_fs_lock(proven_file_t file, proven_fs_lock_type_t type, bool wait);
 
 #define PROVEN_FS_PATH_SEP '/'
+
+/**
+ * @brief OS file attribute flags exposed in `proven_fs_stat_t.attrs` and settable where
+ *        supported by `proven_fs_set_attrs` / `proven_fs_set_attrs_at`.
+ */
+typedef enum {
+    PROVEN_FS_ATTR_NONE       = 0u,
+    PROVEN_FS_ATTR_READONLY   = 1u << 0,
+    PROVEN_FS_ATTR_HIDDEN     = 1u << 1,
+    PROVEN_FS_ATTR_SYSTEM     = 1u << 2,
+    PROVEN_FS_ATTR_ARCHIVE    = 1u << 3,
+    PROVEN_FS_ATTR_COMPRESSED = 1u << 4,
+    PROVEN_FS_ATTR_ENCRYPTED  = 1u << 5,
+    PROVEN_FS_ATTR_OFFLINE    = 1u << 6,
+    PROVEN_FS_ATTR_REPARSE    = 1u << 7,
+    PROVEN_FS_ATTR_SPARSE     = 1u << 8
+} proven_fs_attrs_t;
 
 /**
  * @brief Detailed file information.
@@ -604,6 +638,9 @@ typedef struct {
     unsigned long long links; /* hard links to the file */
     bool is_link;             /* the name is a link: only proven_fs_stat_at says so - the other forms follow, or
                                  have an open file, which is never a link */
+    /* Since v0.136.0 (RFC-0078): */
+    proven_u32 attrs;         /* proven_fs_attrs_t bitmask observed on this entry */
+    proven_u32 attrs_supported; /* subset of proven_fs_attrs_t bits this platform/filesystem reports */
 } proven_fs_stat_t;
 
 /**
@@ -613,6 +650,9 @@ typedef struct {
  *       straight back to proven_fs_chmod. It used to carry the raw POSIX
  *       st_mode, whose file-type bits chmod rejects - which made the obvious
  *       round-trip fail for every real file. Read the file type from `type`.
+ * @return PROVEN_OK; PROVEN_ERR_NOT_FOUND when nothing is at `path` (or a directory on the way is
+ *         missing), as proven_fs_stat_at - until v0.141.0 this was PROVEN_ERR_IO; PROVEN_ERR_NOMEM;
+ *         PROVEN_ERR_IO for any other failure.
  */
 [[nodiscard]]
 proven_err_t proven_fs_stat(proven_allocator_t scratch, proven_u8str_view_t path, proven_fs_stat_t *out_stat);
@@ -814,7 +854,8 @@ proven_err_t proven_fs_write_file_atomic(proven_allocator_t scratch, proven_u8st
  *
  *   1. write the temp file, then **fsync it** - the data is on the disk;
  *   2. rename it over the target - readers now see the new file, atomically;
- *   3. **fsync the directory** - the rename itself is now on the disk.
+ *   3. **fsync the directory** - the rename itself is now on the disk. Windows cannot, and
+ *      there the renamed file is opened again and flushed, which on NTFS does the same.
  *
  * Syncing the file but not the directory leaves a crash window in which the bytes are
  * safe and the name that points at them is not, which is the corruption an atomic
@@ -823,9 +864,8 @@ proven_err_t proven_fs_write_file_atomic(proven_allocator_t scratch, proven_u8st
  * @note This is slow, and it is meant to be: it waits for the storage device, twice.
  *       Use it when losing the write would be worse than the wait, and use
  *       proven_fs_write_file_atomic when it would not.
- * @note On a platform with no directory sync (Windows), step 3 is skipped rather than
- *       failing the write: the write did happen and is atomic; only the
- *       crash-durability of the rename is unavailable.
+ * @note An error from step 3 comes after the rename: readers see the new file already, and
+ *       only its surviving a power cut is not known. Write it again to be sure.
  */
 [[nodiscard]]
 proven_err_t proven_fs_write_file_durable(proven_allocator_t scratch, proven_u8str_view_t path, proven_mem_view_t data);
@@ -1008,8 +1048,11 @@ proven_err_t proven_fs_remove_at(proven_fs_dirh_t dir, proven_u8str_view_t name,
  *
  * With `replace` an existing `to_name` is replaced, as proven_fs_rename does, and under the same rule:
  * a file whose owner-write bit is clear is not replaced (PROVEN_ERR_PERMISSION). Without it a taken
- * `to_name` is PROVEN_ERR_EXISTS, decided by the system in the same step as the rename - where the
- * system or file system cannot do that, PROVEN_ERR_UNSUPPORTED, never a check followed by a rename.
+ * `to_name` is PROVEN_ERR_EXISTS, decided by the system in the step that takes the name, never by a
+ * check followed by a rename. Where a POSIX system or file system has no such rename, a file or a link
+ * gets `to_name` as a second hard link and then loses `from_name`: for a moment, or after a crash
+ * between the two, both names are the same file. A directory there, and a file where hard links cannot
+ * be made either, is PROVEN_ERR_UNSUPPORTED.
  * A link at `from_name` is renamed itself. Different file systems: PROVEN_ERR_UNSUPPORTED.
  */
 [[nodiscard]]
@@ -1049,6 +1092,14 @@ proven_err_t proven_fs_set_times_at(proven_fs_dirh_t dir, proven_u8str_view_t na
                                     proven_u32 atime_ns, proven_i64 mtime, proven_u32 mtime_ns);
 
 /**
+ * @brief Set permissions on `name` inside `dir`, without following symlinks/reparse points.
+ * @return PROVEN_ERR_IS_LINK when `name` is a link; PROVEN_ERR_NOT_FOUND when missing;
+ *         PROVEN_ERR_INVALID_ARG, PROVEN_ERR_PERMISSION, or PROVEN_ERR_IO otherwise.
+ */
+[[nodiscard]]
+proven_err_t proven_fs_chmod_at(proven_fs_dirh_t dir, proven_u8str_view_t name, proven_fs_perms_t perms);
+
+/**
  * @brief List what `dir` holds, as proven_fs_dir_open lists a path: an iterator of its own, from the
  *        start, which does not move the handle and outlives nothing (close it before the handle).
  */
@@ -1066,6 +1117,75 @@ proven_result_dir_t proven_fs_dir_open_dirh(proven_fs_dirh_t dir);
  */
 [[nodiscard]]
 proven_result_u8str_t proven_fs_final_name(proven_allocator_t alloc, proven_file_t file);
+
+/**
+ * @brief Read the target string of a symbolic link (or Windows junction) `name` inside `dir`
+ *        without following it.
+ *
+ * Returns a newly allocated UTF-8 string in `alloc`. Returns PROVEN_ERR_INVALID_STATE when
+ * `name` exists and is not a symbolic link / link reparse point, PROVEN_ERR_NOT_FOUND when
+ * missing, PROVEN_ERR_UNSUPPORTED for an unsupported reparse tag, or PROVEN_ERR_IO otherwise.
+ */
+[[nodiscard]]
+proven_result_u8str_t proven_fs_readlink_at(proven_allocator_t alloc, proven_fs_dirh_t dir,
+                                            proven_u8str_view_t name);
+
+/**
+ * @brief Convenience path form of proven_fs_readlink_at.
+ */
+[[nodiscard]]
+proven_result_u8str_t proven_fs_readlink(proven_allocator_t alloc, proven_u8str_view_t path);
+
+/**
+ * @brief Set or clear OS file attribute bits specified in `mask` to `values` on an open handle.
+ *
+ * Bits outside `mask` are left untouched. Returns PROVEN_ERR_INVALID_ARG if `mask` names unknown
+ * attribute bits, or PROVEN_ERR_UNSUPPORTED if `mask` requests bits the OS cannot mutate here.
+ */
+[[nodiscard]]
+proven_err_t proven_fs_set_attrs(proven_file_t file, proven_u32 mask, proven_u32 values);
+
+/**
+ * @brief Set or clear OS file attribute bits on `name` inside `dir`, without following links.
+ * @return PROVEN_ERR_IS_LINK when `name` is a link; PROVEN_ERR_NOT_FOUND, PROVEN_ERR_INVALID_ARG,
+ *         PROVEN_ERR_UNSUPPORTED, PROVEN_ERR_PERMISSION, or PROVEN_ERR_IO otherwise.
+ */
+[[nodiscard]]
+proven_err_t proven_fs_set_attrs_at(proven_fs_dirh_t dir, proven_u8str_view_t name,
+                                    proven_u32 mask, proven_u32 values);
+
+/** @brief Filesystem capability and status flags for `proven_fs_statfs_t.flags`. */
+typedef enum {
+    PROVEN_FS_STATFS_NONE              = 0u,
+    PROVEN_FS_STATFS_READ_ONLY         = 1u << 0,
+    PROVEN_FS_STATFS_CASE_SENSITIVE    = 1u << 1,
+    PROVEN_FS_STATFS_REMOTE            = 1u << 2,
+    PROVEN_FS_STATFS_SUPPORTS_FILE_IDS = 1u << 3,
+    PROVEN_FS_STATFS_SUPPORTS_SYMLINKS = 1u << 4,
+    PROVEN_FS_STATFS_SUPPORTS_PERMS    = 1u << 5
+} proven_fs_statfs_flags_t;
+
+/** @brief Volume space and filesystem capability information. */
+typedef struct {
+    proven_u64 total_bytes;
+    proven_u64 free_bytes;
+    proven_u64 avail_bytes;
+    proven_u64 block_size;
+    proven_u32 max_name_bytes;
+    proven_u32 flags;
+} proven_fs_statfs_t;
+
+/** @brief Query volume space and capability information from an open directory handle. */
+[[nodiscard]]
+proven_err_t proven_fs_statfs_dirh(proven_fs_dirh_t dir, proven_fs_statfs_t *out);
+
+/** @brief Query volume space and capability information from an open file handle. */
+[[nodiscard]]
+proven_err_t proven_fs_statfs_file(proven_file_t file, proven_fs_statfs_t *out);
+
+/** @brief Path convenience form of proven_fs_statfs_dirh / proven_fs_statfs_file. */
+[[nodiscard]]
+proven_err_t proven_fs_statfs(proven_allocator_t scratch, proven_u8str_view_t path, proven_fs_statfs_t *out);
 
 /*
  * Owner-only files and directories: what only the user running the program may read or change - a
@@ -1124,5 +1244,17 @@ proven_err_t proven_fs_is_owner_only(proven_file_t file, bool *out);
  *  @return as proven_fs_is_owner_only, and PROVEN_ERR_NOT_FOUND. */
 [[nodiscard]]
 proven_err_t proven_fs_path_is_owner_only(proven_allocator_t scratch, proven_u8str_view_t path, bool *out);
+
+/** @brief Narrow the existing file or directory `name` inside `dir` to owner-only without following links.
+ *  @return PROVEN_ERR_IS_LINK when `name` is a link; PROVEN_ERR_NOT_FOUND, PROVEN_ERR_PERMISSION,
+ *          or PROVEN_ERR_IO otherwise. */
+[[nodiscard]]
+proven_err_t proven_fs_make_owner_only_at(proven_fs_dirh_t dir, proven_u8str_view_t name);
+
+/** @brief Whether `name` inside `dir` is owner-only, without following links.
+ *  @return PROVEN_ERR_IS_LINK when `name` is a link; PROVEN_ERR_NOT_FOUND, PROVEN_ERR_PERMISSION,
+ *          or PROVEN_ERR_IO otherwise. `*out` is false unless PROVEN_OK. */
+[[nodiscard]]
+proven_err_t proven_fs_is_owner_only_at(proven_fs_dirh_t dir, proven_u8str_view_t name, bool *out);
 
 #endif /* PROVEN_FS_H */

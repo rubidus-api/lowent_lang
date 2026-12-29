@@ -27,8 +27,8 @@ LIB_INC  := -Iinclude -Isrc -Ivendor/proven/include
 LIB_CFLAGS    := $(STD) $(WARN) $(OPT) $(SAN) $(LIB_INC)
 VENDOR_CFLAGS := $(STD) -Wall $(OPT) $(SAN) -Ivendor/proven/include
 
-LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_late.c src/g_pass_inline.c \
-              src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
+LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_inline.c \
+              src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_x64_two.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
 VENDOR_SRC := vendor/proven/src/proven/arena.c \
               vendor/proven/src/proven/heap.c \
               vendor/proven/platform/proven_sys_mem.c
@@ -49,7 +49,7 @@ ifeq ($(shell uname -m),x86_64)
 CPU_RUN    := $(TEST_BUILD_DIR)/x64_cpu_run
 endif
 
-.PHONY: install uninstall test-none test-none-x86-64 test-none-aarch64 test-none-x86-64-windows test-none-args test-rt test-api test-core-units test-core-proofs test-core-tools test-native-cli-O1 test-native-cli-O0 test-native-gen-O0 test-native-gen-O1 test-native-lanes test-native-lanes-O0 test-native-lanes-O1 test-lanes test-lanes-O0 test-lanes-O1 test-sweep test-isel all test test-core test-core-own test-native test-mini test-x64 test-a64 test-a64-text test-a64-own test-a64-threads test-a64-c test-a64-mini test-a64-gen-O0 test-a64-gen-O1 build-a64 build-core build-native build-mini build-x64 asan standalone mutants docs docs-check docs-watch install-hooks clean print-lib-cflags golden golden-mir golden-s test-a64-unwind test-win test-win-crt test-win-args test-win-host test-win-own test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
+.PHONY: install uninstall test-none test-none-x86-64 test-none-aarch64 test-none-x86-64-windows test-none-args test-rt test-api test-core-units test-core-proofs test-core-tools test-native-cli-O1 test-native-cli-O0 test-native-gen-O0 test-native-gen-O1 test-native-lanes test-native-lanes-O0 test-native-lanes-O1 test-lanes test-lanes-O0 test-lanes-O1 test-sweep test-isel all test test-core test-core-own test-native test-mini test-x64 test-a64 test-a64-text test-a64-own test-a64-threads test-a64-c test-a64-mini test-a64-gen-O0 test-a64-gen-O1 build-a64 build-core build-native build-mini build-x64 asan standalone mutants mutants-apply docs docs-check docs-watch install-hooks clean print-lib-cflags golden golden-mir golden-s test-a64-unwind test-win test-win-crt test-win-args test-win-host test-win-own test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
 all: $(PUBLIC_LIB) $(TOOL)
 
 $(BUILD_DIR)/obj/src/%.o: src/%.c
@@ -393,6 +393,10 @@ standalone:
 	sh tests/standalone.sh "$(CC)"
 
 # in four runs side by side, unless MUTANTS=I/N asks for one part
+# Every mutant put in, none built: a line of the source that a mutant names may have moved without it.
+mutants-apply:
+	APPLY=1 sh tests/mutants.sh "$(CC)"
+
 mutants:
 	@if [ -n "$(MUTANTS)" ]; then exec sh tests/mutants.sh "$(CC)"; fi; pids=; fail=0; \
 	for i in 1 2 3 4; do MUTANTS=$$i/4 nice sh tests/mutants.sh "$(CC)" & pids="$$pids $$!"; done; \
@@ -410,7 +414,7 @@ docs-watch:
 install-hooks:
 	chmod +x docs/hooks/pre-commit && cp docs/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 
-test: test-core test-native test-mini standalone mutants
+test: mutants-apply test-core test-native test-mini standalone mutants
 
 asan:
 	$(MAKE) BUILD_DIR=$(BUILD_DIR)/asan SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" test-core test-native test-mini

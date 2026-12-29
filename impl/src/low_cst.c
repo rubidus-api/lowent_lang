@@ -280,7 +280,7 @@ static low_cst_t *low_parse_primary(low_parser_t *p, bool headed_ok) {
         low_cst_t *inner = low_parse_form(p);
         p->head = save_head;
         if (low_curk(p) == LOW_TOK_RPAREN) low_adv(p);
-        else low_pdiag(p, "E-GROUP-UNCLOSED", "missing ')'", lp.line, lp.col);
+        else low_pdiag(p, "E-PAREN-UNCLOSED", "missing ')'", lp.line, lp.col);   // 렉서의 괄호 검사가 먼저 문다 — 여기는 둘째 그물이다
         // ★ `(lit array u8 4 1 2 3 4)` — 괄호 안이 원소 나열 리터럴 **하나뿐**이면 한 겹으로 접는다. 안 접으면
         //   GROUP(FORM(GROUP(FORM(lit …)))) 이 되어 `lit …` 를 찾는 자리들이 못 본다(서식기가 값을 괄호로 싸서 찍는다).
         if (inner && inner->kind == LOW_CST_FORM && inner->nkids == 1 && inner->kids[0]->kind == LOW_CST_GROUP &&

@@ -123,6 +123,7 @@ typedef struct {
     const char *const *ccnames; /* "e", "ne", ... */
     const uint8_t *ccreads;     /* the flag bits each condition code reads */
     uint32_t maxmem;            /* the most operands of one instruction that may be in memory; 0: no limit */
+    uint8_t cceq;               /* the condition "equal"; "not equal" is beside it */
 } m_target;
 
 /* Ops below M_OP_TARGET belong to M-IR and mean the same on every target. */

@@ -118,7 +118,7 @@ fn f output u8 . do return 1 . end .
 ### 구문
 
 ```구문: keyword
-keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do"
+keyword ::= "actor" | "break" | "call_builtin" | "case" | "continue" | "contract" | "cycle" | "do"
           | "drop" | "dyn" | "else" | "end" | "enum" | "expect" | "export" | "expr"
           | "extern" | "false" | "fn" | "for" | "guard" | "if" | "keep"
           | "let" | "lit" | "match" | "module" | "newtype" | "next" | "none"
@@ -135,6 +135,9 @@ keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do
 
 (2a) 예약만 해 두고 쓰지 아니하는 낱말은 없다. 낱말마다 그것을 쓰는 구문이 이 문서에 있다.
 
+(2b) `call_builtin` 은 빌트인 연산을 부르는 폼(⟦§6.3.3⟧ (1c))을 여는 자리에만 온다. 선언의 이름 · 입력의 이름 ·
+      지역의 이름으로 적거나 값으로 적으면(`call_builtin.`) 거부된다.
+
 (3) 타입 선언은 제 낱말로 시작한다 — `struct` · `enum` · `type` · `newtype`. 다른 선언(`fn` · `proc` · `actor` · `trait` ·
       `test` · `module`)과 같이 앞에 붙는 낱말이 없다.
 
@@ -149,6 +152,7 @@ keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do
 > #table(columns: (1fr, auto), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
 > [*어긴 것*], [*진단*],
 > [(1) — 낱말을 이름으로 지었다], [`E-NAME-KEYWORD`],
+> [(2b) — `call_builtin` 을 이름이나 값으로 적었다], [`E-NAME-KEYWORD`],
 > [(4) — 타입 선언을 `def` 로 시작했다], [`E-DEF-OLD`],
 > )
 
@@ -737,6 +741,11 @@ let mixed u32 add 1 mul 2 3 . . .
       머리 절은 점 하나로 닫히고, 점 뒤의 낱말은 다음 절의 낱말이거나 `do` 다. `asm` 절은 제 항목(`reg a .`)을
       점으로 나눈다. 절 낱말(`vector` · `output` · `effects` …)은 입력의 이름이 될 수 없다(`E-NAME-CLAUSE`).
 
+(2f) **꼴에 없는 낱말은 없다.** 선언과 절은 제 꼴(부록 A.10.2)이 끝나는 자리에서 점으로 닫는다. 점 앞에 낱말이 더 있으면
+      적합하지 아니하다(`E-FORM-UNEXPECTED`) — `module m extra .` · `link f extra .` · 칸의 처음 값(`x u64 0 .`). 인자를 받는 타입은
+      괄호로 싼다: `input t (box u8) .` 이고, 괄호 없이 적은 인자(`input t box u8 .`)도 꼴에 없는 낱말이다(⟦§6.2.26⟧). 범위 타입에는 두 끝이 다 있어야
+      한다(`range u8 0 10`). 칸의 타입 뒤에 모르는 표지가 오면 `E-FIELD-MARK` 다(⟦§6.2.15⟧ (4)).
+
 ```lowent-거부: 아무것도 닫지 않는 점 · E-CLOSER-EXTRA
 module ex_extra_dot .
 
@@ -744,6 +753,15 @@ fn head input data slice u8 . . output u8 .
   requires ge len data. . 1 . .
 do
   return idx data. 0 . .
+end .
+```
+
+```lowent-거부: 꼴에 없는 낱말이 점 앞에 있다 · E-FORM-UNEXPECTED
+module ex_junk_word .
+
+fn f input a u8 extra . output u8 .
+do
+  return a. .
 end .
 ```
 

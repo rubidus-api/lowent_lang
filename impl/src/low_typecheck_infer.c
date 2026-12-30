@@ -478,7 +478,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 return tk(TK_UNKNOWN);
             }
             // `include_text "<경로>"` — 번역 때 읽는 파일의 바이트: 문자열 리터럴과 같은 읽기 전용 `slice u8`(RFC-0015 §6.4 · 2026-10-31)
-            if (!sig_find(c, h2) && n == 2 && veq(h2, "include_text")) { ty_t st = tk(TK_NAMED); st.slit = true; return st; }
+            if (!sig_find(c, h2) && n == 2 && veq(h2, "include_text")) { ty_t st = tk(TK_NAMED); st.slit = true; st.sbits = 8; return st; }
             // `config <이름>` — 번역 시점의 상수(빌드 선택지): `bool` 선택지는 bool, `int` · `choice` 는 무타입 정수 상수다(D3)
             if (!sig_find(c, h2) && n == 2 && veq(h2, "config") && k[start + 1]->kind == LOW_CST_ATOM) {
                 proven_u8str_view_t on = k[start + 1]->tok.lex;
@@ -1062,6 +1062,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             ty_t pv = tc_infer_run(c, k, start + 1, n - 1, env, nenv);   // payload 를 검사한다
             ty_t w = tk(TK_WRAPPED); w.wrap = 2;                         // ★ `ok` 는 result 다
             tc_wrap_payload(&w, pv);
+            if (pv.lit && (pv.k == TK_INT || pv.k == TK_FLOAT)) { w.lit = true; w.val = pv.val; w.valhi = pv.valhi; w.neg = pv.neg; w.fval = pv.fval; }   // 받는 자리가 값의 폭을 잰다(`splat` 과 같다)
             if (pv.k == TK_NAMED && pv.nname.size) w.pname = pv.nname;
             return w;
         }
@@ -1069,6 +1070,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             ty_t pv = tc_infer_run(c, k, start + 1, n - 1, env, nenv);
             ty_t w = tk(TK_WRAPPED); w.wrap = 1;
             tc_wrap_payload(&w, pv);
+            if (pv.lit && (pv.k == TK_INT || pv.k == TK_FLOAT)) { w.lit = true; w.val = pv.val; w.valhi = pv.valhi; w.neg = pv.neg; w.fval = pv.fval; }   // 받는 자리가 값의 폭을 잰다(`splat` 과 같다)
             if (pv.k == TK_NAMED) { w.nname = pv.nname; w.targ = pv.targ; w.pname = pv.nname; }
             return w;
         }
@@ -1511,6 +1513,9 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             for (proven_size_t i = 0; aligned && i + 1 < n && i < s->nparams; i++) {
                 ty_t at = tc_infer(c, k[start + 1 + i], env, nenv);
                 tc_reason_t ar = compat(s->params[i], at);
+                // 부름의 인자로 적은 문자열은 **바이트 저장소**다 — 받는 쪽의 원소로 다시 센다(`check-slice-elem` 의 «글→u32» · 두 뒤끝이 같다).
+                //   묶기 · 칸 · 반환에서는 다시 세지 않아 길이가 틀리므로 거절한다. 정본 §6.2.6 (2a) 와의 차이는 RFC-0154 §8-42.
+                if (ar == TC_ELEM && at.slit) ar = TC_OK;
                 tc_push_ctx(k, start + 1 + i, 1, s->params[i], at);   // RFC-0148 §8-11
                 // ★ RFC-0147 (2026-10-12) — 권한 자리에 **다른 종류의 권한**을 댔으면 그 말로 한다(`E-CAP-KIND`). 권한을 받는
                 //   빌트인 연산이 라이브러리 뒤로 가면서, 프로그램이 이 실수를 하는 자리가 잎이 아니라 감싸개의 부름이 됐다.
@@ -1543,7 +1548,7 @@ ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven
     if (nd->kind == LOW_CST_ATOM) {
         switch (nd->tok.kind) {
             case LOW_TOK_NUMBER: return ty_of_number(nd->tok.lex);
-            case LOW_TOK_STRING: case LOW_TOK_TEXTLIT: { ty_t st = tk(TK_NAMED); st.slit = true; return st; }
+            case LOW_TOK_STRING: case LOW_TOK_TEXTLIT: { ty_t st = tk(TK_NAMED); st.slit = true; st.sbits = veq(nd->tok.aux, "u") ? 16 : veq(nd->tok.aux, "U") ? 32 : 8; return st; }
             default: break;
         }
         if (nd->tok.kw == LOW_KW_TRUE || nd->tok.kw == LOW_KW_FALSE) return tk(TK_BOOL);

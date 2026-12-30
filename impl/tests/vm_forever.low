@@ -1,0 +1,51 @@
+module vm_forever .
+rem 끝나지 않는 되풀이로 끝나는 op — 정수 · 구조체 · option · 조각 · 실수를 돌려준다. VM 과 C 가 같은 답을 내야 한다(정본 6.5.11 (1a)).
+struct pt do x u64 . y u64 . end .
+fn first_above input n u64 . output u64 . do
+  var i u64 1 .
+  while true do
+    if gt i. n. . do return i. . end .
+    set i. mul i. 2 . .
+  end .
+end .
+fn nested input n u64 . output u64 . do
+  var i u64 0 .
+  while true do
+    set i. add i. 3 . .
+    while true do
+      if gt i. n. . do return mul i. 2 . . end .
+      break .
+    end .
+  end .
+end .
+fn point input n u64 . output pt . do
+  var i u64 0 .
+  while true do
+    set i. add i. 1 . .
+    if ge i. n. . do return lit pt do x i. . y n. . end . . end .
+  end .
+end .
+fn maybe input n u64 . output option u64 . do
+  var i u64 0 .
+  while true do
+    set i. add i. 1 . .
+    if gt i. 9 . do return none . end .
+    if gt i. n. . do return some i. . . end .
+  end .
+end .
+fn head_of input xs slice u8 . output slice u8 . do
+  var i usize 0 .
+  while true do
+    if ge i. len xs. . . do return subslice xs. 0 i. . . end .
+    if eq idx xs. i. . 0 . do return subslice xs. 0 i. . . end .
+    set i. add i. 1 . .
+  end .
+end .
+fn half input n u64 . output f64 . do
+  while true do
+    if gt n. 3 . do return 1.5 . end else do return 2.5 . end .
+  end .
+end .
+fn t_point input n u64 . output u64 . do let p pt point n. . . return add field p. x . field p. y . . . end .
+fn t_maybe input n u64 . output u64 . do return value_or maybe n. . 77 . . end .
+fn t_head input xs slice u8 . output usize . do return len head_of xs. . . . end .

@@ -65,6 +65,11 @@ typedef struct {
     uint32_t park;       /* the slot parallel moves break cycles through, M_NONE until needed */
     unsigned wscratch;   /* the float-class one 16-byte moves between slots go through, when some value has 16 */
     unsigned movescratch;/* the integer register moves between slots go through */
+    uint32_t nown;
+    uint32_t told;       /* the instructions of f2 that `holds` knows of */
+    uint32_t *own;       /* by slot of f2: the value it is the place of, or M_NONE */
+    bool *param;         /* by slot of f2: its value is a block's parameter, put there by the jumps to the block */
+    uint32_t holds[64];  /* while writing: by register, the value without a register of its own that it has now, or M_NONE */
     uint32_t *at2;
     g_err err;
     const char *refused;
@@ -713,18 +718,89 @@ static m_opnd in_reg(m_opnd o, unsigned r) {
     return o;
 }
 
+/* The value whose place `o` is, or that the register `o` has now; M_NONE for others. */
+static uint32_t value_at(const sc *x, const m_opnd *o) {
+    if (o->kind == M_OK_REG && o->phys) return o->reg < 64 ? x->holds[o->reg] : M_NONE;
+    if (o->kind != M_OK_MEM || o->reg >= x->f2->mems.len) return M_NONE;
+    const m_mem *mm = m_func_mem(x->f2, o->reg);
+    return mm->base == M_NONE && mm->index == M_NONE && mm->sym == M_NONE && mm->disp == 0 && mm->slot < x->nown ? x->own[mm->slot]
+                                                                                                              : M_NONE;
+}
+
+static bool param_at(const sc *x, uint32_t v) { return x->loc[v].kind == M_LOC_SLOT && x->loc[v].index < x->nown && x->param[x->loc[v].index]; }
+
+/* Brings x->holds up to date with the instructions of f2 written since. */
+static void seen(sc *x) {
+    for (uint32_t i = x->told; i < x->f2->insts.len && x->err == G_OK; i++) {
+        const m_inst *in = m_func_inst(x->f2, i);
+        const m_instdesc *d = m_desc(x->t, in->op);
+        uint32_t v = M_NONE;
+        if (d && (d->flags & M_IF_MOVE) && in->nops == 2) {
+            v = value_at(x, m_func_opnd(x->f2, in->ops + 1));
+            const uint32_t to = value_at(x, m_func_opnd(x->f2, in->ops));
+            const m_opnd *src = m_func_opnd(x->f2, in->ops + 1);
+            if (m_func_opnd(x->f2, in->ops)->kind == M_OK_MEM && src->kind == M_OK_REG && src->phys && src->reg < 64) {
+                if (to != M_NONE && !param_at(x, to) && in->width == (wide(x, to) ? 16 : 8)) x->holds[src->reg] = to; /* put away, and still here */
+                continue;
+            }
+            if (v != M_NONE && in->width != (wide(x, v) ? 16 : 8)) v = M_NONE;
+        }
+        const uint64_t clob = d ? d->clobbers : ~0ull;
+        for (unsigned r = 0; r < 64; r++)
+            if (clob >> r & 1) x->holds[r] = M_NONE;
+        for (uint32_t k = 0; k < in->nops; k++) {
+            const m_opnd *o = m_func_opnd(x->f2, in->ops + k);
+            if (o->kind == M_OK_REG && o->phys && o->role == M_DEF && o->reg < 64) x->holds[o->reg] = v;
+        }
+    }
+    x->told = x->f2->insts.len;
+}
+
+/* A register that has v now, none of `avoid`; 64 when there is none. */
+static unsigned here(const sc *x, uint32_t v, uint64_t avoid) {
+    for (unsigned k = 0; k < x->norder; k++) {
+        const unsigned r = x->order[k];
+        if (x->holds[r] == v && !(avoid >> r & 1) && x->t->pregs[r].cls == cls_of(x, v)) return r;
+    }
+    return 64;
+}
+
+/* How many instructions after i, in its block, v is used; NEVER when not within LOOK of them. */
+#define LOOK 64u
+#define NEVER (LOOK + 1)
+static unsigned used_in(const sc *x, uint32_t i, uint32_t v) {
+    unsigned n = 1;
+    for (i = m_func_inst(x->f, i)->next; i != M_NONE && n <= LOOK; i = m_func_inst(x->f, i)->next, n++) {
+        const m_inst *in = m_func_inst(x->f, i);
+        for (uint32_t k = 0; k < in->nops; k++) {
+            const m_opnd *o = m_func_opnd(x->f, in->ops + k);
+            if (o->kind == M_OK_REG && !o->phys && o->reg == v) return n;
+            if (o->kind == M_OK_MEM && o->reg < x->f->mems.len &&
+                (m_func_mem(x->f, o->reg)->base == v || m_func_mem(x->f, o->reg)->index == v))
+                return n;
+            if (o->kind == M_OK_BLOCK)
+                for (uint32_t j = 0; j < o->nargs; j++)
+                    if (m_func_pool(x->f, o->args + j) == v) return n;
+        }
+    }
+    return NEVER;
+}
+
 static m_loc park_of(sc *x) {
     if (x->park == M_NONE) x->park = new_slot(x, x->wscratch != M_P_NONE);
     return x->park == M_NONE ? (m_loc){M_LOC_NONE, 0} : (m_loc){M_LOC_SLOT, x->park};
 }
 
-static void remat_emit(sc *x, uint32_t b, uint32_t v, unsigned r) {
+static void remat_emit(sc *x, uint32_t b, uint32_t v, unsigned r) { /* before the instruction, never after it */
+    seen(x);
     const remat_info *ri = &x->remat[v];
     m_opnd ops[2] = {
         {.kind = M_OK_REG, .role = M_DEF, .when = M_LATE, .cons = M_C_FIXED, .fixed = (uint8_t)r, .phys = 1, .reg = r},
         m_imm(ri->imm),
     };
     ok(x, m_emit(x->m, x->f2, b, ri->op, ri->width, 0, ops, 2, M_NONE, nullptr));
+    x->told = x->f2->insts.len;
+    x->holds[r] = v;
 }
 
 static void par(sc *x, uint32_t b, const m_move *mv, uint32_t n) {
@@ -741,8 +817,25 @@ typedef struct {
     uint64_t free;       /* scratch registers no operand holds */
     uint32_t sv[2 * MAX_OPS];
     unsigned sr[2 * MAX_OPS], ns; /* a spilled/remat value's scratch register for this instruction */
+    uint64_t kept;       /* those of sr that have their value already */
+    uint32_t i;          /* the instruction */
+    uint32_t over;       /* the value it overwrites with what it makes, or M_NONE */
+    bool making;         /* the operands it reads have their registers */
 } pick;
 
+static bool picked(const pick *p, uint32_t v) {
+    for (unsigned k = 0; k < p->ns; k++)
+        if (p->sv[k] == v) return true;
+    return false;
+}
+
+static void take(pick *p, uint32_t v, unsigned r) {
+    p->free &= ~(1ull << r);
+    p->sv[p->ns] = v;
+    p->sr[p->ns++] = r;
+}
+
+/* v's scratch register: of the free ones, one whose value is not used again soon. */
 static bool scratch_for(sc *x, pick *p, uint32_t v, unsigned *out) {
     for (unsigned k = 0; k < p->ns; k++)
         if (p->sv[k] == v) {
@@ -750,18 +843,65 @@ static bool scratch_for(sc *x, pick *p, uint32_t v, unsigned *out) {
             return true;
         }
     bool fl = cls_of(x, v) == M_RC_FLOAT;
+    unsigned best = 64, far = 0;
     for (unsigned k = 0; k < x->norder; k++) {
         unsigned r = x->order[k];
-        if ((p->free >> r & 1) && (x->t->pregs[r].cls == M_RC_FLOAT) == fl) {
-            p->free &= ~(1ull << r);
-            p->sv[p->ns] = v;
-            p->sr[p->ns++] = r;
-            *out = r;
-            return true;
-        }
+        if (!(p->free >> r & 1) || (x->t->pregs[r].cls == M_RC_FLOAT) != fl) continue;
+        const uint32_t h = x->holds[r];
+        unsigned n = h == M_NONE ? NEVER + 1 : used_in(x, p->i, h);
+        if (h != M_NONE && h == p->over) n = !p->making ? 1 : n >= NEVER ? NEVER + 2 : n; /* its last use: made in its place */
+        if (n > far) best = r, far = n;
     }
-    refuse(x, "an instruction needs more registers than the allocator has");
-    return false;
+    if (best == 64) {
+        refuse(x, "an instruction needs more registers than the allocator has");
+        return false;
+    }
+    take(p, v, best);
+    *out = best;
+    return true;
+}
+
+/* The values instruction i uses that some register has already: they are read there. A value that
+ * could be read in memory takes no register another operand needs. */
+static void keep(sc *x, pick *p, uint64_t avoid) {
+    const m_func *f = x->f;
+    const m_inst *in = m_func_inst(f, p->i);
+    const m_instdesc *d = m_desc(x->t, in->op);
+    unsigned need[2];
+    bool need_def[2], reused[MAX_OPS] = {false};
+    uint64_t fixed, regs;
+    inst_scratch_need(x, p->i, need, need_def, &fixed, &regs);
+    for (uint32_t k = 0; k < in->nops; k++) {
+        const m_opnd *o = m_func_opnd(f, in->ops + k);
+        if (o->kind == M_OK_REG && o->role == M_DEF && o->cons == M_C_REUSE && o->reuse < in->nops) reused[o->reuse] = true;
+    }
+    for (unsigned any = 0; any < 2; any++)
+        for (uint32_t k = 0; k < in->nops; k++) {
+            const m_opnd *o = m_func_opnd(f, in->ops + k);
+            uint32_t u[2] = {M_NONE, M_NONE};
+            bool mem = false;
+            if (o->kind == M_OK_REG && o->role == M_USE && !o->phys && o->cons != M_C_FIXED && !reused[k]) {
+                u[0] = o->reg;
+                mem = o->cons == M_C_ANY && d && k < d->nops && (d->ops[k].kinds & K(M_OK_MEM));
+            } else if (o->kind == M_OK_MEM && o->reg < f->mems.len) {
+                u[0] = m_func_mem(f, o->reg)->base, u[1] = m_func_mem(f, o->reg)->index;
+            }
+            if (mem != (any == 1)) continue;
+            for (unsigned c = 0; c < 2; c++) {
+                if (u[c] >= f->vregs.len || x->loc[u[c]].kind == M_LOC_REG || picked(p, u[c])) continue;
+                const unsigned r = here(x, u[c], avoid), cl = cls_of(x, u[c]) == M_RC_FLOAT;
+                if (r == 64) continue;
+                if (mem && (p->free >> r & 1)) {
+                    unsigned n = 0;
+                    for (unsigned j = 0; j < x->norder; j++)
+                        n += (p->free >> x->order[j] & 1) && (x->t->pregs[x->order[j]].cls == M_RC_FLOAT) == (cl == 1);
+                    if (n <= need[cl]) continue;
+                }
+                if (!mem && need[cl]) need[cl]--;
+                take(p, u[c], r);
+                p->kept |= 1ull << r;
+            }
+        }
 }
 
 typedef struct {
@@ -800,7 +940,8 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
                 }
                 nrm++;
             } else {
-                mv[n++] = (m_move){dst, x->loc[sv], wide(x, sv)};
+                const unsigned at = x->loc[sv].kind == M_LOC_REG ? 64 : here(x, sv, 0);
+                mv[n++] = (m_move){dst, at < 64 ? (m_loc){M_LOC_REG, at} : x->loc[sv], wide(x, sv)};
             }
         }
         par(x, b, mv, n);
@@ -811,17 +952,22 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
         }
     }
     /* the registers the operands' values hold: not scratch for this instruction */
-    pick p = {.free = x->scratch[i]};
+    pick p = {.free = x->scratch[i], .i = i, .over = M_NONE};
+    uint64_t fixed = 0, avoid = 0; /* what is written before the operands are read, or may be */
     for (uint32_t k = 0; k < in->nops; k++) {
         const m_opnd *o = m_func_opnd(f, in->ops + k);
         uint32_t u[2] = {M_NONE, M_NONE};
         if (o->kind == M_OK_REG && !o->phys) u[0] = o->reg;
+        if (o->kind == M_OK_REG && !o->phys && o->cons == M_C_FIXED && o->fixed < 64) fixed |= 1ull << o->fixed;
         if (o->kind == M_OK_MEM && o->reg < f->mems.len)
             u[0] = m_func_mem(f, o->reg)->base, u[1] = m_func_mem(f, o->reg)->index;
         for (unsigned c = 0; c < 2; c++)
-            if (u[c] < f->vregs.len && x->loc[u[c]].kind == M_LOC_REG && x->loc[u[c]].index < 64)
+            if (u[c] < f->vregs.len && x->loc[u[c]].kind == M_LOC_REG && x->loc[u[c]].index < 64) {
                 p.free &= ~(1ull << x->loc[u[c]].index);
+                if (o->kind == M_OK_REG && o->role == M_DEF) avoid |= 1ull << x->loc[u[c]].index;
+            }
     }
+    keep(x, &p, avoid | fixed);
     m_opnd ops[MAX_OPS];
     m_move fin[MAX_OPS], fout[MAX_OPS], loads[2 * MAX_OPS], pre[MAX_OPS], post[MAX_OPS];
     remat_req fin_remat[MAX_OPS], remat_loads[2 * MAX_OPS], pre_remat[MAX_OPS];
@@ -834,6 +980,7 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
         if (o->kind == M_OK_MEM) inmem++;
         if (o->kind == M_OK_REG && o->role == M_DEF && o->cons == M_C_REUSE && o->reuse < in->nops)
             reused[o->reuse] = true;
+        if (reused[k] && !o->phys) p.over = o->reg;
     }
     /* uses */
     for (uint32_t k = 0; k < in->nops && !x->refused; k++) {
@@ -854,15 +1001,15 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
                     r = x->loc[v].index;
                 } else if (is_remat_unalloc(x, v)) {
                     if (!scratch_for(x, &p, v, &r)) return;
-                    if (!(rl_done >> r & 1)) {
+                    if (!((rl_done | p.kept) >> r & 1)) {
                         remat_loads[nrl++] = (remat_req){r, v};
                         rl_done |= 1ull << r;
                     }
                 } else {
                     if (!scratch_for(x, &p, v, &r)) return;
-                    bool seen = false;
-                    for (uint32_t j = 0; j < nload && !seen; j++) seen = loads[j].dst.index == r;
-                    if (!seen) loads[nload++] = (m_move){{M_LOC_REG, r}, x->loc[v], wide(x, v)};
+                    bool have = p.kept >> r & 1;
+                    for (uint32_t j = 0; j < nload && !have; j++) have = loads[j].dst.index == r;
+                    if (!have) loads[nload++] = (m_move){{M_LOC_REG, r}, x->loc[v], wide(x, v)};
                 }
                 *part[c] = r;
                 *phys[c] = 1;
@@ -885,14 +1032,15 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
                 } else {
                     bool dup = false;
                     for (uint32_t j = 0; j < nfin && !dup; j++) dup = fin[j].dst.index == o.fixed;
-                    if (!dup) fin[nfin++] = (m_move){{M_LOC_REG, o.fixed}, lv, wide(x, o.reg)};
+                    const unsigned at = lv.kind == M_LOC_REG ? 64 : here(x, o.reg, 0);
+                    if (!dup) fin[nfin++] = (m_move){{M_LOC_REG, o.fixed}, at < 64 ? (m_loc){M_LOC_REG, at} : lv, wide(x, o.reg)};
                 }
                 ops[k] = in_reg(o, o.fixed);
             } else if (reused[k]) {
                 /* set with its def below */
             } else if (lv.kind == M_LOC_REG) {
                 ops[k] = in_reg(o, lv.index);
-            } else if (!rm && o.cons == M_C_ANY && d && k < d->nops && (d->ops[k].kinds & K(M_OK_MEM)) &&
+            } else if (!rm && !picked(&p, o.reg) && o.cons == M_C_ANY && d && k < d->nops && (d->ops[k].kinds & K(M_OK_MEM)) &&
                        (x->t->maxmem == 0 || inmem < x->t->maxmem)) {
                 m_mem mm = {.base = M_NONE, .index = M_NONE, .scale = 1, .sym = M_NONE, .slot = lv.index};
                 uint32_t mk = 0;
@@ -903,7 +1051,7 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
             } else if (rm) {
                 unsigned r = 0;
                 if (!scratch_for(x, &p, o.reg, &r)) return;
-                if (!(rl_done >> r & 1)) {
+                if (!((rl_done | p.kept) >> r & 1)) {
                     remat_loads[nrl++] = (remat_req){r, o.reg};
                     rl_done |= 1ull << r;
                 }
@@ -911,14 +1059,15 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
             } else {
                 unsigned r = 0;
                 if (!scratch_for(x, &p, o.reg, &r)) return;
-                bool seen = false;
-                for (uint32_t j = 0; j < nload && !seen; j++) seen = loads[j].dst.index == r;
-                if (!seen) loads[nload++] = (m_move){{M_LOC_REG, r}, lv, wide(x, o.reg)};
+                bool have = p.kept >> r & 1;
+                for (uint32_t j = 0; j < nload && !have; j++) have = loads[j].dst.index == r;
+                if (!have) loads[nload++] = (m_move){{M_LOC_REG, r}, lv, wide(x, o.reg)};
                 ops[k] = in_reg(o, r);
             }
         }
     }
     /* defs */
+    p.making = true;
     for (uint32_t k = 0; k < in->nops && !x->refused; k++) {
         m_opnd o = *m_func_opnd(f, in->ops + k);
         if (o.kind != M_OK_REG || o.role != M_DEF || o.phys) continue;
@@ -953,6 +1102,14 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
                     pre_remat[nprer++] = (remat_req){r, u->reg};
                 } else {
                     m_loc lu = x->loc[u->reg];
+                    if (lu.kind != M_LOC_REG) { /* where it is by then: after the moves above */
+                        uint64_t over = fixed;
+                        for (uint32_t j = 0; j < nload; j++) over |= 1ull << loads[j].dst.index;
+                        for (uint32_t j = 0; j < nrl; j++) over |= 1ull << remat_loads[j].r;
+                        for (uint32_t j = 0; j < npre; j++) over |= 1ull << pre[j].dst.index;
+                        const unsigned at = x->holds[r] == u->reg && !(over >> r & 1) ? r : here(x, u->reg, over);
+                        if (at < 64) lu = (m_loc){M_LOC_REG, at};
+                    }
                     if (lu.kind != M_LOC_REG || lu.index != r) pre[npre++] = (m_move){{M_LOC_REG, r}, lu, wide(x, u->reg)};
                 }
                 ops[o.reuse] = in_reg(*u, r);
@@ -973,6 +1130,52 @@ static void inst(sc *x, uint32_t b, uint32_t i, bool after_cond) {
     ok(x, m_emit(x->m, x->f2, b, in->op, in->width, in->cc, ops, in->nops, in->loc, &x->at2[i]));
     par(x, b, fout, nfout);
     for (uint32_t k = 0; k < npost; k++) ok(x, m_move_emit(x->m, x->f2, b, post[k].dst, post[k].src, post[k].wide ? 16 : 8));
+}
+
+#define MANY (M_NONE - 1)
+/* By block: the one block that goes to it, by one edge; no block's number when there are more, or none. */
+static void preds(const sc *x, uint32_t *pred) {
+    const m_func *f = x->f;
+    for (uint32_t b = 0; b < f->blocks.len; b++) pred[b] = MANY;
+    for (uint32_t b = 0; b < f->blocks.len; b++)
+        for (uint32_t i = m_func_block(f, b)->first; i != M_NONE; i = m_func_inst(f, i)->next) {
+            const m_inst *in = m_func_inst(f, i);
+            for (uint32_t k = 0; k < in->nops; k++) {
+                const m_opnd *o = m_func_opnd(f, in->ops + k);
+                if (o->kind == M_OK_BLOCK && o->reg < f->blocks.len) pred[o->reg] = pred[o->reg] == MANY ? b : M_NONE;
+            }
+        }
+}
+
+/* Takes out what is put away and never read. */
+static void unread(sc *x) {
+    m_func *g = x->f2;
+    bool *read = alloc(x, g->slots.len, sizeof *read);
+    if (!read) return;
+    for (uint32_t s = 0; s < x->nown; s++) read[s] = x->param[s]; /* the checker wants a jump to give each */
+    for (unsigned out = 0; out < 2; out++)
+        for (uint32_t b = 0; b < g->blocks.len; b++) {
+            uint32_t before = M_NONE;
+            for (uint32_t i = m_func_block(g, b)->first, next; i != M_NONE; i = next) {
+                m_inst *in = m_func_inst(g, i);
+                next = in->next;
+                const m_instdesc *d = m_desc(x->t, in->op);
+                const m_opnd *to = in->nops ? m_func_opnd(g, in->ops) : nullptr;
+                const bool puts = d && (d->flags & M_IF_MOVE) && in->nops == 2 && to->kind == M_OK_MEM && value_at(x, to) != M_NONE;
+                if (out && puts && !read[m_func_mem(g, to->reg)->slot]) {
+                    if (before == M_NONE) m_func_block(g, b)->first = next;
+                    else m_func_inst(g, before)->next = next;
+                    if (next == M_NONE) m_func_block(g, b)->last = before;
+                    m_func_block(g, b)->ninsts--;
+                    continue;
+                }
+                before = i;
+                for (uint32_t k = puts; !out && k < in->nops; k++) {
+                    const m_opnd *o = m_func_opnd(g, in->ops + k);
+                    if (o->kind == M_OK_MEM && m_func_mem(g, o->reg)->slot < g->slots.len) read[m_func_mem(g, o->reg)->slot] = true;
+                }
+            }
+        }
 }
 
 /* What the allocator does not take: as m_alloc_spill. */
@@ -1152,6 +1355,21 @@ g_err m_alloc_scan(m_mod *m, const m_func *f, g_arena *a, m_alloc_out *out) {
     if (!x.refused) assign(&x);
     if (!x.refused && x.err == G_OK) reserve_scratch(&x);
     if (x.err != G_OK) return x.err;
+    x.nown = x.f2->slots.len;
+    x.own = alloc(&x, x.nown, sizeof *x.own);
+    x.param = alloc(&x, x.nown, sizeof *x.param);
+    uint32_t *pred = alloc(&x, f->blocks.len, sizeof *pred); /* by block: the only one that goes to it, or M_NONE */
+    uint32_t **ends = alloc(&x, f->blocks.len, sizeof *ends);
+    if (x.err != G_OK) return x.err;
+    for (uint32_t s = 0; s < x.nown; s++) x.own[s] = M_NONE;
+    for (uint32_t v = 0; v < f->vregs.len; v++)
+        if (x.loc[v].kind == M_LOC_SLOT && x.loc[v].index < x.nown) x.own[x.loc[v].index] = v;
+    for (uint32_t b = 0; b < f->blocks.len; b++)
+        for (uint32_t j = 0; j < m_func_block(f, b)->nparams; j++) {
+            const uint32_t v = m_func_pool(f, m_func_block(f, b)->params + j);
+            if (v < f->vregs.len && x.loc[v].kind == M_LOC_SLOT && x.loc[v].index < x.nown) x.param[x.loc[v].index] = true;
+        }
+    preds(&x, pred);
     for (uint32_t b = 0; b < f->blocks.len && x.err == G_OK; b++) {
         const m_block *bk = m_func_block(f, b);
         for (uint32_t j = 0; j < bk->nparams; j++) {
@@ -1159,13 +1377,21 @@ g_err m_alloc_scan(m_mod *m, const m_func *f, g_arena *a, m_alloc_out *out) {
             out->param_loc[bk->params + j] = v < f->vregs.len ? x.loc[v] : (m_loc){M_LOC_NONE, 0};
         }
         if (x.refused) continue;
+        /* what the registers have at the end of the one block before this one, they have here */
+        const uint32_t *h = pred[b] < b ? ends[pred[b]] : nullptr;
+        for (unsigned r = 0; r < 64; r++) x.holds[r] = h ? h[r] : M_NONE;
         bool after_cond = false;
         for (uint32_t i = bk->first; i != M_NONE && !x.refused && x.err == G_OK; i = m_func_inst(f, i)->next) {
             inst(&x, b, i, after_cond);
+            seen(&x);
             const m_instdesc *d = m_desc(x.t, m_func_inst(f, i)->op);
             after_cond = d && (d->flags & M_IF_COND);
         }
+        bool any = false;
+        for (unsigned r = 0; r < 64 && !any; r++) any = x.holds[r] != M_NONE;
+        if (any && (ends[b] = alloc(&x, 64, sizeof **ends))) memcpy(ends[b], x.holds, sizeof x.holds);
     }
+    if (!x.refused) unread(&x);
     if (x.err != G_OK) return x.err;
     out->origin = alloc(&x, x.f2->insts.len, sizeof *out->origin);
     if (x.err != G_OK) return x.err;

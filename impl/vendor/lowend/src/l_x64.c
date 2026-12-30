@@ -332,7 +332,18 @@ static bool as_carry(const L *x, const g_nodeinfo *d, uint32_t *a, uint32_t *b, 
     return true;
 }
 
-/* Which arguments of node u (in region rg) can fold their value's definition d (in drg). */
+/* Whether region r lies in region `in` with no loop between, so that what is made there is made as often. */
+static bool as_often(const L *x, uint32_t r, uint32_t in) {
+    while (r != in) {
+        const uint32_t up = g_mod_rgn(x->g, (g_region){r})->parent;
+        if (up == G_NONE || g_mod_node(x->g, (g_node){up})->op == G_LOOP) return false;
+        r = g_mod_node(x->g, (g_node){up})->rgn;
+    }
+    return true;
+}
+
+/* Which arguments of node u can fold their value's definition d; `same_rgn`: they lie in one region. An address is
+ * folded where the way to u passes no loop: inside one it would hold two registers for one. */
 static bool can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_nodeinfo *d, bool same_rgn) {
     uint32_t v;
     unsigned sh;
@@ -347,15 +358,15 @@ static bool can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_nodein
     case G_LOAD:
     case G_STORE:
         if (k != 0 || is_wide(ty_of(x, u->op == G_LOAD ? u->res : g_mod_arg(x->g, u, 1)))) return false;
-        return d->op == G_SLOT || (d->op == G_PTRADD && same_rgn);
+        return d->op == G_SLOT || (d->op == G_PTRADD && as_often(x, u->rgn, d->rgn));
     case G_PTRADD:
-        if (k == 1) return same_rgn && offset_part(x, d, &v, &sh, &disp);
-        return d->op == G_SLOT || (d->op == G_PTRADD && same_rgn && kval(x, g_mod_arg(x->g, d, 1), &disp));
+        if (k == 1) return as_often(x, u->rgn, d->rgn) && offset_part(x, d, &v, &sh, &disp);
+        return d->op == G_SLOT || (d->op == G_PTRADD && as_often(x, u->rgn, d->rgn) && kval(x, g_mod_arg(x->g, d, 1), &disp));
     case G_ADD: /* under an offset already folded */
-        return x->lazy[u->res] == LZ_ADDR && same_rgn && offset_part(x, d, &v, &sh, &disp);
+        return x->lazy[u->res] == LZ_ADDR && as_often(x, u->rgn, d->rgn) && offset_part(x, d, &v, &sh, &disp);
     case G_SHL:
     case G_MUL:
-        return x->lazy[u->res] == LZ_ADDR && same_rgn && d->op == G_ADD && offset_part(x, d, &v, &sh, &disp);
+        return x->lazy[u->res] == LZ_ADDR && as_often(x, u->rgn, d->rgn) && d->op == G_ADD && offset_part(x, d, &v, &sh, &disp);
     case G_SELECT:
         if (in_xmm((g_ty)u->ty) || is_wide((g_ty)u->ty)) return false;
         [[fallthrough]];
@@ -2821,12 +2832,22 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
     case G_SUBO_U:
     case G_MULO_S:
     case G_MULO_U: {
-        uint32_t a = arg(x, ni, 0, n), b = arg(x, ni, 1, n);
-        if (failed(x)) return false;
         bool sg = op == G_ADDO_S || op == G_SUBO_S || op == G_MULO_S;
         bool mul = op == G_MULO_S || op == G_MULO_U, sub = op == G_SUBO_S || op == G_SUBO_U;
         unsigned nb = (unsigned)bytes_of(t);
-        uint32_t v, o;
+        uint32_t v, o, kv;
+        int64_t k;
+        if (t != G_TY_I1 && with_k(x, ni, !sub, &kv, &k) && (!mul || k == 2)) { /* a constant in the instruction; 2 * a is a + a */
+            uint32_t r = reg(x, kv, n), fl = newreg(x, 0, M_RC_FLAGS);
+            v = newreg(x, nb, M_RC_INT);
+            if (failed(x)) return false;
+            emit(x, sub ? T_X64_SUB : T_X64_ADD, nb, 0, (const m_opnd[]){DT(v), U(r), mul ? U(r) : m_imm(imm_at(k, nb)), m_flags_def(fl)}, 4);
+            bind(x, res + 1, overflow_bit(x, ni, sg ? T_CC_O : T_CC_B, fl));
+            bind(x, res, v);
+            return !failed(x);
+        }
+        uint32_t a = arg(x, ni, 0, n), b = arg(x, ni, 1, n);
+        if (failed(x)) return false;
         if (t == G_TY_I1) { /* as signed, 1 is -1: -1 + -1, 0 - -1 and -1 * -1 overflow */
             if (mul) {
                 v = two(x, T_X64_AND, 4, a, b, 1);

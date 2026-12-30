@@ -169,10 +169,10 @@ static const m_instdesc winsts[] = {
 };
 #undef T_OP
 
-static const m_target wtarget = {"x86-64-windows", T_NPREGS, wpregs, sizeof winsts / sizeof winsts[0], winsts, T_NCC, ccnames, ccreads, 1};
+static const m_target wtarget = {"x86-64-windows", T_NPREGS, wpregs, sizeof winsts / sizeof winsts[0], winsts, T_NCC, ccnames, ccreads, 1, T_CC_E};
 const m_target *t_x64w_target(void) { return &wtarget; }
 
-static const m_target target = {"x86-64", T_NPREGS, pregs, sizeof insts / sizeof insts[0], insts, T_NCC, ccnames, ccreads, 1};
+static const m_target target = {"x86-64", T_NPREGS, pregs, sizeof insts / sizeof insts[0], insts, T_NCC, ccnames, ccreads, 1, T_CC_E};
 
 const m_target *t_x64_target(void) { return &target; }
 

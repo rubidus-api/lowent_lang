@@ -1,0 +1,12 @@
+module forever .
+rem run: first_above 20
+
+rem ko: 값은 반복 안의 `return` 이 낸다. 반복 뒤로 가는 길이 없으므로 `end` 뒤에 `return` 이 없다 /// en: the `return` inside the loop gives the value; there is no path past the loop, so nothing follows its `end`
+export fn first_above input n u64 . output u64 .
+do
+  var i u64 1 .
+  while true do
+    if gt i. n. . do return i. . end .
+    set i. mul i. 2 . .
+  end .
+end .

@@ -382,7 +382,7 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
     const uint32_t first = !out ? G_NONE : leaves ? next_needed(out, out->first[out->to[n]]) : next_needed(out, out->first[n]);
     uint32_t nmore = 0;
     for (uint32_t i = first; i != G_NONE; i = next_needed(out, ((const carried *)g_vec_at(&out->all, i))->next)) nmore++;
-    const uint32_t ngrow = sh && sh->more ? sh->more->count[n] : 0;
+    const uint32_t ngrow = sh && sh->more && sh->more->count ? sh->more->count[n] : 0;
     const uint32_t cap_a = ni->nargs + nmore + ngrow, cap_r = ni->nres + nmore;
     g_val abuf[64];
     g_ty rbuf[64];
@@ -430,6 +430,10 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
         if (st) av[na - 1 + ngrow] = av[na - 1];
         memcpy(av + before, sh->more->vals, ngrow * sizeof *av);
         na += ngrow;
+    }
+    if (op == G_LOOP && sh && sh->more && sh->more->begins) {
+        const g_val *with = sh->more->begins(ctx, n);
+        if (with) memcpy(av, with, na * sizeof *av);
     }
     if (op == G_IF) {
         g_region tr, er;

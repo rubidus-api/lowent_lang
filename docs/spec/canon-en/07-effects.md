@@ -373,7 +373,8 @@ end .
       that name is a promise made to another language, so the one who promises shall write it.
 
 (4) The name on the C side is written with the clause `link "<name>" .`. This is the «name the author decides» that (3) speaks of,
-      and the processor does not make it up from the op's name.
+      and the processor does not make it up from the op's name. The library that
+      holds the name is written with `link <name> from <library> .`; the processor reports it as something to link (`--emit-ld`).
 
 (5) An `extern` with the clause `variadic .` takes, after its fixed arguments, **arguments whose number is not fixed**.
       Contracts do not reach such arguments, so the caller is responsible for that place.

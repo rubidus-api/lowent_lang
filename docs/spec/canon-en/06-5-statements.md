@@ -50,7 +50,7 @@ leave        ::= "return" [ term ] | "break" [ number ] | "continue" [ number ] 
 
 (3b) A type ends by its characters alone: it is a constructor of the closed vocabulary (`u64` · `slice u8` · `result u64 perr` · `array 4 u8`),
       one name, or parentheses. User types that take arguments, and forms whose number of arguments is not fixed (such as `result u64` without
-      an error type), are wrapped in parentheses — `let b (box u64) mk. .` · `let r (result u64) ok k. . .`.
+      an error type), are wrapped in parentheses — `let b (box u64) mk. .` · `let r (result u64) ok k. . .`. The table of cases and the reasons are in ⟦§6.2.26⟧.
 
 (3c) **The allocator clause** stands directly after the name, before the type — `use <allocator>.` gives back at the end of the block, and `keep <allocator>.`
       does not give back even on leaving the block (⟦§6.2.6⟧ (7e)(7f) · ⟦§8.14⟧). An allocator is a variable, so it is closed with a dot:
@@ -1006,7 +1006,13 @@ end .
 ## 6.5.11 What a body shall have
 
 (1) An op that says it gives a value shall give a value **on every path** (`E-RETURN-PARTIAL`).
-      If any one path reaches the end without a value, it does not conform.
+      If any one path reaches the end without a value, it does not conform. A `return` that stands only inside the body of a loop
+      is not every path: `while c. do return x. . end .` may not go round even once, and so may `for` · `repeat` · `range` · `cycle`. The body of
+      `region` · `borrow` · `task_group` runs exactly once, so a `return` inside it is a path that gives the value.
+
+(1a) **A loop that never ends** has no path past it. When the condition of `while true do … end .` is the word `true` itself and the body
+      holds no `break` that leaves that loop, the op need not give a value after it. A `break` that leaves only an inner loop
+      does not count; one that leaves the outer loop as well, such as `break 2 .`, does. A loop whose condition has to be computed to be known true is not one of these.
 
 (2) The heads of declarations (`fn` · `proc` · `on` · `test` …) shall have a `do … end` body
       (`E-STMT-NODO`).
@@ -1020,6 +1026,28 @@ end .
 > Without (1), the declaration «it gives a value» becomes something true **only on some paths**. The caller
 > trusts it and uses the value, and on that path there is no value. A declaration is **a promise about every path**,
 > so breaking it on even one path means it is not a promise.
+
+```lowent 예제: a loop that never ends — the `return` inside the body gives the value
+module ex_forever .
+
+fn first_above input n u64 . output u64 .
+do
+  var i u64 1 .
+  while true do
+    if gt i. n. . do return i. . end .
+    set i. mul i. 2 . .
+  end .
+end .
+```
+
+```lowent-거부: a loop may not go round even once · E-RETURN-PARTIAL
+module ex_maybe_never .
+
+fn f input n u64 . output u64 .
+do
+  while gt n. 5 . do return 1 . end .
+end .
+```
 
 ```lowent-거부: no value on some path · E-RETURN-PARTIAL
 module ex_partial .

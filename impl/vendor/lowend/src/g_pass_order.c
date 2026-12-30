@@ -1,5 +1,8 @@
 /* g_pass_order.c - leaves out checks that the order of values decides: v < n and n <= len, so v < len.
  *
+ * And divisions: x rem.u n is x where x < n, and where x <= n it is 0 for n and x for the rest. So a place in a
+ * ring, (i + 1) rem.u n with i < n, takes a comparison.
+ *
  * What is known at a place is kept as `a <= b + w`, a and b values read as unsigned numbers and w a whole
  * number, and as bounds lo <= v <= hi. Both hold of the numbers themselves, not of what is left of them in
  * 2^w: a sum says something only where it is known not to go round. The sources:
@@ -32,6 +35,7 @@ typedef struct { uint32_t node, next; } sum; /* an add or sub, listed under each
 typedef enum { U_EDGE, U_LO, U_HI, U_SEEN, U_EXACT, U_SUM } undo_kind;
 typedef struct { uint64_t old; uint32_t a, b; uint8_t kind; } undo;
 typedef struct { uint32_t a, b; } pair;
+typedef enum { STAYS, GOES, LEFT_SAME, LEFT_BUT_END } fate; /* of a check; of x rem.u n: x < n, x <= n */
 
 typedef struct {
     const g_mod *m;
@@ -47,8 +51,8 @@ typedef struct {
     int64_t *far;         /* by value: how far, in that question */
     uint32_t *first_cmp;  /* by node, for loops: the comparisons inside are cmps[first_cmp[n], last_cmp[n]) */
     uint32_t *last_cmp;
-    bool *drop;           /* by node */
-    g_vec edges, all, sumv, log, cmps, gone; /* edge, guess, sum, undo, pair, uint32_t nodes */
+    uint8_t *drop;        /* by node: how */
+    g_vec edges, all, sumv, log, cmps, gone; /* edge, guess, sum, undo, pair, pair of node and fate */
     uint32_t question;
     bool changed;         /* a guess fell in this walk */
 } od;
@@ -395,9 +399,21 @@ static g_err made(od *x, uint32_t n) {
         e = at_most(x, a, r, 0);
         return e == G_OK ? at_most(x, b, r, 0) : e;
     case G_DIV_U: return at_most(x, r, a, 0);
-    case G_REM_U: /* by 0 it traps, or the front end has ruled it out */
+    case G_REM_U: { /* by 0 it traps, or the front end has ruled it out */
+        const pair p = {n, known(x, a, b, -1) ? LEFT_SAME : LEFT_BUT_END};
+        if (p.b == LEFT_SAME || (known(x, a, b, 0) && ((ni->flags & G_NF_NT) || lowest(x, b) > 0)))
+            if ((e = g_vec_push(&x->gone, &x->a, &p, nullptr)) != G_OK) return e;
         e = at_most(x, r, a, 0);
         return e == G_OK ? at_most(x, r, b, -1) : e;
+    }
+    case G_SELECT: { /* what is written for such a remainder: a == b ? 0 : c, c the same as a */
+        const g_nodeinfo *q = made_by(x, a);
+        const uint32_t c = g_mod_arg(x->m, ni, 2);
+        if (!q || q->op != G_ICMP || q->sub != G_ICMP_EQ || !number(x, b, &k) || k != 0 || g_mod_arg(x->m, q, 0) != c) return G_OK;
+        const uint32_t end = g_mod_arg(x->m, q, 1);
+        e = at_most(x, r, c, 0);
+        return e == G_OK && known(x, c, end, 0) && lowest(x, end) > 0 ? at_most(x, r, end, -1) : e;
+    }
     case G_SHR_U:
         e = at_most(x, r, a, 0);
         return e == G_OK && number(x, b, &k) && k < 64 ? bounds(x, r, 0, most(x, r) >> k) : e;
@@ -424,7 +440,8 @@ static g_err walk(od *x, uint32_t r, uint32_t from, uint32_t to) {
         }
         if (ni->op == G_TRAPIF) {
             const uint32_t c = g_mod_arg(x->m, ni, 0);
-            if (is_false(x, c, 0) && (e = g_vec_push(&x->gone, &x->a, &n, nullptr)) != G_OK) break;
+            const pair p = {n, GOES};
+            if (is_false(x, c, 0) && (e = g_vec_push(&x->gone, &x->a, &p, nullptr)) != G_OK) break;
             e = learn(x, c, false, 0);
             continue;
         }
@@ -464,14 +481,15 @@ static g_err walk(od *x, uint32_t r, uint32_t from, uint32_t to) {
     return e;
 }
 
-/* The comparisons of region r onto x->cmps, and which of them lie in each loop. *checks: how many it has. */
+/* The comparisons of region r onto x->cmps, and which of them lie in each loop. *checks: how many nodes it has
+ * that may go. A remainder is compared with what it is of. */
 static g_err compare(od *x, uint32_t r, uint32_t *checks) {
     g_err e = G_OK;
     for (uint32_t n = g_mod_rgn(x->m, (g_region){r})->first; n != G_NONE && e == G_OK; n = node(x->m, n)->next) {
         const g_nodeinfo *ni = node(x->m, n);
-        *checks += ni->op == G_TRAPIF;
-        if (ni->op == G_ICMP) {
-            const pair p = {g_mod_arg(x->m, ni, 0), g_mod_arg(x->m, ni, 1)};
+        *checks += ni->op == G_TRAPIF || ni->op == G_REM_U;
+        if (ni->op == G_ICMP || ni->op == G_REM_U) {
+            const pair p = {ni->op == G_ICMP ? g_mod_arg(x->m, ni, 0) : ni->res, g_mod_arg(x->m, ni, 1)};
             e = g_vec_push(&x->cmps, &x->a, &p, nullptr);
         }
         x->first_cmp[n] = x->cmps.len;
@@ -481,7 +499,7 @@ static g_err compare(od *x, uint32_t r, uint32_t *checks) {
     return e;
 }
 
-/* Finds the checks of function sym that cannot fire: they are x->gone then. */
+/* Finds the checks of function sym that cannot fire and the divisions not needed: they are x->gone then. */
 static g_err find(od *x, uint32_t sym) {
     const uint32_t body = g_mod_sym(x->m, (g_sym){sym})->body;
     const g_regioninfo *top = g_mod_rgn(x->m, (g_region){body});
@@ -502,22 +520,34 @@ static g_err find(od *x, uint32_t sym) {
 }
 
 static g_err drop_cb(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap, bool *handled) {
-    (void)dst, (void)b;
-    if (!((const od *)ctx)->drop[n]) return G_OK;
+    const fate f = ((const od *)ctx)->drop[n];
+    if (f == STAYS) return G_OK;
     const g_nodeinfo *ni = node(src, n);
-    vmap[ni->res] = vmap[g_mod_arg(src, ni, 1)];
     *handled = true;
+    vmap[ni->res] = vmap[g_mod_arg(src, ni, f == GOES)]; /* the state goes through; or x */
+    if (f != GOES && ni->nres > 1) vmap[ni->res + 1] = vmap[g_mod_arg(src, ni, 2)];
+    if (f != LEFT_BUT_END) return G_OK;
+    const g_ty ty = (g_ty)g_mod_val(src, (g_val){ni->res})->ty, bit = G_TY_I1;
+    g_val a[3] = {vmap[g_mod_arg(src, ni, 0)], vmap[g_mod_arg(src, ni, 1)]};
+    g_node out;
+    g_err e = g_b_op(b, G_ICMP, G_ICMP_EQ, 0, a, 2, &bit, 1, 0, &out);
+    if (e != G_OK) return e;
+    a[2] = a[0];
+    a[0] = g_node_result(dst, out, 0);
+    if ((e = g_b_iconst(b, ty, 0, 0, &a[1])) != G_OK || (e = g_b_op(b, G_SELECT, 0, 0, a, 3, &ty, 1, 0, &out)) != G_OK) return e;
+    vmap[ni->res] = g_node_result(dst, out, 0);
     return G_OK;
 }
 
 static g_err order_func(od *x, g_mod *dst, uint32_t sym, bool *any) {
     g_err e = find(x, sym);
     for (uint32_t i = 0; i < x->gone.len && e == G_OK; i++) {
-        const uint32_t n = *(uint32_t *)g_vec_at(&x->gone, i);
-        const g_nodeinfo *ni = node(x->m, n);
+        const pair p = *(pair *)g_vec_at(&x->gone, i);
+        const g_nodeinfo *ni = node(x->m, p.a);
         const g_dropinfo d = {.sym = sym, .trap = ni->aux, .loc = ni->loc, .by_loc = G_NONE, .why = G_DROP_ORDER};
-        x->drop[n] = *any = true;
-        e = g_mod_drop(dst, &d);
+        x->drop[p.a] = (uint8_t)p.b;
+        *any = true;
+        if (p.b == GOES) e = g_mod_drop(dst, &d);
     }
     return e == G_OK ? g_pass_rewrite_func(x->m, dst, sym, x->gone.len ? drop_cb : nullptr, x) : e;
 }
@@ -532,7 +562,7 @@ g_err g_pass_order(g_mod *m, bool *changed) {
     g_vec_init(&x.sumv, sizeof(sum), alignof(sum));
     g_vec_init(&x.log, sizeof(undo), alignof(undo));
     g_vec_init(&x.cmps, sizeof(pair), alignof(pair));
-    g_vec_init(&x.gone, sizeof(uint32_t), alignof(uint32_t));
+    g_vec_init(&x.gone, sizeof(pair), alignof(pair));
     const size_t nv = (size_t)m->vals.len + 1, nn = (size_t)m->nodes.len + 1;
     const struct { void *to; size_t n, size; int fill; } of[] = {
         {&x.out, nv, sizeof(uint32_t), 0xff}, {&x.in, nv, sizeof(uint32_t), 0xff}, {&x.sums, nv, sizeof(uint32_t), 0xff},

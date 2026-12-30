@@ -55,7 +55,7 @@ tc_nts_t *g_nts; proven_size_t g_nts_cap; low_nidx_t g_ntsix;
 // ★★★ **투명 별칭 레지스트리** (X-0010 · 2026-08-15). `type X Y … .` 은 명세가 *같은 타입*이라
 //   했다(SPEC-004 §89). 그래서 이름으로 타입을 가르려면 **먼저 펴야** 한다 — 안 펴고 이름만
 //   맞대면 `gvec` 과 `vecgen.vec` 이 다른 타입이 되어, 명세가 같다고 한 둘을 도구가 갈라 놓는다.
-typedef struct { proven_u8str_view_t name, target; } tc_alias_t;
+typedef struct { proven_u8str_view_t name, target; const low_cst_t *form; } tc_alias_t;
 static tc_alias_t *g_alias; static proven_size_t g_alias_cap; static low_nidx_t g_aliasix;
 static proven_size_t g_nalias;
 // ★★★ **선언된 타입 이름**. 제네릭 틀의 본문에서 `t` 는 그냥 이름이다 — 선언된 적이 없다.
@@ -442,6 +442,23 @@ static tc_reason_t compat_known(ty_t decl, ty_t actual) {
         if (decl.pnom != actual.pnom) return TC_NOMINAL;
         if (decl.pbits != actual.pbits || decl.psign != actual.psign) return decl.psign != actual.psign ? TC_SIGN : TC_WIDTH;
     }
+    // 감싼 것 속의 감싼 것도 같다 — `result (option u64) e` 는 `result (option u8) e` 자리에 서지 않는다(2026-12-30)
+    if (decl.k == TK_WRAPPED && actual.k == TK_WRAPPED && decl.pk == TK_WRAPPED && actual.pk == TK_WRAPPED) {
+        if (decl.pwrap && actual.pwrap && decl.pwrap != actual.pwrap) return TC_WRAP;
+        if (decl.ipk && actual.ipk && decl.ipk != actual.ipk) return TC_PAYLOAD;
+        if (decl.ipk && actual.ipk && decl.pbits && actual.pbits) {
+            if (decl.pnom != actual.pnom) return TC_NOMINAL;
+            if (decl.psign != actual.psign) return TC_SIGN;
+            if (decl.pbits != actual.pbits) return TC_WIDTH;
+        }
+    }
+    // `some 70000` 이 `option u8` 자리에 — 알맹이가 리터럴이면 스칼라 자리의 리터럴과 똑같이 잰다(2026-12-30 · 전에는 말없이 들어가 70000 으로 읽혔다)
+    if (decl.k == TK_WRAPPED && actual.k == TK_WRAPPED && actual.lit && decl.pbits && decl.pk == actual.pk && (decl.pk == TK_INT || decl.pk == TK_FLOAT)) {
+        ty_t ls_ = actual; ls_.k = (tk_t)actual.pk; ls_.pk = 0; ls_.wrap = 0;
+        ty_t ld_ = { .k = (tk_t)decl.pk, .bits = decl.pbits, .sign = decl.psign, .nominal = decl.pnom };
+        tc_reason_t r_ = compat_known(ld_, ls_);
+        if (r_ != TC_OK) return r_;
+    }
     // ★ RFC-0148 S5 — 선언된 구조체 · 열거형 값과 수 · 참거짓 · 슬라이스는 서로의 자리에 들어가지 않는다. 전에는 이름 타입이면 무엇이든 통과했다
     //   (`let q u8 ok_value r. .` 에 구조체가 섰다). 별칭이 수를 가리키면 이미 수로 풀렸다(ty_of_decl_r) — 남은 이름은 진짜 이름 타입이다.
     {
@@ -466,6 +483,8 @@ static tc_reason_t compat_known(ty_t decl, ty_t actual) {
     //   `slice u8`). 이름 붙은 자리(`cstr` · 텍스트 타입 · 별칭)와 슬라이스 자리는 그대로 두고, 수 · bool · 벡터 · 감싸개 자리만 막는다.
     if (actual.slit && actual.rk == 0 && (decl.k == TK_INT || decl.k == TK_FLOAT || decl.k == TK_BOOL || decl.k == TK_VEC ||
                                          decl.k == TK_MASK || decl.k == TK_UNIT || decl.k == TK_WRAPPED)) return TC_KIND;
+    // 문자열은 `slice u8` 이다(`u"…"` 는 `slice u16` · `U"…"` 는 `slice u32`) — 폭이 다른 슬라이스 자리에 서지 않는다(2026-12-30 · 이름을 거치면 전부터 거절했다)
+    if (actual.slit && actual.rk == 0 && decl.k == TK_SLICE && decl.ebits && (decl.ebits != actual.sbits || decl.esign || decl.eflt || decl.erow)) return TC_ELEM;
     if (decl.k == TK_WRAPPED && actual.k == TK_WRAPPED && decl.pk == TK_SLICE && actual.pk == TK_SLICE && decl.ebits && actual.ebits &&
         (decl.ebits != actual.ebits || decl.eflt != actual.eflt || decl.esign != actual.esign || decl.enom != actual.enom)) return TC_ELEM;   // 알맹이 슬라이스
     if (decl.k == TK_UNKNOWN || actual.k == TK_UNKNOWN || decl.k == TK_NAMED || actual.k == TK_NAMED) return TC_OK;
@@ -1274,6 +1293,23 @@ ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size
 
 // declared type of a var: `[mut] [ref|mut_ref] core …` (words up to `be`/form end)
 // `rr` 가 널이 아니면 range 선언의 적합성 결과를 돌려준다(호출자가 진단을 낸다).
+// ★★ 2026-12-30 (known-defects/alias-of-compound-type-unchecked) — 별칭은 그 타입과 같다(정본 §6.2.14). 알맹이 자리의 낱말도 별칭을 풀어 읽는다.
+static ty_t tc_word_ty(proven_u8str_view_t w) {
+    ty_t t = ty_of_word(w);
+    if (t.k != TK_NAMED || t.nominal) return t;
+    ty_t c = ty_of_word(tc_canon_name(w));
+    return c.k == TK_INT || c.k == TK_FLOAT || c.k == TK_BOOL ? c : t;
+}
+// 낱말 여럿인 별칭의 선언 폼. 별칭의 별칭도 따라간다. 없으면 NULL.
+static const low_cst_t *tc_alias_form(proven_u8str_view_t v) {
+    const low_cst_t *f = NULL;
+    for (int hop = 0; hop < 8; hop++) {
+        const int64_t i = TCX_FIRST(g_aliasix, g_alias, g_nalias, name, v);
+        if (i < 0) break;
+        f = g_alias[i].form; v = g_alias[i].target;
+    }
+    return f;
+}
 static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t end, rng_res_t *rr) {
     ty_t t = { .k = TK_UNKNOWN };
     if (rr) *rr = RNG_NONE;
@@ -1332,7 +1368,7 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
         // ★ `vec <elem> <lanes>` — 레인 수와 원소 종류가 타입의 일부다.
         if (veq(w, "vec") && i + 2 < end && i + 2 < f->nkids &&
             f->kids[i + 1]->kind == LOW_CST_ATOM && f->kids[i + 2]->kind == LOW_CST_ATOM) {
-            ty_t ew = ty_of_word(f->kids[i + 1]->tok.lex);
+            ty_t ew = tc_word_ty(f->kids[i + 1]->tok.lex);
             proven_i64 ln;
             if ((ew.k == TK_INT || ew.k == TK_FLOAT) && !tc_int_lit(f->kids[i + 2]->tok.lex, &ln)) {   // 레인 수가 이름(틀의 `L`)이면 레인은 모른다
                 ty_t v = { .k = TK_VEC, .bits = ew.bits, .sign = ew.sign, .lanes = 0, .vflt = (ew.k == TK_FLOAT) };
@@ -1355,7 +1391,11 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
         //   남아 셈과 대조가 모두 «모름» 이었다.
         if (core.k == TK_NAMED && !core.nominal) {
             proven_u8str_view_t cn = tc_canon_name(w);
-            if (!proven_u8str_view_eq(cn, w)) { ty_t ct = ty_of_word(cn); if (ct.k == TK_INT || ct.k == TK_FLOAT || ct.k == TK_BOOL) core = ct; }
+            if (!proven_u8str_view_eq(cn, w)) { ty_t ct = ty_of_word(cn); if (ct.k == TK_INT || ct.k == TK_FLOAT || ct.k == TK_BOOL) core = ct;
+                else if (ct.k == TK_WRAPPED || veq(cn, "vec") || veq(cn, "mask")) {   // `type ma option u8 .` — 전에는 첫 낱말만 보아 `option u64` 값이 그대로 들어갔다
+                    const low_cst_t *af = tc_alias_form(w);
+                    if (af && af != f) { ty_t a = ty_of_decl_r(af, 2, af->nkids, NULL); if (a.k != TK_NAMED && a.k != TK_UNKNOWN) { a.rk = t.rk; a.is_mut = mut_seen; return a; } }
+                } }
         }
         core.rk = t.rk;
         core.is_mut = mut_seen;
@@ -1412,7 +1452,7 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
                     if (ph && ph->kind == LOW_CST_ATOM && (veq(ph->tok.lex, "option") || veq(ph->tok.lex, "result"))) {
                         core.pk = (proven_u8)TK_WRAPPED; core.pwrap = veq(ph->tok.lex, "option") ? 1 : 2;
                         if (pg->nkids >= 2 && pg->kids[1]->kind == LOW_CST_ATOM) {
-                            ty_t it = ty_of_word(pg->kids[1]->tok.lex);
+                            ty_t it = tc_word_ty(pg->kids[1]->tok.lex);
                             if ((it.k == TK_INT || it.k == TK_FLOAT) && it.bits) { core.ipk = (proven_u8)it.k; core.pbits = it.bits; core.psign = it.sign; core.pnom = it.nominal; }
                             else if (it.k == TK_BOOL) core.ipk = (proven_u8)TK_BOOL;
                         }
@@ -1429,11 +1469,15 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
                 if (q + 1 < end && q + 1 < f->nkids && f->kids[q]->kind == LOW_CST_ATOM && veq(f->kids[q]->tok.lex, "nonzero") &&
                     f->kids[q + 1]->kind == LOW_CST_ATOM) { q++; core.pnz = true; }   // `option nonzero T` — 알맹이는 0 아닌 `T` 다(값의 타입은 `T`)
                 if (q < end && q < f->nkids && f->kids[q]->kind == LOW_CST_ATOM) {
-                    ty_t pt = ty_of_word(f->kids[q]->tok.lex);
+                    ty_t pt = tc_word_ty(f->kids[q]->tok.lex);
+                    if (pt.k == TK_NAMED && !pt.nominal && ty_of_word(tc_canon_name(f->kids[q]->tok.lex)).k == TK_WRAPPED) {   // `result ma e` — `ma` 가 `option u8` 의 별칭
+                        const low_cst_t *af = tc_alias_form(f->kids[q]->tok.lex);
+                        if (af && af != f) { proven_u8 kw_ = core.wrap; proven_u8str_view_t en_ = core.ename; ty_t in = ty_of_decl_r(af, 2, af->nkids, NULL); tc_wrap_payload(&core, in); core.wrap = kw_; core.ename = en_; }
+                    }
                     if (pt.k == TK_INT || pt.k == TK_FLOAT || pt.k == TK_BOOL || pt.k == TK_SLICE || pt.k == TK_WRAPPED) core.pk = (proven_u8)pt.k;
                     if (pt.k == TK_WRAPPED && q + 1 < end && q + 1 < f->nkids && f->kids[q + 1]->kind == LOW_CST_ATOM) {   // `result option u64 e`
                         core.pwrap = veq(f->kids[q]->tok.lex, "option") ? 1 : 2;
-                        ty_t it = ty_of_word(f->kids[q + 1]->tok.lex);
+                        ty_t it = tc_word_ty(f->kids[q + 1]->tok.lex);
                         if ((it.k == TK_INT || it.k == TK_FLOAT) && it.bits) { core.ipk = (proven_u8)it.k; core.pbits = it.bits; core.psign = it.sign; core.pnom = it.nominal; }
                         else if (it.k == TK_BOOL) core.ipk = (proven_u8)TK_BOOL;
                     }
@@ -1441,7 +1485,7 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
                     // ★ RFC-0148 S4 — 알맹이가 `slice T` 면 그 원소도 싣는다(e* 칸 · 감싸개에서는 알맹이 슬라이스의 원소). 전에는 `option slice u8` 의
                     //   원소를 잃어, `some_value` 로 꺼낸 슬라이스의 `idx` 가 «모름» 이었다.
                     if (pt.k == TK_SLICE && q + 1 < end && q + 1 < f->nkids && f->kids[q + 1]->kind == LOW_CST_ATOM) {
-                        ty_t e = ty_of_word(f->kids[q + 1]->tok.lex);
+                        ty_t e = tc_word_ty(f->kids[q + 1]->tok.lex);
                         if ((e.k == TK_INT || e.k == TK_FLOAT) && e.bits) { core.ebits = e.bits; core.esign = e.sign; core.eflt = (e.k == TK_FLOAT); core.enom = e.nominal == 1 ? 1 : 0; }
                     }
                 }
@@ -2726,6 +2770,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
             LOW_FIT(g_alias, g_alias_cap, g_nalias + 1); TCX_PUT(g_aliasix, g_nalias, f->kids[1]->tok.lex);
             g_alias[g_nalias].name   = f->kids[1]->tok.lex;
             g_alias[g_nalias].target = f->kids[2]->tok.lex;   // 머리 낱말이 곧 그 타입의 정체다
+            g_alias[g_nalias].form   = f;                    // 낱말 여럿인 별칭(`type ma option u8 .`)은 이 폼에서 끝까지 읽는다
             g_nalias++;
         }
 

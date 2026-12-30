@@ -195,6 +195,31 @@ static void ck_scope_walk(low_check_result_t *out, const low_cst_t *nd,
 //   한 줄 더 적으면 된다. 조건을 따져 "여기는 못 온다"고 우기는 쪽이 위험하다.
 static bool ck_blk_returns(const low_cst_t *blk);
 
+// `break` 가 `depth` 겹의 되풀이를 벗어나는가 — `break` 는 한 겹, `break N` 은 N 겹이다.
+static bool ck_breaks_out(const low_cst_t *nd, proven_size_t depth) {
+    if (!nd || nd->kind == LOW_CST_ATOM) return nd && nd->tok.kw == LOW_KW_BREAK && depth == 1;
+    if (nd->kind == LOW_CST_FORM && nd->nkids && ck_atom(nd->kids[0])) {
+        low_kw_t k = nd->kids[0]->tok.kw;
+        if (k == LOW_KW_BREAK) {
+            proven_size_t n = 1;
+            if (nd->nkids > 1) {
+                if (!ck_atom(nd->kids[1]) || nd->kids[1]->tok.kind != LOW_TOK_NUMBER) return true;   // 모르는 꼴이면 벗어난다고 본다
+                n = 0;
+                for (proven_size_t q = 0; q < nd->kids[1]->tok.lex.size; q++) {
+                    proven_u8 d = nd->kids[1]->tok.lex.ptr[q];
+                    if (d < '0' || d > '9' || n > 1000) return true;
+                    n = n * 10 + (proven_size_t)(d - '0');
+                }
+            }
+            return n >= depth;
+        }
+        if (k == LOW_KW_WHILE || k == LOW_KW_FOR) depth++;
+    }
+    for (proven_size_t i = 0; i < nd->nkids; i++)
+        if (ck_breaks_out(nd->kids[i], depth)) return true;
+    return false;
+}
+
 static bool ck_stmt_returns(const low_cst_t *f) {
     if (!f) return false;
     if (f->kind == LOW_CST_BLOCK) return ck_blk_returns(f);
@@ -208,6 +233,13 @@ static bool ck_stmt_returns(const low_cst_t *f) {
     if (f->kind != LOW_CST_FORM || !f->nkids || !ck_atom(f->kids[0])) return false;
     low_kw_t k = f->kids[0]->tok.kw;
     if (k == LOW_KW_RETURN) return true;
+    // ★ `while true do … end .` 에 그 되풀이를 벗어나는 `break` 가 없으면 뒤에 닿는 길이 없다(정본 §6.5.11 (1a) · 2026-12-29 소유자 «4가»).
+    //   조건은 글자 그대로의 `true` 만 본다 — 셈해야 참인 조건은 아니다. 값을 내는 길은 몸 안의 `return` 이고, 그것은 저마다 검사된다.
+    if (k == LOW_KW_WHILE && f->nkids == 3 && f->kids[2]->kind == LOW_CST_BLOCK) {
+        const low_cst_t *c = f->kids[1];
+        while (c->kind != LOW_CST_ATOM && c->nkids == 1) c = c->kids[0];
+        if (ck_atom(c) && c->tok.kw == LOW_KW_TRUE) return !ck_breaks_out(f->kids[2], 1);
+    }
     if (k == LOW_KW_MATCH) {
         const low_cst_t *arms = f->kids[f->nkids - 1];
         if (arms->kind != LOW_CST_BLOCK || !arms->nkids) return false;
@@ -228,23 +260,21 @@ static bool ck_stmt_returns(const low_cst_t *f) {
         if (b == f->nkids || b + 1 >= f->nkids) return false;   // else 가 없으면 빠져나가는 길이 있다
         return ck_stmt_returns(f->kids[b]) && ck_stmt_returns(f->kids[b + 1]);
     }
-    // `unsafe do … end` · `region … do … end` 처럼 **반드시 한 번 도는** 몸은 그 몸을 따른다.
-    if (k == LOW_KW_UNSAFE || (k == LOW_KW_NONE && ck_atom(f->kids[0]) &&
-                               veq(f->kids[0]->tok.lex, "region")))
-        return f->nkids && ck_stmt_returns(f->kids[f->nkids - 1]);
-    // ★★★★ **합성된 머리가 저자의 점을 먹으면 뒤 문장이 자식으로 들어간다** (2026-08-25).
-    //   `.f`(머리 표시)와 `recv..m`(메서드)은 파서가 만든 폼이고, **저자가 찍은 점을 그
-    //   머리의 것으로 가져간다**. 그러면 `let u be u64 .g 3 .` 다음의 `return u .` 이
-    //   형제가 아니라 **`let` 폼의 자식**이 된다 — 그리고 이 검사가 그것을 못 보고
-    //   *"값을 안 내는 길이 있다"* 고 **오진했다**(2026-08-25 실측: `.f` 와 `..` 둘 다).
-    //
-    //   ★ 내려가도 안전한 이유: `return` 은 **문장이지 값이 아니다.** 값 자리에 올 수 없으므로,
-    //     문장 폼의 자식에서 `return` 을 보면 그것은 **파서가 옮겨 놓은 문장**이다.
-    //   ★★ 다만 **제어 폼에는 안 내려간다** — `guard c . else return x .` 의 `return` 은
-    //     옮겨진 것이 아니라 **그 갈래의 것**이고, 그것을 "이 문장이 값을 낸다" 로 읽으면
-    //     이번엔 반대 방향으로 틀린다.
-    for (proven_size_t i = 1; i < f->nkids; i++)
-        if (ck_stmt_returns(f->kids[i])) return true;
+    // `unsafe do … end` · `region … do … end` · `borrow … do … end` · `task_group … do … end` 처럼 **꼭 한 번 도는** 몸은 그 몸을 따른다.
+    //   그 블록이 어디 달려 오는지는 폼마다 다르므로 찾아서 본다.
+    if (k == LOW_KW_UNSAFE || (k == LOW_KW_NONE && (veq(f->kids[0]->tok.lex, "region") || veq(f->kids[0]->tok.lex, "borrow") ||
+                                                    veq(f->kids[0]->tok.lex, "task_group")))) {
+        for (proven_size_t z = 1; z < f->nkids; z++) {
+            const low_cst_t *c = f->kids[z];
+            if (c->kind == LOW_CST_BLOCK && ck_blk_returns(c)) return true;
+            if (c->kind == LOW_CST_FORM)                        // `region r (frame do … end)` — 블록이 이름의 폼에 달려 온다
+                for (proven_size_t y = 1; y < c->nkids; y++)
+                    if (c->kids[y]->kind == LOW_CST_BLOCK && ck_blk_returns(c->kids[y])) return true;
+        }
+        return false;
+    }
+    // ★★★ 2026-12-29 (W-20261229-1504) — 여기서 모든 문장의 자식으로 내려가 `return` 을 찾고 있었다(점을 먹는 합성 머리 `.f` 를 위해 2026-08-25 에 둔 것).
+    //   그래서 `while c do return 1 . end` 만 있는 op 이 통과했고, 한 바퀴도 안 돌면 **적은 적 없는 0** 이 나갔다. 그 머리는 없어졌으므로(RFC-0113 R3) 내려가지 않는다.
     return false;   // while · guard · 그 밖의 문장은 빠져나가는 길이 있다
 }
 
@@ -276,7 +306,7 @@ static bool ck_tail_match(const low_cst_t *f) {
     if (!f || !f->nkids) return false;
     if (f->kind == LOW_CST_BLOCK) return ck_tail_match(f->kids[f->nkids - 1]);
     if (f->kind != LOW_CST_FORM || !ck_atom(f->kids[0])) return false;
-    if (f->kids[0]->tok.kw == LOW_KW_MATCH) return true;
+    if (f->kids[0]->tok.kw == LOW_KW_MATCH || f->kids[0]->tok.kw == LOW_KW_WHILE) return true;   // `while` 은 `ck_blk_returns` 가 받은 끝나지 않는 것뿐이다
     if (f->kids[0]->tok.kw != LOW_KW_IF) return false;
     for (proven_size_t i = 1; i < f->nkids; i++)
         if (f->kids[i]->kind != LOW_CST_ATOM && ck_tail_match(f->kids[i])) return true;

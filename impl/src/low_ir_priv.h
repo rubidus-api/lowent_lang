@@ -600,7 +600,7 @@ bool ir_fold_lane_expr(const ir_ctx_t *c, const low_cst_t *nd, proven_i64 *out);
 bool ir_glued_place(ir_ctx_t *c, proven_u8str_view_t v, proven_u32 line, bool *is_index, proven_i64 *fid);
 bool ir_head_named(const low_cst_t *nd, const char *s2);
 bool ir_is_sfield(const ir_ctx_t *c, proven_u8str_view_t name);
-void ir_mmio_perm_check(ir_ctx_t *c, proven_u8str_view_t base, proven_u8str_view_t reg, bool wr, proven_u32 line);
+void ir_mmio_plain_check(ir_ctx_t *c, proven_u8str_view_t base, proven_u32 line);
 proven_i64 ir_native_lanes_of(proven_u8 esz);
 void ir_value(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end);
 proven_i64 ir_variant_index(const ir_ctx_t *c, proven_u8str_view_t name);

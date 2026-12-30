@@ -1192,7 +1192,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 if (*pos < end && is_atom(k[*pos])) base = k[*pos]->tok.lex;
                 ir_value(c, k, pos, end);      // the record
                 if (*pos >= end || !is_atom(k[*pos])) { ir_fail(c, "E-IR-UNSUP", "field needs a name", nd->line); return; }
-                if (base.size) ir_mmio_perm_check(c, base, k[*pos]->tok.lex, false, nd->line);
+                if (base.size) ir_mmio_plain_check(c, base, nd->line);
                 if (c->failed) return;
                 // ★★★★★ **`field` 는 다단이다** (2026-08-25 · 소유자 결정).
                 //   `field o i z .` ≡ `field (field o i) z .` — 마디를 왼쪽부터 잇는다.

@@ -1,0 +1,11 @@
+module mistake_typearg .
+rem expect: E-TYPE-UNBUILT
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn text_len input b (box slice u8) . output u64 . do
+  return cast u64 len field b. v . . . .
+end .

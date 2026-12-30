@@ -49,7 +49,7 @@ export proc tr_open input comptime a type . use al a . output (head a) . effects
   return lit (head a) do al al. . root none . n 0 . end . .
 end .
 
-export fn tr_count input comptime a type . input m head a . output usize . requires allocs.byte_allocator a. . . do
+export fn tr_count input comptime a type . input m (head a) . output usize . requires allocs.byte_allocator a. . . do
   return field m. n . .
 end .
 
@@ -169,7 +169,7 @@ end .
 
 rem 키 k 에 값 v 를 둔다 — 있으면 바꾸고, 없으면 마디 하나를 머리의 얼로케이터에서 받아 단다.
 rem   자리가 모자라면 false 이고 나무는 그대로다.
-export proc tr_put input comptime a type . input m mut head a . input k u64 . input v u64 . output bool . effects state via a . requires allocs.byte_allocator a. . . do
+export proc tr_put input comptime a type . input m mut (head a) . input k u64 . input v u64 . output bool . effects state via a . requires allocs.byte_allocator a. . . do
   var r option (owned node) field m. root . .
   if is_some r. . do
     var rn owned node r. else return false . .
@@ -190,7 +190,7 @@ export proc tr_put input comptime a type . input m mut head a . input k u64 . in
   return true .
 end .
 
-export proc tr_get input comptime a type . input m mut head a . input k u64 . output option u64 . effects none . requires allocs.byte_allocator a. . . do
+export proc tr_get input comptime a type . input m mut (head a) . input k u64 . output option u64 . effects none . requires allocs.byte_allocator a. . . do
   var r option (owned node) field m. root . .
   if is_some r. . do
     var rn owned node r. else return none . .
@@ -203,7 +203,7 @@ export proc tr_get input comptime a type . input m mut head a . input k u64 . ou
 end .
 
 rem 나무를 통째로 돌려준다 — 되부름 없이(깊은 나무도 스택을 쓰지 않는다). 돌려준 마디 수를 답한다.
-export proc tr_close input comptime a type . input m mut head a . output usize . effects state via a . requires allocs.byte_allocator a. . . do
+export proc tr_close input comptime a type . input m mut (head a) . output usize . effects state via a . requires allocs.byte_allocator a. . . do
   var al a field m. al . .
   var cur option (owned node) field m. root . .
   set field m. root . none .

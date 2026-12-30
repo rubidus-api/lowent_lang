@@ -117,7 +117,7 @@ fn f output u8 . do return 1 . end .
 ### Syntax
 
 ```구문: keyword
-keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do"
+keyword ::= "actor" | "break" | "call_builtin" | "case" | "continue" | "contract" | "cycle" | "do"
           | "drop" | "dyn" | "else" | "end" | "enum" | "expect" | "export" | "expr"
           | "extern" | "false" | "fn" | "for" | "guard" | "if" | "keep"
           | "let" | "lit" | "match" | "module" | "newtype" | "next" | "none"
@@ -134,6 +134,9 @@ keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do
 
 (2a) There is no keyword that is only reserved and not used. For every keyword there is a construct in this document that uses it.
 
+(2b) `call_builtin` comes only where it opens the form that calls a builtin op (⟦§6.3.3⟧ (1c)). Writing it as the name of a declaration, of an
+      input or of a local, or as a value (`call_builtin.`), is refused.
+
 (3) A type declaration begins with its own keyword — `struct` · `enum` · `type` · `newtype`. Like other declarations (`fn` · `proc` · `actor` · `trait` ·
       `test` · `module`), it has no word in front.
 
@@ -148,6 +151,7 @@ keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do
 > #table(columns: (1fr, auto), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
 > [*Violation*], [*Diagnostic*],
 > [(1) — a keyword was used as a name], [`E-NAME-KEYWORD`],
+> [(2b) — `call_builtin` was written as a name or as a value], [`E-NAME-KEYWORD`],
 > [(4) — a type declaration began with `def`], [`E-DEF-OLD`],
 > )
 
@@ -736,6 +740,11 @@ let mixed u32 add 1 mul 2 3 . . .
       A head clause is closed by one dot, and the word after the dot is the word of the next clause or `do`. An `asm` clause separates its items (`reg a .`)
       with dots. Clause words (`vector` · `output` · `effects` …) cannot be the names of inputs (`E-NAME-CLAUSE`).
 
+(2f) **There is no word that the shape does not have.** A declaration or a clause closes with its dot where its shape (annex A.10.2) ends. One more word
+      before the dot does not conform (`E-FORM-UNEXPECTED`) — `module m extra .` · `link f extra .` · an initial value of a field (`x u64 0 .`). A type that takes
+      arguments stands in parentheses: `input t (box u8) .`; arguments written without them (`input t box u8 .`) are words the shape does not have either (⟦§6.2.26⟧). A range
+      type has both of its ends (`range u8 0 10`). An unknown marker after the type of a field is `E-FIELD-MARK` (⟦§6.2.15⟧ (4)).
+
 ```lowent-거부: a dot that closes nothing · E-CLOSER-EXTRA
 module ex_extra_dot .
 
@@ -743,6 +752,15 @@ fn head input data slice u8 . . output u8 .
   requires ge len data. . 1 . .
 do
   return idx data. 0 . .
+end .
+```
+
+```lowent-거부: a word before the dot that the shape does not have · E-FORM-UNEXPECTED
+module ex_junk_word .
+
+fn f input a u8 extra . output u8 .
+do
+  return a. .
 end .
 ```
 

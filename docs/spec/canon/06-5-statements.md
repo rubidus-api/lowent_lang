@@ -50,7 +50,7 @@ leave        ::= "return" [ term ] | "break" [ number ] | "continue" [ number ] 
 
 (3b) 타입은 글자만으로 끝난다: 닫힌 어휘의 생성자(`u64` · `slice u8` · `result u64 perr` · `array 4 u8`)이거나,
       이름 하나이거나, 괄호다. 인자를 받는 사용자 타입과 인자 수가 정해지지 않은 형태(오류 타입을 적지 않은
-      `result u64` 따위)는 괄호로 싼다 — `let b (box u64) mk. .` · `let r (result u64) ok k. . .`.
+      `result u64` 따위)는 괄호로 싼다 — `let b (box u64) mk. .` · `let r (result u64) ok k. . .`. 경우마다의 표와 까닭은 ⟦§6.2.26⟧ 에 있다.
 
 (3c) **할당기 절**은 이름 바로 뒤, 타입 앞에 선다 — `use <할당기>.` 는 블록이 끝날 때 돌려주고, `keep <할당기>.` 는
       블록을 나가도 돌려주지 아니한다(⟦§6.2.6⟧ (7e)(7f) · ⟦§8.14⟧). 할당기는 변수이므로 점으로 닫는다:
@@ -1004,7 +1004,13 @@ end .
 ## 6.5.11 몸이 갖추어야 하는 것
 
 (1) 값을 내놓겠다고 적은 op 은 **모든 길에서** 값을 내놓아야 한다(`E-RETURN-PARTIAL`).
-      어느 한 길이 값 없이 끝에 닿으면 적합하지 아니하다.
+      어느 한 길이 값 없이 끝에 닿으면 적합하지 아니하다. 되풀이의 몸 안에만 `return` 이 있는 것은 모든 길이 아니다 —
+      `while c. do return x. . end .` 은 한 바퀴도 돌지 않을 수 있고, `for` · `repeat` · `range` · `cycle` 도 그렇다. `region` · `borrow` ·
+      `task_group` 의 몸은 꼭 한 번 돌므로 그 안의 `return` 은 값을 내는 길이다.
+
+(1a) **끝나지 않는 되풀이**는 뒤로 가는 길이 없다. 조건을 `true` 라고 글자 그대로 적은 `while true do … end .` 이고 그 되풀이를
+      벗어나는 `break` 가 몸에 없으면, op 은 그 뒤에 값을 내놓지 않아도 된다. 안쪽 되풀이만 벗어나는 `break` 는
+      세지 아니하며, `break 2 .` 처럼 바깥까지 벗어나는 것은 센다. 조건을 셈해야 참인 것을 아는 되풀이는 여기에 들지 아니한다.
 
 (2) 선언의 머리(`fn`·`proc`·`on`·`test` …)에는 `do … end` 몸이 있어야 한다
       (`E-STMT-NODO`).
@@ -1018,6 +1024,28 @@ end .
 > (1) 이 없으면 「값을 내놓는다」는 선언이 **어떤 길에서만** 참인 말이 된다. 부르는 쪽은
 > 그 말을 믿고 값을 쓰는데, 그 길로 가면 값이 없다. 선언은 **모든 길에 대한 약속**이므로
 > 한 길이라도 어기면 그것은 약속이 아니다.
+
+```lowent 예제: 끝나지 않는 되풀이 — 값은 몸 안의 `return` 이 낸다
+module ex_forever .
+
+fn first_above input n u64 . output u64 .
+do
+  var i u64 1 .
+  while true do
+    if gt i. n. . do return i. . end .
+    set i. mul i. 2 . .
+  end .
+end .
+```
+
+```lowent-거부: 되풀이는 한 바퀴도 안 돌 수 있다 · E-RETURN-PARTIAL
+module ex_maybe_never .
+
+fn f input n u64 . output u64 .
+do
+  while gt n. 5 . do return 1 . end .
+end .
+```
 
 ```lowent-거부: 어떤 길에서 값이 없다 · E-RETURN-PARTIAL
 module ex_partial .

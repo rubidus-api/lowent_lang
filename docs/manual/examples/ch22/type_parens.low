@@ -1,0 +1,43 @@
+module type_parens .
+rem run: total 5
+
+struct point do
+  x u64 .
+  y u64 .
+end .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+struct pair do
+  input comptime a type .
+  input comptime b type .
+  first a .
+  second b .
+end .
+
+fn bytes_of input comptime t type . output u64 . do
+  return cast u64 size_of t . . .
+end .
+
+fn plain input p point . input xs slice u8 . output u64 . do
+  return add field p. x . widen u64 idx xs. 0 . . . .
+end .
+
+fn open_box input b (box u64) . output u64 . do
+  return field b. v . .
+end .
+
+fn open_pair input p (pair (box u64) u8) . output u64 . do
+  return add field field p. first . v . widen u64 field p. second . . . .
+end .
+
+fn total input n u8 . output u64 . do
+  let p point lit point do x 1 . y 2 . end . .
+  let b (box u64) lit (box u64) do v 10 . end . .
+  let q (pair (box u64) u8) lit (pair (box u64) u8) do first b. . second n. . end . .
+  let r u64 add plain p. "A" . open_box b. . . .
+  return add r. add open_pair q. . bytes_of box u64. . . . . .
+end .

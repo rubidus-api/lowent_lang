@@ -523,10 +523,6 @@ void ck_ffi(low_check_result_t *out, const low_parse_result_t *pr) {
         //   그러면 unsafe 도 cap 도 필요 없다 — 우리가 C 를 부르는 게 아니니까.
         //   ★ 대신 **ABI 로 나를 수 있는 타입**이어야 한다(그건 아래에서 함께 본다).
         if (f->is_export) {
-            if (!h.body)
-                emit(out, "E-FFI-BODY",
-                     "an `export extern` op has NO body. This is the OTHER direction — C calls US, "
-                     "so the body is OURS. (`extern` alone means the body is in C.)", ln);
             // 타입 사상만 확인하고 넘어간다
             for (proven_size_t q = 0; q < h.np; q++)
                 for (proven_size_t z = h.p[q].core; z < h.p[q].te; z++)
@@ -540,12 +536,6 @@ void ck_ffi(low_check_result_t *out, const low_parse_result_t *pr) {
                     }
             continue;
         }
-
-        // ★ 몸이 둘일 수는 없다.
-        if (h.body)
-            emit(out, "E-FFI-BODY",
-                 "an `extern` op has a body. Its body is IN C — that is what `extern` MEANS. "
-                 "Two bodies is not a program, it is a question nobody can answer", ln);
 
         // ★★★ **C 심볼의 이름은 저자가 적는다 — 도구가 op 이름에서 지어내지 않는다**
         //   (RFC-0063 · 결함 노트 #67, 2026-09-16). `link` 절이 없으면 하강이 op 이름을 C 심볼로

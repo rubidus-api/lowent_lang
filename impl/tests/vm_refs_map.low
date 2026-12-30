@@ -16,8 +16,8 @@ end .
 
 fn total input o order . output u64 . do return field o. amount . . end .
 fn cut input d discount . output u64 . do return field d. amount . . end .
-fn held_n input comptime t type . input b box t . output u64 . do return field b. n . . end .
-fn never input comptime t type . input b box t . output u64 . do return add field b. n . total lit order do amount 1 . id 2 . end . . . . end .
+fn held_n input comptime t type . input b (box t) . output u64 . do return field b. n . . end .
+fn never input comptime t type . input b (box t) . output u64 . do return add field b. n . total lit order do amount 1 . id 2 . end . . . . end .
 
 export fn checkout input a u64 . output u64 .
   requires le a. 1000 . .

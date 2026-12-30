@@ -56,7 +56,7 @@ static uint32_t of(const uint32_t *gone, uint32_t v) {
     return v;
 }
 
-enum { MANY = G_NONE - 1 };
+enum : uint32_t { MANY = G_NONE - 1 };
 
 /* Marks in gone, with G_PASS_UNASKED, the parameters and results nobody asks for. Whether there are any. */
 static g_err unasked(const g_mod *m, g_arena *a, uint32_t *gone, bool *any) {

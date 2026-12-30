@@ -2,6 +2,7 @@
  "keywords": [
   "actor",
   "break",
+  "call_builtin",
   "case",
   "continue",
   "contract",

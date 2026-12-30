@@ -2330,3 +2330,162 @@ end .
 > 이 낱말들은 정본으로 옮겨지지 않았다(2026-11-11 훑기 F5). 소유자는 ⟦§6.9.4⟧ 와 같이 «정식으로 넣되, 차후 불필요하게 되면 버린다고 명시해서
 > 계속 추적» 하기로 했다(2026-11-12). RFC-0002 스스로 «`union` 이 정말로 필요한 자리가 나오는지(지금은 값을 담는 열거가 그 자리를 덮는다)»
 > 를 남은 물음으로 적었다.
+
+## 6.2.26 타입에 괄호를 쓰는 자리와 쓰지 않는 자리
+
+(1) 타입에는 끝을 알리는 점이 없다(⟦§6.1.6⟧ (2e)). 그래서 타입이 어디서 끝나는지는 그 낱말들만으로 정해져야 한다.
+      **저자가 선언한 타입이 타입 인자를 받으면, 이름과 인자를 함께 괄호로 싼다.** 그 밖의 타입에는 괄호가 들지 않는다.
+
+| 타입 | 괄호 | 적는 법 |
+|---|---|---|
+| 낱말 하나인 타입 — 내장 타입 · 인자를 받지 않는 저자의 타입 | 쓰지 않는다 | `u64` · `bool` · `point` |
+| 내장 생성자로 지은 타입 | 쓰지 않는다 | `slice u8` · `option u64` · `result u64 perr` · `array 3 array 4 u8` · `mut slice u8` |
+| 인자를 받는 저자의 타입 | **쓴다** | `(box u64)` · `(pair u64 u8)` · 다른 모듈의 것은 `(vecgen.vec u32 allocs.heap_bytes)` |
+| 그 타입이 다른 타입 안에 들 때 | **쓴다** — 겹마다 | `option (box u64)` · `mut (box u64)` · `(pair (box u64) u8)` |
+| 오류 타입을 적지 않은 `result` 뒤에 값이나 다른 타입이 올 때 | **쓴다** | `let r (result u64) k. .` |
+| 값 자리에 적는 타입 인자 | 쓰지 않는다 — **점으로 닫는다** | `bytes_of u64. .` · `bytes_of box u64. . .` |
+
+(2) (1) 은 타입이 서는 모든 자리에서 같다: `input` · `output` · `let` · `var` · `lit` · 구조체의 칸 · 열거의 갈래 · `type` · `newtype` ·
+      트레이트의 서명. 뒤에 점이 와서 글만으로 뜻이 정해지는 자리(`input b box u64 .`)에서도 괄호를 뺄 수 없다. 괄호가 없거나, 괄호 안의
+      인자 수가 선언과 다르면 적합하지 아니하다(`E-FORM-UNEXPECTED`).
+
+(2a) 처리기는 같은 파일에 선언된 타입의 인자 수를 견준다. 다른 모듈의 타입이면 모자란 인자는 모르는 타입으로(`E-TYPE-UNDEF`) 거부된다.
+      남는 인자는 지금의 처리기가 잡지 못할 수 있다.
+
+(3) 괄호를 써도 되는 타입에 괄호를 두르는 것(`(slice u8)` · `(option (box u64))`)은 적합하며 뜻이 같다.
+
+(4) 저자의 타입에 주는 인자는 낱말 하나인 타입이거나, (1) 처럼 괄호로 싼 저자의 타입이다.
+
+(4a) **아직 지원하지 않는 것** — 낱말 둘 이상인 내장 타입을 인자로 바로 줄 수 없다: `(box slice u8)` · `(box option u64)` ·
+      `(pair u8 slice u8)`. 안쪽에 괄호를 더해도(`(box (slice u8))`) 같다. 뜻은 정해졌으되 짓지 않았으므로 적으면 거부된다
+      (`E-TYPE-UNBUILT`). op 을 부를 때 주는 타입 인자도 낱말 둘 이상인 내장 타입이면 거부된다.
+
+(4b) 대신 **이름을 하나 준다.** `slice` · `array` · `matrix` 는 그 타입의 칸을 가진 구조체를 선언하고 그 구조체의 이름을 준다. 이 셋에는
+      `type` 으로 이름을 붙일 수 없기 때문이다(⟦§6.2.9⟧ (2b)). `option` 과 `result` 는 `type` 으로 이름을 붙여 그 이름을 주어도 된다.
+
+> [!표] 낱말 둘 이상인 내장 타입을 인자로 주고 싶을 때
+> #table(columns: (auto, 1fr, auto), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*거부되는 꼴*], [*먼저 선언하는 것*], [*대신 적는 꼴*],
+> [`(box slice u8)`], [`struct text_ref do bytes slice u8 . end .`], [`(box text_ref)`],
+> [`(box option u64)`], [`type maybe_u64 option u64 .`], [`(box maybe_u64)`],
+> )
+
+```lowent 예제: 괄호가 드는 타입과 들지 않는 타입 · 결과: all() = 84
+module ex_type_paren .
+
+struct point do
+  x u64 .
+  y u64 .
+end .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn bytes_of input comptime t type . output u64 . do
+  return cast u64 size_of t . . .
+end .
+
+fn first input p point . input xs slice u8 . output u64 . do
+  return add field p. x . widen u64 idx xs. 0 . . . .
+end .
+
+fn open_box input b (box u64) . output u64 . do
+  return field b. v . .
+end .
+
+fn all output u64 . do
+  let p point lit point do x 1 . y 2 . end . .
+  let b (box u64) lit (box u64) do v 10 . end . .
+  let r u64 add first p. "A" . open_box b. . . .
+  return add r. bytes_of box u64. . . . .
+end .
+```
+
+```lowent-거부: 인자를 받는 타입에 괄호가 없다 · E-FORM-UNEXPECTED
+module ex_type_no_paren .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn open_box input b box u64 . output u64 . do
+  return field b. v . .
+end .
+```
+
+```lowent-거부: `output` 에서도 같다 — 괄호가 없으면 «이름이 box 인 u64» 로 읽힐 글이다 · E-FORM-UNEXPECTED
+module ex_type_output_name .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn make output box u64 . do
+  return lit (box u64) do v 7 . end . .
+end .
+```
+
+```lowent 예제: 이름을 하나 주어 넘긴다 — (4b) 의 두 길 · 결과: total() = 10
+module ex_type_arg_wrap .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+struct text_ref do
+  bytes slice u8 .
+end .
+
+type maybe_u64 option u64 .
+
+fn text_len input b (box text_ref) . output u64 . do
+  return cast u64 len field field b. v . bytes . . . .
+end .
+
+fn or_zero input b (box maybe_u64) . output u64 . do
+  return value_or field b. v . 0 . .
+end .
+
+fn total output u64 . do
+  let r text_ref lit text_ref do bytes "abc" . end . .
+  let t (box text_ref) lit (box text_ref) do v r. . end . .
+  let m (box maybe_u64) lit (box maybe_u64) do v some 7 . . end . .
+  return add text_len t. . or_zero m. . . .
+end .
+```
+
+```lowent-거부: 낱말 둘 이상인 내장 타입은 아직 인자가 되지 못한다 · E-TYPE-UNBUILT
+module ex_type_compound_arg .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn count input b (box slice u8) . output u64 . do
+  return 0 .
+end .
+```
+
+> [!참고]
+> 왜 아직 안 되나. 제네릭 타입은 쓰인 인자마다 구체 타입을 하나씩 짓는다(⟦§6.8⟧). 지금의 처리기는 그때 인자 하나를 낱말 하나로 나른다. 낱말 둘짜리를
+> 그대로 받던 때에는 첫 낱말만 남아 `(box slice u8)` 과 `(box slice u32)` 가 같은 타입이 되었고, 다른 원소의 값이 말없이 들어갔다.
+> 그래서 제대로 짓기 전까지는 거부한다. 지으면 (4a) 는 없어지고 (4b) 로 적은 글은 그대로 선다.
+
+> [!산문]
+> **왜 이렇게 정했나.** 내장 생성자는 닫힌 어휘다. `slice` 뒤에는 타입이 하나, `result` 뒤에는 둘이 온다는 것을 언어가 정해 두었으므로
+> 읽는 쪽은 언제나 끝을 안다. 저자의 타입은 그렇지 않다. `box` 가 인자를 몇 개 받는지는 선언을 찾아보아야 알고, 그 선언은 다른 파일에
+> 있을 수 있다. 괄호가 없으면 세 가지가 흐려진다.
+>
+> - `let b box u64 mk. .` — `u64` 가 `box` 의 인자인지 값의 시작인지.
+> - `input p pair box u64 u8 .` — `box` 가 `u64` 만 받는지 `u64 u8` 을 다 받는지.
+> - `output box u64 .` — 타입 `(box u64)` 인지, 이름이 `box` 인 결과 `u64` 인지(⟦§6.4.1⟧ (3e)). 전의 처리기는 말없이 뒤의 뜻으로 읽었다.
+>
+> 괄호가 있으면 사람도 처리기도 그 줄만 보고 읽는다. 점이 바로 뒤에 오는 자리에서만 괄호를 빼 주면 짧아지지만, 같은 타입을 자리마다
+> 다르게 적게 되고, `input` 의 타입을 `let` 으로 옮길 때 고쳐야 한다. 규칙 하나가 더 싸다.
+> 값 자리에서 괄호가 들지 않는 까닭도 같다 — 거기서는 점이 끝을 말한다.

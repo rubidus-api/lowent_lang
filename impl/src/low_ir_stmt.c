@@ -2294,7 +2294,7 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
                     bool rf; proven_size_t rslot = ir_local_find(c, pl->kids[1]->tok.lex, &rf);
                     if (!rf) { ir_fail(c, "E-IR-UNDEF", "set field of an undeclared name", f->line); return; }
                     // ★ mmio 뷰의 `ro` 레지스터에 쓰면 컴파일 에러(타입 기반 판정).
-                    ir_mmio_perm_check(c, pl->kids[1]->tok.lex, pl->kids[2]->tok.lex, true, f->line);
+                    ir_mmio_plain_check(c, pl->kids[1]->tok.lex, f->line);
                     if (c->failed) return;
                     // ★★★★★ **정수 마디는 필드가 아니라 자리다** (2026-08-25).
                     //   `field` 를 다단 전위로 넓히며 **읽는 쪽**은 정수를 INDEX 로

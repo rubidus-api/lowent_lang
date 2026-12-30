@@ -15,13 +15,15 @@
 (1) 다음이 낱말의 전부다. 이 목록에 없는 것은 낱말이 아니다.
 
 ```문법틀: 낱말 목록 — 이 목록이 전부다
-actor      break      case       continue   contract   cycle      do
-drop       dyn        else       end        enum       expect     export
-expr       extern     false      fn         for        guard      if
-keep       let        lit        match      module     newtype    next
-none       proc       range      repeat     return     satisfies  send
-set        spawn      state      step       struct     test       trait
-true       try        type       unsafe     use        var        while
+actor         break         call_builtin  case          continue      contract
+cycle         do            drop          dyn           else          end
+enum          expect        export        expr          extern        false
+fn            for           guard         if            keep          let
+lit           match         module        newtype       next          none
+proc          range         repeat        return        satisfies     send
+set           spawn         state         step          struct        test
+trait         true          try           type          unsafe        use
+var           while
 ```
 
 (2) 예약된 낱말은 이름이 될 수 없다(⟦§6.1.2⟧). 이 목록의 낱말은 모두 이 문서가
@@ -485,7 +487,7 @@ line-char       ::= ? newline 이 아닌 글자 ?
 comment-line    ::= ? 닫는 줄이 아닌 줄 ?
 end-of-source   ::= ? 소스의 끝 ?
 
-keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do"
+keyword ::= "actor" | "break" | "call_builtin" | "case" | "continue" | "contract" | "cycle" | "do"
           | "drop" | "dyn" | "else" | "end" | "enum" | "expect" | "export" | "expr"
           | "extern" | "false" | "fn" | "for" | "guard" | "if" | "keep"
           | "let" | "lit" | "match" | "module" | "newtype" | "next" | "none"
@@ -563,7 +565,7 @@ modifier       ::= "export" | "extern" | "unsafe" [ "target" name ]
 type-decl      ::= ( "type" | "newtype" ) name type "."
                  | "struct" name "do" { field | struct-attr } "end" "."
                  | "enum" name "do" { variant } "end" "."
-field          ::= name type "."
+field          ::= name type { "big" | "little" | "rw" | "ro" | "wo" } "."
 struct-attr    ::= ( "layout" name | "align" word | "mmio" number ) "."
 variant        ::= name { name type } "."
 op-decl        ::= ( "fn" | "proc" ) op-name { clause } block "."
@@ -596,6 +598,8 @@ test-decl      ::= "test" name [ "schedule" { word } "." ] block "."
 
 (1) `extern-decl` 은 `modifier` 에 `"extern"` 이 있고 `"export"` 가 없는 선언의 꼴이다 — 몸이 씨(C)에 있으므로 블록에는
       절만 든다(⟦§6.9⟧). 그 밖의 `fn` · `proc` 은 `op-decl` 이다.
+
+(1a) 선언과 절은 위의 꼴이 끝나는 자리에서 점으로 닫는다. 꼴에 없는 낱말이 더 있으면 거부된다(⟦§6.1.6⟧ (2f)).
 
 (2) `clause` 의 차례는 생성 규칙이 정하지 아니한다. 차례는 ⟦§6.4.1⟧ (3a) 가 정한다(`E-CLAUSE-ORDER`).
 
@@ -749,7 +753,7 @@ matrix-size    ::= number | name
 
 (2) 타입은 **글자만으로 끝난다** — 닫는 표시가 없다. 생성자는 닫힌 어휘이고(`slice u8` 은 낱말 둘, `result u64 perr` 는
       셋), 그 밖의 타입은 이름 하나다. 인자를 받는 사용자 타입과 인자 수가 정해지지 않은 꼴은 괄호로 싼다
-      (`(box u64)` — ⟦§6.5.1⟧ (3b)).
+      (`(box u64)` — ⟦§6.2.26⟧ · ⟦§6.5.1⟧ (3b)).
 
 (3) 타입 안의 이름과 수는 폼을 열지 아니한다 — 점이 없다(`array n u8`).
 

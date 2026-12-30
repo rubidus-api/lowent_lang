@@ -15,13 +15,15 @@
 (1) The following are all the keywords. What is not in this list is not a keyword.
 
 ```문법틀: the keyword list — this list is all of it
-actor      break      case       continue   contract   cycle      do
-drop       dyn        else       end        enum       expect     export
-expr       extern     false      fn         for        guard      if
-keep       let        lit        match      module     newtype    next
-none       proc       range      repeat     return     satisfies  send
-set        spawn      state      step       struct     test       trait
-true       try        type       unsafe     use        var        while
+actor         break         call_builtin  case          continue      contract
+cycle         do            drop          dyn           else          end
+enum          expect        export        expr          extern        false
+fn            for           guard         if            keep          let
+lit           match         module        newtype       next          none
+proc          range         repeat        return        satisfies     send
+set           spawn         state         step          struct        test
+trait         true          try           type          unsafe        use
+var           while
 ```
 
 (2) Reserved keywords cannot be names (⟦§6.1.2⟧). Every keyword in this list is dealt with by this document,
@@ -484,7 +486,7 @@ line-char       ::= ? a character that is not newline ?
 comment-line    ::= ? a line that is not the closing line ?
 end-of-source   ::= ? the end of the source ?
 
-keyword ::= "actor" | "break" | "case" | "continue" | "contract" | "cycle" | "do"
+keyword ::= "actor" | "break" | "call_builtin" | "case" | "continue" | "contract" | "cycle" | "do"
           | "drop" | "dyn" | "else" | "end" | "enum" | "expect" | "export" | "expr"
           | "extern" | "false" | "fn" | "for" | "guard" | "if" | "keep"
           | "let" | "lit" | "match" | "module" | "newtype" | "next" | "none"
@@ -562,7 +564,7 @@ modifier       ::= "export" | "extern" | "unsafe" [ "target" name ]
 type-decl      ::= ( "type" | "newtype" ) name type "."
                  | "struct" name "do" { field | struct-attr } "end" "."
                  | "enum" name "do" { variant } "end" "."
-field          ::= name type "."
+field          ::= name type { "big" | "little" | "rw" | "ro" | "wo" } "."
 struct-attr    ::= ( "layout" name | "align" word | "mmio" number ) "."
 variant        ::= name { name type } "."
 op-decl        ::= ( "fn" | "proc" ) op-name { clause } block "."
@@ -595,6 +597,8 @@ test-decl      ::= "test" name [ "schedule" { word } "." ] block "."
 
 (1) `extern-decl` is the shape of a declaration whose `modifier` has `"extern"` and not `"export"` — its body is in C, so the block holds
       only clauses (⟦§6.9⟧). Other `fn` · `proc` are `op-decl`.
+
+(1a) A declaration or a clause closes with its dot where the shape above ends. A word that the shape does not have is refused (⟦§6.1.6⟧ (2f)).
 
 (2) The order of `clause`s is not fixed by the productions. The order is fixed by ⟦§6.4.1⟧ (3a) (`E-CLAUSE-ORDER`).
 
@@ -748,7 +752,7 @@ matrix-size    ::= number | name
 
 (2) A type **ends by its characters alone** — there is no closing mark. Constructors are a closed vocabulary (`slice u8` is two words, `result u64 perr`
       three), and any other type is one name. User types that take arguments, and shapes whose number of arguments is not fixed, are wrapped in parentheses
-      (`(box u64)` — ⟦§6.5.1⟧ (3b)).
+      (`(box u64)` — ⟦§6.2.26⟧ · ⟦§6.5.1⟧ (3b)).
 
 (3) Names and numbers inside a type do not open forms — they have no dot (`array n u8`).
 

@@ -145,8 +145,26 @@ static void loops(lay *x) {
     }
 }
 
+/* Whether block b goes to the end of the function with no branch on the way. */
+static bool ends(const lay *x, uint32_t b) {
+    for (uint32_t k = 0; k < 8; k++) {
+        if (x->succ[2 * b] == M_NONE) return true;
+        if (x->succ[2 * b + 1] != M_NONE) return false;
+        b = x->succ[2 * b];
+    }
+    return false;
+}
+
+/* The condition of the branch b ends in, which has two successors. */
+static unsigned asks(const lay *x, uint32_t b) {
+    uint32_t i = m_func_block(x->f, b)->first;
+    while (!has_flag(x->t, m_func_inst(x->f, i), M_IF_COND)) i = m_func_inst(x->f, i)->next;
+    return m_func_inst(x->f, i)->cc;
+}
+
 /* An edge's weight: a block runs ten times for each loop around it; a branch leaves its loop one
- * time in eight, takes a cold way never, and else goes either way alike. A jump falling through
+ * time in eight, takes a cold way never, and one that only ends the function one time in eight; two
+ * values are equal three times in eight; and else it goes either way alike. A jump falling through
  * saves an instruction, a branch falling through only its taking: a jump weighs a little more. */
 static uint64_t weight(const lay *x, uint32_t b, unsigned j) {
     static const uint32_t ten[6] = {1, 10, 100, 1000, 10000, 100000};
@@ -155,7 +173,13 @@ static uint64_t weight(const lay *x, uint32_t b, unsigned j) {
     if (o == M_NONE) return w;
     if (m_func_block(x->f, t)->cold) return 0;
     if (m_func_block(x->f, o)->cold) return w - 1;
-    if (x->depth[t] == x->depth[o]) return w / 2;
+    if (x->depth[t] == x->depth[o]) {
+        const bool et = ends(x, t);
+        if (et != ends(x, o)) return et ? w / 8 : w * 7 / 8;
+        const unsigned cc = asks(x, b);
+        if ((cc & ~1u) != (x->t->cceq & ~1u)) return w / 2;
+        return (cc == x->t->cceq) == (j == 0) ? w * 3 / 8 : w * 5 / 8;
+    }
     return x->depth[t] < x->depth[o] ? w / 8 : w * 7 / 8;
 }
 

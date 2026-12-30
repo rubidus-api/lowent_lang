@@ -1303,6 +1303,52 @@ int main(void) {
               "blake3: cross-chunk (1025B) vector vs reference impl");
     }
 
+    // ── VM 의 자기 점검 아홉 자리 (RFC-0195 §11 · W-20261230-0341) ──
+    //   구간 분석이 «이 검사는 지워도 된다» 고 표시한 명령이 실제로 어기면, VM 은 `E-VM-ANALYSIS` 로 컴파일러를 고발한다. 분석이 옳으면
+    //   글로는 닿지 못하므로 그 표시(IR_POL_PROVEN)를 손으로 심는다. 표시가 없으면 사용자의 잘못으로 말하는지도 함께 본다.
+    {
+        static const struct { const char *name, *src; low_irw_t w; proven_i64 arg; const char *plain; } AC[] = {
+            { "add",            "fn f input a u8 . output u8 . do let b u8 200 . return add a. b. . . end .", IRW_ADD, 100, "E-VM-OVERFLOW" },
+            { "div",            "fn f input a u64 . output u64 . do return div 7 a. . . end .", IRW_DIV, 0, "E-VM-DIV0" },
+            { "narrowing",      "fn f input a u64 . output u8 . do return narrow u8 a. . . end .", IRW_CAST, 300, "E-VM-CAST" },
+            { "contract",       "fn f input a u64 . output u64 . requires gt a. 5 . . do return a. . end .", IRW_ASSERT, 1, "E-VM-CONTRACT" },
+            { "index read",     "fn f input a usize . input x mut slice u8 . output u64 . do return cast u64 idx x. a. . . . end .", IRW_INDEX, 9, "E-VM-BOUNDS" },
+            { "index write",    "proc f input a usize . input x mut slice u8 . output u64 . effects none . do set idx x. a. . 1 . return 0 . end .", IRW_ISTORE, 9, "E-VM-BOUNDS" },
+            { "128-bit add",    "fn f input a u64 . output u64 . do let m u128 340282366920938463463374607431768211455 . let r u128 add m. widen u128 a. . . . return 1 . end .", IRW_ADD, 1, "E-VM-OVERFLOW" },
+            { "128-bit div",    "fn f input a u64 . output u64 . do let m u128 7 . let r u128 div m. widen u128 a. . . . return 1 . end .", IRW_DIV, 0, "E-VM-DIV0" },
+            { "128-bit narrow", "fn f input a u64 . output u64 . do let m u128 shl widen u128 a. . 70 . . return cast u64 m. . . end .", IRW_CAST, 1, "E-VM-CAST" },
+        };
+        for (size_t q = 0; q < sizeof AC / sizeof AC[0]; q++)
+            for (int planted = 0; planted < 2; planted++) {
+                low_lex_result_t l = LEX(AC[q].src); proven_arena_reset(&arena);
+                bool up = low_closer_lower(heap, &l.tokens, &l.diags);
+                low_parse_result_t p = low_parse(nodes, heap, &l.tokens);
+                low_ir_t ir = low_ir_build(heap, &p);
+                bool built = up && ir.ok && ir.ndefs == 1 && ir.defs[0].lowered;
+                bool hit = false;
+                if (built)
+                    for (proven_size_t z = 0; z < ir.defs[0].ncode; z++)
+                        if (ir.defs[0].code[z].w == AC[q].w) {
+                            if (planted) ir.defs[0].code[z].a |= IR_POL_PROVEN; else ir.defs[0].code[z].a &= ~(proven_i64)IR_POL_PROVEN;
+                            hit = true;
+                        }
+                proven_u8 cells[4] = { 0 };
+                const low_ir_arg_t a1[2] = { { .v = AC[q].arg }, { .is_slice = true, .bytes = cells, .n = sizeof cells } };
+                proven_size_t base = ir.diags.len;
+                bool ran = built && low_ir_run_argv(&ir, proven_u8str_view_from_cstr("f"), a1, ir.defs[0].nparams, heap, &ir.diags, NULL, 0).ok;
+                const char *want = planted ? "E-VM-ANALYSIS" : AC[q].plain, *got = "";
+                for (proven_size_t z = base; z < ir.diags.len; z++) {
+                    const low_diag_t *dg_ = (const low_diag_t *)ir.diags.data + z;
+                    if (strncmp(dg_->code, "E-VM-", 5) == 0) { got = dg_->code; break; }
+                }
+                char nm[160];
+                snprintf(nm, sizeof nm, "VM self-check: %s %s -> %s", AC[q].name, planted ? "(the analysis wrongly says it cannot fail)" : "(unmarked)", want);
+                bool good = built && hit && !ran && strcmp(got, want) == 0;
+                if (!good) printf("    up=%d built=%d hit=%d ran=%d got=%s\n", up, built, hit, ran, got);
+                check(good, nm);
+            }
+    }
+
     // ── S5: stack IR lowering + VM execution + hash identity ──
     {
         const char *src =

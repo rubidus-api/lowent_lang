@@ -171,5 +171,7 @@ errors short_workspace . do
     set i. add i. 1 . .
   end .
   guard gt w. need. . else return ok none . . .
-  return ok codec.b64_dec subslice scratch. need. w. . out. . . .
+  let got option usize codec.b64_dec subslice scratch. need. w. . out. . .
+  guard is_some got. . else return ok none . . .
+  return ok some cast u64 some_value got. . . . . .
 end .

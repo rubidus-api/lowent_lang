@@ -2372,8 +2372,7 @@ int ir_int_lit128(proven_u8str_view_t v, proven_u64 *lo, proven_u64 *hi) {
 //   단, **이름이 아니라 타입으로** 판정한다: `base` 가 **mmio 로 표시된 struct** 를 뷰하는 지역일
 //   때만 검사한다. 그래야 다른(비-mmio) struct 의 동명 필드가 오탐되지 않는다.
 //   base 의 타입을 여기서 소리 있게 못 알아내면(예: 복합식) **거절하지 않는다**(보수적).
- void ir_mmio_perm_check(ir_ctx_t *c, proven_u8str_view_t base,
-                               proven_u8str_view_t reg, bool wr, proven_u32 line) {
+ void ir_mmio_plain_check(ir_ctx_t *c, proven_u8str_view_t base, proven_u32 line) {
     bool lf; proven_size_t ls = ir_local_find(c, base, &lf);
     if (!lf) return;                                  // 지역이 아니면 판정 못 함 — 보수적
     proven_u8str_view_t tn = c->locals[ls].tyname;
@@ -2398,20 +2397,6 @@ int ir_int_lit128(proven_u8str_view_t v, proven_u64 *lo, proven_u64 *hi) {
             "deleting it makes the hardware do the wrong thing. Write `read_volatile <block> <reg>` "
             "or `write_volatile <block> <reg> <value>`, which say exactly once, in the written order "
             "(RFC-0042 D1). The `ro`/`wo` permission is checked there too", line);
-    if (c->failed) return;
-    for (proven_size_t z = 0; z < st->nf; z++) {
-        if (!proven_u8str_view_eq(st->f[z].name, reg)) continue;
-        if (wr && st->f[z].perm == FP_RO)
-            ir_fail(c, "E-MMIO-PERM",
-                    "this register is READ-ONLY (`ro`) — writing it is a compile "
-                    "error, not a runtime surprise (RFC-0042 D3). The device says "
-                    "what it will accept; the type says it back", line);
-        if (!wr && st->f[z].perm == FP_WO)
-            ir_fail(c, "E-MMIO-PERM",
-                    "this register is WRITE-ONLY (`wo`) — reading it is a compile "
-                    "error. A wo register often reads as garbage (or has a read "
-                    "side effect), so the read is not merely useless: it is wrong", line);
-    }
 }
 
 // `s.f.g` — one glued qualified IDENT; when the first segment is a local, the
@@ -2472,7 +2457,7 @@ bool ir_glued_local(ir_ctx_t *c, proven_u8str_view_t v, proven_u32 line) {
         proven_u8str_view_t seg0 = { .ptr = v.ptr + dot + 1, .size = fe - (dot + 1) };
         proven_i64 dummy;
         if (seg0.size && !ir_int_lit(seg0, &dummy))
-            ir_mmio_perm_check(c, head, seg0, false, line);
+            ir_mmio_plain_check(c, head, line);
         if (c->failed) return true;
     }
     ir_emit(c, IRW_LOAD, (proven_i64)slot);
@@ -2529,7 +2514,7 @@ bool ir_glued_local(ir_ctx_t *c, proven_u8str_view_t v, proven_u32 line) {
         proven_u8str_view_t seg0 = { .ptr = v.ptr + dot + 1, .size = fe - (dot + 1) };
         proven_i64 dummy;
         if (seg0.size && !ir_int_lit(seg0, &dummy))
-            ir_mmio_perm_check(c, head, seg0, (dot + 1 == last_s), line);
+            ir_mmio_plain_check(c, head, line);
         if (c->failed) return true;
     }
     ir_emit(c, IRW_LOAD, (proven_i64)slot);

@@ -793,6 +793,29 @@ low_lex_result_t low_lex(proven_allocator_t alloc, proven_u8str_view_t src) {
             low_diag(&l, "E-PAREN-UNCLOSED", "a `(` was never closed", l.line, l.col);
         l.nopen--;
     }
+    // ★ `call_builtin` 은 예약된 낱말이다(정본 §6.1.2 · 2026-12-29 소유자 «5가» · W-20261229-1504). 서는 자리는 `call_builtin <이름> …` 의 머리 하나다.
+    //   토큰의 `kw` 는 비워 둔다: 이 낱말로 여는 폼은 뒤의 모든 단계가 «이름이 머리인 부름» 으로 훑고, 표에 넣으면 그 검사들이 이 폼을 건너뛴다.
+    //   그래서 이름을 정하는 자리(선언 낱말 뒤)와 값으로 쓰는 자리(붙은 점)를 여기 한 곳에서 거절한다.
+    {
+        const low_token_t *T = (const low_token_t *)out.tokens.data;
+        for (proven_size_t i = 0; i < out.tokens.len; i++) {
+            if (T[i].kind != LOW_TOK_IDENT || !proven_u8str_view_eq(T[i].lex, PROVEN_LIT("call_builtin"))) continue;
+            bool value = i + 1 < out.tokens.len && T[i + 1].kind == LOW_TOK_DOT && T[i + 1].line == T[i].line &&
+                         T[i + 1].col == T[i].col + T[i].lex.size;
+            bool decl = false;
+            if (i && T[i - 1].kind == LOW_TOK_IDENT)
+                switch (T[i - 1].kw) {
+                    case LOW_KW_FN: case LOW_KW_PROC: case LOW_KW_LET: case LOW_KW_VAR: case LOW_KW_FOR: case LOW_KW_STRUCT:
+                    case LOW_KW_ENUM: case LOW_KW_TYPE: case LOW_KW_NEWTYPE: case LOW_KW_TRAIT: case LOW_KW_ACTOR: case LOW_KW_STATE:
+                    case LOW_KW_CONTRACT: case LOW_KW_MODULE: case LOW_KW_TEST: decl = true; break;
+                    default: decl = proven_u8str_view_eq(T[i - 1].lex, PROVEN_LIT("input")) || proven_u8str_view_eq(T[i - 1].lex, PROVEN_LIT("comptime"));
+                }
+            if (value || decl)
+                low_diag(&l, "E-NAME-KEYWORD",
+                         "`call_builtin` is a reserved word (annex A.1): it only opens `call_builtin <builtin op> …`. It cannot be a name — pick another one",
+                         T[i].line, T[i].col);
+        }
+    }
     // ★★★ RFC-0147 (2026-10-12 소유자 «using은 use 쪽으로 통일») — op 머리의 얼로케이터 절은 `use <이름> <타입> .` 이다.
     //   바인딩의 할당기 절이 이미 `use` 였다(RFC-0141) — 받는 쪽과 고르는 쪽이 한 낱말을 쓴다.
     //   머리(`fn` · `proc` 에서 그 `do` 까지) 안의 `use` 는 가져오기일 수 없으므로 자리만으로 갈린다. 안쪽에서 이 절의 낱말은

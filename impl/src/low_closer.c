@@ -26,6 +26,19 @@
 #include <string.h>
 #include <stdio.h>
 
+// 선언한 타입의 이름 → 그 이름의 낱말 번호. 열린 주소 해시다 — 구조체가 6 만 5 천 개인 글에서 낱말마다 목록을 훑으면 몇 분이 걸린다(check-bigstructs).
+//   칸에는 번호 + 1 을 담는다(0 = 빈 칸). 같은 이름이 둘이면 먼저 선언한 것이다.
+typedef struct { proven_size_t *slot, cap; } cl_names_t;
+static proven_size_t cl_names_cap(proven_size_t ndecl) { proven_size_t cap = 8; while (cap < 2 * ndecl + 2) cap *= 2; return cap; }
+// 그 이름이 든 칸, 없으면 들어갈 빈 칸. 칸은 언제나 반 넘게 비어 있다.
+static proven_size_t *cl_names_at(const cl_names_t *m, const low_token_t *T, proven_u8str_view_t nm) {
+    proven_u64 h = 1469598103934665603ull;
+    for (proven_size_t z = 0; z < nm.size; z++) h = (h ^ (proven_u8)nm.ptr[z]) * 1099511628211ull;
+    proven_size_t q = (proven_size_t)(h ^ (h >> 32)) & (m->cap - 1);
+    while (m->slot[q] && !proven_u8str_view_eq(T[m->slot[q] - 1].lex, nm)) q = (q + 1) & (m->cap - 1);
+    return &m->slot[q];
+}
+static void cl_names_add(cl_names_t *m, const low_token_t *T, proven_size_t i) { proven_size_t *at = cl_names_at(m, T, T[i].lex); if (!*at) *at = i + 1; }
 typedef struct {
     low_token_t  *T;
     proven_size_t n;
@@ -47,6 +60,9 @@ typedef struct {
     proven_size_t  stmt_head;
     proven_size_t  cand_idx[16];
     unsigned       ncand;
+    bool inner;                       // 액터 · 트레이트의 몸 안
+    bool paren_bad;                   // 마지막 거절이 타입의 괄호 때문이다 — 되돌리는 시도(`cl_ty_past` · `cl_ty_try`)가 삼키지 않게
+    cl_names_t own;                   // 이 글이 선언한 struct · enum 의 이름 — `cl_own_arity`
 } cl_t;
 // `del[j] = 1` 은 모두 여기로 — 시도 안이면 되돌릴 수 있게 적는다.
 static inline void cl_del(cl_t *c, proven_size_t j) {
@@ -240,18 +256,73 @@ static proven_size_t cl_matrix_ty(cl_t *c, proven_size_t i) {
     if (cl_word(c, e, "matrix") || cl_word(c, e, "array")) cl_fail(c, e, "E-MATRIX-TYPE", "the element of a `matrix` is a single value type — add a dimension instead of nesting");
     return cl_tyend(c, e, false);
 }
+// ── 타입의 괄호 (정본 §6.2.26 · W-20261230-0343 · 소유자 «괄호를 두는게 좋아 보입니다») ──
+//   사용자 타입이 인자를 몇 개 받는지는 낱말만으로 모른다. 그래서 인자까지 괄호로 싼다. 이 글 안에 선언이 있으면 개수까지 견준다.
+static const char *const CL_PAREN = "a type you declared that takes types is written in parentheses together with them — `(box u64)`, `option (box u64)`; "
+                                    "a type that takes none has its stop right after its name";
+static bool cl_tydecl(cl_t *c, proven_size_t i) { return (cl_word(c, i, "struct") || cl_word(c, i, "enum")) && cl_id(c, i + 1) && cl_word(c, i + 2, "do"); }
+// 이 글이 선언한 타입이 받는 인자의 수. 이 글의 것이 아니면 -1.
+static int cl_own_arity(cl_t *c, const low_token_t *t) {
+    const proven_size_t at = *cl_names_at(&c->own, c->T, t->lex);
+    if (!at) return -1;
+    int k = 0;
+    for (proven_size_t j = at + 1; cl_word(c, j, "input") && cl_word(c, j + 1, "comptime"); k++) {
+        while (j < c->n && !cl_dot(c, j) && c->T[j].kind != LOW_TOK_EOF) j++;
+        j++;
+    }
+    return k;
+}
+// `( <이름> <인자>… )` 의 인자 수를 선언과 견준다. i = 여는 괄호.
+[[noreturn]] static void cl_pfail(cl_t *c, proven_size_t i, const char *what) { c->paren_bad = true; cl_fail(c, i, "E-FORM-UNEXPECTED", what); }
+static void cl_preraise(cl_t *c) { if (c->paren_bad) longjmp(c->jb, 1); }   // 시도가 삼킨 괄호 거절을 다시 낸다(`err` 는 그대로 있다)
+static void cl_arity_check(cl_t *c, proven_size_t i, proven_size_t j) {
+    const low_token_t *h = &c->T[i + 1];
+    if (!cl_in(h, CL_T_ZERO) && ((!cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) || cl_own_arity(c, h) >= 0))
+        // ★★ 낱말 둘 이상인 내장 타입은 아직 인자가 되지 못한다. 단형화기가 그 첫 낱말만 읽어 `(box slice u8)` 과 `(box slice u32)` 가 한 타입이
+        //   됐고, `slice u32` 칸에 바이트를 넣어도 지나갔다(1.58.1 까지 · ops/known-defects/compound-type-argument.md).
+        for (proven_size_t q = i + 2; q < j; q++) {
+            proven_size_t a = q; while (a < j && c->T[a].kind == LOW_TOK_LPAREN) a++;
+            const low_token_t *w = &c->T[a];
+            if (w->kind == LOW_TOK_IDENT && (cl_in(w, CL_T_PRE1) || cl_in(w, CL_T_CTOR)) && cl_own_arity(c, w) < 0) {
+                c->paren_bad = true;
+                cl_fail(c, a, "E-TYPE-UNBUILT", "a built-in type of more than one word (`slice u8`, `option u64`) as the argument of a type you declared is decided (canon 6.2.26) but NOT "
+                                                "BUILT yet — put it in a field of a struct of its own and give that struct's name");
+            }
+            if (c->T[q].kind == LOW_TOK_LPAREN) q = cl_mate(c, q);   // 안의 것은 제 차례에 본다
+        }
+    int want = cl_own_arity(c, h);
+    if (want < 0) return;
+    int got = 0;
+    for (proven_size_t q = i + 2; q < j; got++) {
+        if (got == want) cl_pfail(c, q, want ? "these parentheses hold more types than the declaration takes" : "this type takes no types — write its name alone");
+        q = c->T[q].kind == LOW_TOK_NUMBER ? q + 1 : cl_tyend(c, q, false);
+    }
+    if (got < want) cl_pfail(c, j, "these parentheses hold fewer types than the declaration takes — give one for each `input comptime`");
+}
+// 사용자 타입의 이름 하나로 끝난 타입 바로 뒤(e)에 타입 낱말이 섰다 — 괄호가 빠졌다. 값은 타입 낱말로 시작하지 않으므로 `let` 에서도 그렇다.
+//   `let` 에서는 뒤가 점이면 그 이름의 변수다(`let p pt self. .`). slot = 타입 뒤에 점만 올 수 있는 자리.
+static void cl_paren_missing(cl_t *c, proven_size_t e, bool slot) {
+    if (e == 0 || e >= c->n || c->T[e - 1].kind != LOW_TOK_IDENT || c->T[e].kind != LOW_TOK_IDENT || c->T[e].kw != LOW_KW_NONE) return;
+    const low_token_t *h = &c->T[e - 1];
+    if (cl_in(h, CL_T_ZERO) || cl_in(h, CL_T_PRE1) || cl_in(h, CL_T_CTOR) || cl_in(&c->T[e], CL_CLAUSE)) return;
+    // `let` 의 값은 `view gpio b.` · `object …` · `bits …` 로 시작할 수 있다 — 값이 될 수 없는 낱말만 본다
+    static const char *const NOVAL[] = { "slice", "option", "result", "array", "mut", "owned", NULL };
+    if (slot ? cl_tystart(c, e) : ((cl_in(&c->T[e], CL_T_ZERO) || cl_in(&c->T[e], NOVAL)) && !cl_dot(c, e + 1))) cl_pfail(c, e, CL_PAREN);
+}
 // 타입 하나의 끝. top: 맨 위의 `(사용자타입 인자…)` 는 괄호를 벗긴다 — 뒤의 파서가 그 자리(절 · 칸 · `lit` · 별칭)에서는 괄호를 받지 않는다.
 static proven_size_t cl_tyend(cl_t *c, proven_size_t i, bool top) {
     const low_token_t *t = cl_tk(c, i);
     if (t->kind == LOW_TOK_LPAREN) {
         proven_size_t j = cl_mate(c, i);
         const low_token_t *h = &c->T[i + 1];
-        if (top && h->kind == LOW_TOK_IDENT && !cl_in(h, CL_T_ZERO) && !cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) { cl_del(c, i); cl_del(c, j); }
+        if (h->kind == LOW_TOK_IDENT) cl_arity_check(c, i, j);
+        if (top && h->kind == LOW_TOK_IDENT && ((!cl_in(h, CL_T_ZERO) && !cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) || cl_own_arity(c, h) >= 0)) { cl_del(c, i); cl_del(c, j); }
         if (h->kind == LOW_TOK_IDENT && cl_eq(h, "matrix") && cl_matrix_ty(c, i + 1) != j)   // `(matrix u32 2 3 4)` — 괄호 안도 같은 타입이다
             cl_fail(c, i + 1, "E-MATRIX-TYPE", "the parentheses hold one `matrix` type and nothing else");
         return j + 1;
     }
     if (t->kind != LOW_TOK_IDENT) cl_fail(c, i, "E-FORM-UNEXPECTED", "a type belongs here");
+    if (cl_own_arity(c, t) > 0) cl_pfail(c, i, CL_PAREN);   // `vec` 처럼 내장 낱말과 이름이 같은 구조체도 그 구조체다
     if (cl_in(t, CL_T_ZERO)) return i + 1;
     if (cl_in(t, CL_T_PRE1)) return cl_tyend(c, i + 1, false);
     if (cl_eq(t, "result")) return cl_tyend(c, cl_tyend(c, i + 1, false), false);
@@ -290,6 +361,69 @@ static bool cl_ty_try(cl_t *c, proven_size_t i, proven_size_t want, bool qual) {
     if (!c->jdepth) c->jn = 0;                           // 바깥 시도가 없으면 기록은 더 쓸 데가 없다
     memcpy(c->jb, saved, sizeof saved);
     return ok;
+}
+
+// ── 선언은 제 꼴대로 끝난다 (RFC-0154 §8-23 · 2026-12-29 소유자 «2가» · W-20261229-1504) ──
+//   전에는 선언의 점까지 남은 낱말을 읽지 않고 넘겼다: `module m zzz .` · `link f zzz .` · `v u64 zzz .` 이 모두 `check: ok` 였다.
+//   적은 사람은 그 낱말이 뜻이 있다고 믿는다. 부록 A.10 의 꼴이 끝나는 자리에 점이 없으면 거절한다.
+static void cl_shut(cl_t *c, proven_size_t j, const char *shape) {
+    if (cl_dot(c, j)) return;
+    if (j < c->n && low_removed_word_why(c->T[j].lex)) return;        // 지운 낱말은 그 까닭을 말하는 진단이 따로 있다(E-VOCAB-REMOVED)
+    if (j < c->n && j > 0 && (c->T[j].kind == LOW_TOK_EOF || c->T[j].line != c->T[j - 1].line)) (void)cl_need_dot(c, j, shape);   // 줄이 바뀌었다 — 빠진 점이다
+    if (cl_kw(c, j, "do") || cl_kw(c, j, "end") || (cl_id(c, j) && cl_in(&c->T[j], CL_CLAUSE))) (void)cl_need_dot(c, j, shape);   // 다음 절이나 몸이 열린다 — 역시 빠진 점이다
+    cl_fail(c, j, "E-FORM-UNEXPECTED", shape);
+}
+// i 에서 시작하는 타입의 끝. 타입으로 안 읽히면 NOPE(그 잘못은 뒤의 검사가 말한다). 지운 칸은 되살린다 — 여기서는 재기만 한다.
+static proven_size_t cl_ty_past(cl_t *c, proven_size_t i) {
+    jmp_buf saved; memcpy(saved, c->jb, sizeof saved);
+    volatile proven_size_t jn0 = c->jn, end = NOPE; volatile unsigned jd0 = c->jdepth;
+    c->jdepth = jd0 + 1;
+    if (setjmp(c->jb) == 0) {
+        proven_size_t j = i;
+        while (cl_id(c, j) && cl_in(&c->T[j], CL_QUAL)) j++;
+        if (cl_word(c, j, "range")) {                    // `range [<정수 타입>] <첫 값> <끝 값>` — 이 자리의 타입 꼴이다
+            j++;
+            if (cl_id(c, j) && cl_in(&c->T[j], CL_T_ZERO)) j++;
+            if (cl_dot(c, j) || cl_dot(c, j + 1)) { c->jdepth = jd0; memcpy(c->jb, saved, sizeof saved); cl_fail(c, j, "E-FORM-UNEXPECTED", "a range type is written with its first and last value: `range u8 0 10`"); }
+            end = j + 2;
+        } else {
+            end = cl_tyq(c, j);
+            if ((cl_word(c, j, "bitset") || cl_word(c, j, "mask") || cl_word(c, j, "bits")) && end == j + 1 && !cl_dot(c, end)) end++;   // 크기가 번역 시점의 이름이다
+        }
+    }
+    c->jdepth = jd0;
+    while (c->jn > jn0) c->del[c->jl[--c->jn]] = 0;
+    if (!c->jdepth) c->jn = 0;
+    memcpy(c->jb, saved, sizeof saved);
+    return end;
+}
+static void cl_ty_shut(cl_t *c, proven_size_t i, const char *shape) {
+    if (i >= c->n || cl_dot(c, i) || low_removed_word_why(c->T[i].lex)) return;
+    c->paren_bad = false;
+    proven_size_t e = cl_ty_past(c, i);
+    if (e == NOPE) cl_preraise(c);
+    if (e != NOPE) cl_paren_missing(c, e, true);
+    if (e != NOPE && e < c->n) cl_shut(c, e, shape);
+}
+// 낱말 수가 정해진 절 — 이름 · 낱말 수 · 꼴.
+static const struct { const char *w; unsigned n; const char *shape; } CL_FIXED[] = {
+    { "link", 1, "`link` takes one C name and, if it needs one, a library: `link <name> [from <library>] .`" }, { "variadic", 0, "`variadic` takes nothing: `variadic .`" },
+    { "layout", 1, "`layout` takes one word: `layout packed .`" }, { "align", 1, "`align` takes one value: `align 16 .`" },
+    { "mmio", 1, "`mmio` takes one address: `mmio 0x40020000 .`" },
+    { "vector", 1, "`vector` takes one number: `vector 6 .`" }, { "priority", 1, "`priority` takes one number: `priority 2 .`" },
+    { "reduce", 2, "`reduce` takes a start and an op: `reduce 0 add .`" }, { "access", 2, "`access` takes an input and a mode: `access data sequential .`" },
+    { "satisfies", 1, "`satisfies` takes one name: `satisfies <name> .`" }, { "inplace", 2, "`inplace` takes two inputs: `inplace <written> <read> .`" },
+    { "absorbs", 2, "`absorbs` takes a word and a name: `absorbs machine <name> .`" }, { "reference", 1, "`reference` takes one op: `reference <op> .`" },
+    { "why", 1, "`why` takes one string: `why \"<reason>\" .`" }, { "lowdoc", 1, "`lowdoc` takes one string: `lowdoc \"<text>\" .`" },
+};
+static void cl_fixed(cl_t *c, proven_size_t i) {
+    for (proven_size_t q = 0; q < CL_N(CL_FIXED); q++)
+        if (cl_eq(&c->T[i], CL_FIXED[q].w)) {
+            if (cl_eq(&c->T[i], "link") && cl_word(c, i + 2, "from") && !cl_dot(c, i + 3)) { cl_shut(c, i + 4, "`link <name> from <library> .`"); return; }
+            for (proven_size_t k = 1; k <= CL_FIXED[q].n; k++) if (cl_dot(c, i + k)) return;   // 모자란 것은 뒤의 검사가 말한다
+            cl_shut(c, i + 1 + CL_FIXED[q].n, CL_FIXED[q].shape);
+            return;
+        }
 }
 
 static proven_size_t cl_args(cl_t *c, proven_size_t j) {
@@ -347,6 +481,7 @@ static proven_size_t cl_term_in(cl_t *c, proven_size_t i, bool wrap, bool keep) 
         if (cl_eq(t, "lit")) {
             if (cl_kw(c, i + 1, "do")) cl_fail(c, i + 1, "E-FORM-UNEXPECTED", "`lit` is followed by a type");
             proven_size_t j = cl_tyend(c, i + 1, true);
+            cl_paren_missing(c, j, false);
             if (cl_kw(c, j, "do")) {
                 proven_size_t e = cl_mate(c, j), k = j + 1;
                 while (k < e) {
@@ -625,7 +760,7 @@ static proven_size_t cl_stmt_in(cl_t *c, proven_size_t i) {
         bool paren_ty = j < c->n && c->T[j].kind == LOW_TOK_LPAREN;
         // `option lit …` is the removed second spelling (RFC-0135 D6): let it through so the binding pass names it (E-LIT-USING)
         if (cl_word(c, j, "option") && cl_kw(c, j + 1, "lit")) { cl_tk(c, j); j++; }
-        else if (!cl_kw(c, j, "lit")) j = cl_tyend(c, j, false);
+        else if (!cl_kw(c, j, "lit")) { j = cl_tyend(c, j, false); cl_paren_missing(c, j, false); }
         if (cl_dot(c, j) && paren_ty) cl_fail(c, j, "E-LET-NOTYPE", "a binding shows its type in front of the value — `let x u64 (add a. 1 .) .`; the type is never guessed");
         if (cl_dot(c, j) && j + 1 < c->n && c->T[j + 1].kind == LOW_TOK_NUMBER)
             cl_fail(c, j, "E-LET-NOVALUE", "a binding names its value, and this one has none — a LEADING DOT is a stop, not part of a number: `.5` reads as `.` then `5`. Write `0.5`");
@@ -760,18 +895,43 @@ static proven_size_t cl_clause(cl_t *c, proven_size_t i) {
         if (!cl_dot(c, j)) j = cl_term(c, j, false, false);
         return cl_need_dot(c, j, "a stop `.` must close the clause") + 1;
     }
+    cl_fixed(c, i);
+    if (cl_eq(t, "mailbox") && cl_word(c, i + 1, "bounded") && !cl_dot(c, i + 2)) cl_shut(c, i + 3, "`mailbox bounded <N> .`");
+    if (cl_eq(t, "failure") && (cl_word(c, i + 2, "never") || cl_word(c, i + 2, "always"))) cl_shut(c, i + 3, "`failure restart never .` or `failure restart always .`");
     if (cl_eq(t, "input")) {
         proven_size_t j = i + 1;
         if (cl_word(c, j, "comptime")) j++;
+        if (cl_word(c, j + 1, "type")) cl_shut(c, j + 2, "`input comptime <name> type .`");
+        else cl_ty_shut(c, j + 1, "`input <name> <type> .` takes one type and then its stop (a generic type stands in parentheses: `input b (box t) .`)");
         if (!cl_word(c, j + 1, "type") && !cl_dot(c, j + 1)) (void)cl_ty_try(c, j + 1, NOPE, true);
     }
+    if (cl_eq(t, "using")) cl_ty_shut(c, i + 2, "`use <name> <type> .`");
     if (cl_eq(t, "using") && !cl_dot(c, i + 2)) (void)cl_ty_try(c, i + 2, NOPE, true);
     if (cl_eq(t, "output") && !cl_dot(c, i + 1)) {
         proven_size_t d = i + 1;
         while (d < c->n && !cl_dot(c, d) && c->T[d].kind != LOW_TOK_EOF) d++;
-        if (!cl_ty_try(c, i + 1, d, true)) (void)cl_ty_try(c, i + 2, d, true);
+        c->paren_bad = false;                            // `output box u64 .` 은 «이름이 box 인 u64» 로도 읽힌다 — 제네릭의 이름이면 괄호가 빠진 것이다
+        if (!cl_ty_try(c, i + 1, d, true)) {
+            cl_preraise(c);
+            if (memchr(c->T[i + 1].lex.ptr, '.', c->T[i + 1].lex.size)) cl_paren_missing(c, i + 2, true);   // `output m.box u64 .` — 점이 든 낱말은 결과의 이름이 아니다
+            if (!cl_ty_try(c, i + 2, d, true)) cl_preraise(c);
+        }
     }
+    if (cl_eq(t, "effects") && c->inner)                 // 액터의 op 과 트레이트의 서명 — 최상위 op 의 것은 뒤의 검사(E-EFFECT-UNDEF)가 본다
+        for (proven_size_t j = i + 1; cl_id(c, j) || cl_kw(c, j, "state"); j++) {
+            if (cl_kw(c, j, "state")) continue;           // `state` 는 예약어이면서 효과의 이름이다
+            if (cl_word(c, j, "via") && cl_id(c, j + 1)) { j++; continue; }
+            if (cl_in(&c->T[j], CL_CLAUSE)) break;
+            if (!ck_effect_word_known(c->T[j].lex))
+                cl_fail(c, j, "E-EFFECT-UNDEF", "unknown effect — the vocabulary is closed (annex A.2). A typo here would silently leave the effect undeclared");
+        }
     if (cl_eq(t, "asm")) {
+        static const char *const OPT[] = { "pure", "nomem", "readonly", "nostack", "preserves_flags", "clobber", NULL };
+        for (proven_size_t q = i + 1; q < c->n && !cl_kw(c, q, "do") && !cl_kw(c, q, "end"); q++)
+            if (cl_word(c, q, "options"))
+                for (proven_size_t z = q + 1; cl_id(c, z) && !cl_eq(&c->T[z], "clobber") && !cl_kw(c, z, "do"); z++)
+                    if (!cl_in(&c->T[z], OPT))
+                        cl_fail(c, z, "E-FORM-UNEXPECTED", "`options` takes words from a closed set: pure · nomem · readonly · nostack · preserves_flags (section 6.9.1)");
         proven_size_t j = i;
         while (!cl_kw(c, j, "do") && !cl_kw(c, j, "end")) { cl_tk(c, j); j++; }
         return j;
@@ -802,6 +962,24 @@ static void cl_fields(cl_t *c, proven_size_t k, proven_size_t e) {
     while (k < e) {
         proven_size_t d = k;
         while (d < e && !cl_dot(c, d)) d++;
+        if (cl_id(c, k)) {
+            const char *const SHAPE = "a field is one name and one type: `<name> <type> .` (one of `big` · `little` · `rw` · `ro` · `wo` may follow the type)";
+            if (cl_eq(&c->T[k], "layout") || cl_eq(&c->T[k], "align") || cl_eq(&c->T[k], "mmio")) cl_fixed(c, k);
+            else if (cl_eq(&c->T[k], "input")) {         // 제네릭 구조체의 매개변수
+                proven_size_t q = cl_word(c, k + 1, "comptime") ? k + 3 : k + 2;
+                if (cl_word(c, q, "type")) cl_shut(c, q + 1, "`input comptime <name> type .`");
+                else cl_ty_shut(c, q, "`input comptime <name> <type> .`");
+            } else if (!cl_eq(&c->T[k], "comptime") && !cl_dot(c, k + 1)) {
+                c->paren_bad = false;
+                proven_size_t q = cl_ty_past(c, k + 1);
+                if (q == NOPE) cl_preraise(c);
+                if (q != NOPE) cl_paren_missing(c, q, true);
+                while (q != NOPE && q < d && (cl_word(c, q, "big") || cl_word(c, q, "little") || cl_word(c, q, "rw") || cl_word(c, q, "ro") || cl_word(c, q, "wo"))) q++;
+                if (q != NOPE && q < d && cl_id(c, q) && c->T[q].line == c->T[k].line && !cl_in(&c->T[q], CL_CLAUSE))
+                    cl_fail(c, q, "E-FIELD-MARK", "unknown marker on a field — a field is one name and one type, and only `big` · `little` · `rw` · `ro` · `wo` may follow the type (section 6.2.15)");
+                if (q != NOPE && q < c->n) cl_shut(c, q, SHAPE);
+            }
+        }
         if (cl_id(c, k) && !cl_eq(&c->T[k], "comptime") && !cl_eq(&c->T[k], "layout") && !cl_eq(&c->T[k], "align") && !cl_eq(&c->T[k], "mmio") && d > k + 1)
             (void)cl_ty_try(c, k + 1, d, true);
         k = d + 1;
@@ -823,7 +1001,7 @@ static proven_size_t cl_op_decl(cl_t *c, proven_size_t i) {
     return cl_endstop(c, cl_block(c, j), "a stop `.` must close the declaration (`fn … end .`)");
 }
 static proven_size_t cl_top(cl_t *c, proven_size_t i) {
-    c->ext = false;
+    c->ext = false; c->inner = false;
     proven_size_t j = i;
     while (cl_kw(c, j, "export") || cl_kw(c, j, "extern") || cl_kw(c, j, "unsafe")) {
         if (cl_kw(c, j, "extern")) c->ext = true;
@@ -836,6 +1014,30 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
                      LOW_EDIT_GUESS, t->line, t->col, t->line, t->col + 1, "");
     if (t->kind != LOW_TOK_IDENT) cl_fail(c, j, "E-TOPLEVEL", "a declaration belongs here");
     bool kw = t->kw != LOW_KW_NONE;
+    if (cl_eq(t, "module") && !cl_dot(c, j + 1)) cl_shut(c, j + 2, "`module <name> .`");
+    if (cl_eq(t, "package") && !cl_dot(c, j + 1) && !cl_dot(c, j + 2)) cl_shut(c, j + 3, "`package <key> <value> .`");
+    if (cl_eq(t, "use") && !cl_dot(c, j + 1)) {
+        proven_size_t k = j + 2;
+        if (cl_word(c, k, "from") && !cl_dot(c, k + 1)) k += 2;
+        if (cl_word(c, k, "hash") && !cl_dot(c, k + 1)) k += 2;
+        if (cl_word(c, k, "as") && !cl_dot(c, k + 1)) k += 2;
+        cl_shut(c, k, "`use <module> [from \"<file>\"] [as <name>] .`");
+    }
+    if (cl_eq(t, "build") && !cl_dot(c, j + 1)) {
+        if (cl_word(c, j + 1, "option")) {               // build option <이름> <종류> [<고를 값>…] { default <값> | depends <이름> }
+            proven_size_t k = j + 4;
+            bool choice = cl_word(c, j + 3, "choice");
+            while (k < c->n && !cl_dot(c, k) && !cl_dot(c, j + 2) && !cl_dot(c, j + 3)) {
+                if ((cl_word(c, k, "default") || cl_word(c, k, "depends")) && !cl_dot(c, k + 1)) k += 2;
+                else if (choice && (c->T[k].kind == LOW_TOK_NUMBER || cl_word(c, k, "true") || cl_word(c, k, "false"))) k++;
+                else cl_shut(c, k, "`build option <name> bool|int|choice … default <value> [depends <option>] .`");
+            }
+        } else {
+            static const char *const ONE[] = { "tier", "profile", "absorb", "entry", "target", "limb_bits", "comptime_steps", NULL };
+            bool one = cl_id(c, j + 1) && cl_in(&c->T[j + 1], ONE);
+            if (!one || !cl_dot(c, j + 2)) cl_shut(c, j + (one ? 3 : 2), one ? "`build <key> <value> .`" : "`build <mode> .`");
+        }
+    }
     if (cl_eq(t, "module") || cl_eq(t, "use") || cl_eq(t, "package") || cl_eq(t, "build")) {
         while (!cl_dot(c, j)) { cl_tk(c, j); j++; }
         return j + 1;
@@ -845,6 +1047,7 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
     if (!kw && cl_eq(t, "def") && (cl_kw(c, j + 1, "struct") || cl_kw(c, j + 1, "enum") || cl_kw(c, j + 1, "type") || cl_kw(c, j + 1, "newtype")))
         cl_fail(c, j, "E-DEF-OLD", "a type declaration starts with its own word — delete `def`: `struct <name> do … end .` · `enum <name> do … end .` · `type <name> <type> .` · `newtype <name> <type> .`");
     if (kw && (cl_eq(t, "type") || cl_eq(t, "newtype"))) {
+        cl_ty_shut(c, j + 2, "`type <name> <type> .`");
         (void)cl_ty_try(c, j + 2, NOPE, false);
         while (!cl_dot(c, j)) { cl_tk(c, j); j++; }
         return j + 1;
@@ -853,6 +1056,26 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
         if (!cl_kw(c, j + 2, "do")) cl_fail(c, j + 2, cl_dot(c, j + 2) ? "E-STMT-NODO" : "E-FORM-UNEXPECTED", "`struct <name> do … end .`");
         proven_size_t e = cl_mate(c, j + 2);
         if (cl_eq(t, "struct")) cl_fields(c, j + 3, e);
+        else for (proven_size_t k = j + 3; k < e; k++) {   // 갈래 — `<이름> { <칸> <타입> } .`
+            bool head = cl_word(c, k, "input") || cl_word(c, k, "layout") || cl_word(c, k, "align");
+            if (cl_word(c, k, "input")) {
+                proven_size_t q = cl_word(c, k + 1, "comptime") ? k + 3 : k + 2;
+                if (cl_word(c, q, "type")) cl_shut(c, q + 1, "`input comptime <name> type .`");
+            } else if (head) cl_fixed(c, k);
+            while (!head && k < e && cl_id(c, k) && !cl_dot(c, k + 1)) {
+                if (k + 1 < e && c->T[k + 1].line != c->T[k].line) break;      // 점 없이 줄을 바꿨다 — E-ENUM-DOT 이 말한다
+                c->paren_bad = false;
+                proven_size_t p = cl_id(c, k + 1) ? cl_ty_past(c, k + 2) : NOPE;
+                if (p == NOPE) cl_preraise(c);
+                if (p != NOPE && cl_dot(c, p + 1)) cl_paren_missing(c, p, true);
+                if (cl_id(c, k + 1) && cl_dot(c, k + 2)) cl_shut(c, k + 1, "a variant is a name and then pairs of a field name and a type: `<variant> <field> <type> .`");
+                if (p == NOPE || p >= e) break;
+                k = p - 1;
+                if (cl_dot(c, p)) break;
+                if (!cl_id(c, p)) break;
+            }
+            while (k < e && !cl_dot(c, k)) k++;
+        }
         return cl_endstop(c, e + 1, "a stop `.` must close the declaration (`struct … end .`)");
     }
     if (kw && (cl_eq(t, "fn") || cl_eq(t, "proc"))) return cl_op_decl(c, j);
@@ -860,9 +1083,14 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
         // 서명 = op 이름 + 절들. 절은 제 점으로 닫히고 그 안의 식도 제 점으로 닫히므로, 절의 점 다음에 오는 «절 낱말이 아닌 이름» 이
         // 곧 다음 서명의 이름이다 — 글자만으로 갈린다(1.7 에서는 갈리지 않던 자리다).
         proven_size_t e = cl_mate(c, j + 2), k = j + 3;
+        c->inner = true;
         while (k < e) {
             if (cl_id(c, k) && cl_in(&c->T[k], CL_CLAUSE)) k = cl_clause(c, k);
-            else if (cl_id(c, k)) k++;
+            else if (cl_id(c, k)) {
+                if (c->T[k].kw == LOW_KW_NONE && cl_id(c, k + 1) && k + 1 < e && !cl_in(&c->T[k + 1], CL_CLAUSE) && !low_removed_word_why(c->T[k + 1].lex))
+                    cl_fail(c, k + 1, "E-FORM-UNEXPECTED", "a signature is one op name and its clauses: `<op name> input … . output … .`");
+                k++;
+            }
             else if (cl_dot(c, k)) k++;                  // 절 없는 서명(`area .`) — 그 꼴의 잘못은 뒤의 검사가 말한다
             else cl_fail(c, k, "E-FORM-UNEXPECTED", "inside `trait` come signatures: `<op name> <clauses>`");
         }
@@ -875,6 +1103,7 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
     }
     if (kw && cl_eq(t, "actor") && cl_kw(c, j + 2, "do")) {
         proven_size_t e = cl_mate(c, j + 2), k = j + 3;
+        c->inner = true;
         while (k < e) {
             if (cl_kw(c, k, "state") && cl_kw(c, k + 1, "do")) {
                 proven_size_t m = cl_mate(c, k + 1);
@@ -889,6 +1118,11 @@ static proven_size_t cl_top(cl_t *c, proven_size_t i) {
     }
     if (kw && cl_eq(t, "test")) {
         proven_size_t k = j + 2;
+        if (cl_word(c, k, "schedule") && !cl_dot(c, k + 1)) {
+            proven_size_t q = k + 2;
+            if (cl_word(c, q, "limit") && !cl_dot(c, q + 1)) q += 2;
+            cl_shut(c, q, "`test <name> schedule explore_interleavings [limit <N>] . do … end .`");
+        }
         if (cl_word(c, k, "schedule")) { while (!cl_dot(c, k)) { cl_tk(c, k); k++; } k++; }
         return cl_endstop(c, cl_block(c, k), "a stop `.` must close the declaration (`test … end .`)");
     }
@@ -904,7 +1138,11 @@ bool low_closer_lower(proven_allocator_t heap, proven_array_t *tokens, proven_ar
     if (c.n == 0) return true;
     // ★ W-20261112-0207 — 이 패스의 작업 배열 다섯은 한 아레나에서(끝에서 한 번에 돌려준다)
     low_scratch_t sc_;
-    (void)low_scratch_open(&sc_, low_scratch_need(c.n, 1) + 2 * low_scratch_need(c.n, sizeof(unsigned short)) + 3 * low_scratch_need(c.n, sizeof(proven_size_t)));
+    proven_size_t ndecl = 0;
+    for (proven_size_t i = 0; i + 2 < c.n; i++) ndecl += cl_tydecl(&c, i);
+    c.own.cap = cl_names_cap(ndecl);
+    (void)low_scratch_open(&sc_, low_scratch_need(c.n, 1) + 2 * low_scratch_need(c.n, sizeof(unsigned short)) + 3 * low_scratch_need(c.n, sizeof(proven_size_t)) +
+                                 low_scratch_need(c.own.cap, sizeof(proven_size_t)));
     c.del = (unsigned char *)low_scratch_zalloc(&sc_, c.n, 1);
     c.lp = (unsigned short *)low_scratch_zalloc(&sc_, c.n, sizeof *c.lp);
     c.rp = (unsigned short *)low_scratch_zalloc(&sc_, c.n, sizeof *c.rp);
@@ -912,7 +1150,10 @@ bool low_closer_lower(proven_allocator_t heap, proven_array_t *tokens, proven_ar
     proven_size_t *st = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *st);
     c.jl = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *c.jl);   // ★ W-20261209-1712 — 되돌리기 기록
     volatile bool ok = false;                            // setjmp 뒤에 읽는다(-Wclobbered)
-    if (c.del && c.lp && c.rp && c.mate && st && c.jl) {
+    c.own.slot = (proven_size_t *)low_scratch_zalloc(&sc_, c.own.cap, sizeof *c.own.slot);
+    if (c.del && c.lp && c.rp && c.mate && st && c.jl && c.own.slot) {
+        for (proven_size_t i = 0; i + 2 < c.n; i++)      // 선언한 타입들
+            if (cl_tydecl(&c, i)) cl_names_add(&c.own, c.T, i + 1);
         proven_size_t np = 0, nd = 0;                    // 괄호 · do/end 의 짝 — 두 벌의 더미를 한 배열의 양끝에 둔다
         for (proven_size_t i = 0; i < c.n; i++) c.mate[i] = NOPE;
         for (proven_size_t i = 0; i < c.n; i++) {
@@ -981,6 +1222,7 @@ typedef struct {
     unsigned char *del, *dot;         // 지운다 · 뒤에 붙은 점 하나
     unsigned short *close, *lp, *rp;  // 뒤에 ` .` 몇 개 · 앞에 `(` · 뒤에 `)`
     proven_size_t *mate;
+    cl_names_t gen;                   // 이 글이 선언한 제네릭 struct · enum 의 이름 — `up_generic`
     bool ext;
     proven_size_t cur;                // 마지막으로 본 자리(못 올렸을 때 어디였는지 말한다)
     jmp_buf jb;
@@ -1016,11 +1258,23 @@ static proven_size_t up_block(up_t *u, proven_size_t i);
 static proven_size_t up_op_decl(up_t *u, proven_size_t i);
 
 // 타입 자리 [a, b): 한정사 뒤에 낱말이 둘 이상이고 머리가 생성자가 아니면 «인자를 받는 사용자 타입» 이다 — 괄호로 싼다.
+// 이 낱말이 제네릭 타입의 이름인가 — 이 글이 `struct`/`enum <이름> do input …` 으로 선언했거나(`vec` 처럼 내장 낱말과 같은 이름도), 다른 모듈의
+//   이름(`m.box`)이다(점이 든 낱말은 결과의 이름이 되지 못한다). 서식기가 타입의 괄호를 되돌려 적을 때 본다(정본 §6.2.26).
+static bool up_generic(up_t *u, proven_size_t a) {
+    if (memchr(u->T[a].lex.ptr, '.', u->T[a].lex.size)) return true;
+    return *cl_names_at(&u->gen, u->T, u->T[a].lex) != 0;
+}
+static bool up_gendecl(up_t *u, proven_size_t i) {
+    return (up_word(u, i, "struct") || up_word(u, i, "enum")) && up_id(u, i + 1) && up_word(u, i + 2, "do") && up_word(u, i + 3, "input");
+}
+static bool up_builtin_ty(up_t *u, proven_size_t a) {         // 언어에 든 타입의 첫 낱말
+    const low_token_t *h = &u->T[a];
+    return (cl_in(h, CL_T_ZERO) || cl_in(h, CL_T_PRE1) || cl_in(h, CL_T_CTOR)) && !up_generic(u, a);
+}
 static void up_type_span(up_t *u, proven_size_t a, proven_size_t b) {
     while (a < b && up_id(u, a) && cl_in(&u->T[a], CL_QUAL)) a++;
     if (b <= a + 1 || !up_id(u, a)) return;
-    const low_token_t *h = &u->T[a];
-    if (cl_in(h, CL_T_ZERO) || cl_in(h, CL_T_PRE1) || cl_in(h, CL_T_CTOR)) return;
+    if (up_builtin_ty(u, a)) return;
     u->lp[a]++; u->rp[b - 1]++;
 }
 static proven_size_t up_tyend(up_t *u, proven_size_t i) {     // 글자만으로 끝나는 타입(바인딩 · 되풀이의 자리)
@@ -1445,14 +1699,14 @@ static proven_size_t up_clause(up_t *u, proven_size_t i) {
         memcpy(u->jb, saved, sizeof saved);
         if (!whole) {
             const low_token_t *h = &u->T[a];
-            bool tyhead = h->kind == LOW_TOK_IDENT && (cl_in(h, CL_T_ZERO) || cl_in(h, CL_T_PRE1) || cl_in(h, CL_T_CTOR) || cl_in(h, CL_QUAL));
+            bool tyhead = h->kind == LOW_TOK_IDENT && (up_builtin_ty(u, a) || cl_in(h, CL_QUAL));
             if (tyhead) up_type_span(u, a, d);
             else {                                       // 이름이 있는가 — 둘째부터가 글자만으로 끝나는 타입이면 그렇다
                 volatile bool named = false;
                 memcpy(saved, u->jb, sizeof saved);
                 if (setjmp(u->jb) == 0) { proven_size_t q = a + 1; while (up_id(u, q) && cl_in(&u->T[q], CL_QUAL)) q++; named = d > a + 1 && up_tyend(u, q) == d; }
                 memcpy(u->jb, saved, sizeof saved);
-                if (named) { /* 이름 + 타입 하나 — 싸지 않는다 */ }
+                if (named && !up_generic(u, a)) { /* 이름 + 타입 하나 — 싸지 않는다 */ }
                 else up_type_span(u, a, d);
             }
         }
@@ -1463,6 +1717,7 @@ static void up_fields(up_t *u, proven_size_t k, proven_size_t e) {
     while (k < e) {
         proven_size_t d = k;
         while (d < e && !up_dot(u, d)) d++;
+        if (up_word(u, k, "input") && d > k + 2) { k = up_clause(u, k); continue; }   // 제네릭 구조체의 매개변수 — 절이지 칸이 아니다(전에는 `input (comptime t type) .` 를 냈다)
         if (up_id(u, k) && !cl_eq(&u->T[k], "comptime") && !cl_eq(&u->T[k], "layout") && !cl_eq(&u->T[k], "align") && !cl_eq(&u->T[k], "mmio") && d > k + 1)
             up_type_span(u, k + 1, d);
         k = d + 1;
@@ -1544,17 +1799,24 @@ bool low_closer_raise_text(proven_allocator_t heap, const char *text, proven_siz
     up_t u = { .T = (low_token_t *)lx.tokens.data, .n = lx.tokens.len };
     bool ok = false;
     proven_size_t *ls = NULL, *st = NULL, nl = 0;
-    // ★ W-20261112-0207 — 이 패스의 작업 배열 여덟은 한 아레나에서(끝에서 한 번에 돌려준다)
+    // ★ W-20261112-0207 — 이 패스의 작업 배열 아홉은 한 아레나에서(끝에서 한 번에 돌려준다)
     low_scratch_t su_;
+    proven_size_t ngen = 0;
+    for (proven_size_t i = 0; i + 3 < u.n; i++) ngen += up_gendecl(&u, i);
+    u.gen.cap = cl_names_cap(ngen);
     (void)low_scratch_open(&su_, 2 * low_scratch_need(u.n + 1, 1) + 3 * low_scratch_need(u.n + 1, sizeof(unsigned short)) +
-                                 2 * low_scratch_need(u.n + 1, sizeof(proven_size_t)) + low_scratch_need(n + 2, sizeof(proven_size_t)));
+                                 2 * low_scratch_need(u.n + 1, sizeof(proven_size_t)) + low_scratch_need(n + 2, sizeof(proven_size_t)) +
+                                 low_scratch_need(u.gen.cap, sizeof(proven_size_t)));
     u.del = (unsigned char *)low_scratch_zalloc(&su_, u.n + 1, 1); u.dot = (unsigned char *)low_scratch_zalloc(&su_, u.n + 1, 1);
     u.close = (unsigned short *)low_scratch_zalloc(&su_, u.n + 1, sizeof *u.close);
     u.lp = (unsigned short *)low_scratch_zalloc(&su_, u.n + 1, sizeof *u.lp); u.rp = (unsigned short *)low_scratch_zalloc(&su_, u.n + 1, sizeof *u.rp);
     u.mate = (proven_size_t *)low_scratch_zalloc(&su_, u.n + 1, sizeof *u.mate);
     st = (proven_size_t *)low_scratch_zalloc(&su_, u.n + 1, sizeof *st);
     ls = (proven_size_t *)low_scratch_zalloc(&su_, n + 2, sizeof *ls);
-    if (lx.ok && u.n && u.del && u.dot && u.close && u.lp && u.rp && u.mate && st && ls) {
+    u.gen.slot = (proven_size_t *)low_scratch_zalloc(&su_, u.gen.cap, sizeof *u.gen.slot);
+    if (lx.ok && u.n && u.del && u.dot && u.close && u.lp && u.rp && u.mate && st && ls && u.gen.slot) {
+        for (proven_size_t i = 0; i + 3 < u.n; i++)
+            if (up_gendecl(&u, i)) cl_names_add(&u.gen, u.T, i + 1);
         proven_size_t np = 0, nd = 0;
         for (proven_size_t i = 0; i < u.n; i++) u.mate[i] = NOPE;
         for (proven_size_t i = 0; i < u.n; i++) {

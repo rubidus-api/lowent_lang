@@ -77,25 +77,25 @@ export proc open input comptime t type . input comptime a type . use al a . inpu
   guard is_some want0. . else return none . .
   let b option mut slice u8 send al. reserve some_value want0. . . .
   guard is_some b. . else return none . .
-  return some lit vec t a do al al. . store some_value b. . . n 0 . end . . .
+  return some lit (vec t a) do al al. . store some_value b. . . n 0 . end . . .
 end .
 
 rem ★ 제자리에서 늘려 본다. «그 조각이 내가 준 그 조각인가» 는 얼로케이터의 `grow` 가 바이트의 자리로 확인한다(RFC-0112 D10).
 rem   2026-12-28 까지는 얼로케이터의 `used` 가 우리 할당 직후와 같을 때만 불렀다 — 길이로만 알아보던 때의 방벽이었다. 낱낱이 돌려주는
 rem   얼로케이터는 사이에 누가 받아도 제자리에서 늘릴 수 있어서 그 방벽이 성장을 막았다(RFC-0193 B).
-proc try_grow input comptime t type . input comptime a type . input g mut vec t a . input newn usize . output option mut slice u8 . effects state via a . requires allocs.byte_allocator a. . . do
+proc try_grow input comptime t type . input comptime a type . input g mut (vec t a) . input newn usize . output option mut slice u8 . effects state via a . requires allocs.byte_allocator a. . . do
   return send field g. al . grow field g. store . newn. . .
 end .
 
 rem 담긴 개수 · 지금 자리(원소 단위).
-export fn count_of input comptime t type . input comptime a type . input g vec t a . output usize . requires allocs.byte_allocator a. . . do return field g. n . . end .
-export proc cap_of  input comptime t type . input comptime a type . input g vec t a . output usize . effects none . requires allocs.byte_allocator a. . . do
+export fn count_of input comptime t type . input comptime a type . input g (vec t a) . output usize . requires allocs.byte_allocator a. . . do return field g. n . . end .
+export proc cap_of  input comptime t type . input comptime a type . input g (vec t a) . output usize . effects none . requires allocs.byte_allocator a. . . do
   return div len field g. store . . size_of t . . .
 end .
 
 rem ★ 원소를 하나 민다. 자리가 모자라면 **스스로** 더 받아 옮긴다(두 배 + 8 원소).
 rem   못 받으면 false — 트랩이 아니라 값이다(OOM 은 값이다, RFC-0043 D5).
-export proc append input comptime t type . input comptime a type . input g mut vec t a . input x t . output bool . effects state via a . invalidates g . requires allocs.byte_allocator a. . . do
+export proc append input comptime t type . input comptime a type . input g mut (vec t a) . input x t . output bool . effects state via a . invalidates g . requires allocs.byte_allocator a. . . do
   let room usize div len field g. store . . size_of t . . .
   if lt field g. n . room. . do
     var cur mut slice u8 field g. store . .
@@ -132,7 +132,7 @@ export proc append input comptime t type . input comptime a type . input g mut v
 end .
 
 rem ★ i 번째 원소. 범위 밖이면 none — **값으로 답한다**(트랩이 아니다).
-export proc at input comptime t type . input comptime a type . input g vec t a . input i usize . output option t . effects none . requires allocs.byte_allocator a. . . do
+export proc at input comptime t type . input comptime a type . input g (vec t a) . input i usize . output option t . effects none . requires allocs.byte_allocator a. . . do
   guard lt i. field g. n . . else return none . .
   var cur mut slice u8 field g. store . .
   var cells mut slice t view_array t cur. . .
@@ -140,7 +140,7 @@ export proc at input comptime t type . input comptime a type . input g vec t a .
 end .
 
 rem ★ i 번째 원소를 고친다. 범위 밖이면 false — 조용히 늘리지 않는다.
-export proc set_at input comptime t type . input comptime a type . input g mut vec t a . input i usize . input x t . output bool . effects none . requires allocs.byte_allocator a. . . do
+export proc set_at input comptime t type . input comptime a type . input g mut (vec t a) . input i usize . input x t . output bool . effects none . requires allocs.byte_allocator a. . . do
   guard lt i. field g. n . . else return false . .
   var cur mut slice u8 field g. store . .
   var cells mut slice t view_array t cur. . .
@@ -150,7 +150,7 @@ end .
 
 rem ★ 앞으로 more 개가 더 들어갈 자리를 **미리** 확보한다. 이걸 먼저 부르면 뒤따르는 add 가
 rem   도중에 실패하지 않는다 — "전량 아니면 무" 를 원하면 이 순서로 쓴다.
-export proc reserve_more input comptime t type . input comptime a type . input g mut vec t a . input more usize . output bool . effects state via a . invalidates g . requires allocs.byte_allocator a. . . do
+export proc reserve_more input comptime t type . input comptime a type . input g mut (vec t a) . input more usize . output bool . effects state via a . invalidates g . requires allocs.byte_allocator a. . . do
   rem ★ `n + more` 도, 그 바이트 수도 넘칠 수 있다 — 둘 다 **묻고** 못 하면 false 다(2026-09-04).
   rem   호출자가 준 수에 트랩하지 않는다: 자리를 못 잡는 것은 실패지 사고가 아니다.
   let need0 option usize chk_add field g. n . more. . .
@@ -179,7 +179,7 @@ export proc reserve_more input comptime t type . input comptime a type . input g
 end .
 
 rem ★ 담긴 원소만 보는 뷰. 저장소 전체가 아니라 **쓴 만큼**이다(뒤는 쓰레기다).
-export proc view_of input comptime t type . input comptime a type . input g vec t a . output slice t . effects none . requires allocs.byte_allocator a. . . do
+export proc view_of input comptime t type . input comptime a type . input g (vec t a) . output slice t . effects none . requires allocs.byte_allocator a. . . do
   var cur mut slice u8 field g. store . .
   var cells mut slice t view_array t cur. . .
   return subslice cells. 0 field g. n . . .

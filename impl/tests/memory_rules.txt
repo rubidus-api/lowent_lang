@@ -1,0 +1,676 @@
+rem 메모리와 권한의 규칙마다, 다른 시험이 밟지 않던 진단 자리에 닿는 글 하나(RFC-0195 §12 · W-20261230-0341).
+rem 줄 `### 이름 | 자리 | 도구의 인자(F = 이 글) | 나와야 하는 진단` 뒤에 글이 온다. 골든 `memory rules` 가 하나씩 떼어 돌린다.
+
+### disjoint1 | low_check_decl.c | --check F | E-REG-DISJOINT: a `disjoint` clause names two distinct non-scalar storage pa
+module m .
+fn f input a slice u8 . input b slice u8 . output u64 . disjoint a a . do return 0 . end .
+
+### origin1 | low_check_decl.c | --check F | E-REG-ORIGIN: an `origin` clause requires a slice/view/aggregate output an
+module m .
+fn f input a slice u8 . input n u64 . output slice u8 . origin n . do return a. . end .
+
+### traiteff | low_check_decl.c | --check F | E-TRAIT-EFFECT: the implementation mutates outside the trait's scoped
+module m .
+trait two do
+  proc put input self self . input a mut slice u8 . input b mut slice u8 . output u64 . effects state(a) .
+end .
+struct s do v u64 . end .
+proc s.put input self s . input a mut slice u8 . input b mut slice u8 . output u64 . effects state(b) . do set idx b. 0 . 1 . return 0 . end .
+struct k do satisfies two . v u64 . end .
+proc k.put input self k . input a mut slice u8 . input b mut slice u8 . output u64 . effects state(b) . do set idx b. 0 . 1 . return 0 . end .
+
+### letmut | low_check_flow.c | --check F | E-TYPE-ARGMUT: a list LITERAL was bound with
+module m .
+proc f output u64 . effects none . do let v mut slice u8 lit slice u8 1 2 3 . . set idx v. 0 . 9 . return 0 . end .
+
+### wvol | low_check_flow.c | --check F | E-TYPE-MUT: `write_volatile` through a READ window — bind the register b
+module m .
+build tier t1 .
+struct gpio do
+  mmio 0x40020000 .
+  moder u32 rw .
+  idr u32 ro .
+end .
+unsafe proc drive input dev cap mmio . input regs mut slice u8 . output u32 . effects device unsafe . do
+  let g view gpio view gpio regs. . .
+  write_volatile g. moder 2 .
+  return 0 .
+end .
+
+### regcall | low_check_flow.c | --check F | E-REG-WRITE: this mutation touches a parameter not listed in
+module m .
+proc w1 input x mut slice u8 . output u64 . effects none . do set idx x. 0 . 1 . return 0 . end .
+proc f input a mut slice u8 . input b mut slice u8 . output u64 . effects state(a) . do
+  set idx a. 0 . 1 .
+  return w1 b. . .
+end .
+
+### regwrite | low_check_flow.c | --check F | E-REG-WRITE: this op writes a parameter not listed in
+module m .
+proc f input a mut slice u8 . input b mut slice u8 . output u64 . effects state(a) . do
+  set idx a. 0 . 1 .
+  set idx b. 0 . 1 .
+  return 0 .
+end .
+
+### borrowset | low_check_own.c | --check F | E-BORROW-EXCL: this writes to storage that is lent out by the enclosing
+module m .
+proc f input s mut slice u8 . output u64 . effects none . do
+  borrow b subslice s. 0 2 . do
+    set idx s. 0 . 1 .
+    set idx b. 0 . 2 .
+  end .
+  return 0 .
+end .
+
+### ffitype | low_check_target.c | --check F | E-FFI-TYPE: this signature carries a type the C ABI cannot express — C c
+module m .
+export extern fn f input a option u64 . output u64 . do return 0 . end .
+
+### capoplocal | low_ir_expr.c | --emit-c F | E-CAP-LOCAL: a capability is copied into a LOCAL name here. A capability
+module m .
+proc g input o cap io . output u64 . effects io . do return 1 . end .
+proc f input o cap io . output u64 . effects io . do let k cap io o. . return g k. . . end .
+
+### uptr | low_ir_build.c | --check F | E-UPTR-TYPE: `unsafe_ptr` needs a struct whose fields are all sized scala
+module m .
+struct bad do s slice u8 . v u64 . end .
+unsafe extern proc c do input k cap c_abi . input p unsafe_ptr bad . output u64 . effects unsafe . link c . end .
+
+### pardosame | low_ir_stmt.c | --emit-c F | E-PARDO-CONFLICT: two `parallel do` branches bind the same place (RFC-0171)
+module m .
+fn h input n u64 . output u64 . do return wrap_mul n. 3 . . end .
+proc f input n u64 . output u64 . effects concurrent . do
+  parallel do
+    let a u64 h n. . .
+    let a u64 h 2 . .
+  end .
+  return a. .
+end .
+
+### capkind | low_ir.c | --emit-c F | E-CAP-KIND: this host leaf was handed a capability of the WRONG KIND. Au
+module m .
+proc f input fs cap file_system . output bool . effects io . do return call_builtin proc_kill fs. 1 . . end .
+
+### caplocal | low_ir.c | --emit-c F | E-CAP-LOCAL: a capability is copied into a LOCAL name here. A capability
+module m .
+proc f input fs cap io . input b mut slice u8 . output i64 . effects io . do let k cap io fs. . return call_builtin io_read k. 1 b. . . end .
+
+### capmiss | low_ir_expr.c | --emit-c F | E-CAP-MISSING: this moves bytes in or out of the program and needs the
+module m .
+proc f input b mut slice u8 . output i64 . effects io . do return call_builtin io_read b. 1 b. . . end .
+
+### capmissp | low_ir_expr.c | --emit-c F | E-CAP-MISSING: this process op starts or watches another program and needs
+module m .
+proc f input b mut slice u8 . output bool . effects io . do return call_builtin proc_kill b. 1 . . end .
+
+### ownmoved | low_check_own.c | --check F | E-OWN-MOVED: this reads a node that was already moved — the right side ha
+module m .
+use allocs .
+struct nd do key u64 . left option (owned nd) . end .
+proc wrap input al cap allocator . input x owned nd . output owned nd . effects alloc state . do return x. . end .
+proc eat input al cap allocator . input x owned nd . output u64 . effects alloc state . do drop x. use al. . return 1 . end .
+proc f input al cap allocator . input r owned nd . output owned nd . effects alloc state . do
+  var root owned nd r. .
+  let z u64 eat al. root. . .
+  set root. wrap al. root. . .
+  return root. .
+end .
+
+### nodemutref3 | low_check_own.c | --check F | E-OWN-NODE-REF: a child was taken out of a node that is only BORROWED (
+module m .
+struct nd do key u64 . left option (owned nd) . end .
+proc f input al cap allocator . input n mut_ref nd . output void . effects alloc state . do
+  let c option (owned nd) field n. left . .
+  drop c. use al. .
+end .
+
+### f64to128 | low_vm.c | --run f F 1e39 | E-VM-CAST: value does not fit the target width — in op
+module m .
+fn f input a f64 . output u64 . do
+  let r u128 cast u128 a. . .
+  return 1 .
+end .
+
+### negi128 | low_vm.c | --run f F 0 | E-VM-OVERFLOW: neg overflow: the negated value does not fit the declared wi
+module m .
+fn f input a i64 . output u64 . do
+  let m i128 sub widen i128 a. . 170141183460469231731687303715884105727 . .
+  let n i128 sub m. 1 . .
+  let r i128 neg n. . .
+  return 1 .
+end .
+
+### sends0 | low_vm_loop.c | --run f F | E-VM-HANDLE-ZERO: `try spawn send` on actor handle 0 — this actor was never sp
+module m .
+enum mb do mailbox_full . end .
+actor counter do
+  state do v u64 . end .
+  mailbox bounded 2 .
+  proc put input n u64 . output u64 . effects state . do set v. n. . return v. . end .
+end .
+proc f output u64 . effects state . do
+  var c counter 0 .
+  let r result u64 mailbox_full try spawn send c. put 10 . . . .
+  if is_ok r. . do return 1 . end .
+  return 0 .
+end .
+
+### drain0 | low_vm_loop.c | --run f F | E-VM-HANDLE-ZERO: `drain` on actor handle 0 — this actor was never spawned (0
+module m .
+actor counter do
+  state do v u64 . end .
+  proc put input n u64 . output u64 . effects state . do set v. n. . return v. . end .
+end .
+struct h do c counter . end .
+proc f output u64 . effects state . do
+  var c counter 0 .
+  drain c. .
+  return 0 .
+end .
+
+### storem | low_vm_loop.c | --run f F [1,0,0,0,2,0,0,0] | E-VM-BOUNDS: store_masked active lane out of bounds (panic) — in op
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v vec 4 u32 splat 100 . .
+  let lim vec 4 u32 splat 5 . .
+  let m mask 4 gt v. lim. . .
+  store_masked b. 0 v. m. .
+  return 0 .
+end .
+
+### loadm3 | low_vm_loop.c | --run f F [1,2] | E-VM-BOUNDS: load_masked active lane out of bounds (panic) — in op
+module m .
+fn f input b slice u8 . output u8 . do
+  let pass vec 4 u8 splat 100 . .
+  let lim vec 4 u8 splat 5 . .
+  let m mask 4 gt pass. lim. . .
+  let r vec 4 u8 load_masked b. 0 m. pass. . .
+  return 1 .
+end .
+
+### shuf | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8] | E-VM-BOUNDS: shuffle lane index out of range — in op
+module m .
+proc f input a mut slice u8 . output u64 . effects none . do
+  let v vec 4 u8 load a. 0 . .
+  store a. 0 shuffle v. 1 0 9 2 . .
+  return 0 .
+end .
+
+### bitsets | low_vm_loop.c | --run f F 70 | E-VM-BOUNDS: bitset width > 64 (S5 core) — in op
+module m .
+fn f input n usize . output u64 . do
+  var s bitset bitset_new n. . .
+  return 1 .
+end .
+
+### excl2 | low_vm_loop.c | --run two --unchecked F | E-VM-EXCL: borrow invalidated by a conflicting access (readers-XOR-writ
+module m .
+struct pt do x u64 . y u64 . end .
+fn two output u64 . do
+  var x u64 0 .
+  var a mut_ref u64 mut_ref x . .
+  set x. 3 .
+  return deref a. . .
+end .
+fn two2 output u64 . do
+  var p pt lit pt do x 1 . y 2 . end . .
+  var a mut_ref pt mut_ref p . .
+  var b mut_ref pt mut_ref p . .
+  set field a. x . 3 .
+  return field b. x . .
+end .
+
+### excl2 | low_vm.c | --run two2 --unchecked F | E-VM-EXCL: borrow invalidated by a conflicting access (readers-XOR-writ
+module m .
+struct pt do x u64 . y u64 . end .
+fn two output u64 . do
+  var x u64 0 .
+  var a mut_ref u64 mut_ref x . .
+  set x. 3 .
+  return deref a. . .
+end .
+fn two2 output u64 . do
+  var p pt lit pt do x 1 . y 2 . end . .
+  var a mut_ref pt mut_ref p . .
+  var b mut_ref pt mut_ref p . .
+  set field a. x . 3 .
+  return field b. x . .
+end .
+
+### dangw | low_vm_loop.c | --run f --unchecked F | E-VM-DANGLING: reference outlived its frame (use-after-return) — in op
+module m .
+fn bad output mut_ref u64 . do var l u64 5 . return mut_ref l . . end .
+fn f output u64 . do
+  var r mut_ref u64 bad. .
+  set r. 3 .
+  return 1 .
+end .
+
+### bstk | low_vm_loop.c | --run f --unchecked F | E-VM-EXCL: borrow stack overflow — in op
+module m .
+fn f output u64 . do
+  let x u64 5 .
+  let a ref u64 ref x . .  let b ref u64 ref x . .  let c ref u64 ref x . .  let d ref u64 ref x . .
+  let e ref u64 ref x . .  let g ref u64 ref x . .  let h ref u64 ref x . .  let i ref u64 ref x . .
+  let j ref u64 ref x . .  let k ref u64 ref x . .
+  return add deref a. . deref k. . . .
+end .
+
+### p_and_30 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 u32 splat 1 . .
+  let v1 vec 4 u32 splat 2 . .
+  let v2 vec 4 u32 splat 3 . .
+  let v3 vec 4 u32 splat 4 . .
+  let v4 vec 4 u32 splat 5 . .
+  let v5 vec 4 u32 splat 6 . .
+  let v6 vec 4 u32 splat 7 . .
+  let v7 vec 4 u32 splat 1 . .
+  let v8 vec 4 u32 splat 2 . .
+  let v9 vec 4 u32 splat 3 . .
+  let v10 vec 4 u32 splat 4 . .
+  let v11 vec 4 u32 splat 5 . .
+  let v12 vec 4 u32 splat 6 . .
+  let v13 vec 4 u32 splat 7 . .
+  let v14 vec 4 u32 splat 1 . .
+  let v15 vec 4 u32 splat 2 . .
+  let v16 vec 4 u32 splat 3 . .
+  let v17 vec 4 u32 splat 4 . .
+  let v18 vec 4 u32 splat 5 . .
+  let v19 vec 4 u32 splat 6 . .
+  let v20 vec 4 u32 splat 7 . .
+  let v21 vec 4 u32 splat 1 . .
+  let v22 vec 4 u32 splat 2 . .
+  let v23 vec 4 u32 splat 3 . .
+  let v24 vec 4 u32 splat 4 . .
+  let v25 vec 4 u32 splat 5 . .
+  let v26 vec 4 u32 splat 6 . .
+  let v27 vec 4 u32 splat 7 . .
+  let v28 vec 4 u32 splat 1 . .
+  let v29 vec 4 u32 splat 2 . .
+  let v30 vec 4 u32 splat 3 . .
+  let v31 vec 4 u32 splat 4 . .
+  let r vec 4 u32 bit_and v0. v1. . .
+  return 1 .
+end .
+
+### p_not_31 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 u32 splat 1 . .
+  let v1 vec 4 u32 splat 2 . .
+  let v2 vec 4 u32 splat 3 . .
+  let v3 vec 4 u32 splat 4 . .
+  let v4 vec 4 u32 splat 5 . .
+  let v5 vec 4 u32 splat 6 . .
+  let v6 vec 4 u32 splat 7 . .
+  let v7 vec 4 u32 splat 1 . .
+  let v8 vec 4 u32 splat 2 . .
+  let v9 vec 4 u32 splat 3 . .
+  let v10 vec 4 u32 splat 4 . .
+  let v11 vec 4 u32 splat 5 . .
+  let v12 vec 4 u32 splat 6 . .
+  let v13 vec 4 u32 splat 7 . .
+  let v14 vec 4 u32 splat 1 . .
+  let v15 vec 4 u32 splat 2 . .
+  let v16 vec 4 u32 splat 3 . .
+  let v17 vec 4 u32 splat 4 . .
+  let v18 vec 4 u32 splat 5 . .
+  let v19 vec 4 u32 splat 6 . .
+  let v20 vec 4 u32 splat 7 . .
+  let v21 vec 4 u32 splat 1 . .
+  let v22 vec 4 u32 splat 2 . .
+  let v23 vec 4 u32 splat 3 . .
+  let v24 vec 4 u32 splat 4 . .
+  let v25 vec 4 u32 splat 5 . .
+  let v26 vec 4 u32 splat 6 . .
+  let v27 vec 4 u32 splat 7 . .
+  let v28 vec 4 u32 splat 1 . .
+  let v29 vec 4 u32 splat 2 . .
+  let v30 vec 4 u32 splat 3 . .
+  let v31 vec 4 u32 splat 4 . .
+  let r vec 4 u32 bit_not v0. . .
+  return 1 .
+end .
+
+### p_add_32 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 u32 splat 1 . .
+  let v1 vec 4 u32 splat 2 . .
+  let v2 vec 4 u32 splat 3 . .
+  let v3 vec 4 u32 splat 4 . .
+  let v4 vec 4 u32 splat 5 . .
+  let v5 vec 4 u32 splat 6 . .
+  let v6 vec 4 u32 splat 7 . .
+  let v7 vec 4 u32 splat 1 . .
+  let v8 vec 4 u32 splat 2 . .
+  let v9 vec 4 u32 splat 3 . .
+  let v10 vec 4 u32 splat 4 . .
+  let v11 vec 4 u32 splat 5 . .
+  let v12 vec 4 u32 splat 6 . .
+  let v13 vec 4 u32 splat 7 . .
+  let v14 vec 4 u32 splat 1 . .
+  let v15 vec 4 u32 splat 2 . .
+  let v16 vec 4 u32 splat 3 . .
+  let v17 vec 4 u32 splat 4 . .
+  let v18 vec 4 u32 splat 5 . .
+  let v19 vec 4 u32 splat 6 . .
+  let v20 vec 4 u32 splat 7 . .
+  let v21 vec 4 u32 splat 1 . .
+  let v22 vec 4 u32 splat 2 . .
+  let v23 vec 4 u32 splat 3 . .
+  let v24 vec 4 u32 splat 4 . .
+  let v25 vec 4 u32 splat 5 . .
+  let v26 vec 4 u32 splat 6 . .
+  let v27 vec 4 u32 splat 7 . .
+  let v28 vec 4 u32 splat 1 . .
+  let v29 vec 4 u32 splat 2 . .
+  let v30 vec 4 u32 splat 3 . .
+  let v31 vec 4 u32 splat 4 . .
+  let r vec 4 u32 add v0. v1. . .
+  return 1 .
+end .
+
+### p_fadd_33 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 f32 splat 1.5 . .
+  let v1 vec 4 f32 splat 1.5 . .
+  let v2 vec 4 f32 splat 1.5 . .
+  let v3 vec 4 f32 splat 1.5 . .
+  let v4 vec 4 f32 splat 1.5 . .
+  let v5 vec 4 f32 splat 1.5 . .
+  let v6 vec 4 f32 splat 1.5 . .
+  let v7 vec 4 f32 splat 1.5 . .
+  let v8 vec 4 f32 splat 1.5 . .
+  let v9 vec 4 f32 splat 1.5 . .
+  let v10 vec 4 f32 splat 1.5 . .
+  let v11 vec 4 f32 splat 1.5 . .
+  let v12 vec 4 f32 splat 1.5 . .
+  let v13 vec 4 f32 splat 1.5 . .
+  let v14 vec 4 f32 splat 1.5 . .
+  let v15 vec 4 f32 splat 1.5 . .
+  let v16 vec 4 f32 splat 1.5 . .
+  let v17 vec 4 f32 splat 1.5 . .
+  let v18 vec 4 f32 splat 1.5 . .
+  let v19 vec 4 f32 splat 1.5 . .
+  let v20 vec 4 f32 splat 1.5 . .
+  let v21 vec 4 f32 splat 1.5 . .
+  let v22 vec 4 f32 splat 1.5 . .
+  let v23 vec 4 f32 splat 1.5 . .
+  let v24 vec 4 f32 splat 1.5 . .
+  let v25 vec 4 f32 splat 1.5 . .
+  let v26 vec 4 f32 splat 1.5 . .
+  let v27 vec 4 f32 splat 1.5 . .
+  let v28 vec 4 f32 splat 1.5 . .
+  let v29 vec 4 f32 splat 1.5 . .
+  let v30 vec 4 f32 splat 1.5 . .
+  let v31 vec 4 f32 splat 1.5 . .
+  let r vec 4 f32 add v0. v1. . .
+  return 1 .
+end .
+
+### p_div_34 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 u32 splat 1 . .
+  let v1 vec 4 u32 splat 2 . .
+  let v2 vec 4 u32 splat 3 . .
+  let v3 vec 4 u32 splat 4 . .
+  let v4 vec 4 u32 splat 5 . .
+  let v5 vec 4 u32 splat 6 . .
+  let v6 vec 4 u32 splat 7 . .
+  let v7 vec 4 u32 splat 1 . .
+  let v8 vec 4 u32 splat 2 . .
+  let v9 vec 4 u32 splat 3 . .
+  let v10 vec 4 u32 splat 4 . .
+  let v11 vec 4 u32 splat 5 . .
+  let v12 vec 4 u32 splat 6 . .
+  let v13 vec 4 u32 splat 7 . .
+  let v14 vec 4 u32 splat 1 . .
+  let v15 vec 4 u32 splat 2 . .
+  let v16 vec 4 u32 splat 3 . .
+  let v17 vec 4 u32 splat 4 . .
+  let v18 vec 4 u32 splat 5 . .
+  let v19 vec 4 u32 splat 6 . .
+  let v20 vec 4 u32 splat 7 . .
+  let v21 vec 4 u32 splat 1 . .
+  let v22 vec 4 u32 splat 2 . .
+  let v23 vec 4 u32 splat 3 . .
+  let v24 vec 4 u32 splat 4 . .
+  let v25 vec 4 u32 splat 5 . .
+  let v26 vec 4 u32 splat 6 . .
+  let v27 vec 4 u32 splat 7 . .
+  let v28 vec 4 u32 splat 1 . .
+  let v29 vec 4 u32 splat 2 . .
+  let v30 vec 4 u32 splat 3 . .
+  let v31 vec 4 u32 splat 4 . .
+  let r vec 4 u32 div v0. v1. . .
+  return 1 .
+end .
+
+### p_neg_35 | low_vm.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 i32 splat 1 . .
+  let v1 vec 4 i32 splat 2 . .
+  let v2 vec 4 i32 splat 3 . .
+  let v3 vec 4 i32 splat 4 . .
+  let v4 vec 4 i32 splat 5 . .
+  let v5 vec 4 i32 splat 6 . .
+  let v6 vec 4 i32 splat 7 . .
+  let v7 vec 4 i32 splat 1 . .
+  let v8 vec 4 i32 splat 2 . .
+  let v9 vec 4 i32 splat 3 . .
+  let v10 vec 4 i32 splat 4 . .
+  let v11 vec 4 i32 splat 5 . .
+  let v12 vec 4 i32 splat 6 . .
+  let v13 vec 4 i32 splat 7 . .
+  let v14 vec 4 i32 splat 1 . .
+  let v15 vec 4 i32 splat 2 . .
+  let v16 vec 4 i32 splat 3 . .
+  let v17 vec 4 i32 splat 4 . .
+  let v18 vec 4 i32 splat 5 . .
+  let v19 vec 4 i32 splat 6 . .
+  let v20 vec 4 i32 splat 7 . .
+  let v21 vec 4 i32 splat 1 . .
+  let v22 vec 4 i32 splat 2 . .
+  let v23 vec 4 i32 splat 3 . .
+  let v24 vec 4 i32 splat 4 . .
+  let v25 vec 4 i32 splat 5 . .
+  let v26 vec 4 i32 splat 6 . .
+  let v27 vec 4 i32 splat 7 . .
+  let v28 vec 4 i32 splat 1 . .
+  let v29 vec 4 i32 splat 2 . .
+  let v30 vec 4 i32 splat 3 . .
+  let v31 vec 4 i32 splat 4 . .
+  let r vec 4 i32 neg v0. . .
+  return 1 .
+end .
+
+### p_min_36 | low_vm.c | --run f F | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+fn f output u64 . do
+  let v0 vec 4 u32 splat 1 . .
+  let v1 vec 4 u32 splat 2 . .
+  let v2 vec 4 u32 splat 3 . .
+  let v3 vec 4 u32 splat 4 . .
+  let v4 vec 4 u32 splat 5 . .
+  let v5 vec 4 u32 splat 6 . .
+  let v6 vec 4 u32 splat 7 . .
+  let v7 vec 4 u32 splat 1 . .
+  let v8 vec 4 u32 splat 2 . .
+  let v9 vec 4 u32 splat 3 . .
+  let v10 vec 4 u32 splat 4 . .
+  let v11 vec 4 u32 splat 5 . .
+  let v12 vec 4 u32 splat 6 . .
+  let v13 vec 4 u32 splat 7 . .
+  let v14 vec 4 u32 splat 1 . .
+  let v15 vec 4 u32 splat 2 . .
+  let v16 vec 4 u32 splat 3 . .
+  let v17 vec 4 u32 splat 4 . .
+  let v18 vec 4 u32 splat 5 . .
+  let v19 vec 4 u32 splat 6 . .
+  let v20 vec 4 u32 splat 7 . .
+  let v21 vec 4 u32 splat 1 . .
+  let v22 vec 4 u32 splat 2 . .
+  let v23 vec 4 u32 splat 3 . .
+  let v24 vec 4 u32 splat 4 . .
+  let v25 vec 4 u32 splat 5 . .
+  let v26 vec 4 u32 splat 6 . .
+  let v27 vec 4 u32 splat 7 . .
+  let v28 vec 4 u32 splat 1 . .
+  let v29 vec 4 u32 splat 2 . .
+  let v30 vec 4 u32 splat 3 . .
+  let v31 vec 4 u32 splat 4 . .
+  let r vec 4 u32 min v0. v1. . .
+  return 1 .
+end .
+
+### p_lookup_37 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 16 u8 splat 1 . .
+  let v1 vec 16 u8 splat 2 . .
+  let v2 vec 16 u8 splat 3 . .
+  let v3 vec 16 u8 splat 4 . .
+  let v4 vec 16 u8 splat 5 . .
+  let v5 vec 16 u8 splat 6 . .
+  let v6 vec 16 u8 splat 7 . .
+  let v7 vec 16 u8 splat 1 . .
+  let v8 vec 16 u8 splat 2 . .
+  let v9 vec 16 u8 splat 3 . .
+  let v10 vec 16 u8 splat 4 . .
+  let v11 vec 16 u8 splat 5 . .
+  let v12 vec 16 u8 splat 6 . .
+  let v13 vec 16 u8 splat 7 . .
+  let v14 vec 16 u8 splat 1 . .
+  let v15 vec 16 u8 splat 2 . .
+  let v16 vec 16 u8 splat 3 . .
+  let v17 vec 16 u8 splat 4 . .
+  let v18 vec 16 u8 splat 5 . .
+  let v19 vec 16 u8 splat 6 . .
+  let v20 vec 16 u8 splat 7 . .
+  let v21 vec 16 u8 splat 1 . .
+  let v22 vec 16 u8 splat 2 . .
+  let v23 vec 16 u8 splat 3 . .
+  let v24 vec 16 u8 splat 4 . .
+  let v25 vec 16 u8 splat 5 . .
+  let v26 vec 16 u8 splat 6 . .
+  let v27 vec 16 u8 splat 7 . .
+  let v28 vec 16 u8 splat 1 . .
+  let v29 vec 16 u8 splat 2 . .
+  let v30 vec 16 u8 splat 3 . .
+  let v31 vec 16 u8 splat 4 . .
+  let r vec 16 u8 lane_lookup v0. v1. . .
+  return 1 .
+end .
+
+### p_loadm_38 | low_vm_loop.c | --run f F [1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8] | E-VM-VIEW: vector pool exhausted — the VM keeps vectors in a 32-slot po
+module m .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let v0 vec 4 u8 splat 1 . .
+  let v1 vec 4 u8 splat 2 . .
+  let v2 vec 4 u8 splat 3 . .
+  let v3 vec 4 u8 splat 4 . .
+  let v4 vec 4 u8 splat 5 . .
+  let v5 vec 4 u8 splat 6 . .
+  let v6 vec 4 u8 splat 7 . .
+  let v7 vec 4 u8 splat 1 . .
+  let v8 vec 4 u8 splat 2 . .
+  let v9 vec 4 u8 splat 3 . .
+  let v10 vec 4 u8 splat 4 . .
+  let v11 vec 4 u8 splat 5 . .
+  let v12 vec 4 u8 splat 6 . .
+  let v13 vec 4 u8 splat 7 . .
+  let v14 vec 4 u8 splat 1 . .
+  let v15 vec 4 u8 splat 2 . .
+  let v16 vec 4 u8 splat 3 . .
+  let v17 vec 4 u8 splat 4 . .
+  let v18 vec 4 u8 splat 5 . .
+  let v19 vec 4 u8 splat 6 . .
+  let v20 vec 4 u8 splat 7 . .
+  let v21 vec 4 u8 splat 1 . .
+  let v22 vec 4 u8 splat 2 . .
+  let v23 vec 4 u8 splat 3 . .
+  let v24 vec 4 u8 splat 4 . .
+  let v25 vec 4 u8 splat 5 . .
+  let v26 vec 4 u8 splat 6 . .
+  let v27 vec 4 u8 splat 7 . .
+  let v28 vec 4 u8 splat 1 . .
+  let v29 vec 4 u8 splat 2 . .
+  let v30 vec 4 u8 splat 3 . .
+  let v31 vec 4 u8 splat 4 . .
+  let m mask 4 gt v0. v1. . .
+  let r vec 4 u8 load_masked b. 0 m. v0. . .
+  return 1 .
+end .
+
+### enc9 | low_vm_loop.c | --run f F 9 | E-VM-VIEW: encode buffer pool exhausted — in op
+module m .
+struct w do layout packed . v u16 big . end .
+fn f input n u64 . output usize . do
+  let a slice u8 encode w lit w do v 1 . end . . .
+  let b slice u8 encode w lit w do v 1 . end . . .
+  let c slice u8 encode w lit w do v 1 . end . . .
+  let d slice u8 encode w lit w do v 1 . end . . .
+  let e slice u8 encode w lit w do v 1 . end . . .
+  let g slice u8 encode w lit w do v 1 . end . . .
+  let h slice u8 encode w lit w do v 1 . end . . .
+  let i slice u8 encode w lit w do v 1 . end . . .
+  let j slice u8 encode w lit w do v 1 . end . . .
+  return len j. . .
+end .
+
+### enumview | low_vm_loop.c | --run f F [5,2] | E-VM-CAST: the bytes under this enum field hold a number no variant has
+module m .
+enum k do layout u8 . a 5 . b 6 . end .
+struct w do layout packed . t k . v u8 . end .
+fn code input x k . output u64 . do match x. do case a do return 1 . end . case b do return 2 . end . end . end .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let o option view w try_view w b. . .
+  guard is_some o. . else return 99 . .
+  let p view w some_value o. . .
+  set idx b. 0 . 77 .
+  return code field p. t . . .
+end .
+proc g input b mut slice u8 . output u64 . effects none . do
+  let o option view w try_view w b. . .
+  guard is_some o. . else return 99 . .
+  let p view w some_value o. . .
+  set idx b. 0 . 77 .
+  let e slice u8 encode w p. . .
+  return cast u64 idx e. 0 . . .
+end .
+
+### enumview | low_vm.c | --run g F [5,2] | E-VM-CAST: the bytes under this enum field hold a number no variant has
+module m .
+enum k do layout u8 . a 5 . b 6 . end .
+struct w do layout packed . t k . v u8 . end .
+fn code input x k . output u64 . do match x. do case a do return 1 . end . case b do return 2 . end . end . end .
+proc f input b mut slice u8 . output u64 . effects none . do
+  let o option view w try_view w b. . .
+  guard is_some o. . else return 99 . .
+  let p view w some_value o. . .
+  set idx b. 0 . 77 .
+  return code field p. t . . .
+end .
+proc g input b mut slice u8 . output u64 . effects none . do
+  let o option view w try_view w b. . .
+  guard is_some o. . else return 99 . .
+  let p view w some_value o. . .
+  set idx b. 0 . 77 .
+  let e slice u8 encode w p. . .
+  return cast u64 idx e. 0 . . .
+end .
+
+### n128u | low_vm.c | --run f --unchecked F | E-VM-CAST: narrow: the value does not fit f32 (a finite value would rou
+module m .
+fn f output u64 . do
+  let m u128 340282366920938463463374607431768211455 .
+  let r f32 narrow f32 m. . .
+  return 1 .
+end .

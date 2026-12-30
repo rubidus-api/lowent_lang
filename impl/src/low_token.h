@@ -58,7 +58,7 @@ typedef enum {
     // ★ level 2 — actor (SPEC-008 §9.4). LowentDRF.v 가 **무엇을 주는지 이미 증명**했다
     //   (소유가 격리되고 이전이 메시지로만 일어나면 경합이 없다). 도구가 안 주고 있었다:
     //   `actor` 안의 op 들이 **IR 에서 통째로 사라졌다**.
-    LOW_KW_ACTOR, LOW_KW_STATE, LOW_KW_ON, LOW_KW_SPAWN, LOW_KW_SEND,
+    LOW_KW_ACTOR, LOW_KW_STATE, LOW_KW_ON, LOW_KW_SPAWN, LOW_KW_SEND, LOW_KW_CALL_BUILTIN,
     // ★ 명명 계약(SPEC-002 §267). 어휘에 없어서 **평평하게 파싱돼 선언이 조각났다.**
     LOW_KW_CONTRACT,
     // ★ SPEC-004 §4.8 은 `drop` 을 규정해 두고도 **어휘에 없었다** — `E-IR-UNDEF`(오진).

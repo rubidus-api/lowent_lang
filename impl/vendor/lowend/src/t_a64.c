@@ -112,7 +112,7 @@ static const a_row rows[] = {
 };
 #undef A_OP
 
-static const m_target target = {"aarch64", A_NPREGS, pregs, sizeof insts / sizeof insts[0], insts, A_NCC, ccnames, ccreads, 1};
+static const m_target target = {"aarch64", A_NPREGS, pregs, sizeof insts / sizeof insts[0], insts, A_NCC, ccnames, ccreads, 1, A_CC_EQ};
 
 const m_target *t_a64_target(void) { return &target; }
 

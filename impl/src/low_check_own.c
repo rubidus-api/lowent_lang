@@ -1866,14 +1866,14 @@ bool ck_name_bytes_ro(const ck_bind_t *b, proven_size_t nb, proven_u8str_view_t 
 //   B 가 이 op 의 `let`(타입에 `mut` 없음)이면 `E-IMMUTABLE`. `mut` 아닌 **매개변수**는 지역 복사라 거절하지 않고 하강이 진입에서
 //   베낀다(정본 §6.5.1 (2a) — 그 복사가 없어서 부른 쪽이 바뀌었다). 모르는 이름은 보지 않는다.
 typedef struct { ck_bind_t b[256]; proven_size_t nb; const low_cst_t *f; low_op_header_t h; } rw_t;
-static int rw_base_kind(const rw_t *x, proven_u8str_view_t nm) {          // 0 = 모름/가변 · 1 = let · 2 = mut 아닌 매개변수
+static bool rw_is_let(const rw_t *x, proven_u8str_view_t nm) {          // 이 op 의 `let` 인가(모르는 이름 · 가변 · 매개변수는 아니다)
     bool found = false, any_mut = false;
     for (proven_size_t z = 0; z < x->nb; z++)
         if (proven_u8str_view_eq(x->b[z].name, nm)) { found = true; if (x->b[z].is_mut_place) any_mut = true; }
-    if (found) return any_mut ? 0 : 1;
+    if (found) return !any_mut;
     // 매개변수는 거절하지 않는다 — 값으로 받은 구조체는 이 op 의 지역 복사이고(정본 §6.5.1 (2a)), 몸이 안쪽에 쓰면
     //   하강이 진입에서 베낀다(`ir_param_written`). `mut` 매개변수는 부른 쪽의 것에 쓴다.
-    return 0;
+    return false;
 }
 static proven_u8str_view_t rw_base_type(const rw_t *x, proven_u8str_view_t nm) {   // 레코드의 타입 이름(첫 알맹이 낱말)
     for (proven_size_t q = 0; q < x->h.np; q++)
@@ -1903,13 +1903,9 @@ static bool rw_is_array_field(const rw_t *x, proven_u8str_view_t base, proven_u8
     if (!ty.size) ty = rw_local_type(x->f, base);
     return ty.size && ck_is_array_field(ty, fname);
 }
-static void rw_refuse(low_check_result_t *out, int kind, proven_u32 line) {
-    if (kind == 1)
-        emit(out, "E-IMMUTABLE", "this record was bound with `let`, which is IMMUTABLE — its fields (and the bytes of its array "
+static void rw_refuse(low_check_result_t *out, proven_u32 line) {
+    emit(out, "E-IMMUTABLE", "this record was bound with `let`, which is IMMUTABLE — its fields (and the bytes of its array "
              "fields) cannot be written either. Use `var` if you mean to change it", line);
-    else
-        emit(out, "E-TYPE-MUT", "writing into a record parameter that is not declared `mut` — the caller's record would change "
-             "behind its back. Declare the input `mut <type>` (and the op a `proc`), or build a new record and return it", line);
 }
 // 구조체 `ty` 의 배열 칸 `fname` 선언(`array T N`)의 T·N 낱말.
 static bool ck_array_field_decl(proven_u8str_view_t ty, proven_u8str_view_t fname, const low_cst_t **t, const low_cst_t **n) {
@@ -1970,19 +1966,19 @@ static void rw_walk(low_check_result_t *out, const rw_t *x, const low_cst_t *nd)
         proven_u32 ln = nd->kids[0]->tok.line;
         if (pl && pl->kind == LOW_CST_FORM && pl->nkids >= 3 && ck_atom(pl->kids[0])) {
             if (veq(pl->kids[0]->tok.lex, "field") && ck_atom(pl->kids[1])) {
-                int k = rw_base_kind(x, pl->kids[1]->tok.lex);
+                bool k = rw_is_let(x, pl->kids[1]->tok.lex);
                 const low_cst_t *last = pl->kids[pl->nkids - 1];
                 bool elem = ck_atom(last) && last->tok.kind == LOW_TOK_NUMBER;
                 // 끝이 번호면 원소 쓰기 — 그 앞 칸이 배열 칸일 때만 레코드 쓰기다
                 if (k && (!elem || (pl->nkids >= 4 && ck_atom(pl->kids[pl->nkids - 2]) &&
                                     rw_is_array_field(x, pl->kids[1]->tok.lex, pl->kids[pl->nkids - 2]->tok.lex))))
-                    rw_refuse(out, k, ln);
+                    rw_refuse(out, ln);
             } else if (veq(pl->kids[0]->tok.lex, "idx")) {
                 const low_cst_t *sv = rw_through_views(pl->kids[1]);
                 if (sv && sv->kind == LOW_CST_FORM && sv->nkids == 3 && ck_atom(sv->kids[0]) && veq(sv->kids[0]->tok.lex, "field") &&
                     ck_atom(sv->kids[1]) && ck_atom(sv->kids[2])) {
-                    int k = rw_base_kind(x, sv->kids[1]->tok.lex);
-                    if (k && rw_is_array_field(x, sv->kids[1]->tok.lex, sv->kids[2]->tok.lex)) rw_refuse(out, k, ln);
+                    bool k = rw_is_let(x, sv->kids[1]->tok.lex);
+                    if (k && rw_is_array_field(x, sv->kids[1]->tok.lex, sv->kids[2]->tok.lex)) rw_refuse(out, ln);
                 }
             }
         }
@@ -1998,8 +1994,8 @@ static void rw_walk(low_check_result_t *out, const rw_t *x, const low_cst_t *nd)
         const low_cst_t *v = be + 2 == nd->nkids ? rw_through_views(nd->kids[be + 1]) : NULL;
         if (mutw && v && v->kind == LOW_CST_FORM && v->nkids == 3 && ck_atom(v->kids[0]) && veq(v->kids[0]->tok.lex, "field") &&
             ck_atom(v->kids[1]) && ck_atom(v->kids[2])) {
-            int k = rw_base_kind(x, v->kids[1]->tok.lex);
-            if (k && rw_is_array_field(x, v->kids[1]->tok.lex, v->kids[2]->tok.lex)) rw_refuse(out, k, nd->kids[0]->tok.line);
+            bool k = rw_is_let(x, v->kids[1]->tok.lex);
+            if (k && rw_is_array_field(x, v->kids[1]->tok.lex, v->kids[2]->tok.lex)) rw_refuse(out, nd->kids[0]->tok.line);
         }
     }
     for (proven_size_t i = 0; i < nd->nkids; i++) rw_walk(out, x, nd->kids[i]);

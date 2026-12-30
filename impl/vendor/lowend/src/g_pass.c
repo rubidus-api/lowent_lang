@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-enum { G_PASS_DEFAULT_ROUNDS = 16 };
+enum { G_PASS_DEFAULT_ROUNDS = 32 };
 
 static const g_pass builtin_passes[] = {
     {"merge", false, g_pass_merge, G_PASS_EVERY},
@@ -15,13 +15,16 @@ static const g_pass builtin_passes[] = {
     {"divc", false, g_pass_div, G_PASS_EVERY},
     {"order", true, g_pass_order, G_PASS_SETTLED},
     {"inline", false, g_pass_inline, G_PASS_SETTLED},
+    {"sets", false, g_pass_sets, G_PASS_SETTLED},
+    {"apart", false, g_pass_apart, G_PASS_SETTLED},
     {"skip", false, g_pass_skip, G_PASS_SETTLED},
     {"fill", false, g_pass_fill, G_PASS_SETTLED},
     {"count", false, g_pass_count, G_PASS_SETTLED},
     {"strength", false, g_pass_strength, G_PASS_SETTLED},
     {"short", false, g_pass_short, G_PASS_LAST},
-    {"late", false, g_pass_late, G_PASS_LAST},
+    {"lanes", false, g_pass_lanes, G_PASS_ASIDE},
     {"facts", false, g_pass_facts, G_PASS_LAST},
+    {"late", false, g_pass_late, G_PASS_AFTER},
 };
 
 const g_pass *g_pass_table(size_t *count) {
@@ -208,14 +211,18 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
         if (stats) *stats = st;
         return G_OK;
     }
-    for (uint32_t round = 0; round < eff.max_rounds; round++) {
-        bool round_changed = false, unsettled = false; /* by any pass; by one that runs in every round */
-        st.rounds++;
+    bool settled = false; /* the last round changed nothing */
+    for (bool after = false; !after;) {
+        after = settled || st.rounds == eff.max_rounds;
+        bool round_changed = false, waits = false, unsettled = false; /* by any pass; by any but one aside; by one that runs in every round */
+        if (after) st.hit_limit = !settled;
+        else st.rounds++;
         for (size_t i = 0; i < npasses; i++) {
             const g_pass *p = &passes[i];
             if (!p->name || !p->run) return G_ERR_INVALID_ARG;
             if (is_disabled(&eff, p->name)) continue;
-            if (p->settled == G_PASS_LAST ? round_changed : p->settled && unsettled) continue;
+            if (after != (p->settled == G_PASS_AFTER)) continue;
+            if (p->settled >= G_PASS_LAST ? waits : p->settled && unsettled) continue;
             bool changed = false;
             st.runs++;
             g_err e = p->run(m, &changed);
@@ -227,6 +234,7 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
             if (!changed) continue;
             st.changed_runs++;
             round_changed = true;
+            waits = waits || p->settled != G_PASS_ASIDE;
             unsettled = unsettled || !p->settled;
             if (eff.verify_each) {
                 e = g_verify(m, diag, nullptr);
@@ -237,12 +245,8 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
                 }
             }
         }
-        if (!round_changed) {
-            if (stats) *stats = st;
-            return G_OK;
-        }
+        settled = !round_changed;
     }
-    st.hit_limit = true;
     if (stats) *stats = st;
     return G_OK;
 }

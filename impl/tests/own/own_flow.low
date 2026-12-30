@@ -63,7 +63,7 @@ proc branches input b mut slice u8 . input k u64 . output usize . effects none .
   return len b. . .
 end .
 export actor seen do
-  state do last u64 0 . end .
+  state do last u64 . end .
   proc tell input x u64 . output u64 . effects state . do let was u64 last. . set last. x. . return was. . end .
 end .
 export proc all output u64 . effects state . do

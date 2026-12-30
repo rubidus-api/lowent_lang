@@ -2,7 +2,9 @@
  *
  * Combines hash-consed pure value numbering, greedy algebraic/constant rewriting across
  * i1..i128, constant `if` folding, scoped LCA placement with loop-invariant hoisting, and
- * dead pure-node elimination in a single rebuild-and-swap pass.
+ * dead pure-node elimination in a single rebuild-and-swap pass. A sum, difference or product that
+ * tells whether it overflowed is written as the plain one when nobody asks for that, and not made
+ * again where the same one was made on every way there.
  *
  * `.nt` operations (div.nt, rem.nt, fcvt.nt) are pinned to their defining region and are
  * never hoisted across guards. Side-effecting nodes (G_OPF_STATE) keep their exact order.
@@ -262,7 +264,7 @@ typedef struct {
     bool leaves_out;     /* the constants below it are written */
 } ae_node;
 
-enum { GIVEN_MANY = G_NONE - 1 };
+enum : uint32_t { GIVEN_MANY = G_NONE - 1 };
 
 typedef struct { uint32_t hash, idx; } h_entry; /* idx = e-node id + 1, 0 = empty */
 
@@ -304,6 +306,7 @@ typedef struct {
     uint32_t ht_cap;
     uint32_t *val_en; /* by src g_val */
     uint32_t *given;  /* by result of a region in src: the e-node every exit so far gave, G_NONE, GIVEN_MANY */
+    const bool *asked; /* by src g_val: whether any node asks for it */
     uint32_t *st_alias; /* by src g_val: resolved state token value after constant `if` folding */
     g_vec rgns;     /* sk_rgn */
     g_vec sk_args;  /* uint32_t e-node IDs */
@@ -391,18 +394,25 @@ static uint32_t deepest(const ae *x, const ae_node *n) {
     return r;
 }
 
+/* The node like key, whose hash is h, or G_NONE. */
+static uint32_t ae_find(const ae *x, const ae_node *key, uint32_t h) {
+    if (!x->ht_cap) return G_NONE;
+    for (uint32_t slot = h & (x->ht_cap - 1); x->ht[slot].idx; slot = (slot + 1) & (x->ht_cap - 1)) {
+        const uint32_t id = x->ht[slot].idx - 1;
+        if (x->ht[slot].hash == h && ae_same(en_at(x, id), key)) return id;
+    }
+    return G_NONE;
+}
+
 static uint32_t ae_intern(ae *x, const ae_node *key) {
     if (x->err != G_OK) return 0;
     if (key->kind != AE_OPAQUE) {
         if (x->nodes.len * 2 >= x->ht_cap && !ht_grow(x)) return 0;
         uint32_t h = ae_hash(key);
-        uint32_t mask = x->ht_cap - 1;
+        const uint32_t old = ae_find(x, key, h), mask = x->ht_cap - 1;
+        if (old != G_NONE) return old;
         uint32_t slot = h & mask;
-        while (x->ht[slot].idx) {
-            uint32_t id = x->ht[slot].idx - 1;
-            if (x->ht[slot].hash == h && ae_same(en_at(x, id), key)) return id;
-            slot = (slot + 1) & mask;
-        }
+        while (x->ht[slot].idx) slot = (slot + 1) & mask;
         ae_node n = *key;
         n.min_rgn = deepest(x, key);
         n.place_rgn = G_NONE;
@@ -773,6 +783,37 @@ static void drop_arm(ae *x, uint32_t rg, uint32_t if_loc) {
     }
 }
 
+/* The plain operation of one that tells of its overflow, or G_OP_COUNT. */
+static g_op without_overflow(g_op op) {
+    switch (op) {
+    case G_ADDO_S: case G_ADDO_U: return G_ADD;
+    case G_SUBO_S: case G_SUBO_U: return G_SUB;
+    case G_MULO_S: case G_MULO_U: return G_MUL;
+    default: return G_OP_COUNT;
+    }
+}
+
+/* The first result of the same operation as ni, with overflow told, made earlier in region sk_id or in one
+ * around it, so on every way here; G_NONE when there is none, and ni is then what later ones find. It is kept
+ * as a node of its own that nothing asks for, pinned to the region it stands in. */
+static uint32_t made_before(ae *x, const g_nodeinfo *ni, uint32_t sk_id) {
+    ae_node k = {.kind = AE_PURE, .op = ni->op, .sub = ni->sub, .flags = ni->flags, .pinned = 1, .nargs = 2, .orig_v = ni->res,
+                 .ty = g_mod_val(x->src, (g_val){ni->res})->ty,
+                 .args = {x->val_en[g_mod_arg(x->src, ni, 0)], x->val_en[g_mod_arg(x->src, ni, 1)]}};
+    if (without_overflow((g_op)ni->op) != G_SUB && k.args[0] > k.args[1]) { /* either order is the same */
+        const uint32_t t = k.args[0];
+        k.args[0] = k.args[1], k.args[1] = t;
+    }
+    for (uint32_t r = sk_id; r != G_NONE; r = rg_at(x, r)->parent_rgn) {
+        k.def_rgn = r;
+        const uint32_t id = ae_find(x, &k, ae_hash(&k));
+        if (id != G_NONE) return en_at(x, id)->orig_v;
+    }
+    k.def_rgn = sk_id;
+    (void)ae_intern(x, &k);
+    return G_NONE;
+}
+
 static void build_rgn(ae *x, uint32_t src_rg, uint32_t sk_id, uint32_t exit_shift, bool is_inlined_arm,
                       const g_nodeinfo *folded_if) {
     const g_regioninfo *ri = g_mod_rgn(x->src, (g_region){src_rg});
@@ -821,6 +862,21 @@ static void build_rgn(ae *x, uint32_t src_rg, uint32_t sk_id, uint32_t exit_shif
             x->val_en[ni->res] =
                 ae_make_pure(x, op, ni->sub, ni->flags, (g_ty)ni->ty, a, ni->nargs, sk_id, ni->loc);
             continue;
+        }
+
+        const g_op plain = without_overflow(op);
+        if (plain != G_OP_COUNT) {
+            const uint32_t a[2] = {x->val_en[g_mod_arg(x->src, ni, 0)], x->val_en[g_mod_arg(x->src, ni, 1)]};
+            if (!x->asked[ni->res + 1]) {
+                x->val_en[ni->res] = ae_make_pure(x, plain, 0, 0, (g_ty)g_mod_val(x->src, (g_val){ni->res})->ty, a, 2, sk_id, ni->loc);
+                continue;
+            }
+            const uint32_t before = made_before(x, ni, sk_id);
+            if (before != G_NONE) {
+                x->val_en[ni->res] = x->val_en[before];
+                x->val_en[ni->res + 1] = x->val_en[before + 1];
+                continue;
+            }
         }
 
         /* Constant `if` folding. */
@@ -1213,10 +1269,10 @@ static void emit_rgn(ae *x, uint32_t sk_id, g_val *st_map) {
     }
 }
 
-static g_err opt_func(const g_mod *src, g_mod *dst, uint32_t sym_idx) {
+static g_err opt_func(const g_mod *src, g_mod *dst, uint32_t sym_idx, const bool *asked) {
     const g_syminfo *ssi = g_mod_sym(src, (g_sym){sym_idx});
     const g_syminfo *dsi = g_mod_sym(dst, (g_sym){sym_idx});
-    ae x = {.src = src, .dst = dst, .sym = sym_idx, .ptr_bits = src->ptr_bits,
+    ae x = {.src = src, .dst = dst, .sym = sym_idx, .asked = asked, .ptr_bits = src->ptr_bits,
             .ptr_int_ty = src->ptr_bits == 32 ? G_TY_I32 : G_TY_I64};
     g_arena_init(&x.a, 0);
     g_vec_init(&x.nodes, sizeof(ae_node), alignof(ae_node));
@@ -1272,12 +1328,23 @@ g_err g_pass_aegraph(g_mod *m, bool *changed) {
     g_mod dst;
     g_err e = g_pass_clone_decls(m, &dst);
     if (e != G_OK) return e;
-    for (uint32_t s = 0; s < m->syms.len; s++) {
-        if (g_mod_sym(m, (g_sym){s})->kind != G_SK_FUNC) continue;
-        if ((e = opt_func(m, &dst, s)) != G_OK) {
-            g_mod_free(&dst);
-            return e;
+    g_arena a;
+    g_arena_init(&a, 0);
+    void *p;
+    if ((e = g_arena_alloc(&a, (size_t)m->vals.len + 1, 1, &p)) == G_OK) {
+        bool *asked = p;
+        memset(asked, 0, (size_t)m->vals.len + 1);
+        for (uint32_t n = 0; n < m->nodes.len; n++) {
+            const g_nodeinfo *ni = g_mod_node(m, (g_node){n});
+            for (uint32_t k = 0; k < ni->nargs; k++) asked[g_mod_arg(m, ni, k)] = true;
         }
+        for (uint32_t s = 0; s < m->syms.len && e == G_OK; s++)
+            if (g_mod_sym(m, (g_sym){s})->kind == G_SK_FUNC) e = opt_func(m, &dst, s, asked);
+    }
+    g_arena_free(&a);
+    if (e != G_OK) {
+        g_mod_free(&dst);
+        return e;
     }
     return g_pass_commit_if_changed(m, &dst, changed);
 }

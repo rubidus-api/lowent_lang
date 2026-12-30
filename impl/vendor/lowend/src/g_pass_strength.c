@@ -182,7 +182,7 @@ g_err g_pass_strength(g_mod *m, bool *changed) {
     if (e != G_OK || x.all.len == 0) goto out;
     g_mod dst;
     if ((e = g_pass_clone_decls(m, &dst)) != G_OK) goto out;
-    const g_pass_more more = {x.count, x.vals, strength_made};
+    const g_pass_more more = {.count = x.count, .vals = x.vals, .made = strength_made};
     for (uint32_t s = 0; s < m->syms.len && e == G_OK; s++)
         if (g_mod_sym(m, (g_sym){s})->kind == G_SK_FUNC) e = g_pass_rewrite_more(m, &dst, s, strength_cb, &x, &more);
     if (e != G_OK) {

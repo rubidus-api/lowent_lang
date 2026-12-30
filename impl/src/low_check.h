@@ -64,5 +64,6 @@ bool low_op_ends_in_match(const low_cst_t *f, const low_cst_t *body);
 
 // 버린 낱말이면 그 까닭(정적 문자열), 아니면 NULL.
 const char *low_removed_word_why(proven_u8str_view_t w);
+bool ck_effect_word_known(proven_u8str_view_t v);   // 닫힌 효과 어휘(부록 A.2)의 낱말인가
 
 #endif // LOW_CHECK_H

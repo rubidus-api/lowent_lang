@@ -49,6 +49,7 @@ static const low_kwent_t LOW_KW_TABLE[] = {
     //   RFC-0046 이 "순수/절차 1비트 항상 명시" 라며 없앤 `op` 기본값이, `on` 으로 되살아나 있었다.
     //   ⇒ 액터 안에서도 `fn`/`proc` 을 쓴다. **1비트가 돌아온다.**
     {"actor", LOW_KW_ACTOR}, {"state", LOW_KW_STATE},
+    {"call_builtin", LOW_KW_CALL_BUILTIN},   // ★ 목록에는 들지만 `low_kw_lookup` 은 비운 표식을 준다(아래)
     {"spawn", LOW_KW_SPAWN}, {"send", LOW_KW_SEND},   // `to` 는 이미 어휘에 있다
     // ★ RFC-0141 (2026-10-09) — `be` 를 **없앴다**(`let n u64 5 .`). 아래 `low_kw_lookup` 이 옛 철자를 알아보게만 한다.
     {"repeat", LOW_KW_REPEAT}, {"range", LOW_KW_RANGE}, {"cycle", LOW_KW_CYCLE},
@@ -59,6 +60,9 @@ static const low_kwent_t LOW_KW_TABLE[] = {
 low_kw_t low_kw_lookup(proven_u8str_view_t word) {
     for (proven_size_t i = 0; i < sizeof LOW_KW_TABLE / sizeof LOW_KW_TABLE[0]; i++) {
         if (proven_u8str_view_eq(word, proven_u8str_view_from_cstr(LOW_KW_TABLE[i].word))) {
+            // ★ `call_builtin <이름> …` 은 «이름이 머리인 부름» 이다. 뒤의 단계 백여 자리가 `kw == LOW_KW_NONE` 으로 부름을 알아보므로 표식을 붙이면
+            //   그 검사들이 이 폼을 건너뛴다. 이름으로 쓰지 못하게 하는 일은 렉서의 끝(`low_lex.c`)이 한다(W-20261229-1504).
+            if (LOW_KW_TABLE[i].kw == LOW_KW_CALL_BUILTIN) return LOW_KW_NONE;
             return LOW_KW_TABLE[i].kw;
         }
     }

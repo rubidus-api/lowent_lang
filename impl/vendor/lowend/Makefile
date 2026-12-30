@@ -27,7 +27,7 @@ LIB_INC  := -Iinclude -Isrc -Ivendor/proven/include
 LIB_CFLAGS    := $(STD) $(WARN) $(OPT) $(SAN) $(LIB_INC)
 VENDOR_CFLAGS := $(STD) -Wall $(OPT) $(SAN) -Ivendor/proven/include
 
-LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_inline.c \
+LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_sets.c src/g_pass_apart.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_lanes.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_inline.c \
               src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_x64_two.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
 VENDOR_SRC := vendor/proven/src/proven/arena.c \
               vendor/proven/src/proven/heap.c \
@@ -377,6 +377,8 @@ test-core-tools: test-api test-rt $(CORE_TEST_BINS)
 	sh tests/check-deps.sh "$(CC)" $(TEST_BUILD_DIR)/deps $(LIB_INC)
 	sh tests/check-globals.sh $(LIB_OBJ)
 	python3 tests/check-order.py $(LIB_SRC)
+	@if command -v clang >/dev/null 2>&1; then clang $(STD) $(WARN) $(LIB_INC) -I$(BUILD_DIR)/obj -fsyntax-only $(LIB_SRC) src/lowend_main.c && echo "clang: ok (reads all of src/)"; \
+	else echo "clang: NOT RUN (not found)"; fi
 	sh tests/check-vendor.sh
 
 PREFIX  ?= /usr/local
@@ -412,6 +414,7 @@ docs-watch:
 	python3 docs/gen_architecture.py --watch
 
 install-hooks:
+	@test -f docs/hooks/pre-commit || { echo "install-hooks: only where the made pages are kept"; exit 1; }
 	chmod +x docs/hooks/pre-commit && cp docs/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 
 test: mutants-apply test-core test-native test-mini standalone mutants

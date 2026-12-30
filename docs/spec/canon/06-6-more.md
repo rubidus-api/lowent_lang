@@ -507,7 +507,8 @@ end .
       레지스터만 적고 실을 것을 적지 아니하면 거부된다(`E-ASM-OPERAND`).
 
 (5) `clobber` 절은 이 명령이 **망가뜨리는 것**을, `options` 절은 처리기에게 주는 약속을
-      적는다.
+      적는다. 약속의 낱말은 `pure` · `nomem` · `readonly` · `nostack` · `preserves_flags` 가 전부이며, 그 밖의 낱말은
+      거부된다(`E-FORM-UNEXPECTED`).
 
 > [!주의]
 > `asm` 은 절 낱말이므로 값 자리에 올 수 없다. 그래서 권한의 이름은 `cap asm` 이 아니라

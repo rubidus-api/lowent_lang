@@ -2332,3 +2332,162 @@ end .
 > region). Both RFCs were adopted and then archived, and these words were not carried into the canon (sweep of 2026-11-11, F5). The owner decided,
 > as for ⟦§6.9.4⟧, to «put them in formally, state that they are dropped if they later prove unnecessary, and keep tracking them» (2026-11-12).
 > RFC-0002 itself left as an open question «whether a place that really needs `union` appears (today an enum carrying values covers it)».
+
+## 6.2.26 Where a type takes parentheses and where it does not
+
+(1) A type has no dot that marks its end (⟦§6.1.6⟧ (2e)). So where a type ends must follow from its words alone.
+      **When a type the author declared takes type arguments, its name and its arguments stand together in parentheses.** No other type needs parentheses.
+
+| Type | Parentheses | Written as |
+|---|---|---|
+| A type of one word — a built-in type · an author's type that takes no arguments | no | `u64` · `bool` · `point` |
+| A type made by a built-in constructor | no | `slice u8` · `option u64` · `result u64 perr` · `array 3 array 4 u8` · `mut slice u8` |
+| An author's type that takes arguments | **yes** | `(box u64)` · `(pair u64 u8)` · one from another module is `(vecgen.vec u32 allocs.heap_bytes)` |
+| Such a type inside another type | **yes** — at every level | `option (box u64)` · `mut (box u64)` · `(pair (box u64) u8)` |
+| A `result` without its error type, when a value or another type follows | **yes** | `let r (result u64) k. .` |
+| A type argument written where a value stands | no — **a dot closes it** | `bytes_of u64. .` · `bytes_of box u64. . .` |
+
+(2) (1) is the same in every place where a type stands: `input` · `output` · `let` · `var` · `lit` · a field of a struct · a variant of an enum · `type` · `newtype` ·
+      the signature of a trait. The parentheses may not be left out even where a dot follows and the text alone would settle the meaning (`input b box u64 .`). A type
+      without its parentheses, or with a number of arguments inside them that differs from the declaration, does not conform (`E-FORM-UNEXPECTED`).
+
+(2a) The processor compares the number of arguments for types declared in the same file. For a type of another module, missing arguments are refused as an unknown type
+      (`E-TYPE-UNDEF`). Arguments left over may not be caught by the present processor.
+
+(3) Putting parentheses around a type that does not need them (`(slice u8)` · `(option (box u64))`) conforms and means the same.
+
+(4) An argument given to an author's type is a type of one word, or an author's type in parentheses as in (1).
+
+(4a) **Not supported yet** — a built-in type of two or more words cannot be given directly as an argument: `(box slice u8)` · `(box option u64)` ·
+      `(pair u8 slice u8)`. Adding parentheses inside (`(box (slice u8))`) changes nothing. The meaning is settled but it is not built, so writing it is
+      refused (`E-TYPE-UNBUILT`). A type argument given when calling an op is refused too when it is a built-in type of two or more words.
+
+(4b) **Give the type a name instead.** For `slice` · `array` · `matrix`, declare a struct with a field of that type and give the name of the struct, because
+      `type` cannot name these three (⟦§6.2.9⟧ (2b)). `option` and `result` may also be named with `type`, and that name given.
+
+> [!표] When you want to give a built-in type of two or more words
+> #table(columns: (auto, 1fr, auto), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*Refused*], [*Declare first*], [*Write instead*],
+> [`(box slice u8)`], [`struct text_ref do bytes slice u8 . end .`], [`(box text_ref)`],
+> [`(box option u64)`], [`type maybe_u64 option u64 .`], [`(box maybe_u64)`],
+> )
+
+```lowent 예제: types that take parentheses and types that do not · 결과: all() = 84
+module ex_type_paren .
+
+struct point do
+  x u64 .
+  y u64 .
+end .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn bytes_of input comptime t type . output u64 . do
+  return cast u64 size_of t . . .
+end .
+
+fn first input p point . input xs slice u8 . output u64 . do
+  return add field p. x . widen u64 idx xs. 0 . . . .
+end .
+
+fn open_box input b (box u64) . output u64 . do
+  return field b. v . .
+end .
+
+fn all output u64 . do
+  let p point lit point do x 1 . y 2 . end . .
+  let b (box u64) lit (box u64) do v 10 . end . .
+  let r u64 add first p. "A" . open_box b. . . .
+  return add r. bytes_of box u64. . . . .
+end .
+```
+
+```lowent-거부: a type that takes arguments has no parentheses · E-FORM-UNEXPECTED
+module ex_type_no_paren .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn open_box input b box u64 . output u64 . do
+  return field b. v . .
+end .
+```
+
+```lowent-거부: `output` is no different — without parentheses the text would read as «a u64 named box» · E-FORM-UNEXPECTED
+module ex_type_output_name .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn make output box u64 . do
+  return lit (box u64) do v 7 . end . .
+end .
+```
+
+```lowent 예제: giving a name instead — the two ways of (4b) · 결과: total() = 10
+module ex_type_arg_wrap .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+struct text_ref do
+  bytes slice u8 .
+end .
+
+type maybe_u64 option u64 .
+
+fn text_len input b (box text_ref) . output u64 . do
+  return cast u64 len field field b. v . bytes . . . .
+end .
+
+fn or_zero input b (box maybe_u64) . output u64 . do
+  return value_or field b. v . 0 . .
+end .
+
+fn total output u64 . do
+  let r text_ref lit text_ref do bytes "abc" . end . .
+  let t (box text_ref) lit (box text_ref) do v r. . end . .
+  let m (box maybe_u64) lit (box maybe_u64) do v some 7 . . end . .
+  return add text_len t. . or_zero m. . . .
+end .
+```
+
+```lowent-거부: a built-in type of two or more words cannot be an argument yet · E-TYPE-UNBUILT
+module ex_type_compound_arg .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn count input b (box slice u8) . output u64 . do
+  return 0 .
+end .
+```
+
+> [!참고]
+> Why not yet. A generic type is built as one concrete type for each argument it is used with (⟦§6.8⟧). The present processor carries one argument as one word
+> there. When two words were taken as they stood, only the first was left: `(box slice u8)` and `(box slice u32)` became the same type, and a value with
+> another element type went in without a word. So the form is refused until it is built properly. Once it is, (4a) goes away and text written as in (4b) stands.
+
+> [!산문]
+> **Why it is so.** The built-in constructors are a closed vocabulary. The language fixes that one type follows `slice` and two follow `result`, so a reader always
+> knows the end. An author's type is not like that. How many arguments `box` takes is known only from its declaration, which may be in another file. Without
+> parentheses three things blur.
+>
+> - `let b box u64 mk. .` — is `u64` the argument of `box`, or the start of the value?
+> - `input p pair box u64 u8 .` — does `box` take `u64` only, or both `u64 u8`?
+> - `output box u64 .` — the type `(box u64)`, or a result `u64` named `box` (⟦§6.4.1⟧ (3e))? The earlier processor silently read it the second way.
+>
+> With parentheses, a person and the processor both read the line without looking elsewhere. Leaving them out only where a dot follows would be shorter, but the same
+> type would then be written differently from place to place, and moving a type from `input` to `let` would mean editing it. One rule costs less.
+> A type argument in a value's place needs no parentheses for the same reason — there, the dot tells the end.

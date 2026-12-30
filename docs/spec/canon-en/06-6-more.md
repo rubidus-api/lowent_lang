@@ -506,6 +506,8 @@ end .
       Writing only a register without what to carry is refused (`E-ASM-OPERAND`).
 
 (5) The `clobber` clause writes **what** these instructions **destroy**, and the `options` clause the promises given to the processor.
+      The words for promises are `pure` · `nomem` · `readonly` · `nostack` · `preserves_flags` and no others; any other word is refused
+      (`E-FORM-UNEXPECTED`).
 
 > [!주의]
 > `asm` is a clause word, so it cannot come in a value position. That is why the name of the capability is not `cap asm` but

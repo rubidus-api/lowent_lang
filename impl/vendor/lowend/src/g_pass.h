@@ -17,7 +17,9 @@
 typedef enum {
     G_PASS_EVERY,   /* in every round */
     G_PASS_SETTLED, /* in a round in which no pass of every round changed anything */
-    G_PASS_LAST     /* in a round in which nothing before it changed anything */
+    G_PASS_LAST,    /* in a round in which nothing before it changed anything */
+    G_PASS_ASIDE,   /* likewise, and what it changes keeps none of those after it waiting for another round */
+    G_PASS_AFTER    /* once, behind the last round: another pass would undo it */
 } g_pass_when;
 
 typedef struct {
@@ -73,11 +75,13 @@ typedef g_err (*g_pass_node_cb)(void *ctx, const g_mod *src, g_mod *dst, g_b *b,
 [[nodiscard]] g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx);
 /* The same copy with loops that carry more: loop and next n are given count[n] further values, which
  * cb, asked at n, has put into vals; they stand before the state token. Once the loop is made vals holds
- * its new parameters, and made(ctx, n) is called before anything of its body is copied. */
+ * its new parameters, and made(ctx, n) is called before anything of its body is copied. count may be null:
+ * nothing more is carried. begins, when not null, may give the values loop n begins with in place of its own. */
 typedef struct {
     const uint32_t *count;
     g_val *vals;
     void (*made)(void *ctx, uint32_t n);
+    const g_val *(*begins)(void *ctx, uint32_t n);
 } g_pass_more;
 [[nodiscard]] g_err g_pass_rewrite_more(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx, const g_pass_more *more);
 /* The values an exit, a next or a loop gives its operands to, one after another: the results of the
@@ -86,7 +90,7 @@ typedef struct {
 /* The same copy without the loop parameters and results of regions v with gone[v] != G_NONE: what asks
  * for v asks for the value gone[v] instead, which is not itself gone and is seen where v is given; nothing
  * that stays asks for a v with gone[v] == G_PASS_UNASKED. */
-enum { G_PASS_UNASKED = G_NONE - 1 };
+enum : uint32_t { G_PASS_UNASKED = G_NONE - 1 };
 [[nodiscard]] g_err g_pass_leave_out(const g_mod *src, g_mod *dst, uint32_t sym, const uint32_t *gone);
 /* Writes the checks the passes left out, one line each: `drop: @f trapif code=1 at a.c:3: WHY`. */
 void g_pass_put_drops(const g_mod *m, g_sink *s);
@@ -99,9 +103,12 @@ void g_pass_put_drops(const g_mod *m, g_sink *s);
 [[nodiscard]] g_err g_pass_skip(g_mod *m, bool *changed); /* past a question the way there has answered */
 [[nodiscard]] g_err g_pass_short(g_mod *m, bool *changed); /* an if on what the if before it decided */
 [[nodiscard]] g_err g_pass_checks(g_mod *m, bool *changed);
+[[nodiscard]] g_err g_pass_apart(g_mod *m, bool *changed); /* trapif a or b: trapif a, trapif b */
 [[nodiscard]] g_err g_pass_order(g_mod *m, bool *changed); /* checks the order of values decides */
+[[nodiscard]] g_err g_pass_sets(g_mod *m, bool *changed); /* one value held against several constants, asked at once */
 [[nodiscard]] g_err g_pass_div(g_mod *m, bool *changed); /* division by a constant */
 [[nodiscard]] g_err g_pass_fill(g_mod *m, bool *changed); /* a loop that writes one byte over and over: memset */
+[[nodiscard]] g_err g_pass_lanes(g_mod *m, bool *changed); /* what a loop does to rows of numbers, 16 bytes at a time */
 [[nodiscard]] g_err g_pass_count(g_mod *m, bool *changed); /* x + 1 if c, x otherwise: x + zext c */
 [[nodiscard]] g_err g_pass_strength(g_mod *m, bool *changed); /* n * counter as a sum carried round the loop */
 [[nodiscard]] g_err g_pass_late(g_mod *m, bool *changed); /* a sum only the ways out ask for: made there */

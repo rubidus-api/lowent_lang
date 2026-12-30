@@ -1225,12 +1225,22 @@ static proven_u8 ir_bool_kind(const ir_ctx_t *mod, const low_cst_t *f, proven_si
 //   이 되어 슬라이스 매개변수를 **바이트**로 읽었다(`len` 이 4 배, 원소가 틀린 값 — 말없이). 별칭이 아니면 그대로 돌려준다.
 proven_u8str_view_t ir_base_word(const low_parse_result_t *pr, proven_u8str_view_t w) {
     for (int depth = 0; depth < 16; depth++) {
-        const low_cst_t *to = NULL;
+        const low_cst_t *to = NULL, *bt = NULL;
         for (proven_size_t i = 0; i < pr->nforms && !to; i++) {
             const low_cst_t *f = pr->forms[i];
             if (f->kind == LOW_CST_FORM && f->nkids == 3 && is_atom(f->kids[0]) && is_atom(f->kids[1]) && is_atom(f->kids[2]) &&
                 (veq(f->kids[0]->tok.lex, "type") || veq(f->kids[0]->tok.lex, "newtype")) && proven_u8str_view_eq(f->kids[1]->tok.lex, w))
                 to = f->kids[2];
+            // ★ 2026-12-31 — `type h bits 16 .` 은 `u16` 과 같은 타입이다(정본 §6.2.24 (3)). 기계 정수가 아닌 폭은 이름 그대로 둔다
+            else if (f->kind == LOW_CST_FORM && f->nkids == 4 && is_atom(f->kids[0]) && is_atom(f->kids[1]) && is_atom(f->kids[2]) && is_atom(f->kids[3]) &&
+                     veq(f->kids[2]->tok.lex, "bits") && (veq(f->kids[0]->tok.lex, "type") || veq(f->kids[0]->tok.lex, "newtype")) &&
+                     proven_u8str_view_eq(f->kids[1]->tok.lex, w)) { bt = f->kids[3]; break; }
+        }
+        if (bt) {
+            proven_i64 n = 0;
+            if (!ir_int_lit(bt->tok.lex, &n)) break;
+            return n == 8 ? proven_u8str_view_from_cstr("u8") : n == 16 ? proven_u8str_view_from_cstr("u16") : n == 32 ? proven_u8str_view_from_cstr("u32")
+                 : n == 64 ? proven_u8str_view_from_cstr("u64") : w;
         }
         if (!to) break;
         w = to->tok.lex;
@@ -1456,7 +1466,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 proven_u8 sz = ir_field_size(fld->kids[1]->tok.lex);
                 bool boxed_ = ir_field_tywords(fld) > 1;   // ★ 매개변수 타입 — 태그 값 한 칸
                 bool aflt_ = false;
-                if (!sz && !boxed_) { ityp_t at_ = ir_scan_scalar_alias(pr, fld->kids[1]->tok.lex); if (at_.known) { sz = (proven_u8)(at_.bits / 8); aflt_ = at_.flt; } }
+                if (!sz && !boxed_) { ityp_t at_ = ir_scan_scalar_alias(pr, fld->kids[1]->tok.lex); if (at_.known) { sz = (proven_u8)low_int_bytes(at_.bits); aflt_ = at_.flt; } }
                 (void)aflt_;
                 proven_u8 capk_ = (fld->nkids >= 3 && is_atom(fld->kids[1]) && is_atom(fld->kids[2]) &&
                                    veq(fld->kids[1]->tok.lex, "cap"))
@@ -1880,10 +1890,11 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 proven_size_t tw_ = ir_field_tywords(fld);
                 bool param_ty_ = tw_ > 1;
                 s->f[s->nf].size = is_atom(fld->kids[1]) ? ir_field_size(fld->kids[1]->tok.lex) : 0;
+                s->f[s->nf].nolay = false;
                 bool aflt_ = false;                                  // ★ 스칼라 별칭 칸 — 바탕의 폭과 갈래(RFC-0147 §7.2)
                 if (!s->f[s->nf].size && !param_ty_ && is_atom(fld->kids[1])) {
                     ityp_t at_ = ir_scan_scalar_alias(pr, fld->kids[1]->tok.lex);
-                    if (at_.known) { s->f[s->nf].size = (proven_u8)(at_.bits / 8); aflt_ = at_.flt; }
+                    if (at_.known) { s->f[s->nf].size = (proven_u8)low_int_bytes(at_.bits); s->f[s->nf].nolay = low_int_bytes(at_.bits) * 8u != at_.bits; aflt_ = at_.flt; }
                 }
                 // ★ RFC-0150 §8-31 — 폭을 적은 열거(`layout uN .`)의 칸은 그 폭으로 바이트에 놓이고 갈래의 번호가 든다
                 s->f[s->nf].ename = (proven_u8str_view_t){ 0 };
@@ -2235,6 +2246,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 //   **타입 미상**이 됐고, 미상이면 검사가 하나도 안 붙어서 `output u8` 인 op 이
                 //   **400 을 반환했다.** `type h range 0 10 .` 은 계약이 통째로 증발했다.
                 ityp_t at = ity_of_decl_c(&mod, f, 2, f->nkids);
+                if (!at.known && f->nkids == 3 && is_atom(f->kids[2])) at = ir_scan_scalar_alias(pr, f->kids[2]->tok.lex);   // 뒤에 선언한 이름의 별칭(`type a b . type b u32 .`)
                 if (at.known) {
                     IR_LIMIT(mod.nty_alias >= mod.cap_type, "type aliases");
                     if (mod.nty_alias < mod.cap_type) {
@@ -3670,7 +3682,7 @@ static const char *ir_check_kind(const low_ir_ins_t *in) {
         case IRW_DIV: case IRW_MOD: return ti ? "div" : NULL;
         case IRW_SHL: case IRW_SHR: return ti && (in->a & 0xff) ? "shc" : NULL;
         case IRW_UNM: return ((in->a & 0xf) == 1 && (in->a & 0x200000) && (in->a & 0x400000)) ? "ovf" : NULL;   // abs · 부호형 · 폭을 안다
-        case IRW_CAST: { proven_u8 nb = (proven_u8)((in->a & 0xff) * 8); return (nb && nb < 64) ? "nar" : NULL; }
+        case IRW_CAST: { proven_u8 nb = (proven_u8)low_cast_bits(in->a); return (nb && nb < 64) ? "nar" : NULL; }
         case IRW_INDEX: case IRW_ISTORE: return "idx";
         default: return NULL;
     }

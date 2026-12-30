@@ -1521,7 +1521,7 @@ bool low_ir_cast_never_traps(const low_ir_ins_t *in) {
     if (in->a & (IR_POL_PROVEN | IR_POL_WRAP | IR_POL_SAT)) return true;
     if (in->a & (IR_POL_CHK | IR_SRC_W128)) return false;
     if ((in->a & 0xff) == 0) return !(in->a & IR_CAST_NARROW);
-    if ((in->a & 0xff) != 8) return false;
+    if ((in->a & 0xff) != 8 || low_cast_bits(in->a) != 64) return false;
     const bool tsgn = (in->a & IR_SGN_BIT) != 0;
     return tsgn ? (in->a & IR_SRC_SGN) != 0 : (in->a & IR_SRC_UNS) != 0;
 }

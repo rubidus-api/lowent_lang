@@ -463,6 +463,11 @@ static bool ck_name_is_struct(const low_parse_result_t *pr, proven_u8str_view_t 
     }
     return false;
 }
+// 별칭 · `newtype` 의 이름도 구조체를 가리킨다(2026-12-30 · W-20261230-1800) — 전에는 `newtype k pt .` 의 값 둘을 `eq` 로 견주는 글이 `--check` 를 지나
+//   돌다가 멈췄다. 이름을 끝까지 푸는 것은 하강의 `ir_base_word` 하나다.
+static bool ck_name_leads_to_struct(const low_parse_result_t *pr, proven_u8str_view_t ty) {
+    return ty.size && (ck_name_is_struct(pr, ty) || ck_name_is_struct(pr, ir_base_word(pr, ty)));
+}
 // ★★ **자리의 타입에 안 들어가는 리터럴과의 비교는 언제나 같은 답이다** (결함 노트 #32, 2026-09-16).
 //   `u8` 지역과 `lt i 256` 은 참일 수밖에 없다. 루프의 끝 조건을 그렇게 적으면 **끝나지 않는다**.
 //   대입 자리의 리터럴은 `E-TYPE-WIDTH` 가 오래 전부터 물었는데 **비교 자리는 안 봤다**.
@@ -864,7 +869,7 @@ void ck_typeholes_walk(low_check_result_t *out, const low_cst_t *nd,
                 if (veq(pw, "f32") || veq(pw, "f64")) saw_float = true;
                 proven_u8str_view_t lw = pw.size ? pw : ck_local_type_word(h->body, a->tok.lex);
                 if (veq(lw, "f32") || veq(lw, "f64")) saw_float = true;
-                if ((veq(head, "eq") || veq(head, "ne")) && ck_name_is_struct(pr, lw)) {
+                if ((veq(head, "eq") || veq(head, "ne")) && ck_name_leads_to_struct(pr, lw)) {
                     emit(out, "E-TYPE-KIND",
                          "`eq` / `ne` compare numbers and booleans, not STRUCTS. What \"equal\" means "
                          "for a struct differs by type — every field, or only the identifying one? — so "

@@ -653,6 +653,7 @@ void ir_fail_r(ir_ctx_t *c, const char *code, const char *msg, const char *repai
 bool ir_capacity_mark(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end, proven_u32 line);
 void ir_fail_buf(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line);
 bool ir_cast_is_identity(ir_ctx_t *c, proven_i64 meta);
+bool ir_cast_target(ir_ctx_t *c, proven_u8str_view_t w, proven_i64 *meta);
 bool ir_is_region_name(ir_ctx_t *c, proven_u8str_view_t n);
 proven_u8 ir_region_root(proven_u8str_view_t n);
 const ir_builtin_t *ir_builtin(proven_u8str_view_t name);

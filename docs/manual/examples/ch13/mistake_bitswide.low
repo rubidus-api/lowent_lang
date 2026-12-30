@@ -1,0 +1,7 @@
+module mistake_bitswide .
+rem expect: E-TYPE-WIDTH
+
+type ten_bits bits 10 .
+
+rem ko: ✘ `x` 는 5000 일 수 있다 --- `narrow ten_bits x. .` 로 적는다 /// en: ✘ `x` may be 5000 --- write `narrow ten_bits x. .`
+fn hold input x u16 . output ten_bits . do return x. . end .

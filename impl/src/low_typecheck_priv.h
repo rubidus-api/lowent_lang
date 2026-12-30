@@ -208,7 +208,7 @@ int64_t tc_x_next(const low_nidx_t *ix, const void *base, size_t stride, size_t 
 #define TCX_FIRSTV(ix, arr, n, v)         tc_x_first(&(ix), (arr), sizeof *(arr), 0, (n), (v))
 #define TCX_PUT(ix, i, v)                 ((void)low_nidx_add(&(ix), (v), (uint32_t)(i)))
 
-typedef struct { proven_u8str_view_t name, target; proven_u32 nominal; } tc_nts_t;
+typedef struct { proven_u8str_view_t name, target, direct; proven_u32 nominal; bool isstruct; } tc_nts_t;   // target = 끝까지 푼 핵 · direct = 선언에 적힌 낱말
 typedef enum { TC_OK, TC_KIND, TC_WIDTH, TC_SIGN, TC_NOMINAL, TC_RANGE, TC_LANES,
                TC_INSTANCE, TC_STRUCT, TC_WRAP, TC_PAYLOAD, TC_UNKNOWN, TC_W128, TC_LITRANGE, TC_ELEM } tc_reason_t;   // TC_WRAP: option ↔ result   // TC_STRUCT: 서로 다른 명명 타입(X-0010)   // ★ TC_INSTANCE: 같은 틀의 **다른 인스턴스**(X-0009)
 typedef struct { proven_u8str_view_t en, vn; ty_t *pt; proven_u8 np; } tc_variant_t;
@@ -244,6 +244,7 @@ extern proven_size_t g_nasig, g_asigcap;
 
 /* low_typecheck.c */
 ty_t ty_of_word(proven_u8str_view_t v);
+ty_t tc_word_ty(proven_u8str_view_t w);   // 별칭을 풀어 수 · 참거짓을 읽는다
 ty_t tc_elem_int(proven_u8 bits, bool sign);
 bool tc_int_lit(proven_u8str_view_t v, proven_i64 *out);
 proven_u8 tc_row_depth(const low_cst_t *rt, proven_u8str_view_t *leaf);

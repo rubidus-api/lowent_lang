@@ -219,6 +219,16 @@ typedef struct {
 // ★ 2026-11-13 (W-20261113-1253 · RFC-0157 §8-15 · 소유자 «추천대로») — `narrow f32`: 반올림은 `cast f32` 와 같고, 유한한 값이 `f32` 를 넘쳐
 //   무한대가 되면 멈춘다(`narrow` 집안의 «안 들어가면 멈춘다»). `cast f32` 는 이 비트가 없다 — 그 값은 같은 부호의 무한대다.
 #define IR_CAST_NARROW 0x2000000
+// ★ 2026-12-31 (W-20261231-0806 · RFC-0154 §8-45) — 대상이 `bits N` 이면 N 을 32..38 비트에 싣는다. 아래 8 비트는 그대로 «담는 기계 정수의 바이트 수» 다.
+//   N 이 8 · 16 · 32 · 64 · 128 이면 싣지 않는다(기계 정수와 같은 타입이다). 정수로 가는 변환의 폭은 늘 low_cast_bits 로 읽는다 — `(a & 0xff) * 8`
+//   로 읽으면 `bits 10` 이 `u8` 이나 `u16` 이 된다.
+#define IR_CAST_BITS_SHIFT 32
+static inline unsigned low_int_bytes(unsigned bits) { return bits <= 8 ? 1u : bits <= 16 ? 2u : bits <= 32 ? 4u : bits <= 64 ? 8u : 16u; }
+static inline unsigned low_cast_bits(proven_i64 a) { const unsigned n = (unsigned)((a >> IR_CAST_BITS_SHIFT) & 0x7f); return n ? n : (unsigned)(a & 0xff) * 8u; }
+static inline proven_i64 low_cast_meta(unsigned bits, bool sign) {
+    const unsigned by = low_int_bytes(bits);
+    return (proven_i64)by | (sign ? (proven_i64)IR_SGN_BIT : 0) | (by * 8u == bits ? 0 : (proven_i64)bits << IR_CAST_BITS_SHIFT);
+}
 #define IR_NARROW_F32_MSG "narrow: the value does not fit f32 (a finite value would round to infinity) -- use `cast f32` for the rounding with infinity"
 // ★ `slice <struct>` — 원소가 **구조체**인 슬라이스. 구조체 배열은 시스템 프로그래밍의
 //   기본 모양인데, 원소 크기를 못 구해서 **바이트 슬라이스로 남았다**: `len` 이 **바이트를 셌다**
@@ -356,6 +366,7 @@ typedef struct { proven_u8str_view_t name; proven_u16 size; bool be; bool flt; b
                  // ★★ RFC-0150 §8-12 (2026-10-24) — **스스로를 품는 칸** `left option (owned node) .`. 레코드에서는 태그 값 한 칸이고,
                  //   할당기 바이트에 짓는 그림자에서는 **주소 한 칸**이다(0 = none). `bxs1` 은 그 주소가 가리키는 배치의 번호 + 1
                  //   (그림자에서만 — 자기 그림자다).
+                 bool nolay;   // ★ 2026-12-31 — `bits N` 칸(N 이 기계 정수의 폭이 아니다): 자리는 있으나 정해진 바이트 표현이 없다(정본 §6.2.13 (8))
                  bool bxself; proven_i32 bxs1;
                  // ★★ 2026-11-04 (W-20261104-0013 O4) — 짐을 싣는 열거(`is_penum`)의 칸이 **어느 갈래의 칸인가**(비트 v = 갈래 v · `$t` 는 모두).
                  proven_u32 vmask; } low_ir_sfield_t;

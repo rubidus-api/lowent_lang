@@ -20,7 +20,7 @@ int64_t tc_x_next(const low_nidx_t *ix, const void *base, size_t stride, size_t 
 // ★★★ **newtype 레지스트리** (RFC-0002 §6.3.1 — 명목 newtype). `newtype N core .` 는 투명 별칭과 달리
 //   **자기 정체성**을 갖는다: core 의 int 로 해소하되 **새 nominal id**(≥2)를 찍어, u64/다른 newtype 과
 //   섞이면 E-TYPE-NOMINAL 이 뜬다. 투명 `type` 별칭은 TK_NAMED 그대로(불투명·허용) — 안 건드린다.
-typedef struct { proven_u8str_view_t name; proven_u8 bits; bool sign; bool flt; proven_u32 nominal; } tc_nt_t;
+typedef struct { proven_u8str_view_t name; proven_u8 bits; bool sign; bool flt; proven_u32 nominal; bool has_rng; proven_i64 rlo, rhi; } tc_nt_t;
 // 조건은 참거짓 하나다(정본 §6.3.10 (2)). 수는 제 글이 따로 있고, 여기서는 그 밖의 «아는데 참거짓이 아닌 것» 을 본다 — 지나가서 돌다가 멈췄다
 // (2026-12-29 · W-20261229-0802). 이름만 아는 타입은 `bool` 의 별명일 수 있어 묻지 않는다.
 #define TC_COND_NOT_BOOL(t) ((t).k != TK_UNKNOWN && (t).k != TK_BOOL && (t).k != TK_NAMED && (t).k != TK_INT && (t).k != TK_FLOAT)
@@ -68,6 +68,21 @@ static proven_size_t g_nnt;
 //   `(u8)(2 + 512 + n)` 대역을 썼는데 u8 이라 그 대역이 int 쪽 번호와 겹쳤고, 255 번째 int newtype 은 0(평범한 정수)이 됐다.
 static proven_u32 g_nomnext;
 
+// ★ 2026-12-31 (RFC-0154 §8-45) — `type k bits N .` 의 대상은 안쪽 낱말 «bits N» 으로 적어 둔다(사이의 빈칸 때문에 글의 어떤 낱말과도 겹치지 않는다).
+//   이름을 끝까지 푸는 길(tc_canon_name)을 지나면 폭이 함께 온다. 전에는 첫 낱말 `bits` 만 남아 이 층이 폭을 몰랐다.
+static proven_u8str_view_t tc_bits_word(unsigned n) {
+    static char w[65][8];
+    if (!w[n][0]) low_bfmt(w[n], sizeof w[n], "bits {}", PROVEN_ARG(n));
+    return proven_u8str_view_from_cstr(w[n]);
+}
+proven_u8str_view_t tc_canon_name(proven_u8str_view_t v);
+static unsigned tc_bits_width(proven_u8str_view_t v) {   // «bits N» 이면 N, 아니면 0
+    if (v.size < 6 || v.size > 7 || memcmp(v.ptr, "bits ", 5) != 0) return 0;
+    unsigned n = 0;
+    for (proven_size_t i = 5; i < v.size; i++) n = n * 10u + (unsigned)(v.ptr[i] - (proven_u8)'0');
+    return n <= 64 ? n : 0;
+}
+static bool tc_odd_width(ty_t t) { return t.k == TK_INT && t.bits && t.bits != 8 && t.bits != 16 && t.bits != 32 && t.bits != 64 && t.bits != 128; }
 ty_t ty_of_word(proven_u8str_view_t v) {
     if (veq(v, "bool")) return tk(TK_BOOL);
     if (veq(v, "u8"))  return tk_int(8, false);
@@ -101,11 +116,16 @@ ty_t ty_of_word(proven_u8str_view_t v) {
             ty_t t = g_nt[i].flt ? (ty_t){ .k = TK_FLOAT, .bits = g_nt[i].bits }
                                  : tk_int(g_nt[i].bits, g_nt[i].sign);
             t.nominal = g_nt[i].nominal;
+            t.has_rng = g_nt[i].has_rng; t.rlo = g_nt[i].rlo; t.rhi = g_nt[i].rhi;   // `newtype pct range 0 100 .` — 리터럴은 범위에 든다
             return t;
         }
     {   // ★ newtype 의 **이름 코어** — 명목 id 를 실은 TK_NAMED
         int64_t i = TCX_FIRST(g_ntsix, g_nts, g_nnts, name, v);
         if (i >= 0) { ty_t t = tk(TK_NAMED); t.nominal = g_nts[i].nominal; return t; }
+    }
+    {   // ★ 2026-12-31 (RFC-0154 §8-45) — `bits N` 과 그 별칭은 폭이 N 인 부호 없는 정수다
+        const unsigned n = tc_bits_width(tc_canon_name(v));
+        if (n) return tk_int((proven_u8)n, false);
     }
     return tk(TK_NAMED);
 }
@@ -354,7 +374,7 @@ tc_reason_t tc_compat(ty_t decl, ty_t actual) {
 static bool tc_lit_builds(ty_t decl, ty_t actual) {
     if (!actual.lit || actual.k != TK_NAMED || decl.k != TK_NAMED || !decl.nname.size || !actual.nname.size) return false;
     TCX_EACH(q, g_ntsix, g_nts, g_nnts, name, decl.nname)
-        if (proven_u8str_view_eq(g_nts[q].target, actual.nname)) return true;
+        if (proven_u8str_view_eq(g_nts[q].target, actual.nname) || proven_u8str_view_eq(g_nts[q].direct, actual.nname)) return true;
     return false;
 }
 static proven_u8str_view_t *g_sname; static proven_size_t g_nsname, g_sname_cap; static low_nidx_t g_snameix;   // 선언된 구조체 이름(검사 시작에 채운다)
@@ -573,6 +593,7 @@ static const char *tc_ty_str(ty_t t, char *buf, size_t n) {
         case TK_INT:
             if (t.lit) { low_bfmt(buf, n, "an integer literal"); return buf; }
             if (t.nominal) low_bfmt(buf, n, "{}{}", proven_arg_cstr(ref), proven_arg_cstr(t.sign ? "idiff" : "usize"));
+            else if (tc_odd_width(t)) low_bfmt(buf, n, "{}bits {}", proven_arg_cstr(ref), PROVEN_ARG((unsigned)t.bits));
             else low_bfmt(buf, n, "{}{}{}", proven_arg_cstr(ref), proven_arg_char((char)(t.sign ? 'i' : 'u')), PROVEN_ARG((unsigned)((unsigned)t.bits)));
             return buf;
         case TK_FLOAT:
@@ -1294,7 +1315,7 @@ ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size
 // declared type of a var: `[mut] [ref|mut_ref] core …` (words up to `be`/form end)
 // `rr` 가 널이 아니면 range 선언의 적합성 결과를 돌려준다(호출자가 진단을 낸다).
 // ★★ 2026-12-30 (known-defects/alias-of-compound-type-unchecked) — 별칭은 그 타입과 같다(정본 §6.2.14). 알맹이 자리의 낱말도 별칭을 풀어 읽는다.
-static ty_t tc_word_ty(proven_u8str_view_t w) {
+ty_t tc_word_ty(proven_u8str_view_t w) {
     ty_t t = ty_of_word(w);
     if (t.k != TK_NAMED || t.nominal) return t;
     ty_t c = ty_of_word(tc_canon_name(w));
@@ -1392,7 +1413,7 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
         if (core.k == TK_NAMED && !core.nominal) {
             proven_u8str_view_t cn = tc_canon_name(w);
             if (!proven_u8str_view_eq(cn, w)) { ty_t ct = ty_of_word(cn); if (ct.k == TK_INT || ct.k == TK_FLOAT || ct.k == TK_BOOL) core = ct;
-                else if (ct.k == TK_WRAPPED || veq(cn, "vec") || veq(cn, "mask")) {   // `type ma option u8 .` — 전에는 첫 낱말만 보아 `option u64` 값이 그대로 들어갔다
+                else if (ct.k == TK_WRAPPED || veq(cn, "vec") || veq(cn, "mask") || veq(cn, "range")) {   // `type ma option u8 .` — 전에는 첫 낱말만 보아 `option u64` 값이 그대로 들어갔다
                     const low_cst_t *af = tc_alias_form(w);
                     if (af && af != f) { ty_t a = ty_of_decl_r(af, 2, af->nkids, NULL); if (a.k != TK_NAMED && a.k != TK_UNKNOWN) { a.rk = t.rk; a.is_mut = mut_seen; return a; } }
                 } }
@@ -1758,6 +1779,12 @@ const tc_struct_t *tc_struct_find(tc_ctx_t *c, proven_u8str_view_t name) {
         }
         if (nb == 1) return one;
     }
+    // ★ 2026-12-30 (W-20261230-1800) — 별칭과 `newtype` 의 이름도 그 구조체를 가리킨다. 전에는 못 찾으면 리터럴의 칸을 아무것도 보지 않아
+    //   `newtype k pt .` 뒤의 `lit k do x 700 . end` 가 `u8` 칸에 700 을 담았다(빠뜨린 칸 · 없는 칸도 지나갔다).
+    const proven_u8str_view_t cn = tc_canon_name(name);
+    if (!proven_u8str_view_eq(cn, name)) return tc_struct_find(c, cn);        // 별칭은 고리면 E-TYPE-CYCLE 이고, 펴기는 상한이 있다
+    TCX_EACH(q, g_ntsix, g_nts, g_nnts, name, name)
+        if (g_nts[q].isstruct && !proven_u8str_view_eq(g_nts[q].target, name)) return tc_struct_find(c, g_nts[q].target);
     return NULL;
 }
 // `mut slice` 자리(`dst`)에 읽기 전용 줄이 들어가는가 — 값이 이름이거나 그 이름의 `subslice` · `view_array` 이면 같은 저장소다.
@@ -2608,6 +2635,149 @@ static void tc_brand_walk(tc_ctx_t *c, const low_cst_t *nd, tc_seen_t *sn) {
     }
 }
 
+// ── `newtype` 의 바탕 (정본 §6.2.9 (2c) · RFC-0154 §8-41 · 소유자 결정 2026-12-30) ───────────────────────────
+// 바탕은 수(`bits` · `range` 포함) · `unsafe_ptr` · 구조체이거나, 그런 타입의 이름이다. 그 밖의 바탕은 `E-NEWTYPE-BASE` 로 거절한다 —
+//   바탕의 값이 그대로 들어가거나(`option` · `bool` · `vec` …), 갈리기는 해도 값을 지을 길이 없었다(열거 · 액터 …).
+// ★ 이름은 **모두 모은 뒤에** 끝까지 푼다. 전에는 선언을 읽는 차례에 첫 낱말만 보아, 별칭(`type w u32 . newtype k w .`)이나 뒤에 적은
+//   `newtype` 을 바탕으로 하면 갈리지 않았다.
+typedef enum { NB_UNKNOWN, NB_NUM, NB_PTR, NB_STRUCT, NB_WRAP, NB_CHOICE, NB_LANES, NB_OTHER, NB_CYCLE } tc_nbk_t;
+typedef struct { proven_u8 st; proven_u8 k; ty_t ty; proven_u8str_view_t core; } tc_nb_t;   // st: 0 = 아직 · 1 = 이 걸음에서 지났다 · 2 = 끝났다
+static bool ty_is_builtin_word(proven_u8str_view_t v);
+static int64_t tc_tdecl_at(proven_u8str_view_t v) {   // 선언의 번호 — `m.pt` 는 마지막 마디로 찾는다. 없으면 -1
+    int64_t i = TCX_FIRSTV(g_tdeclix, g_tdecl, g_ntdecl, v);
+    for (proven_size_t q = v.size; i < 0 && q-- > 0;)
+        if (v.ptr[q] == (proven_u8)'.') return TCX_FIRSTV(g_tdeclix, g_tdecl, g_ntdecl, ((proven_u8str_view_t){ v.ptr + q + 1, v.size - q - 1 }));
+    return i;
+}
+// 선언 하나를 읽는다. 다른 이름을 가리키면 그 번호를, 아니면 -1 을 주고 *o 를 채운다.
+static int64_t tc_newbase_step(const low_cst_t *f, tc_nb_t *o) {
+    const low_kw_t kw = f->kids[0]->tok.kw;
+    if (kw == LOW_KW_STRUCT) { o->k = NB_STRUCT; if (!o->core.size) o->core = f->kids[1]->tok.lex; return -1; }
+    if (kw == LOW_KW_ENUM)   { o->k = NB_CHOICE; return -1; }
+    if (kw == LOW_KW_ACTOR)  { o->k = NB_OTHER;  return -1; }
+    o->k = NB_UNKNOWN;
+    if (f->nkids < 3) return -1;
+    const low_cst_t *row = f; proven_size_t i = 2;
+    while (row->nkids == i + 1 && row->kids[i]->kind != LOW_CST_ATOM) { row = row->kids[i]; i = 0; }   // `(u32)` — 괄호는 뜻을 바꾸지 않는다
+    if (i >= row->nkids || row->kids[i]->kind != LOW_CST_ATOM) return -1;
+    const proven_u8str_view_t w = row->kids[i]->tok.lex;
+    const int64_t d = tc_tdecl_at(w);
+    if (d >= 0) { o->core = w; return d; }
+    if (veq(w, "unsafe_ptr")) { o->k = NB_PTR; return -1; }
+    if (veq(w, "bits")) {   // 폭이 틀린 `bits` 는 tc_check_bits 가 말한다
+        proven_i64 n;
+        if (i + 1 < row->nkids && row->kids[i + 1]->kind == LOW_CST_ATOM && tc_int_lit(row->kids[i + 1]->tok.lex, &n) && n >= 1 && n <= 64)
+            { o->k = NB_NUM; o->ty = tk_int((proven_u8)n, false); }
+        return -1;
+    }
+    proven_size_t used = 0;
+    if (veq(w, "range")) { if (ty_of_range_at(row, i, row->nkids, &o->ty, &used) == RNG_OK) o->k = NB_NUM; return -1; }
+    if (veq(w, "slice") || veq(w, "array") || veq(w, "matrix")) return -1;   // 줄 타입은 제 진단이 있다(정본 §6.2.9 (2b))
+    if (veq(w, "vec") || veq(w, "mask")) { o->k = NB_LANES; return -1; }
+    const ty_t t = ty_of_word(w);
+    if (t.k == TK_INT || t.k == TK_FLOAT) { o->k = NB_NUM; o->ty = t; }
+    else if (t.k == TK_WRAPPED) o->k = NB_WRAP;
+    else if (t.k == TK_BOOL) o->k = NB_CHOICE;
+    else if (ty_is_builtin_word(w) || veq(w, "mut") || veq(w, "view")) o->k = NB_OTHER;
+    return -1;   // 선언되지 않은 이름은 여기서 말하지 않는다(E-TYPE-UNDEF 의 몫)
+}
+static const char *tc_newbase_hint(proven_u8 k) {
+    return k == NB_WRAP   ? "for a type of its own around an `option` or a `result`, declare a struct with one field: "
+                            "`struct <name> do value option u8 . end .` — a struct with another name is another type"
+         : k == NB_CHOICE ? "for a type of its own with a few named values, declare an enum: `enum <name> do up . down . end .` — an enum with another "
+                            "name is another type"
+         : k == NB_LANES  ? "a vector has no form of its own name that keeps it apart: write the vector type where it is used, or give it "
+                            "another name for the same type with `type <name> vec 4 u8 .`"
+                          : "write the type where it is used, or put it in a field of a struct with the name you want";
+}
+// ── `bits N` (정본 §6.2.24 · RFC-0154 §8-45) ─────────────────────────────────────────────────────────────
+// 선언의 폭을 재고, 이름의 대상을 «bits N» 으로 바꿔 둔다. 이름을 모두 모은 뒤에 부른다 — 저자가 `bits` 라는 타입을 선언했으면 그 선언이 선다.
+static void tc_check_bits(tc_ctx_t *c, const low_parse_result_t *pr) {
+    if (tc_tdecl_at(proven_u8str_view_from_cstr("bits")) >= 0) return;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 3 || f->kids[0]->kind != LOW_CST_ATOM || f->kids[1]->kind != LOW_CST_ATOM ||
+            (f->kids[0]->tok.kw != LOW_KW_TYPE && f->kids[0]->tok.kw != LOW_KW_NEWTYPE)) continue;
+        const low_cst_t *row = f; proven_size_t s = 2;
+        while (row->nkids == s + 1 && row->kids[s]->kind != LOW_CST_ATOM) { row = row->kids[s]; s = 0; }
+        if (s >= row->nkids || row->kids[s]->kind != LOW_CST_ATOM || !veq(row->kids[s]->tok.lex, "bits")) continue;
+        proven_i64 n = 0;
+        if (row->nkids != s + 2 || row->kids[s + 1]->kind != LOW_CST_ATOM || !tc_int_lit(row->kids[s + 1]->tok.lex, &n) || n < 1 || n > 64) {
+            c->curform = f;
+            tc_emit(c, "E-BITS-WIDTH", "`bits` takes one number, the width in bits, from 1 to 64: `type tenbit bits 10 .` (canon 6.2.24 (1))", f->kids[0]->tok.line);
+            continue;
+        }
+        const int64_t a = TCX_FIRST(g_aliasix, g_alias, g_nalias, name, f->kids[1]->tok.lex);
+        if (a >= 0 && g_alias[a].form == f) g_alias[a].target = tc_bits_word((unsigned)n);
+    }
+}
+// 줄 · 벡터의 원소로는 아직 쓰지 못한다(정본 §6.2.24 (7)) — 전에는 `slice <bits 10>` 을 받아 놓고 바이트 하나씩 읽었다.
+static void tc_check_bits_elem(tc_ctx_t *c, const low_cst_t *f) {
+    for (proven_size_t i = 0; i < f->nkids; i++) {
+        const low_cst_t *k = f->kids[i];
+        if (k->kind != LOW_CST_ATOM) { tc_check_bits_elem(c, k); continue; }
+        if (k->tok.kind != LOW_TOK_IDENT || i + 1 >= f->nkids) continue;
+        const proven_u8str_view_t w = k->tok.lex;
+        const bool two = veq(w, "array") || veq(w, "vec");
+        if (!two && !veq(w, "slice") && !veq(w, "matrix") && !veq(w, "segments") && !veq(w, "chan") && !veq(w, "channel")) continue;
+        for (proven_size_t q = i + 1; q <= i + (two ? 2u : 1u) && q < f->nkids; q++) {
+            const low_cst_t *e = f->kids[q];
+            while (e->nkids == 1 && e->kind != LOW_CST_ATOM) e = e->kids[0];
+            if (e->kind != LOW_CST_ATOM || e->tok.kind != LOW_TOK_IDENT || !tc_odd_width(ty_of_word(e->tok.lex))) continue;
+            tc_emitf(c, "E-TYPE-UNBUILT", e->tok.line, "`{}` is a `bits` type whose width is not 8, 16, 32 or 64, and such a type is NOT BUILT yet as the "
+                     "element of a `{}` (canon 6.2.24 (7)). Keep the elements in the next wider integer (`u8`, `u16`, `u32`, `u64`) and `narrow` one when you take it out",
+                     low_sv((const char *)e->tok.lex.ptr, (int)e->tok.lex.size), low_sv((const char *)w.ptr, (int)w.size));
+            break;
+        }
+    }
+}
+static void tc_register_newtypes(tc_ctx_t *c, const low_parse_result_t *pr, const low_cst_t *const *tform) {
+    if (!g_ntdecl) return;
+    tc_nb_t *res = low_zalloc(g_ntdecl, sizeof *res);
+    int64_t *path = low_alloc(g_ntdecl * sizeof *path);
+    if (!res || !path) { low_free(res); low_free(path); tc_emit(c, "E-TYPE-LIMIT", "no memory to read the declared types", 1); return; }
+    for (proven_size_t n = 0; n < pr->nforms; n++) {
+        const low_cst_t *f = pr->forms[n];
+        if (f->kind != LOW_CST_FORM || f->nkids < 3 || f->kids[0]->kind != LOW_CST_ATOM || f->kids[0]->tok.kw != LOW_KW_NEWTYPE ||
+            f->kids[1]->kind != LOW_CST_ATOM) continue;
+        c->curform = f;
+        tc_nb_t r = { 0 };
+        int64_t at = tc_newbase_step(f, &r);
+        const proven_u8str_view_t direct = r.core;
+        proven_size_t np = 0;
+        while (at >= 0) {   // 한 선언은 한 번만 지난다 — 긴 사슬도 선언 수만큼이다
+            if (res[at].st == 2) { const proven_u8str_view_t w = r.core; r = res[at]; if (!r.core.size) r.core = w; break; }
+            if (res[at].st == 1) { r.k = NB_CYCLE; break; }
+            res[at].st = 1; path[np++] = at;
+            at = tc_newbase_step(tform[at], &r);
+        }
+        for (proven_size_t q = 0; q < np; q++) { res[path[q]] = r; res[path[q]].st = 2; }
+        const proven_u8str_view_t nm = f->kids[1]->tok.lex;
+        switch ((tc_nbk_t)r.k) {
+        case NB_NUM:
+            LOW_FIT(g_nt, g_nt_cap, g_nnt + 1); LOW_FIT(g_ntval, g_ntval_cap, g_nnt + 1); TCX_PUT(g_ntix, g_nnt, nm);
+            g_nt[g_nnt++] = (tc_nt_t){ .name = nm, .bits = r.ty.bits, .sign = r.ty.sign, .flt = r.ty.k == TK_FLOAT,
+                                       .nominal = g_nomnext++,   // 0 = plain · 1 = usize/idiff · ≥2 = newtype
+                                       .has_rng = r.ty.has_rng, .rlo = r.ty.rlo, .rhi = r.ty.rhi };
+            break;
+        case NB_PTR: case NB_STRUCT: case NB_UNKNOWN:
+            LOW_FIT(g_nts, g_nts_cap, g_nnts + 1); TCX_PUT(g_ntsix, g_nnts, nm);
+            g_nts[g_nnts++] = (tc_nts_t){ .name = nm, .target = r.core, .direct = direct, .nominal = g_nomnext++, .isstruct = r.k == NB_STRUCT };
+            break;
+        case NB_CYCLE:
+            tc_emit(c, "E-TYPE-CYCLE", "this `newtype` leads back to a name that is defined by itself — the declaration names nothing", f->kids[0]->tok.line);
+            break;
+        case NB_WRAP: case NB_CHOICE: case NB_LANES: case NB_OTHER:
+            tc_emitf(c, "E-NEWTYPE-BASE", f->kids[0]->tok.line,
+                     "a `newtype` is made from a number, an `unsafe_ptr` or a struct, and `{}` is made from something else — {}",
+                     low_sv((const char *)nm.ptr, (int)nm.size), proven_arg_cstr(tc_newbase_hint(r.k)));
+            break;
+        }
+    }
+    low_free(res); low_free(path);
+}
+
+
 static void tc_refs_call(void *ctx, const low_cst_t *form, const low_cst_t *a) {
     if (form->nkids > 1 && a == form->kids[1]) return;   // 제 선언
     if (ty_of_word(a->tok.lex).k != TK_UNKNOWN || veq(a->tok.lex, "task") || veq(a->tok.lex, "slice") || veq(a->tok.lex, "vec")) return;   // `u32` 라는 op 도 설 수 있다 — 타입 낱말과 못 가리므로 `unknown` 으로 남긴다
@@ -2748,6 +2918,7 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
 
     // ★ pass 0a: 선언된 **타입 이름**을 모은다 — `type N is …` · `struct N` · `enum N`.
     //   이것이 없어서 존재하지 않는 타입을 써도 통과했다.
+    const low_cst_t **tform = NULL; proven_size_t tform_cap = 0;   // 선언된 타입 이름마다 그 선언 폼(g_tdecl 과 같은 번호)
     g_nalias = 0; g_ntdecl = 0;   // ★ 정적 레지스트리는 **채우기 직전에** 비운다(low_doc 이 두 번 부른다)
     low_nidx_free(&g_aliasix); low_nidx_free(&g_tdeclix);
     for (proven_size_t i = 0; i < pr->nforms; i++) {
@@ -2765,7 +2936,8 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
         TCX_PUT(c.tnix, c.ntnames, f->kids[1]->tok.lex);
         c.tnames[c.ntnames++] = f->kids[1]->tok.lex;
         // ★ X-0010: 이름으로 타입을 가르려면 **선언된 이름**과 **투명 별칭**을 알아야 한다.
-        LOW_FIT(g_tdecl, g_tdecl_cap, g_ntdecl + 1); TCX_PUT(g_tdeclix, g_ntdecl, f->kids[1]->tok.lex); g_tdecl[g_ntdecl++] = f->kids[1]->tok.lex;
+        LOW_FIT(g_tdecl, g_tdecl_cap, g_ntdecl + 1); TCX_PUT(g_tdeclix, g_ntdecl, f->kids[1]->tok.lex); g_tdecl[g_ntdecl] = f->kids[1]->tok.lex;
+        LOW_FIT(tform, tform_cap, g_ntdecl + 1); tform[g_ntdecl++] = f;
         if (kw == LOW_KW_TYPE && f->nkids >= 3 && f->kids[2]->kind == LOW_CST_ATOM) {
             LOW_FIT(g_alias, g_alias_cap, g_nalias + 1); TCX_PUT(g_aliasix, g_nalias, f->kids[1]->tok.lex);
             g_alias[g_nalias].name   = f->kids[1]->tok.lex;
@@ -2774,26 +2946,6 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
             g_nalias++;
         }
 
-        // ★★★ **newtype 은 자기 정체성이다** (RFC-0002 §6.3.1). core 를 int 로 해소하고 **새 nominal**(≥2)을
-        //   찍어 레지스트리에 넣는다 — 그러면 ty_of_word 가 `node_id` 를 명목 int 로 돌려주고, u64·다른
-        //   newtype 과 섞이면 E-TYPE-NOMINAL 이 뜬다. (float core 는 nominal 을 안 보므로 int 만 강제한다.)
-        if (kw == LOW_KW_NEWTYPE && f->nkids >= 3 && f->kids[2]->kind == LOW_CST_ATOM) {
-            ty_t core = ty_of_word(f->kids[2]->tok.lex);
-            if (core.k == TK_NAMED) {   // ★ **struct/enum/actor 코어**도 명목 정체성을 준다
-                LOW_FIT(g_nts, g_nts_cap, g_nnts + 1); TCX_PUT(g_ntsix, g_nnts, f->kids[1]->tok.lex);
-                g_nts[g_nnts].name = f->kids[1]->tok.lex;
-                g_nts[g_nnts].target = f->kids[2]->tok.lex;   // RFC-0148 S5 — 칸을 읽을 때 핵의 구조체를 찾는다
-                g_nts[g_nnts].nominal = g_nomnext++;   // int 쪽과 같은 줄 — 겹치지 않는다
-                g_nnts++;
-            }
-            if (core.k == TK_INT || core.k == TK_FLOAT) {   // ★ int·float 코어 둘 다 명목 정체성을 준다
-                LOW_FIT(g_nt, g_nt_cap, g_nnt + 1); LOW_FIT(g_ntval, g_ntval_cap, g_nnt + 1); TCX_PUT(g_ntix, g_nnt, f->kids[1]->tok.lex);
-                g_nt[g_nnt].name = f->kids[1]->tok.lex;
-                g_nt[g_nnt].bits = core.bits; g_nt[g_nnt].sign = core.sign; g_nt[g_nnt].flt = (core.k == TK_FLOAT);
-                g_nt[g_nnt].nominal = g_nomnext++;   // 0=plain · 1=usize/idiff · ≥2=newtype
-                g_nnt++;
-            }
-        }
         // enum 의 변형 이름도 타입 자리에 오지는 않지만, `errors` 등에서 쓰이므로 기록하지 않는다.
 
         // ★★ **문법에 없는 철자를 받아 주지 않는다.** (SPEC-002 §211-213)
@@ -2822,6 +2974,11 @@ low_typecheck_result_t low_typecheck(proven_allocator_t work, const low_parse_re
                    "(`let x u8 1 .`); a type declaration names a TYPE. One meaning, one spelling",
                    f->kids[0]->tok.line);
     }
+
+    tc_check_bits(&c, pr);
+    tc_register_newtypes(&c, pr, tform);
+    for (proven_size_t i = 0; i < pr->nforms; i++) { c.curform = pr->forms[i]; tc_check_bits_elem(&c, pr->forms[i]); }
+    low_free(tform);
 
     // ★ pass 0b: `type N is …` 별칭의 **순환**을 잡는다.
     //   `type a is b . type b is a .` 이 조용히 통과했다 — 이름이 자기 자신으로 돌아온다.

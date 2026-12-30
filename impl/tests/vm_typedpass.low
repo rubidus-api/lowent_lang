@@ -41,7 +41,7 @@ end .
 
 test typed_slices_cross_op_boundaries do
   rem "abcdefgh" = u32 둘
-  expect eq outer_len "abcdefgh" . 2 . .
+  expect eq outer_len view_array u32 "abcdefgh" . . 2 . .
   rem "abcd" = pt 둘: (97,98) (99,100)
-  expect eq outer_first_x "abcd" . 97 . .
+  expect eq outer_first_x view_array pt "abcd" . . 97 . .
 end .

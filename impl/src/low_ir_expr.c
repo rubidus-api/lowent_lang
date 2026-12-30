@@ -1350,9 +1350,10 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         else if (veq(tw, "f64")) meta = 0;
                         else if (veq(tw, "u128") || veq(tw, "i128")) meta = 16 | NW[bi].pol | (veq(tw, "i128") ? IR_SGN_BIT : 0);   // ★ RFC-0151 — 16 바이트
                         else {
-                            proven_u8 sz = ir_field_size(tw);
-                            if (!sz) { ir_fail(c, "E-IR-UNDEF", "widen/narrow target must be a sized scalar", nd->line); return; }
-                            meta = sz | NW[bi].pol;
+                            // `range` 의 이름은 대상이 아니다 — 폭만 재고 범위를 재지 않는 변환이 되기 때문이다
+                            if (ity_alias_lookup(c, tw).has_rng || !ir_cast_target(c, tw, &meta)) { ir_fail(c, "E-IR-UNDEF", "widen/narrow target must be a sized scalar", nd->line); return; }
+                            if (!(meta & 0xff)) { if (meta && veq(nd->tok.lex, "narrow")) meta |= IR_CAST_NARROW; }   // 부동의 별칭
+                            else meta |= NW[bi].pol;
                             // ★★★ **대상이 부호형이면 부호를 실어 부호 범위로 판정한다**(widen·narrow 공통).
                             //   전엔 로워링이 폭만 실어 런타임이 **무부호 범위**로 판정 → 두 결함:
                             //   ① `widen i16 (-1)` 이 [0,65535] 에 −1 이 없다고 트랩(SPEC-004 §66
@@ -1362,7 +1363,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                             //   부호를 실으면 widen 은 전역(넓히면 늘 맞음)·narrow 는 부호 범위 손실 트랩
                             //   (계약대로 — 감아돌리려면 narrow_wrap 을 이름으로 고른다). 구간분석·VM·native
                             //   가 같은 부호로 판정해 발산 없음. cast 는 별 의미(재해석)라 여기서 안 건드린다.
-                            if (ity_of_word(tw).sign) meta |= IR_SGN_BIT;
+                            //   (부호는 ir_cast_target 이 싣는다.)
                         }
                         (*pos)++;
                         // ★ 2026-11-26 (known-defects/bitcast-128-scalar-upper-half) — 원천이 **음수 리터럴** 이면 부호를 싣는다. 리터럴은 무타입이라
@@ -1508,10 +1509,8 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     }
                     if (to_enum || from_enum) {
                         if (from_enum) {   // 번호를 대상 정수 타입에 담는다 — 안 들어가면 보통의 `cast` 처럼 멈춘다
-                            proven_u8 sz = ir_field_size(tw); bool tsign = ity_of_word(tw).sign;
-                            if (!sz) { ityp_t a = ity_alias_lookup(c, tw); if (a.known) { sz = (proven_u8)(a.bits / 8); tsign = a.sign; } }
-                            if (!sz) { ir_fail(c, "E-IR-UNDEF", "cast target must be a sized scalar", nd->line); return; }
-                            proven_i64 meta = sz | (tsign ? IR_SGN_BIT : 0);
+                            proven_i64 meta;
+                            if (!ir_cast_target(c, tw, &meta)) { ir_fail(c, "E-IR-UNDEF", "cast target must be a sized scalar", nd->line); return; }
                             ir_emit(c, IRW_CAST, meta);
                         }
                         return;
@@ -1522,17 +1521,13 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 else if (veq(tw, "f64")) meta = 0;
                 else if (veq(tw, "u128") || veq(tw, "i128")) meta = 16 | (veq(tw, "i128") ? IR_SGN_BIT : 0);   // ★ RFC-0151
                 else {
-                    proven_u8 sz = ir_field_size(tw);
-                    bool tsign = ity_of_word(tw).sign;
                     // ★ newtype/스칼라 별칭으로 감싼다 — `cast node_id x`. base 폭으로 낮춘다(표현 동일).
-                    if (!sz) { ityp_t a = ity_alias_lookup(c, tw); if (a.known) { sz = (proven_u8)(a.bits / 8); tsign = a.sign; } }
-                    if (!sz) { ir_fail(c, "E-IR-UNDEF", "cast target must be a sized scalar", nd->line); return; }
-                    meta = sz;
+                    if (!ir_cast_target(c, tw, &meta)) { ir_fail(c, "E-IR-UNDEF", "cast target must be a sized scalar", nd->line); return; }
                     // ★★★ **대상이 부호형이면 부호를 실어 부호 범위로 판정한다**(narrow/widen 과 같은 규율 ·
                     //   사용자 결정 2026-07-23). 전엔 cast 만 이걸 안 해 적합성 검사가 **무부호 범위**로 판정 →
                     //   `cast i8 -1` 이 [0,255] 에 −1 없다고 잘못 트랩하고 `cast i8 200`(i8 범위 [-128,127] 밖)이
                     //   통과했다. 같은폭 부호 재해석(i32↔u32)은 `bit_cast`(비트 보존)가 담당한다(RFC-0002 구별).
-                    if (tsign) meta |= IR_SGN_BIT;
+                    //   (부호는 ir_cast_target 이 싣는다.)
                 }
                 (*pos)++;
                 // ★ 2026-11-10 (W-20261110-2349 · RFC-0157 §8-14) — 무타입 정수 리터럴이 2^63 이상이면(칸에서는 음수로 보인다) 부동으로
@@ -1937,7 +1932,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     ir_fail(c, "E-IR-UNDEF",
                             "this struct has no byte layout, so it cannot be laid over bytes (`view` / `try_view`) or written to them "
                             "(`encode`) — every field must be a sized number (u8…u64, i8…i64, f32, f64), a fixed array of them or a struct "
-                            "of such fields; an enum, a slice, an option or an owned handle field has no fixed bytes "
+                            "of such fields; an enum, a slice, an option, an owned handle or a `bits` field whose width is not 8, 16, 32 or 64 has no fixed bytes "
                             "(canon 6.2.13)", nd->line);
                     return;
                 }

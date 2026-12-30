@@ -238,11 +238,23 @@ static void ir_tpush(ir_ctx_t *c, ityp_t t) {
     if (c->tsp >= 64) { c->tstk_bad = true; return; }
     c->tstk[c->tsp++] = t;
 }
+// ★★ 2026-12-31 (W-20261231-0806 · RFC-0154 §8-45) — **변환의 대상 낱말 → 명령의 표식.** 기계 타입 · 별칭 · `newtype` · `bits N` 을 한 길로 읽는다.
+//   전에는 낱말을 읽는 자리마다 «비트 / 8» 을 따로 셈했다: `bits 10` 이 한 바이트가 됐고, `f32` 의 별칭은 네 바이트 **정수** 가 됐다
+//   (`type r f32 . cast r 1.5` = 1). 크기 있는 수가 아니면 거짓.
+bool ir_cast_target(ir_ctx_t *c, proven_u8str_view_t w, proven_i64 *meta) {
+    if (veq(w, "bool")) { *meta = 1; return true; }   // 검사층이 거절한다(E-TYPE-KIND) — 같은 자리를 두 번 말하지 않는다
+    ityp_t t = ity_of_word(w);
+    if (!t.known) t = ity_alias_lookup(c, w);
+    if (!t.known) t = ity_alias_lookup(c, ir_strip_mod(c, w));
+    if (!t.known || !t.bits) return false;
+    *meta = t.flt ? (t.bits == 32 ? (proven_i64)IR_CAST_F32 : 0) : low_cast_meta(t.bits, t.sign);
+    return true;
+}
 // ★★★ RFC-0149 §6.12 — **값이 그대로인 변환은 내지 않는다.** 원천과 대상이 둘 다 64 비트이고 부호가 같으면(64 비트 대상의
 //   `usize` ↔ `u64` 가 그렇다) 어떤 값도 그대로 들어간다 — 검사할 것이 없다. 옮김 뒤로 첨자와 값이 만나는 자리마다 `cast` 가
 //   끼는데, 그 하나하나가 실행 중의 범위 검사였다. 타입 그림자의 꼭대기만 대상 타입으로 바꾼다. (`narrow_try` 는 꼴이 달라 낸다.)
 bool ir_cast_is_identity(ir_ctx_t *c, proven_i64 meta) {
-    if (c->tstk_bad || c->tsp == 0 || (meta & IR_POL_CHK) || (meta & 0xff) != 8) return false;
+    if (c->tstk_bad || c->tsp == 0 || (meta & IR_POL_CHK) || (meta & 0xff) != 8 || low_cast_bits(meta) != 64) return false;
     ityp_t t = c->tstk[c->tsp - 1];
     if (!t.known || t.flt || t.bits != 64 || t.sign != ((meta & IR_SGN_BIT) != 0)) return false;
     c->tstk[c->tsp - 1] = (ityp_t){ true, 64, t.sign, false, false, 0, 0 };
@@ -715,7 +727,7 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
                 break;
             case IRW_CAST:
                 if (((a & 0xff) >= 1 && (a & 0xff) <= 8) || (a & 0xff) == 16)
-                    res = (ityp_t){ true, (proven_u8)((a & 0xff) * 8), (a & IR_SGN_BIT) != 0, false, false, 0, 0 };
+                    res = (ityp_t){ true, (proven_u8)low_cast_bits(a), (a & IR_SGN_BIT) != 0, false, false, 0, 0 };
                 // RFC-0149 §6.12 — 원천이 정수이고 부호를 알면 싣는다(정수로 가는 변환에만 뜻이 있다).
                 if ((a & 0xff) && ops[0].known && !ops[0].flt && ops[0].bits) a |= ops[0].sign ? IR_SRC_SGN : IR_SRC_UNS;
                 // ★ 2026-11-10 (W-20261110-2349 · RFC-0157 §8-14) — 부동으로 가는 변환도 «부호 없는 원천» 을 싣는다: 칸은 부호 있는 64 비트라
@@ -2254,7 +2266,7 @@ bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si) {
         //   ⇒ `viewable` 만 끄고 **자리는 끝까지 센다.** 뷰·encode 는 `viewable` 로 막히므로
         //     이 오프셋을 안 읽는다 — 읽는 것은 빠른 프레임뿐이다.
         //   ☞ *"못 본다" 와 "없다" 는 다른 말이고, 한 줄이 그 둘을 섞고 있었다.*
-        if (s->f[i].boxed) s->viewable = false;
+        if (s->f[i].boxed || s->f[i].nolay) s->viewable = false;
         // ★ 중첩 구조체 필드의 **정렬은 안쪽 구조체의 정렬**이다 — 그 **크기**가 아니다.
         //   (3바이트 구조체를 3으로 정렬하려 들면 아무것도 맞지 않는다.)
         proven_u16 al = sz;

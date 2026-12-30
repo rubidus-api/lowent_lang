@@ -435,6 +435,30 @@ end .
       the shape of its rows stands in the place of a `slice t` — an argument, a binding, a `set`, a return, a field, the content of an `option` or a `result` — translation is refused (`E-TYPE-ELEM`),
       because the same bytes would be read as different values. To see bytes as another type, write `view_array` (⟦§6.2.13⟧).
 
+(2b) A string literal follows (2a) too. `"…"` · `r"…"` · a text literal are `slice u8`, `u"…"` is `slice u16`, and `U"…"` is `slice u32`. In the place of a slice of
+      other elements it is refused (`E-TYPE-ELEM`) — whether it is written directly as an argument of an op, wrapped in `some` · `ok`, or cut with `subslice`. To read the
+      bytes as numbers, write `view_array u32 "…" .`; to get one `u32` for each character, use `U"…"`.
+
+```lowent 예제: seeing the bytes of a string as numbers · 결과: words() = 3 · points() = 131
+module ex_string_as_words .
+
+fn total input s slice u32 . output u64 . do
+  var t u64 0 .
+  for x s. do set t. add t. widen u64 x. . . . end .
+  return t. .
+end .
+
+fn words output u64 . do return total view_array u32 "\x01\x00\x00\x00\x02\x00\x00\x00" . . . end .
+fn points output u64 . do return total U"AB" . . end .
+```
+
+```lowent-거부: a string in the place of a `slice u32` · E-TYPE-ELEM
+module ex_string_elem .
+
+fn count input s slice u32 . output usize . do return len s. . . end .
+fn bad output usize . do return count "abcdefgh" . . end .
+```
+
 (3) The length of a slice is read with `len`. `len s. .` is the number of elements of `s`, and its type is `usize` (⟦§6.2⟧ (3a)).
       The numbers given by `bitset_count` · `stack_count` and `capacity` are `usize` too. `len` used on the capability `cap args` is the number of arguments received.
 
@@ -1312,6 +1336,66 @@ end .
 > [!참고]
 > The two are separated to prevent mistakes. If user numbers and order numbers are both `u64`,
 > the processor does not notice when they are swapped. Separated with `newtype`, the processor catches that mistake.
+
+(2c) The base of a `newtype` is **a number** (integer · floating point · `usize` · `idiff` · `bits` · `range`), **`unsafe_ptr <type>`**
+      or **a struct**. A name written as the base stands for the type it leads to in the end — whether it is a `type` name or
+      another `newtype`, declared before or after.
+
+(2d) Any other base — `option` · `result` · `bool` · an enum · `vec` · `mask` · an actor, and a type with `owned` · `mut` · `ref`
+      in front, among others — is refused (`E-NEWTYPE-BASE`). If a type with its own name is needed, declare a struct or an enum (⟦§6.2.7⟧).
+      Two of those with different names are different types. A `newtype` that leads back to itself means nothing, so it is refused (`E-TYPE-CYCLE`).
+
+> [!표] Refused bases and what to write instead
+> #table(columns: (auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*Refused*], [*Write instead*],
+> [`newtype reading option u8 .`], [`struct reading do value option u8 . end .`],
+> [`newtype power bool .`], [`enum power do up . down . end .`],
+> [`newtype hue col .` (`col` is an enum)], [`enum hue do red . green . end .`],
+> [`newtype px vec 4 u8 .`], [`vec 4 u8` where it is used, or `type px vec 4 u8 .` — the latter is another name that does not separate],
+> )
+
+```lowent-거부: an `option` written as the base of a `newtype` — tests (2d) · E-NEWTYPE-BASE
+module ex_newtype_base .
+
+newtype reading option u8 .
+
+fn f input r reading . output bool . do
+  return is_some r. . .
+end .
+```
+
+```lowent 예제: a wrapped value gets a name of its own · 결과: known() = 7 · missing() = 0
+module ex_newtype_struct .
+
+struct reading do value option u8 . end .
+
+fn level input r reading . output u8 . do
+  return value_or field r. value . 0 . .
+end .
+fn known output u8 . do return level lit reading do value some 7 . . end . . . end .
+fn missing output u8 . do return level lit reading do value none . end . . . end .
+```
+
+(2e) A value of a `newtype` over a struct is built with `lit` and either the name of the `newtype` or the name of its base. Whichever name
+      builds it, the fields are checked against the declaration of the base struct — a missing field, an unknown field and a value that does not fit are refused (⟦§6.2.7⟧).
+
+```lowent-거부: built under the `newtype` name, the field width is still checked — tests (2e) · E-TYPE-WIDTH
+module ex_newtype_lit .
+
+struct pt do x u8 . y u8 . end .
+newtype spot pt .
+
+fn f output u8 . do
+  let s spot lit spot do x 700 . y 1 . end . .
+  return field s. x . .
+end .
+```
+
+> [!산문]
+> There are two ways to get a value of a `newtype`: a number crosses over with `cast`, and a struct is built with `lit`. The other bases have
+> neither — `cast` is the form that moves numbers (⟦§6.2.16⟧), and `some …` · `true` · a variant name already are values of the base type.
+> Accept those values and the two types mix; refuse them and no value can be built. A struct and an enum do not have this problem, because their
+> name is written in the text that builds the value.
 
 (3) When a `newtype` is used as **a name that separates storage** (⟦상표|brand⟧), one brand points at **one**
       storage. Opening storage twice with the same brand is refused
@@ -2277,17 +2361,92 @@ fn f output u8 . do return 1 . end .
 ## 6.2.24 Integers of arbitrary width — `bits`
 
 (1) `type <name> bits <number> .` makes an integer type with that many bits. The width is
-      **from 1 to 64**.
+      **from 1 to 64**. A missing width or any other number is refused (`E-BITS-WIDTH`).
 
 (2) The width need not be a power of 2 — `bits 3` and `bits 10` both stand.
+
+(3) `bits N` is an **unsigned integer**, and its values run from 0 to 2^N − 1. Two `bits` of the same width are the same type even under different
+      names. `bits 8` · `bits 16` · `bits 32` · `bits 64` are the same types as `u8` · `u16` · `u32` · `u64`. When the name must also keep the
+      meanings apart, write `newtype k bits 10 .` (⟦§6.2.9⟧ (2c)).
+
+(4) The rules of integers hold with N in the place of the width. A value enters as it is where nothing can be lost — a wider unsigned integer, or a
+      signed integer wider than N — (⟦§6.2.5⟧), and does not enter a narrower place (`E-TYPE-WIDTH`). A literal's value shall lie from 0 to
+      2^N − 1. Arithmetic is done in N bits, and overflow is what it is for `u8` (⟦§6.3.6⟧).
+
+(5) When the target of a conversion is `bits N`, whether the value fits is measured in N bits (⟦§6.2.16⟧). `cast` and `narrow` stop when it does
+      not fit, `narrow_wrap` keeps the low N bits, `narrow_sat` gives 0 or 2^N − 1, and `narrow_try` gives `none`.
+
+> [!표] Putting a value in a place of `type ten bits 10 .`
+> #table(columns: (auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*What is written*], [*The answer*],
+> [`let a ten 1023 .`], [stands. 1024 is refused (`E-TYPE-WIDTH`)],
+> [`let a ten x. .` (`x` is `u8`)], [stands — every `u8` value fits in ten bits],
+> [`let a ten x. .` (`x` is `u16`)], [refused (`E-TYPE-WIDTH`) — it may be 5000],
+> [`let a ten narrow ten x. . .` (`x` is `u16`)], [stands. 300 gives 300, and 1024 or more stops],
+> [`let a ten narrow_wrap ten x. . .`], [3000 gives 952 (the remainder of 3000 by 1024)],
+> [`let a ten narrow_sat ten x. . .`], [3000 gives 1023],
+> )
+
+```lowent 예제: put into ten bits — each narrowing word gives its own answer · 결과: put(300) = 300 · low(3000) = 952 · top(3000) = 1023 · or0(3000) = 0 · inc(1023) = 0
+module ex_bits .
+
+type ten bits 10 .
+
+fn put input x u16 . output ten . do return narrow ten x. . . end .
+fn low input x u16 . output ten . do return narrow_wrap ten x. . . end .
+fn top input x u16 . output ten . do return narrow_sat ten x. . . end .
+fn or0 input x u16 . output ten . do return value_or narrow_try ten x. . 0 . . end .
+fn inc input a ten . output ten . do return wrap_add a. 1 . . end .
+```
+
+```lowent-거부: a wider integer does not enter as it is — tests (4) · E-TYPE-WIDTH
+module ex_bits_wide .
+
+type ten bits 10 .
+
+fn f input x u16 . output ten . do return x. . end .      rem x may be 5000
+```
+
+```lowent-거부: a literal is measured too — tests (4) · E-TYPE-WIDTH
+module ex_bits_lit .
+
+type ten bits 10 .
+
+fn f output ten . do return 1024 . end .
+```
+
+```lowent-거부: the width is from 1 to 64 — tests (1) · E-BITS-WIDTH
+module ex_bits_range .
+
+type big bits 65 .
+
+fn f input a big . output big . do return a. . end .
+```
+
+(6) A field of a struct may be `bits N`. But unless N is 8, 16, 32 or 64 that field has no fixed bytes, so `view`, `encode` and `size_of` shall not be
+      used on a struct that has one (`E-IR-UNDEF` · ⟦§6.2.13⟧ (8)).
+
+(7) Using `bits N`, where N is not 8, 16, 32 or 64, as the element of a row, a vector or a channel — `slice ten` · `array 4 ten` · `vec 4 ten` — is
+      **not built yet.** Writing it is refused (`E-TYPE-UNBUILT`). Keep the elements in the machine integer that holds the value (`slice u16`) and write
+      `narrow ten` when one is taken out.
+
+```lowent-거부: `bits` as an element is not built yet — tests (7) · E-TYPE-UNBUILT
+module ex_bits_elem .
+
+type ten bits 10 .
+
+fn f input s slice ten . output usize . do return len s. . . end .
+```
+
+> [!산문]
+> Bytes cannot be read as `bits 10` directly for the same reason as `bool`. Two bytes may hold up to 65535, while the values of `bits 10` stop at 1023.
+> Reading them as they are would make a value the type does not have. Reading a `u16` and writing `narrow` measures it at that place.
 
 > [!주의]
 > If the width does not match the machine word, **speed is not guaranteed.** What this language guarantees is
 > **correctness** — `bits 10` gives the answer computed in ten bits, but it does not say that this is faster than
 > a sixteen-bit computation. To avoid making places whose cost is invisible, what is not guaranteed **shall be written down as not
 > guaranteed**.
-
-
 
 ## 6.2.25 Decided but not built: type words — `c8`…`c64` · `b8`…`b128` · `list` · an overlapping sum · a child region
 

@@ -36,6 +36,9 @@ static bool tc_bin2(proven_u8str_view_t v) {
            veq(v, "eq") || veq(v, "ne") || veq(v, "lt") || veq(v, "le") || veq(v, "gt") || veq(v, "ge");
 }
 
+// 문자열 리터럴을 자르거나 감싸면 그 코드 단위의 슬라이스다(`"…"` 는 `slice u8`) — 폭을 잃으면 `slice u32` 자리에 들어간다(W-20261230-1330)
+static ty_t tc_slice_of_str(ty_t st) { ty_t sl = tk(TK_SLICE); sl.ebits = st.sbits; return sl; }
+
 // 납작한 줄 하나를 인자 수 2 의 산술 · 비교로 읽는다 — 그 밖의 낱말은 한 마디로 잰다
 static ty_t tc_prefix2(tc_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end, const tc_var_t *env, proven_size_t nenv) {
     if (*pos >= end) return tk(TK_UNKNOWN);
@@ -882,6 +885,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                                 "target's `usize`; canon 6.2.6 (3a))", k[start + q]->line ? k[start + q]->line : k[start]->tok.line);
                     }
                 }
+                if (sx.slit) return tc_slice_of_str(sx);
                 if (sx.k == TK_SLICE && (sx.ebits || sx.nname.size)) return sx;         // 타입 있는 슬라이스는 그대로(원소가 구조체여도)
                 return tk(TK_SLICE);
             }
@@ -1061,6 +1065,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
         if (veq(k[start]->tok.lex, "ok") && n >= 2) {
             ty_t pv = tc_infer_run(c, k, start + 1, n - 1, env, nenv);   // payload 를 검사한다
             ty_t w = tk(TK_WRAPPED); w.wrap = 2;                         // ★ `ok` 는 result 다
+            if (pv.slit) pv = tc_slice_of_str(pv);
             tc_wrap_payload(&w, pv);
             if (pv.lit && (pv.k == TK_INT || pv.k == TK_FLOAT)) { w.lit = true; w.val = pv.val; w.valhi = pv.valhi; w.neg = pv.neg; w.fval = pv.fval; }   // 받는 자리가 값의 폭을 잰다(`splat` 과 같다)
             if (pv.k == TK_NAMED && pv.nname.size) w.pname = pv.nname;
@@ -1069,6 +1074,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
         if (veq(k[start]->tok.lex, "some") && n >= 2 && !sig_find(c, k[start]->tok.lex)) {   // RFC-0149 L4 — `some` 은 알맹이를 지닌 option 이다
             ty_t pv = tc_infer_run(c, k, start + 1, n - 1, env, nenv);
             ty_t w = tk(TK_WRAPPED); w.wrap = 1;
+            if (pv.slit) pv = tc_slice_of_str(pv);
             tc_wrap_payload(&w, pv);
             if (pv.lit && (pv.k == TK_INT || pv.k == TK_FLOAT)) { w.lit = true; w.val = pv.val; w.valhi = pv.valhi; w.neg = pv.neg; w.fval = pv.fval; }   // 받는 자리가 값의 폭을 잰다(`splat` 과 같다)
             if (pv.k == TK_NAMED) { w.nname = pv.nname; w.targ = pv.targ; w.pname = pv.nname; }
@@ -1156,7 +1162,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 ty_t ti = tc_infer(c, k[start + i], env, nenv);
                 if (!have_src) { src0 = ti; have_src = true; }
             }
-            ty_t tgt = ty_of_word(k[start + 1]->tok.lex);
+            ty_t tgt = tc_word_ty(k[start + 1]->tok.lex);
             /* ★★★ 2026-10-10 (소유자 «bool을 숫자 u8 0과 1로 바꿀 수 있어야 합니다 … 수를 bool로 바꾸는 것은 eq n 0 또는
              *   ne n 0 으로») — 위 «결정 A»(2026-09-03)의 한쪽을 되돌린다: **참거짓에서 정수로**는 `cast` 로 간다.
              *   `true` 는 1, `false` 는 0 이고 어느 정수 타입에도 들어가므로 트랩하지 않는다. 반대쪽(정수 → 참거짓)은 여전히
@@ -1222,7 +1228,10 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
         //   원천은 여기서 **소리 내어** 잰다(RFC-0148 S4 · 2026-10-14) — 전에는 묻기만 했고(quiet) 아래의 길도 원천을 재지 않아,
         //   `narrow u8 add r. i. . .` 의 `u64 + usize` 가 섰다.
         if (veq(k[start]->tok.lex, "narrow") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM && !sig_find_at(c, k[start])) {
-            ty_t ntgt = ty_of_word(k[start + 1]->tok.lex);
+            ty_t ntgt = tc_word_ty(k[start + 1]->tok.lex);
+            if (ntgt.nominal > 1)
+                tc_emit(c, "E-TYPE-NOMINAL", "a value enters a `newtype` with `cast` only — `widen` and the `narrow` family change the WIDTH of a number and "
+                        "keep its type. Change the width first, then `cast <newtype> <value>` (canon 6.2.9)", k[start]->line);
             ty_t nsrc = tc_infer(c, k[start + 2], env, nenv);
             (void)tc_enum_as_num(c, nsrc, "E-TYPE-KIND", k[start]->line);
             if ((nsrc.k == TK_INT && nsrc.nominal == 1) || (ntgt.k == TK_INT && ntgt.nominal == 1))
@@ -1249,7 +1258,10 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
         // RFC-0148 S4 — 멈추지 않는 좁히기 셋도 같다: `narrow_sat` · `narrow_wrap` 은 `T`, `narrow_try` 는 `option T` (시그니처 표 · §6.3.6).
         if (n >= 3 && k[start + 1]->kind == LOW_CST_ATOM && !sig_find_at(c, k[start]) &&
             (veq(k[start]->tok.lex, "narrow_sat") || veq(k[start]->tok.lex, "narrow_wrap") || veq(k[start]->tok.lex, "narrow_try"))) {
-            ty_t ntgt = ty_of_word(k[start + 1]->tok.lex);
+            ty_t ntgt = tc_word_ty(k[start + 1]->tok.lex);
+            if (ntgt.nominal > 1)
+                tc_emit(c, "E-TYPE-NOMINAL", "a value enters a `newtype` with `cast` only — `widen` and the `narrow` family change the WIDTH of a number and "
+                        "keep its type. Change the width first, then `cast <newtype> <value>` (canon 6.2.9)", k[start]->line);
             for (proven_size_t i = 2; i < n; i++) (void)tc_enum_as_num(c, tc_infer(c, k[start + i], env, nenv), "E-TYPE-KIND", k[start]->line);
             // ★ W-20261115-0229 D1 (정본 §6.2.16 (1a-3)) — 셋의 대상은 정수 타입이다. 부동 대상은 «감기» · «끝값» · «실패» 가 뜻이 없다:
             //   전엔 `narrow_sat f32 <f64>` · `narrow_wrap f32 <u64>` 가 지나 `cast f32` 처럼 반올림했다(넘치면 무한대 — `sat` 이라는 이름과 반대).
@@ -1265,7 +1277,10 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
         }
         if (veq(k[start]->tok.lex, "widen") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM
             && !sig_find_at(c, k[start])) {
-            ty_t tgt = ty_of_word(k[start + 1]->tok.lex);
+            ty_t tgt = tc_word_ty(k[start + 1]->tok.lex);
+            if (tgt.nominal > 1)
+                tc_emit(c, "E-TYPE-NOMINAL", "a value enters a `newtype` with `cast` only — `widen` and the `narrow` family change the WIDTH of a number and "
+                        "keep its type. Change the width first, then `cast <newtype> <value>` (canon 6.2.9)", k[start]->line);
             ty_t src = tc_infer(c, k[start + 2], env, nenv);
             for (proven_size_t i = 3; i < n; i++) (void)tc_infer(c, k[start + i], env, nenv);
             if (tc_enum_as_num(c, src, "E-WIDEN-KIND", k[start]->line)) return tgt;
@@ -1513,9 +1528,6 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             for (proven_size_t i = 0; aligned && i + 1 < n && i < s->nparams; i++) {
                 ty_t at = tc_infer(c, k[start + 1 + i], env, nenv);
                 tc_reason_t ar = compat(s->params[i], at);
-                // 부름의 인자로 적은 문자열은 **바이트 저장소**다 — 받는 쪽의 원소로 다시 센다(`check-slice-elem` 의 «글→u32» · 두 뒤끝이 같다).
-                //   묶기 · 칸 · 반환에서는 다시 세지 않아 길이가 틀리므로 거절한다. 정본 §6.2.6 (2a) 와의 차이는 RFC-0154 §8-42.
-                if (ar == TC_ELEM && at.slit) ar = TC_OK;
                 tc_push_ctx(k, start + 1 + i, 1, s->params[i], at);   // RFC-0148 §8-11
                 // ★ RFC-0147 (2026-10-12) — 권한 자리에 **다른 종류의 권한**을 댔으면 그 말로 한다(`E-CAP-KIND`). 권한을 받는
                 //   빌트인 연산이 라이브러리 뒤로 가면서, 프로그램이 이 실수를 하는 자리가 잎이 아니라 감싸개의 부름이 됐다.

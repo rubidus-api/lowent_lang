@@ -434,6 +434,30 @@ end .
       슬라이스를 `slice t` 의 자리에 — 인자 · 묶기 · `set` · 반환 · 칸 · `option`/`result` 의 알맹이 — 두면 번역이 거부된다(`E-TYPE-ELEM`).
       같은 바이트를 다른 값으로 읽게 되기 때문이다. 바이트를 다른 타입으로 보려면 `view_array` 를 적는다(⟦§6.2.13⟧).
 
+(2b) 문자열 리터럴도 (2a) 를 따른다. `"…"` · `r"…"` · 텍스트 리터럴은 `slice u8`, `u"…"` 는 `slice u16`, `U"…"` 는 `slice u32` 다. 원소가 다른
+      슬라이스의 자리에 두면 거부된다(`E-TYPE-ELEM`) — op 의 인자로 바로 적든, `some` · `ok` 로 감싸든, `subslice` 로 자르든 같다. 바이트를 묶어
+      수로 읽으려면 `view_array u32 "…" .` 로 적고, 글자마다 `u32` 하나를 원하면 `U"…"` 를 쓴다.
+
+```lowent 예제: 문자열의 바이트를 수로 본다 · 결과: words() = 3 · points() = 131
+module ex_string_as_words .
+
+fn total input s slice u32 . output u64 . do
+  var t u64 0 .
+  for x s. do set t. add t. widen u64 x. . . . end .
+  return t. .
+end .
+
+fn words output u64 . do return total view_array u32 "\x01\x00\x00\x00\x02\x00\x00\x00" . . . end .
+fn points output u64 . do return total U"AB" . . end .
+```
+
+```lowent-거부: 문자열을 `slice u32` 의 자리에 두었다 · E-TYPE-ELEM
+module ex_string_elem .
+
+fn count input s slice u32 . output usize . do return len s. . . end .
+fn bad output usize . do return count "abcdefgh" . . end .
+```
+
 (3) 슬라이스의 길이는 `len` 으로 읽는다. `len s. .` 는 `s` 의 원소 개수이고, 그 타입은 `usize` 다(⟦§6.2⟧ (3a)).
       `bitset_count` · `stack_count` 와 `capacity` 가 내는 수도 `usize` 다. 권한 `cap args` 에 쓴 `len` 은 받은 인자의 수다.
 
@@ -1315,6 +1339,65 @@ end .
 > [!참고]
 > 둘을 가르는 이유는 실수를 막기 위해서다. 사용자 번호와 주문 번호가 둘 다 `u64` 라면
 > 바꿔 넣어도 처리기가 모른다. `newtype` 으로 갈라 두면 처리기가 그 실수를 잡는다.
+
+(2c) `newtype` 의 바탕은 **수**(정수 · 부동 · `usize` · `idiff` · `bits` · `range`), **`unsafe_ptr <타입>`**, **구조체** 가운데
+      하나다. 이름을 바탕으로 적으면 그 이름이 끝에 가리키는 타입으로 가린다 — `type` 의 이름이든 다른 `newtype` 의
+      이름이든, 앞에 선언했든 뒤에 선언했든 같다.
+
+(2d) 그 밖의 바탕 — `option` · `result` · `bool` · 열거 · `vec` · `mask` · 액터, 그리고 `owned` · `mut` · `ref` 가 붙은
+      타입 따위 — 은 거부된다(`E-NEWTYPE-BASE`). 제 이름을 가진 타입이 필요하면 구조체나 열거를 선언한다(⟦§6.2.7⟧).
+      둘은 이름이 다르면 다른 타입이다. 돌고 돌아 자기를 가리키는 `newtype` 은 아무것도 뜻하지 않으므로 거부된다(`E-TYPE-CYCLE`).
+
+> [!표] 거부되는 바탕과 대신 적는 꼴
+> #table(columns: (auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*거부되는 글*], [*대신 적는 글*],
+> [`newtype reading option u8 .`], [`struct reading do value option u8 . end .`],
+> [`newtype power bool .`], [`enum power do up . down . end .`],
+> [`newtype hue col .` (`col` 은 열거)], [`enum hue do red . green . end .`],
+> [`newtype px vec 4 u8 .`], [쓰는 자리에 `vec 4 u8` 을 적거나 `type px vec 4 u8 .` — 뒤엣것은 가르지 않는 다른 이름이다],
+> )
+
+```lowent-거부: `option` 을 `newtype` 의 바탕으로 적었다 — (2d) 를 시험한다 · E-NEWTYPE-BASE
+module ex_newtype_base .
+
+newtype reading option u8 .
+
+fn f input r reading . output bool . do
+  return is_some r. . .
+end .
+```
+
+```lowent 예제: 감싼 것에 제 이름을 준다 · 결과: known() = 7 · missing() = 0
+module ex_newtype_struct .
+
+struct reading do value option u8 . end .
+
+fn level input r reading . output u8 . do
+  return value_or field r. value . 0 . .
+end .
+fn known output u8 . do return level lit reading do value some 7 . . end . . . end .
+fn missing output u8 . do return level lit reading do value none . end . . . end .
+```
+
+(2e) 구조체를 바탕으로 한 `newtype` 의 값은 `lit` 에 `newtype` 의 이름이나 바탕의 이름을 적어 짓는다. 어느 이름으로 짓든 칸은
+      바탕 구조체의 선언과 견준다 — 빠뜨린 칸 · 없는 칸 · 맞지 않는 값은 거부된다(⟦§6.2.7⟧).
+
+```lowent-거부: `newtype` 의 이름으로 지어도 칸의 폭을 본다 — (2e) 를 시험한다 · E-TYPE-WIDTH
+module ex_newtype_lit .
+
+struct pt do x u8 . y u8 . end .
+newtype spot pt .
+
+fn f output u8 . do
+  let s spot lit spot do x 700 . y 1 . end . .
+  return field s. x . .
+end .
+```
+
+> [!산문]
+> `newtype` 의 값을 얻는 길은 둘이다. 수는 `cast` 로 건너고, 구조체는 `lit` 로 짓는다. 그 밖의 바탕에는 이 길이 없다 — `cast` 는
+> 수를 옮기는 폼이고(⟦§6.2.16⟧), `some …` · `true` · 갈래의 이름은 이미 바탕의 타입을 가진 값이다. 그 값을 받아 주면 두 타입이 섞이고,
+> 막으면 값을 지을 수 없다. 구조체와 열거에는 그 문제가 없다. 이름이 값을 짓는 글에 함께 적히기 때문이다.
 
 (3) `newtype` 이 **저장소를 가르는 이름**(⟦상표|brand⟧)으로 쓰일 때, 한 상표는 저장소
       **하나**를 가리킨다. 같은 상표로 저장소를 두 번 여는 것은 거부된다
@@ -2280,9 +2363,85 @@ fn f output u8 . do return 1 . end .
 ## 6.2.24 임의 폭 정수 — `bits`
 
 (1) `type <이름> bits <수> .` 은 그 수만큼의 비트를 가진 정수 타입을 만든다. 폭은
-      **1 부터 64 까지**다.
+      **1 부터 64 까지**다. 폭이 없거나 이 밖의 수이면 거부된다(`E-BITS-WIDTH`).
 
 (2) 폭은 2 의 거듭제곱일 필요가 없다 — `bits 3` 도 `bits 10` 도 선다.
+
+(3) `bits N` 은 **부호 없는 정수**이고, 그 값은 0 부터 2^N − 1 까지다. 폭이 같은 두 `bits` 는 이름이 달라도 같은 타입이다. `bits 8` ·
+      `bits 16` · `bits 32` · `bits 64` 는 `u8` · `u16` · `u32` · `u64` 와 같은 타입이다. 이름만 다르고 뜻까지 갈라야 하면 `newtype k bits 10 .`
+      으로 적는다(⟦§6.2.9⟧ (2c)).
+
+(4) 정수의 규칙은 폭 자리에 N 을 넣은 그대로다. 값을 잃지 않는 쪽 — 더 넓은 부호 없는 정수, N 보다 넓은 부호 있는 정수 — 으로는 그대로
+      들어가고(⟦§6.2.5⟧), 더 좁은 자리에는 들어가지 않는다(`E-TYPE-WIDTH`). 리터럴은 값이 0 부터 2^N − 1 안이어야 한다. 셈은 N 비트로
+      하며, 넘치면 `u8` 이 넘칠 때와 같다(⟦§6.3.6⟧).
+
+(5) 변환의 대상이 `bits N` 이면 «들어가는가» 를 N 비트로 잰다(⟦§6.2.16⟧). `cast` 와 `narrow` 는 들어가지 않으면 멈추고, `narrow_wrap` 은
+      아래 N 비트를 남기고, `narrow_sat` 은 0 이나 2^N − 1 을 주고, `narrow_try` 는 `none` 을 준다.
+
+> [!표] `type ten bits 10 .` 의 자리에 값을 넣을 때
+> #table(columns: (auto, 1fr), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
+> [*적은 것*], [*답*],
+> [`let a ten 1023 .`], [선다. 1024 는 거부된다(`E-TYPE-WIDTH`)],
+> [`let a ten x. .` (`x` 는 `u8`)], [선다 — `u8` 의 값은 모두 열 비트에 든다],
+> [`let a ten x. .` (`x` 는 `u16`)], [거부된다(`E-TYPE-WIDTH`) — 5000 일 수 있다],
+> [`let a ten narrow ten x. . .` (`x` 는 `u16`)], [선다. 300 이면 300 이고, 1024 이상이면 멈춘다],
+> [`let a ten narrow_wrap ten x. . .`], [3000 이면 952 (3000 을 1024 로 나눈 나머지)],
+> [`let a ten narrow_sat ten x. . .`], [3000 이면 1023],
+> )
+
+```lowent 예제: 열 비트에 담는다 — 좁히는 낱말마다 답이 다르다 · 결과: put(300) = 300 · low(3000) = 952 · top(3000) = 1023 · or0(3000) = 0 · inc(1023) = 0
+module ex_bits .
+
+type ten bits 10 .
+
+fn put input x u16 . output ten . do return narrow ten x. . . end .
+fn low input x u16 . output ten . do return narrow_wrap ten x. . . end .
+fn top input x u16 . output ten . do return narrow_sat ten x. . . end .
+fn or0 input x u16 . output ten . do return value_or narrow_try ten x. . 0 . . end .
+fn inc input a ten . output ten . do return wrap_add a. 1 . . end .
+```
+
+```lowent-거부: 더 넓은 정수는 그대로 들어가지 않는다 — (4) 를 시험한다 · E-TYPE-WIDTH
+module ex_bits_wide .
+
+type ten bits 10 .
+
+fn f input x u16 . output ten . do return x. . end .      rem x 는 5000 일 수 있다
+```
+
+```lowent-거부: 리터럴도 잰다 — (4) 를 시험한다 · E-TYPE-WIDTH
+module ex_bits_lit .
+
+type ten bits 10 .
+
+fn f output ten . do return 1024 . end .
+```
+
+```lowent-거부: 폭은 1 부터 64 까지다 — (1) 을 시험한다 · E-BITS-WIDTH
+module ex_bits_range .
+
+type big bits 65 .
+
+fn f input a big . output big . do return a. . end .
+```
+
+(6) 구조체의 칸은 `bits N` 일 수 있다. 다만 N 이 8 · 16 · 32 · 64 가 아니면 그 칸에는 정해진 바이트 표현이 없다. 그런 칸이 있는 구조체에는
+      `view` · `encode` · `size_of` 를 쓰지 못한다(`E-IR-UNDEF` · ⟦§6.2.13⟧ (8)).
+
+(7) N 이 8 · 16 · 32 · 64 가 아닌 `bits N` 을 줄 · 벡터 · 채널의 원소로 쓰는 것 — `slice ten` · `array 4 ten` · `vec 4 ten` — 은 **아직 짓지
+      않았다.** 적으면 거부된다(`E-TYPE-UNBUILT`). 원소는 그 값을 담는 기계 정수(`slice u16`)로 두고, 꺼낼 때 `narrow ten` 을 적는다.
+
+```lowent-거부: `bits` 를 원소로 쓰는 것은 아직 짓지 않았다 — (7) 을 시험한다 · E-TYPE-UNBUILT
+module ex_bits_elem .
+
+type ten bits 10 .
+
+fn f input s slice ten . output usize . do return len s. . . end .
+```
+
+> [!산문]
+> 바이트를 `bits 10` 으로 바로 읽지 못하는 까닭은 `bool` 과 같다. 두 바이트에는 65535 까지 들어 있을 수 있는데 `bits 10` 의 값은 1023 까지다.
+> 그대로 읽으면 그 타입에 없는 값이 생긴다. `u16` 으로 읽고 `narrow` 를 적으면 그 자리에서 잰다.
 
 > [!주의]
 > 폭이 기계의 낱말과 어긋나면 **빠름은 보장되지 아니한다.** 이 언어가 보장하는 것은

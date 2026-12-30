@@ -826,8 +826,13 @@ static uint32_t gir_outside(gir_w *w, uint32_t v, long long lo, long long hi) {
 static long long gir_lo(unsigned bits, bool sg) { return sg ? -(1LL << (bits - 1)) : 0; }
 static long long gir_hi(unsigned bits, bool sg) { return sg ? (1LL << (bits - 1)) - 1 : (1LL << bits) - 1; }   /* bits < 64 */
 /* 아래 bits 비트만 남기고 타입의 꼴로 다시 넓힌다. 64 비트는 그대로. */
+static uint32_t gir_op2(gir_w *w, const char *op, const char *ty, uint32_t a, uint32_t b);
 static uint32_t gir_wrap(gir_w *w, uint32_t v, unsigned bits, bool sg) {
     if (bits >= 64) return v;
+    if (low_int_bytes(bits) * 8u != bits) {   // `bits N`(부호 없음) — G-IR 의 정수는 i8 · i16 · i32 · i64 뿐이다. 가려서 남긴다
+        const uint32_t m = gir_const(w, gir_hi(bits, false));
+        return gir_op2(w, "and", "i64", v, m);
+    }
     const uint32_t t = w->next++, r = w->next++;
     gir_pad(w);
     low_fpf(w->out, "%{}: i{} = trunc %{}\n", PROVEN_ARG((unsigned)t), PROVEN_ARG(bits), PROVEN_ARG((unsigned)v));
@@ -838,7 +843,7 @@ static uint32_t gir_wrap(gir_w *w, uint32_t v, unsigned bits, bool sg) {
 /* `narrow` · `cast` — VM 의 IRW_CAST 와 같은 «들어가는가». 안 들어가면 `narrow_try` 는 none(태그를 `tag` 에), wrap 은 자르고,
    증명됐으면 그대로, sat 는 끝값, 아니면 트랩. */
 static uint32_t gir_convert(gir_w *w, uint32_t v, proven_i64 meta, uint32_t *tag) {
-    const unsigned bits = (unsigned)(meta & 0xff) * 8;
+    const unsigned bits = low_cast_bits(meta);
     const bool sg = (meta & IR_SGN_BIT) != 0, from_u = (meta & IR_SRC_UNS) != 0, from_s = (meta & IR_SRC_SGN) != 0, chk = (meta & IR_POL_CHK) != 0;
     if (!chk && (meta & IR_POL_WRAP)) return gir_wrap(w, v, bits, sg);
     if (!chk && (meta & IR_POL_PROVEN)) return v;
@@ -898,7 +903,7 @@ static uint32_t gir_tofloat(gir_w *w, uint32_t v, bool isf, proven_i64 meta) {
 }
 /* 실수 → 정수: 소수부를 버린 값이 대상에 드는가를 실수의 참값으로 잰다. NaN 은 어디에도 안 든다. */
 static uint32_t gir_fromfloat(gir_w *w, uint32_t v, proven_i64 meta, uint32_t *tag) {
-    const int bits = (int)(meta & 0xff) * 8;
+    const int bits = (int)low_cast_bits(meta);
     const bool sg = (meta & IR_SGN_BIT) != 0, chk = (meta & IR_POL_CHK) != 0, sat = !chk && (meta & IR_POL_SAT);
     const uint32_t hi = gir_fconst(w, ldexp(1.0, sg ? bits - 1 : bits));
     const uint32_t lo = gir_fconst(w, !sg ? -1.0 : bits == 64 ? -ldexp(1.0, 63) : -ldexp(1.0, bits - 1) - 1.0);

@@ -384,14 +384,14 @@ void vm_diag_range(proven_array_t *diags, const char *code, const char *msg, lon
     low_bfmt(d.detail, sizeof d.detail, "{}: from {} to {}, length {}", proven_arg_cstr(msg), PROVEN_ARG(lo), PROVEN_ARG(hi), PROVEN_ARG(len));
     (void)proven_array_push(diags, &d);
 }
-void vm_diag_cast(proven_array_t *diags, const char *code, const char *msg, vmv_t v, bool uns, unsigned bytes, bool sign) {
+void vm_diag_cast(proven_array_t *diags, const char *code, const char *msg, vmv_t v, bool uns, unsigned bits, bool sign) {
     low_diag_t d = { .sev = LOW_SEV_ERROR, .code = code, .msg = NULL };
     char val[64]; val[0] = 0;
     if (v.tag == VMV_FLT) low_bfmt(val, sizeof val, "{:g}", PROVEN_ARG(vmv_f(v)));
     else if (uns) low_bfmt(val, sizeof val, "{}", PROVEN_ARG((unsigned long long)v.i));
     else low_bfmt(val, sizeof val, "{}", PROVEN_ARG((long long)v.i));
     low_bfmt(d.detail, sizeof d.detail, "{}: value {}, target {}{}", proven_arg_cstr(msg), proven_arg_cstr(val),
-             proven_arg_cstr(sign ? "i" : "u"), PROVEN_ARG(bytes * 8u));
+             proven_arg_cstr(low_int_bytes(bits) * 8u != bits ? "bits " : sign ? "i" : "u"), PROVEN_ARG(bits));
     (void)proven_array_push(diags, &d);
 }
 // RFC-0187 M3 (§6.3 1) — 실행 중이던 명령의 줄과 op 이름을, 아직 자리가 없는 진단에 싣는다. 줄을 모르면 그대로 0 이다.
@@ -1463,7 +1463,7 @@ int vm_w128_step(vm_ctx_t *vm, const low_ir_ins_t *in, vmv_t *stack, proven_size
             neg = src_sg && (vm_i128)raw < 0;
             mag = neg ? (vm_u128)0 - raw : raw;
         } else { vm_diag(vm->diags, "E-VM-TYPE", "cast needs a scalar"); return 0; }
-        const proven_u8 nb = (proven_u8)((in->a & 0xff) * 8);
+        const proven_u8 nb = (proven_u8)low_cast_bits(in->a);
         const bool nsign = (in->a & IR_SGN_BIT) != 0;
         // 대상의 범위: 부호 없음 [0, 2^nb − 1] · 부호 있음 [−2^(nb−1), 2^(nb−1) − 1]
         const vm_u128 hi = nsign ? (nb >= 128 ? (vm_u128)IMAX : (((vm_u128)1 << (nb - 1)) - 1)) : (nb >= 128 ? UMAX : (((vm_u128)1 << nb) - 1));
@@ -1479,7 +1479,7 @@ int vm_w128_step(vm_ctx_t *vm, const low_ir_ins_t *in, vmv_t *stack, proven_size
                                                      : "value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)";
             const char *cc = (in->a & IR_POL_PROVEN) ? "E-VM-ANALYSIS" : "E-VM-CAST";
             if (src_w || v.tag != VMV_INT) vm_diag(vm->diags, cc, cm);
-            else vm_diag_cast(vm->diags, cc, cm, v, !src_sg, (unsigned)(in->a & 0xff), nsign);
+            else vm_diag_cast(vm->diags, cc, cm, v, !src_sg, nb, nsign);
             return 0;
         }
         vmv_t r;

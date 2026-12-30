@@ -985,7 +985,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     }
                 } else {
                     // S3/D9: 폭 절단은 **트랩**이 기본. narrow_wrap / narrow_sat 이 정책을 고른다.
-                    proven_u8 nb = (proven_u8)((in->a & 0xff) * 8);   // 바이트 → 비트
+                    proven_u8 nb = (proven_u8)low_cast_bits(in->a);
                     proven_i64 x;
                     bool nsign = (in->a & IR_SGN_BIT) != 0;   // ★ widen 은 대상 부호를 싣는다 → 부호 범위로 판정(전역성). narrow 는 무부호(손실 트랩 계약 유지)
                     // ★★ 2026-11-11 (W-20261111-0940 O2 · 정본 §6.2.16 (2)(3)) — **부동 → 정수는 소수부를 버린 정수부가 대상에 들어가야 한다.**
@@ -1032,7 +1032,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                             (in->a & IR_POL_PROVEN)
                               ? "interval analysis claimed this narrowing always fits, but it did not"
                               : "value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)",
-                            v, (in->a & IR_SRC_UNS) != 0, (unsigned)(in->a & 0xff), nsign);
+                            v, (in->a & IR_SRC_UNS) != 0, nb, nsign);
                     return false;
                 }
                 break;

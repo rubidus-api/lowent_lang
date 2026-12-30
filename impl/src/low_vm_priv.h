@@ -325,7 +325,7 @@ void vm_diag(proven_array_t *diags, const char *code, const char *msg);
 // RFC-0187 M3 — `msg: index 5, length 3` 처럼 값을 붙여 낸다.
 void vm_diag_bounds(proven_array_t *diags, const char *code, const char *msg, long long index, unsigned long long len);
 void vm_diag_range(proven_array_t *diags, const char *code, const char *msg, long long lo, long long hi, unsigned long long len);
-void vm_diag_cast(proven_array_t *diags, const char *code, const char *msg, vmv_t v, bool uns, unsigned bytes, bool sign);
+void vm_diag_cast(proven_array_t *diags, const char *code, const char *msg, vmv_t v, bool uns, unsigned bits, bool sign);
 vmv_t vm_through(vm_ctx_t *vm, vmv_t v, bool write, bool *ok);
 proven_i32 vm_mk_arr(vm_ctx_t *vm, proven_size_t mk);
 bool vm_mk_is_value(const vm_ctx_t *vm, proven_size_t mk);

@@ -964,7 +964,7 @@ static proven_u8 ir_bulk_ebits(ityp_t el, bool *sflt) {
 }
 static proven_u8 ir_bulk_esz(ityp_t el) {
     if (!el.known) return 1;
-    proven_u8 b = (proven_u8)(el.bits / 8);
+    proven_u8 b = (proven_u8)(el.bits >= 8 ? low_int_bytes(el.bits) : 0);
     return b ? b : 1;
 }
 static proven_u8 ir_bulk_red_code(proven_u8str_view_t ro) {
@@ -1660,7 +1660,7 @@ void ir_bulk(ir_ctx_t *c, const low_cst_t *f, bool is_par, bool as_value) {
     if (term == BTERM_ANY || term == BTERM_ALL) w->out_tyname = proven_u8str_view_from_cstr("bool");
     else if (term == BTERM_REDUCE) w->out_tyname = ir_bulk_tyname(cur_elem);
     else w->out_tyname = proven_u8str_view_from_cstr("u64");
-    bk->out_esz = (proven_u8)(cur_elem.known ? (cur_elem.bits / 8) : 8);
+    bk->out_esz = (proven_u8)(cur_elem.known ? low_int_bytes(cur_elem.bits) : 8);
     bk->out_flt = cur_elem.known && cur_elem.flt;
     bk->out_sign = cur_elem.known && cur_elem.sign;
     if (wc.failed) { c->failed = true; return; }

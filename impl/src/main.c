@@ -1958,6 +1958,21 @@ fix_retry:;
         low_narrow_qualified(&pr);          // ★ 하강도 좁혀진 이름을 본다 (결함 노트 #77)
         low_ir_t ir = low_ir_build(heap, &pr);
         low_ir_set_author_warnings(false);
+        // ★ 2026-12-30 (W-20261230-1800) — 하강이 단위를 거절해도(`E-FIELD-MARK` — 구조체의 칸에 `vec`) 부른 op 자신이 멀쩡하면 돌았다.
+        //   `--check` 와 같은 잣대다: `E-IR-UNSUP`(도구가 아직 못 한다)만 빼고 모두 프로그램의 잘못이다.
+        if (gate_unit && (run_op || run_batch || want_test) && !run_unchecked && !run_refused) {
+            for (proven_size_t i = 0; i < ir.diags.len && !run_refused; i++) {
+                const low_diag_t *d = PROVEN_ARRAY_GET(&ir.diags, low_diag_t, i);
+                if (d->sev == LOW_SEV_ERROR && strcmp(d->code, "E-IR-UNSUP") != 0) run_refused = true;
+            }
+            if (run_refused) {   // 진단 자체는 아래의 "ir diagnostics" 가 찍는다
+                low_pf("   ^ `{}` REFUSED this unit: it does not pass the same checks as `--check`. "
+                       "A program the language rejects must not run — that is the whole of the promise. "
+                       "(To measure what a rejected program DOES at run time, ask for it: `--unchecked`.)\n",
+                       proven_arg_cstr(gate_flag));
+                rc = 2;
+            }
+        }
         if (want_ir && low_ir_build_dropped())
             low_pf("-- build mode: {} contract check(s) DROPPED by the mode (RFC-0008 §6.5). "
                    "A mode that removes checks SILENTLY is not an optimisation — it is the "

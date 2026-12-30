@@ -2650,7 +2650,7 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                 break;
             }
             case IRW_CAST: {
-                proven_u8 nb = (proven_u8)((in->a & 0xff) * 8);
+                proven_u8 nb = (proven_u8)low_cast_bits(in->a);
                 // ★★★★★ **넓히기는 값을 바꾸지 않는다 — 그런데 구간을 버리고 있었다**
                 //   (2026-08-23, RFC-0095 §8-7). 64 비트로 넓히는 자리에서 통째로 `break` 라
                 //   `widen u64 v` 의 결과가 **⊤(모름)** 이 됐다. 그래서 `v : u8`(정의상 [0,255])을

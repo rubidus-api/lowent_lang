@@ -1158,6 +1158,8 @@ const char LW_PRELUDE[] =
 "}\n"
 "// RFC-0052 S3: 폭 충실 산술 — 기본 트랩, wrap_*/sat_* 가 정책을 고른다.\n"
 "LW_HOT long long lw_lo(int bits, int sg) { if (!sg) return 0; return bits >= 64 ? INT64_MIN : -(1ll << (bits - 1)); }\n"
+// ★ 2026-12-31 (RFC-0154 §8-45) — 정수로 가는 변환의 폭(비트). `bits N` 은 N 이 32..38 비트에 실려 온다(low_cast_bits 와 같은 식).
+"LW_HOT int lw_cast_nb(long long meta) { int n = (int)((meta >> 32) & 0x7f); return n ? n : (int)(meta & 0xff) * 8; }\n"
 "LW_HOT long long lw_hi(int bits, int sg) { if (bits >= 64) return sg ? INT64_MAX : -1;\n"
 "    return sg ? (1ll << (bits - 1)) - 1 : (1ll << bits) - 1; }\n"
 "LW_HOT int lw_fits(long long r, int bits, int sg) { if (bits >= 64) return 1;\n"
@@ -3732,7 +3734,7 @@ const char LW_PRELUDE2[] =
 "    const lw_u128 UMAX = ~(lw_u128)0; const lw_i128 IMAX = (lw_i128)(UMAX >> 1);\n"
 "    int nsign = (meta & 0x20000) != 0;\n"
 "    lw_u128 mag = neg ? (lw_u128)0 - raw : raw;\n"
-"    int nb = (int)(meta & 0xff) * 8;\n"
+"    int nb = lw_cast_nb(meta);\n"
 "    lw_u128 hi = nsign ? (nb >= 128 ? (lw_u128)IMAX : (((lw_u128)1 << (nb - 1)) - 1)) : (nb >= 128 ? UMAX : (((lw_u128)1 << nb) - 1));\n"
 "    lw_u128 lomag = nsign ? (nb >= 128 ? (lw_u128)IMAX + 1 : ((lw_u128)1 << (nb - 1))) : 0;\n"
 "    *fits = neg ? (nsign && mag <= lomag) : (mag <= hi);\n"
@@ -3742,7 +3744,7 @@ const char LW_PRELUDE2[] =
 "    if (meta & 0x8000) return neg ? (nsign ? (lw_u128)0 - lomag : 0) : hi;\n"
 "    lw_panic(\"value does not fit the target width (use narrow_wrap / narrow_sat / narrow_try)\"); return 0; }\n"
 "static long long lw_wc_lo(long long meta, lw_u128 o) {   /* the narrow result as the 64-bit slot holds it (sign-extended) */\n"
-"    int nb = (int)(meta & 0xff) * 8, nsign = (meta & 0x20000) != 0;\n"
+"    int nb = lw_cast_nb(meta), nsign = (meta & 0x20000) != 0;\n"
 "    unsigned long long m = nb >= 64 ? ~0ull : ((1ull << nb) - 1), lo = (unsigned long long)o & m;\n"
 "    if (nsign && nb < 64 && ((lo >> (nb - 1)) & 1ull)) lo |= ~m;\n"
 "    return (long long)lo; }\n"
@@ -3813,7 +3815,7 @@ const char LW_PRELUDE2[] =
 "    else raw = lw_wc_src_int(meta, lw_want_int(v, \"ints\"), &neg);\n"
 "    lw_u128 o = lw_wc_conv(meta, raw, neg, &fits);\n"
 "    if (!fits && (meta & 0x40000)) { lowv n_ = {0}; n_.tag = LWV_NONE; return n_; }\n"
-"    int nb = (int)(meta & 0xff) * 8;\n"
+"    int nb = lw_cast_nb(meta);\n"
 "    lowv r = nb >= 128 ? lw_wmk(o) : lw_int(lw_wc_lo(meta, o));\n"
 "    if (fits && (meta & 0x40000)) { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
 "        lw_boxes[lw_nbox] = r; { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = lw_nbox++; return w_; } }\n"
@@ -3916,7 +3918,7 @@ const char LW_PRELUDE2[] =
 "    unsigned long long r = sh >= 64 ? 0 : sh >= 0 ? m << sh : m >> -sh;\n"
 "    return (b >> 63) ? 0ULL - r : r; }\n"
 "static long long lw_cast_fi(long long meta, double d) {\n"
-"    int nb = (int)(meta & 0xff) * 8, sgn = (meta & 0x20000) != 0, fit, big, neg;\n"
+"    int nb = lw_cast_nb(meta), sgn = (meta & 0x20000) != 0, fit, big, neg;\n"
 "    long long x = lw_f2i(d, nb, sgn, &fit, &big, &neg);\n"
 "    if (fit) return x;\n"
 "    if (meta & 0x4000) return lw_wrap((long long)lw_f2wrap(d), nb, sgn);\n"
@@ -3924,7 +3926,7 @@ const char LW_PRELUDE2[] =
 "                         if (neg && !sgn) return 0; return lw_satv(x, nb, sgn); }\n"
 "    lw_panic(\"value does not fit the target width\"); return 0; }\n"
 "static int lw_narrow_fits_f(long long meta, double d, long long *x) {\n"
-"    int fit, big, neg; *x = lw_f2i(d, (int)(meta & 0xff) * 8, (meta & 0x20000) != 0, &fit, &big, &neg); return fit; }\n"
+"    int fit, big, neg; *x = lw_f2i(d, lw_cast_nb(meta), (meta & 0x20000) != 0, &fit, &big, &neg); return fit; }\n"
 "static lowv lw_cast(long long meta, lowv v) {\n"
 "    if ((meta & 0xff) == 0) { int to32 = (meta & 0x10000) != 0;   /* RFC-0157 §8-13 — f32 이면 한 번에 반올림 */\n"
 "        if (v.tag == LWV_INT && (meta & 0x200000)) return lw_flt(to32 ? (double)(float)(unsigned long long)v.i : (double)(unsigned long long)v.i);\n"   /* RFC-0157 §8-14 */
@@ -3934,7 +3936,7 @@ const char LW_PRELUDE2[] =
 "                lw_panic(\"" IR_NARROW_F32_MSG "\");   /* RFC-0157 §8-15 — narrow f32 */\n"
 "            return lw_flt(r_); }\n"
 "        lw_panic(\"cast needs a scalar\"); }\n"
-"    int nb = (int)(meta & 0xff) * 8;\n"
+"    int nb = lw_cast_nb(meta);\n"
 "    int sgn = (meta & 0x20000) != 0;\n"   // ★ widen 은 대상 부호를 싣는다 → 부호 범위(전역성). narrow 는 무부호(손실 트랩)
 "    long long x; int fits;\n"
 "    if (v.tag == LWV_INT) { x = v.i; fits = lw_cast_fits(meta, x, nb, sgn); }\n"
@@ -4017,7 +4019,7 @@ const char LW_PRELUDE2[] =
 // ★ RFC-0152 §8-13 (2026-10-23) — `LW_HOT` 다. `lw_bit2` 와 같은 병이었다(위 ★): `static` 이라 호출로 남아, 곱 하나에 좁히기 둘 ·
 //   넓히기 하나를 쓰는 `bigint16` 의 몽고메리 곱이 x86-64 에서 네 배 느려졌다(P-256 서명 + 검증 36.9 → 140 ms). 메타가 상수라 인라인하면 접힌다.
 "LW_HOT long long lw_cast_at(const char *at, long long meta, long long x) {\n"
-"    int nb = (int)(meta & 0xff) * 8;\n"
+"    int nb = lw_cast_nb(meta);\n"
 "    int sgn = (meta & 0x20000) != 0;\n"   // ★ widen 은 대상 부호를 싣는다 → 부호 범위(전역성). narrow 는 무부호(손실 트랩)
 "    int fits = lw_cast_fits(meta, x, nb, sgn);\n"
 "    if (fits) return x;\n"
@@ -4027,7 +4029,7 @@ const char LW_PRELUDE2[] =
 "LW_HOT long long lw_cast_i(long long meta, long long x) { return lw_cast_at(LW_PLACE, meta, x); }\n"
 // ★ narrow_try 의 **스칼라 핵** — 값이 폭에 맞으면 1(some), 아니면 0(none). 폭은 안 바꾼다.
 "static int lw_narrow_fits(long long meta, long long x) {\n"
-"    int nb = (int)(meta & 0xff) * 8; return lw_cast_fits(meta, x, nb, (meta & 0x20000) != 0); }\n"
+"    int nb = lw_cast_nb(meta); return lw_cast_fits(meta, x, nb, (meta & 0x20000) != 0); }\n"
 "static lowv lw_landor(int isor, lowv a, lowv b) {\n"
 "    if (a.tag == LWV_MASK && b.tag == LWV_MASK) { if (a.box != b.box) lw_panic(\"mask lane counts differ\");\n"
 "        lowv m = {0}; m.tag = LWV_MASK; m.box = a.box;\n"

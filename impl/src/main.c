@@ -1669,7 +1669,8 @@ fix_retry:;
                low_pardo_flatten(&pr, nodes0, heap);         // ★ RFC-0171 — `parallel do` 를 펴고 갈래에 표시를 남긴다
                low_decl_order(&pr, nodes0, heap, true);   // 옛 모양·타입 생략은 거절(한 단계 전환)
                if (!low_dyn_rewrite(&pr, nodes0, heap)) pr.nforms = 0;   // ★ RFC-0159 ⓑ — `object T` · `object T v` · `dyn x. m.` 을 옮겨 적는다
-               low_bind_else_expand(&pr, nodes0, heap); }   // ★ RFC-0135 S1 — 바인딩 `else` 를 숨은 임시 · guard · 꺼내기로
+               low_bind_else_expand(&pr, nodes0, heap);
+               low_lit_elem_alias(&pr); }   // ★ RFC-0135 S1 — 바인딩 `else` 를 숨은 임시 · guard · 꺼내기로
         if (pr.diags.len > nd0) {
             proven_array_t tail = pr.diags;
             tail.data = (proven_byte_t *)pr.diags.data + nd0 * sizeof(low_diag_t);
@@ -1702,6 +1703,7 @@ fix_retry:;
             low_using(&pr, nodes0, heap);
             if (g_refs_on) low_refs_survey(&pr, false);
             low_mono(&pr, nodes0, heap, &ninst, &nsub);
+            if (ninst) low_lit_elem_alias(&pr);   // 찍은 사본의 타입 인자가 별칭이었으면
             // ★ W-20261116-1135 (RFC-0144 §8-4) — 찍은 사본의 입력 `array T <수>` 도 슬라이스 + 진입 계약이 된다(틀에서는 개수가 아직 이름이라 바꿔 적지 못했다)
             if (ninst) low_using_arrays(&pr, nodes0, heap);
             // ★ 파스 뒤에 붙은 진단(using · 단형화)도 **찍는다** — 전엔 `E-MONO-FIXPOINT` 가 여기서 쌓이고

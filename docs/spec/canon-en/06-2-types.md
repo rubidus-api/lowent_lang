@@ -536,6 +536,39 @@ end .
       type of the binding place in number of lanes, element kind and width (`E-TYPE-LANES` · `E-TYPE-WIDTH`). Since it ends with placing values into lanes,
       the place rules of (7) do not concern it.
 
+(6e) **An element type that is an alias** — `t` may also be an alias of a number (`type u u32 .`) or the name of a `range` (`type r range 0 5 .`). An alias is the
+      same as the number it stands for. With a `range`, every element has its range checked (⟦§6.2.14⟧): an element computed during execution, or the value of
+      `_ <value> .`, stops if it is outside (`E-VM-CONTRACT`), and a literal outside the range is refused (`E-TYPE-RANGE`). A `_` at the end fills slots with 0, so if 0 is
+      outside the range it is refused too (`E-TYPE-RANGE`) — list every value, or write the value of the rest with `do … end`. The name of a `newtype`, and a
+      `lit vec` or a list of rows whose element is a `range`, are not yet built by this processor and are refused.
+
+```lowent 예제: every element of a list is checked — shows (6e) · 결과: pick(5) = 5 · pick(9) → E-VM-CONTRACT (trap) · rest(5) = 5 · rest(9) → E-VM-CONTRACT (trap)
+module ex_list_range .
+
+type dial range 0 5 .
+
+fn pick input y u8 . output u8 . do
+  let t lit array 4 dial 1 y. _ . .
+  return idx t. 1 . .
+end .
+
+fn rest input y u8 . output u8 . do
+  let t lit array 4 dial do 0 1 . _ y. . end . .
+  return idx t. 3 . .
+end .
+```
+
+```lowent-거부: slots of a range without 0 cannot be filled with `_` — tests (6e) · E-TYPE-RANGE
+module ex_list_range_zero .
+
+type temp range 10 20 .
+
+fn f output u8 . do
+  let t lit array 4 temp 12 _ . .
+  return idx t. 0 . .
+end .
+```
+
 (7) **Where a list is placed and how long it lives** is decided by the processor at translation as one of three. The author does not choose.
       ⓐ A list bound with `var`, and a `let` list containing elements computed during execution, have **one slot per declaration site** in that op's
       frame. That slot is filled anew each time the declaration is executed (slots not written are 0) and lives until **the block that holds the declaration** ends —
@@ -1755,7 +1788,7 @@ fn f input b slice u8 . output u8 . do
 end .
 ```
 
-## 6.2.14 Parameters with a narrowed range of values — `range`
+## 6.2.14 Types with a narrowed range of values — `range`
 
 (1) If `range <low> <high>` is written in the type position of a parameter, that parameter accepts only values between the two ends,
       both included.
@@ -1768,6 +1801,22 @@ end .
       which is not caught by that check, has its range checked **at the op's entry** and stops if it is out of range
       (`E-VM-CONTRACT`) — the same check as writing `requires ge <name> <low> .` and `requires le <name> <high> .`.
 
+(2b) A place of a `range` type is not only a parameter. A value entering any of the following places has its range checked at that moment too, and stops
+      if it is outside (`E-VM-CONTRACT`): the value `return` gives to `output`, a value bound with `let` or `var` and changed with `set`, a field of a struct
+      or of an actor's state, the payload of a variant, an element of a slice, the answer of `cast`, and the value a C function returned. If what an `option`
+      or a `result` carries is a `range`, the carried value is checked when there is one. A type whose alias or `newtype` base is a `range` is the same.
+
+(2c) A value that was put down without a check is checked **when it is read**: a field of a struct seen through a window over bytes, and an element
+      read after a `slice u8` was taken as a `slice r`. When a call that was given a `range` name as `mut_ref` ends, the value of that name is checked again —
+      the called op may take the place as `mut_ref u8` and write another value.
+
+(2d) If the value is proven to be within the range, no check remains. If it is not, the check remains in every build mode (⟦§6.4.7⟧). What is already known to be
+      wrong at translation is refused rather than stopped: a literal outside the range is `E-TYPE-RANGE`, a wider type is `E-TYPE-WIDTH`. A wider value is put in
+      with `cast r x. .`. A `range` name is not written as the target of `narrow` or `widen`.
+
+(2e) The state of an actor starts from 0. If a field of the state is a `range` that does not contain 0, the field is checked **when it is read**: reading it before a
+      value was put in stops (`E-VM-CONTRACT`). Declaring such a field is allowed — put a value in before reading it.
+
 (3) A declared range is used with the same standing as a contract of ⟦§6.4⟧ — the checker may take it as a fact
       and remove the checks that follow.
 
@@ -1776,6 +1825,10 @@ end .
 > nobody keeps that fact, values outside the range pass through where the checks were removed. Until 2026-09-16
 > a `range` parameter of the same width was checked at no layer (defect note #10) —
 > **the only thing to trust is what is checked.**
+>
+> (2b) has the same reason. Until 1.60.0 only parameters were checked, so `fn f input y u8 . output r .` could give 200 as an `r` without a word.
+> When a signature says «0 to 5», its reader believes it. It is checked while running rather than refused at translation because whether a `u8` value
+> keeps to the range is usually known only by running, and there is no reason to refuse the programs that do.
 
 ```lowent-거부: the caller's type is wider than the range · E-TYPE-WIDTH
 module ex_range_wide .
@@ -1789,6 +1842,31 @@ fn call_scale input x u64 . output u8 .
 do
   return scale x. . .    rem `u64` is wider than 0 … 100 — it was not shown to be within the range
 end .
+```
+
+```lowent 예제: checked at every place it enters — shows (2b) · 결과: out(5) = 5 · out(9) → E-VM-CONTRACT (trap) · slot(5) = 5 · slot(9) → E-VM-CONTRACT (trap) · conv(5) = 5 · conv(9) → E-VM-CONTRACT (trap)
+module ex_range_places .
+
+type dial range 0 5 .
+struct knob do at dial . end .
+
+fn out input y u8 . output dial . do return y. . end .
+
+fn slot input y u8 . output u8 . do
+  var k knob lit knob do at 0 . end . .
+  set field k. at . y. .
+  return field k. at . .
+end .
+
+fn conv input y u32 . output u8 . do return cast dial y. . . end .
+```
+
+```lowent-거부: what is known at translation is refused — tests (2d) · E-TYPE-RANGE
+module ex_range_lit .
+
+type dial range 0 5 .
+
+fn f output dial . do return 9 . end .
 ```
 
 > [!참고]

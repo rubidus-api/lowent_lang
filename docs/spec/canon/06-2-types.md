@@ -535,6 +535,39 @@ end .
       타입과 레인 수·원소 종류·폭이 모두 같아야 한다(`E-TYPE-LANES` · `E-TYPE-WIDTH`). 레인에 값을 싣는 것으로
       끝나므로 (7) 의 자리 규칙과 상관없다.
 
+(6e) **별칭인 원소 타입** — `t` 에는 수의 별칭(`type u u32 .`)과 `range` 의 이름(`type r range 0 5 .`)도 적는다. 별칭은 그것이 가리키는 수와
+      같다. `range` 이면 원소마다 그 범위를 확인한다(⟦§6.2.14⟧): 실행 중에 계산되는 원소와 `_ <값> .` 의 값이 범위를 벗어나면 멈추고
+      (`E-VM-CONTRACT`), 범위 밖의 리터럴은 거부된다(`E-TYPE-RANGE`). 끝의 `_` 는 칸을 0 으로 채우므로, 0 이 범위 밖이면 그것도
+      거부된다(`E-TYPE-RANGE`) — 값을 모두 적거나 `do … end` 로 나머지의 값을 적는다. `newtype` 의 이름, `range` 를 원소로 한 `lit vec` 와
+      줄의 나열은 이 처리기가 아직 짓지 않으며 거부된다.
+
+```lowent 예제: 나열의 원소마다 확인한다 — (6e) 를 보인다 · 결과: pick(5) = 5 · pick(9) → E-VM-CONTRACT (트랩) · rest(5) = 5 · rest(9) → E-VM-CONTRACT (트랩)
+module ex_list_range .
+
+type dial range 0 5 .
+
+fn pick input y u8 . output u8 . do
+  let t lit array 4 dial 1 y. _ . .
+  return idx t. 1 . .
+end .
+
+fn rest input y u8 . output u8 . do
+  let t lit array 4 dial do 0 1 . _ y. . end . .
+  return idx t. 3 . .
+end .
+```
+
+```lowent-거부: 0 이 없는 범위의 칸을 `_` 로 채울 수 없다 — (6e) 를 시험한다 · E-TYPE-RANGE
+module ex_list_range_zero .
+
+type temp range 10 20 .
+
+fn f output u8 . do
+  let t lit array 4 temp 12 _ . .
+  return idx t. 0 . .
+end .
+```
+
 (7) 나열이 **어디에 놓이고 얼마나 사는지**는 처리기가 번역 시점에 셋 중 하나로 정한다. 저자는 고르지 않는다.
       ⓐ `var` 에 묶은 나열과, 실행 중에 계산되는 원소가 든 `let` 나열은 그 op 의 틀 안에 **선언 자리마다 한 칸**을
       갖는다. 그 칸은 선언이 실행될 때마다 새로 채워지고(적지 않은 칸은 0), **선언이 든 블록**이 끝날 때까지 산다 —
@@ -1756,7 +1789,7 @@ fn f input b slice u8 . output u8 . do
 end .
 ```
 
-## 6.2.14 값의 범위를 좁힌 매개변수 — `range`
+## 6.2.14 값의 범위를 좁힌 타입 — `range`
 
 (1) 매개변수의 타입 자리에 `range <아래> <위>` 를 적으면, 그 매개변수는 두 끝을 포함한
       그 사이의 값만 받는다.
@@ -1770,6 +1803,22 @@ end .
       (`E-VM-CONTRACT`) — `requires ge <이름> <아래> .` 와 `requires le <이름> <위> .` 를 적은
       것과 같은 검사다.
 
+(2b) `range` 타입의 자리는 매개변수만이 아니다. 다음 자리에 들어가는 값도 그때 범위를 확인하며, 벗어나면 멈춘다(`E-VM-CONTRACT`):
+      `return` 이 `output` 으로 내는 값, `let` · `var` 로 묶고 `set` 으로 바꾸는 값, 구조체와 액터 상태의 칸, 갈래의 짐,
+      슬라이스의 원소, `cast` 의 답, C 함수가 돌려준 값. `option` 과 `result` 의 알맹이가 `range` 이면 값이 들어 있을 때
+      그 알맹이를 확인한다. 별칭과 `newtype` 의 바탕이 `range` 인 타입도 같다.
+
+(2c) 확인을 거치지 않고 놓인 값은 **읽을 때** 확인한다. 바이트에 창을 씌운 구조체의 칸, `slice u8` 을 `slice r` 로 받아 읽는
+      원소가 그렇다. `range` 이름을 `mut_ref` 로 넘긴 부름이 끝나면 그 이름의 값을 다시 확인한다 — 부른 op 은 그 자리를 `mut_ref u8` 로
+      받아 다른 값을 적을 수 있다.
+
+(2d) 값이 범위 안임이 증명되면 확인은 남지 않는다. 증명되지 않으면 어느 빌드 모드(⟦§6.4.7⟧)에서도 남는다. 번역할 때 이미 어긋남을 아는 것은
+      멈추지 않고 거부한다: 범위 밖의 리터럴은 `E-TYPE-RANGE`, 폭이 넓은 타입은 `E-TYPE-WIDTH` 다. 넓은 값은 `cast r x. .` 로 넣는다.
+      `narrow` 와 `widen` 의 대상에는 `range` 이름을 적지 않는다.
+
+(2e) 액터의 상태는 0 에서 시작한다. 상태의 칸이 0 을 담지 않는 `range` 이면 그 칸은 **읽을 때** 확인한다: 값을 넣기 전에 읽으면 멈춘다
+      (`E-VM-CONTRACT`). 그런 칸을 선언하는 것은 적합하다 — 읽기 전에 먼저 값을 넣으면 된다.
+
 (3) 선언한 범위는 ⟦§6.4⟧ 의 계약과 같은 자격으로 쓰인다 — 검사기가 그것을 사실로
       삼아 뒤따르는 검사를 지울 수 있다.
 
@@ -1778,6 +1827,10 @@ end .
 > 그 사실을 아무도 지키지 않으면, 지워진 검사 자리로 범위 밖의 값이 지나간다. 2026-09-16
 > 까지 폭이 같은 `range` 매개변수는 어느 층에서도 확인되지 않았다(결함 노트 #10) —
 > **믿을 것은 검사되는 것뿐이다.**
+>
+> (2b) 도 같은 까닭이다. 1.60.0 까지는 매개변수에서만 확인해서, `fn f input y u8 . output r .` 이 200 을 `r` 로 내도 말이 없었다.
+> 서명이 «0 부터 5» 라고 말하면 읽는 사람은 그것을 믿는다. 번역에서 거부하지 않고 실행 중에 확인하는 것은, `u8` 값이 범위를
+> 지키는지는 대개 실행해 봐야 알고, 지키는 프로그램까지 거부할 까닭이 없기 때문이다.
 
 ```lowent-거부: 부르는 쪽의 타입이 범위보다 넓다 · E-TYPE-WIDTH
 module ex_range_wide .
@@ -1791,6 +1844,31 @@ fn call_scale input x u64 . output u8 .
 do
   return scale x. . .    rem `u64` 는 0 … 100 보다 넓다 — 범위 안임을 보이지 않았다
 end .
+```
+
+```lowent 예제: 들어가는 자리마다 확인한다 — (2b) 를 보인다 · 결과: out(5) = 5 · out(9) → E-VM-CONTRACT (트랩) · slot(5) = 5 · slot(9) → E-VM-CONTRACT (트랩) · conv(5) = 5 · conv(9) → E-VM-CONTRACT (트랩)
+module ex_range_places .
+
+type dial range 0 5 .
+struct knob do at dial . end .
+
+fn out input y u8 . output dial . do return y. . end .
+
+fn slot input y u8 . output u8 . do
+  var k knob lit knob do at 0 . end . .
+  set field k. at . y. .
+  return field k. at . .
+end .
+
+fn conv input y u32 . output u8 . do return cast dial y. . . end .
+```
+
+```lowent-거부: 번역할 때 아는 것은 거부한다 — (2d) 를 시험한다 · E-TYPE-RANGE
+module ex_range_lit .
+
+type dial range 0 5 .
+
+fn f output dial . do return 9 . end .
 ```
 
 > [!참고]

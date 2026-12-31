@@ -1,0 +1,25 @@
+module range_places .
+rem run: parse 4
+rem trap: parse 9
+rem run: parse_or 9
+
+type dial range 0 5 .
+
+struct knob do
+  at dial .
+end .
+
+rem ko: 들어가는 값을 잰다 — 9 는 여기서 멈춘다 /// en: measures the value going in — 9 stops here
+fn parse input n u32 . output dial .
+do
+  let d dial cast dial n. . .
+  let k knob lit knob do at d. . end . .
+  return field k. at . .
+end .
+
+rem ko: 먼저 물으면 멈추지 않는다 /// en: asking first avoids the stop
+fn parse_or input n u32 . output dial .
+do
+  if gt n. 5 . do return 5 . end .
+  return cast dial n. . .
+end .

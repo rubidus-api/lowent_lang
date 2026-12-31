@@ -113,6 +113,8 @@ typedef struct { proven_u8str_view_t name; ityp_t ty; proven_u8str_view_t tyname
                  bool isview;                 // ★ RFC-0150 §8-32 — `view T` · `mut view T` 로 묶은 창(다른 이름에 묶어도 베끼지 않는다)
                  proven_u8str_view_t tymod;   // ★ RFC-0152 (2026-10-24) — 타입 낱말이 가리킨 **모듈**(`bigint64.limb` 의 `bigint64`). 비면 모른다.
                                               //   `method x. op.` 이 `<타입>.<op>` 을 그 모듈에서 찾는다 — 세 모듈이 `limb` 를 두면 이름만으로는 첫 것이다.
+                 bool made;                   // `let` 이 묶은 값이 그 자리에서 지은 구조체다 — 그 칸의 범위는 이미 쟀다
+                 low_ir_rg_t rg;              // ★ 정본 §6.2.14 (2b) — 이 이름에 담는 값의 범위(`STORE` 가 확인한다)
                } ir_local_t;
 
 typedef struct {
@@ -231,6 +233,8 @@ typedef struct {
     bool                 gct;          // 지금 일반 식 계약을 내리는 중(명령에 표시한다)
     proven_u16          *ctcall_out;   // 부름이 든 계약 절의 수(def)
     proven_u8            nens;
+    proven_size_t        rg_mref[8]; proven_u8 nrg_mref; bool rg_call;   // `mut_ref` 로 넘긴 `range` 이름 — 부름 뒤에 다시 잰다
+    bool                 rg_busy;    // 범위 검사를 내는 중 — 그 안의 `STORE` 는 다시 확인하지 않는다
     proven_size_t        ret_slot;
     // ★ errors … when — 오류를 낼 때 **그 조건이 실제로 참인지** 검사한다.
     //   지금까지 when 조건은 **한 번도 평가되지 않았다** — 본문과 정반대로 적어도 통과했다.
@@ -693,6 +697,8 @@ bool ir_sret_ok(const low_ir_t *ir, proven_size_t si, int depth);
 bool ir_sret_make(low_ir_t *ir, proven_size_t si, int depth);
 bool ir_param_written(const low_cst_t *nd, proven_u8str_view_t nm, const low_ir_struct_t *sd);
 ityp_t ir_scan_scalar_alias(const low_parse_result_t *pr, proven_u8str_view_t w);
+low_ir_rg_t ir_rg_of(const low_parse_result_t *pr, const low_cst_t *f, proven_size_t s, proven_size_t e);
+void ir_rg_guard(ir_ctx_t *c, const low_ir_rg_t *g, proven_u32 line);
 void ir_excl_entry(ir_ctx_t *c, const low_cst_t *f);
 
 #endif /* LOW_IR_PRIV_H */

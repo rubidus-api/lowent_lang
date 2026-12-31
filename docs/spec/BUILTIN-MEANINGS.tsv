@@ -170,7 +170,7 @@ push	뒤에 붙인다
 r_read	reactor 로 읽는다
 r_write	reactor 로 쓴다
 random_bytes	OS 엔트로피로 버퍼를 채운다
-range	값의 범위를 좁힌 매개변수 표시
+range	값의 범위를 좁힌 타입
 reactor_new	reactor 를 만든다
 read_in	표준 입력에서 읽는다
 read_volatile	장치 레지스터를 읽는다 — 합치거나 재배치하지 아니한다

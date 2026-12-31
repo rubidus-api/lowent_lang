@@ -1,0 +1,38 @@
+module range_list .
+rem run: second 4
+rem trap: second 9
+rem run: first_reading 12
+rem trap: first_reading 0
+
+type dial range 0 5 .
+type temp range 10 20 .
+
+rem ko: 원소마다 잰다 /// en: every element is measured
+fn second input n u8 . output u8 .
+do
+  let row lit array 4 dial 1 n. _ . .
+  return idx row. 1 . .
+end .
+
+actor sensor do
+  state do
+    last temp .
+  end .
+  proc put input t u8 . output u8 . effects state . do
+    set last. t. .
+    return last. .
+  end .
+  rem ko: 넣기 전에 읽으면 멈춘다 /// en: reading before a value was put in stops
+  proc get output u8 . effects state . do
+    return last. .
+  end .
+end .
+
+proc first_reading input t u8 . output u8 . effects state .
+do
+  let s sensor spawn actor sensor . .
+  if gt t. 0 . do
+    let ack u8 send s. put t. . .
+  end .
+  return send s. get . .
+end .

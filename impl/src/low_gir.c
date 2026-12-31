@@ -152,6 +152,7 @@ static const low_ir_sfield_t *gir_field(const low_ir_t *ir, proven_size_t si, pr
         if (f->sidx >= 0) return gir_struct_ok(ir, (proven_size_t)f->sidx) ? f : NULL;
         if (f->flt) return !f->be && (f->size == 4 || f->size == 8) ? f : NULL;
         if (f->size != 1 && f->size != 2 && f->size != 4 && f->size != 8) return NULL;
+        if (f->rg.has && !f->rg.nw) return f;               /* `range` 칸 — 폭과 부호는 칸이 안다 */
         for (size_t k = 0; k < sizeof ok / sizeof ok[0]; k++)
             if (f->cname.size == strlen(ok[k]) && !memcmp(f->cname.ptr, ok[k], f->cname.size)) return f;
         return NULL;
@@ -269,6 +270,14 @@ static int gir_tykind(const low_parse_result_t *pr, const low_ir_t *ir, const pr
     }
     const proven_u8str_view_t h2 = sl ? w[(*at)++] : h, b = ir_base_word(pr, h2);
     for (size_t i = 0; i < sizeof el / sizeof el[0]; i++) if (gir_is(b, el[i].w)) return sl ? el[i].k : (el[i].k & 32) ? GIR_FLT : 0;
+    if (gir_is(h2, "range")) {                  /* `range [τ] lo hi` — 두 끝은 하강이 재므로 여기서는 정수다 */
+        if (sl) return -2;
+        if (*at < n && w[*at].size && (w[*at].ptr[0] == 'u' || w[*at].ptr[0] == 'i')) (*at)++;
+        *at += 2;
+        return *at <= n ? 0 : -2;
+    }
+    const low_ir_rg_t rg = ir_rg_of_word(pr, h2);
+    if (rg.has && !rg.nw) return sl ? rg.bits / 8 | (rg.sign ? 16 : 0) : 0;
     if (!sl && gir_enum_named(pr, h2)) return 0;
     const int si = gir_struct_named(ir, h2);
     return si < 0 ? -2 : !sl ? GIR_ST(si) : gir_viewable(ir, (proven_size_t)si) && ir->structs[si].total ? GIR_SST(si) : -2;
@@ -1704,7 +1713,7 @@ static void gir_code(gir_w *w, uint32_t blk) {
         case IRW_ASSERT: {   /* 증명된 출구 검사는 C 뒤끝처럼 지운다. 들머리 `requires` 는 언제나 잰다. */
             const uint32_t v = st[--sp];
             if (!((in->a & 3) && (in->a & IR_POL_PROVEN)))
-                gir_trapif(w, gir_cmp1(w, "eq", v, w->zero), (in->a & 10) ? 11 : (in->a & 1) ? 10 : 9);
+                gir_trapif(w, gir_cmp1(w, "eq", v, w->zero), (in->a & 10) ? 11 : (in->a & 16) ? 41 : (in->a & 1) ? 10 : 9);
             break;
         }
         case IRW_PANIC: break;   /* 블록의 끝 — 구조의 HALT 가 낸다 */
@@ -2759,7 +2768,7 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
                   "trap 34 \"not an open socket handle\" exit=70\ntrap 35 \"too many open sockets\" exit=70\n"
                   "trap 36 \"port out of range\" exit=70\ntrap 37 \"IPv4 address out of range\" exit=70\n"
                   "trap 38 \"" LW_SINKFULL_MSG "\" exit=70\ntrap 39 \"" LW_ENUMCAST_MSG "\" exit=70\n"
-                  "trap 40 \"" LW_NODEKIDS_MSG "\" exit=70\n");
+                  "trap 40 \"" LW_NODEKIDS_MSG "\" exit=70\ntrap 41 \"value outside the range of its type\" exit=70\n");
     for (proven_size_t i = 0; i < ir->nerrs; i++) {     /* 오류 값은 번호다 — 읽는 쪽을 위해 이름을 적어 둔다 */
         low_fpf(out, "; error {} ", PROVEN_ARG((size_t)i));
         low_write(out, ir->errs[i].ptr, ir->errs[i].size);

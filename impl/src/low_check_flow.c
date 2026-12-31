@@ -595,7 +595,7 @@ void ck_predbool_walk(low_check_result_t *out, const low_cst_t *nd,
                              const low_opinfo_t *tab, proven_size_t nt) {
     if (!nd) return;
     const low_cst_t *opa = NULL;
-    if (nd->kind == LOW_CST_FORM && ck_atom(nd->kids[0]) && nd->kids[0]->tok.kw == LOW_KW_NONE) {
+    if (nd->kind == LOW_CST_FORM && nd->nkids && ck_atom(nd->kids[0]) && nd->kids[0]->tok.kw == LOW_KW_NONE) {
         proven_u8str_view_t w = nd->kids[0]->tok.lex;
         bool wth = nd->nkids >= 4 && ck_atom(nd->kids[2]) && veq(nd->kids[2]->tok.lex, "with");   // RFC-0121 — `filter op with <식>`
         if ((nd->nkids == 2 || wth) && (veq(w, "filter") || veq(w, "any") || veq(w, "all"))) opa = nd->kids[1];

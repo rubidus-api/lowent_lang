@@ -422,6 +422,11 @@ static void ir_diverge(ir_ctx_t *c, low_cst_t *const *k, proven_size_t start, pr
         if (!is_err && !late && c->newhen && c->def_form) ir_errwhen_exit(c);
         if (n > 1) ir_run(c, k, start + 1, n - 1);
         else ir_emit(c, IRW_CONST, 0);
+        if (n > 1 && !is_err && c->def_form && c->def_form->kind == LOW_CST_FORM) {   // 정본 §6.2.14 (2b)
+            const low_op_header_t rh = low_op_header(c->def_form);
+            const low_ir_rg_t g = ir_rg_of(c->pr, c->def_form, rh.out_s, rh.out_e);
+            ir_rg_guard(c, &g, line);
+        }
         if (late && !c->failed) {
             const proven_size_t hv = ir_hidden_local(c, line);
             if (c->failed) return;
@@ -2236,7 +2241,15 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
                     if (ir_enum_variant_of(c, reh, rvs, &rvi)) c->locals[slot].narrowed = rvs;
                 }
             }
-            ir_emit(c, IRW_STORE, (proven_i64)slot);
+            {   // 정본 §6.2.14 (2b) — `range` 의 이름은 묶을 때와 `set` 할 때 잰다. 참조를 묶는 것은 값을 넣는 것이 아니다.
+                const proven_size_t te_ = (be < f->nkids) ? be : f->nkids;
+                const bool isr = te_ > 2 && is_atom(f->kids[2]) && (veq(f->kids[2]->tok.lex, "ref") || veq(f->kids[2]->tok.lex, "mut_ref"));
+                const low_ir_rg_t g = ir_rg_of(c->pr, f, isr ? 3 : 2, te_);
+                if (!isr) ir_rg_guard(c, &g, f->line);
+                c->locals[slot].made = f->kids[0]->tok.kw == LOW_KW_LET && c->code.len && ir_at(c, c->code.len - 1)->w == IRW_MAKE;
+                ir_emit(c, IRW_STORE, (proven_i64)slot);
+                c->locals[slot].rg = g;
+            }
             // ★ RFC-0135 S2 (D11) — 값이 «돌려주기가 붙은» 할당기 폼이면 이 블록을 나갈 때 돌려준다
             if (vstart + 1 == f->nkids) {
                 const low_cst_t *uv = f->kids[vstart];
@@ -2355,6 +2368,8 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
                 proven_size_t fi = ir_field_intern(c, f->kids[1]->tok.lex);
                 ir_emit(c, IRW_LOAD, 0);                   // 슬롯 0 = 인스턴스
                 ir_run(c, f->kids, 2, f->nkids - 2);
+                for (proven_size_t q = 0; q < c->nsfield; q++)
+                    if (proven_u8str_view_eq(c->sfst->f[q].name, f->kids[1]->tok.lex)) ir_rg_guard(c, &c->sfst->f[q].rg, f->line);
                 ir_emit(c, IRW_FSTORE, (proven_i64)fi);
                 return;
             }
@@ -2482,7 +2497,7 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
             //   이면 원소는 S 다(알맹이 낱말 cname). 싣지 않아 `for x rs. do method x. f. .` 가 E-METHOD-UNDEF 였다(RFC-0159 벤치가 밟았다).
             if (direct && (veq(c->locals[it].tyname, "slice") || veq(c->locals[it].tyname, "array")) && c->locals[it].cname.size) {
                 bool sfe; (void)ir_struct_find(c->out, c->locals[it].cname, &sfe);
-                if (sfe) { c->locals[var].tyname = c->locals[it].cname; c->locals[var].tymod = c->locals[it].tymod; }
+                if (sfe) { c->locals[var].tyname = c->locals[var].cname = c->locals[it].cname; c->locals[var].tymod = c->locals[it].tymod; }
             }
             if (!direct) {
                 ir_run(c, f->kids, 2, b - 2);

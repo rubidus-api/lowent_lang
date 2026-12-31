@@ -59,7 +59,7 @@ void ir_lit_struct_into(ir_ctx_t *c, const low_cst_t *arg, proven_u32 line) {
 proven_size_t ir_hidden_local(ir_ctx_t *c, proven_u32 line) {
     if (c->nlocals >= IR_MAXLOCALS) { ir_fail(c, "E-IR-LOCALS", "list literal: too many locals", line); return (proven_size_t)-1; }
     proven_size_t tl = c->nlocals++;
-    c->locals[tl].name = (proven_u8str_view_t){ 0 };
+    c->locals[tl] = (ir_local_t){ 0 };
     return tl;
 }
 static void ir_cell_value(ir_ctx_t *c, const low_cst_t *cf) {
@@ -73,7 +73,7 @@ static void ir_cell_value(ir_ctx_t *c, const low_cst_t *cf) {
 //   실행 중 값인 칸을 **적은 차례로** 쓴다. `_` 의 값이 실행 중 값이면 **한 번** 계산해 이름 붙은 칸을 뺀 칸마다
 //   쓴다(이름 붙은 칸은 상수 가림 줄로 건너뛴다).
 static void ir_lit_fill(ir_ctx_t *c, const low_cst_t *blk, proven_size_t n, proven_u8 esz, bool flt, bool typed,
-                        proven_i64 vmeta, bool want_frame, bool into, proven_u32 line) {
+                        proven_i64 vmeta, bool want_frame, bool into, proven_u32 line, const low_ir_rg_t *rg) {
     const low_cst_t **cell = n ? low_zalloc(n, sizeof *cell) : NULL;
     proven_u8 *tbuf = n ? low_zalloc(n, esz) : NULL;
     proven_u8 *mask = n ? low_zalloc(n, 1) : NULL;
@@ -133,12 +133,14 @@ static void ir_lit_fill(ir_ctx_t *c, const low_cst_t *blk, proven_size_t n, prov
             ir_emit(c, IRW_LOAD, (proven_i64)tl);
             ir_emit(c, IRW_CONST, m);
             ir_cell_value(c, cf);
+            ir_rg_guard(c, rg, line);
             ir_emit(c, IRW_ISTORE, 0);
         }
         if (rest && !rest_const && !c->failed) {                          // `_ <실행 중 값> .` — 한 번 계산해 남은 칸마다
             proven_size_t rv = ir_hidden_local(c, line), iv = ir_hidden_local(c, line);
             if (c->failed) goto done;
             ir_cell_value(c, rest);
+            ir_rg_guard(c, rg, line);
             ir_emit(c, IRW_STORE, (proven_i64)rv);
             ir_emit(c, IRW_CONST, 0); ir_emit(c, IRW_STORE, (proven_i64)iv);
             proven_size_t si_m = 0;
@@ -405,6 +407,7 @@ static void ir_lit_list_in(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
         }
     }
     if (*pos + 1 >= end || !is_atom(k[*pos]) || !is_atom(k[*pos + 1])) { ir_fail(c, "E-LIT-UNBUILT", "malformed list literal", line); return; }
+    const low_ir_rg_t rg = ir_rg_of_word(c->pr, k[*pos + 1]->tok.aux);   // 원소 타입이 `range` 의 이름이었다 — 실행 중의 원소를 잰다
     bool is_array = as_array || veq(k[*pos]->tok.lex, "array"), is_slice = veq(k[*pos]->tok.lex, "slice");
     if (!is_array && !is_slice) { ir_fail(c, "E-LIT-UNBUILT", "unknown list literal", line); return; }
     proven_u8str_view_t ty = k[*pos + 1]->tok.lex;
@@ -426,7 +429,7 @@ static void ir_lit_list_in(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
         if (*pos < end && k[end - 1]->kind == LOW_CST_BLOCK) {   // 칸 골라 채우기(T2b-3)
             const low_cst_t *blk = k[end - 1];
             *pos = end;
-            ir_lit_fill(c, blk, (proven_size_t)n, esz, flt, typed, vmeta, want_frame, into, line);
+            ir_lit_fill(c, blk, (proven_size_t)n, esz, flt, typed, vmeta, want_frame, into, line, &rg);
             return;
         }
     }
@@ -474,7 +477,7 @@ static void ir_lit_list_in(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
                     double dv = low_num_to_double(e->tok.lex); proven_i64 bits; memcpy(&bits, &dv, 8);
                     ir_emit(c, IRW_FCONST, bits);
                 } else if (is_atom(e) && e->tok.kw == LOW_KW_TRUE) ir_emit(c, IRW_CONST, 1);
-                else ir_node(c, e);
+                else { ir_node(c, e); if (!(e->kind == LOW_CST_ATOM && e->tok.kind == LOW_TOK_NUMBER)) ir_rg_guard(c, &rg, line); }
                 ir_emit(c, IRW_ISTORE, 0);
             }
             m++;
@@ -700,6 +703,7 @@ static bool ir_enum_ctor(ir_ctx_t *c, const low_cst_t *nd,
         }
         IR_MKADD(c, mk, c->enum_pname[vi][fld]);
         ir_value(c, k, pos, end);                                        // 페이로드 피연산자 하나
+        { const low_ir_rg_t g = ir_rg_of_word(c->pr, c->enum_pty[vi][fld]); ir_rg_guard(c, &g, nd->line); }
         if (c->failed) { c->out->makes[my] = mk; return true; }
     }
     c->out->makes[my] = mk;
@@ -1140,6 +1144,9 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
             if (ir_is_sfield(c, nd->tok.lex)) {
                 ir_emit(c, IRW_LOAD, 0);
                 ir_emit(c, IRW_FIELD, (proven_i64)ir_field_intern(c, nd->tok.lex));
+                for (proven_size_t q = 0; q < c->nsfield; q++)   // 정본 §6.2.14 (2e) — 상태는 0 에서 시작한다: 0 이 범위 밖이면 넣기 전의 읽기가 멈춘다
+                    if (proven_u8str_view_eq(c->sfst->f[q].name, nd->tok.lex) && !c->sfst->f[q].rg.nw && (c->sfst->f[q].rg.lo > 0 || c->sfst->f[q].rg.hi < 0))
+                        ir_rg_guard(c, &c->sfst->f[q].rg, nd->line);
                 return;
             }
             if (ir_glued_local(c, nd->tok.lex, nd->line)) return;   // s.f.g sugar
@@ -1434,6 +1441,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                             IR_MKADD(c, mk, sd->f[q].name);
                             ir_emit(c, IRW_LOAD, (proven_i64)tmp);
                             ir_emit(c, IRW_FIELD, (proven_i64)ir_field_intern(c, sd->f[q].name));
+                            ir_rg_guard(c, &sd->f[q].rg, nd->line);   // 바이트의 값이 `range` 칸으로 들어온다
                         }
                         c->out->makes[my] = mk;
                         ir_emit(c, IRW_MAKE, (proven_i64)my);
@@ -1539,6 +1547,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 ir_value(c, k, pos, end);
                 if (!ir_cast_is_identity(c, meta)) ir_emit(c, IRW_CAST, meta);
                 if (!(meta & 0xff)) ir_tset_top(c, tw);   // RFC-0148 S3 — 부동으로 가는 변환의 결과는 그 부동 타입이다
+                { const low_ir_rg_t g = ir_rg_of_word(c->pr, tw); ir_rg_guard(c, &g, nd->line); }   // 정본 §6.2.14 (2b)
                 return;
             }
             if (veq(nd->tok.lex, "splat") || veq(nd->tok.lex, "load")) {
@@ -3095,6 +3104,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                     if (argc > 0x7fff) { ir_fail(c, "E-IR-ARITY",
                         "a variadic C call has more arguments than the tool can carry", nd->line); return; }
                     ir_emit(c, IRW_EXTERN, (proven_i64)(di | (argc << 16)));
+                    ir_rg_guard(c, &c->out->defs[di].out_rg, nd->line);   // C 가 준 값
                     return;
                 }
                 proven_size_t xf_[LOW_MAX_PARAMS] = { 0 }, xt_[LOW_MAX_PARAMS] = { 0 };

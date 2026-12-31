@@ -188,6 +188,9 @@ typedef struct {
     proven_u8   gct;      // RFC-0187 M2 — 일반 식 계약 절을 셈하는 명령(그 검사는 지우지 않고, 여기서 멈추면 «계약을 셈하다» 고 말한다)
     proven_u32  rng;      // 이 읽기(`load` · `len`)가 언제나 드는 범위 — low_ir_def_t.rng 의 자리 + 1 (0 = 타입이 말하는 것뿐). 구간 분석이 적고 G-IR 의 `fact` 가 된다
 } low_ir_ins_t;
+// ★ 2026-12-31 (정본 §6.2.14 (2b)) — 선언한 타입 속의 `range`: 그릇(1 = option · 2 = result 의 ok)을 `nw` 겹 벗기면 두 끝을 가진 정수가 나온다.
+typedef struct { bool has, sign; proven_u8 bits, nw, w[4]; proven_i64 lo, hi; } low_ir_rg_t;
+#define IR_ASSERT_RANGE 17   /* IRW_ASSERT 의 a — 출구 검사처럼(1) 증명되면 지운다 · 16 = 범위 */
 typedef struct { proven_i64 lo, hi; } low_ir_rng_t;   // lo 부터 hi 까지(부호 없는 64 비트에서 hi = -1 은 «끝까지»)
 enum { IR_ST_NONE = 0, IR_ST_OK = 1, IR_ST_BAD = 2, IR_ST_RET = 3 };   // RET = 증명할 `ensures` 의 자리(아직 안 봄)
 // `requires static` · `ensures static` 한 절: `cmp <p | len p> <n | q>`. p·q 는 매개변수 자리(`ensures` 의 p 는 0 = 결과).
@@ -369,7 +372,8 @@ typedef struct { proven_u8str_view_t name; proven_u16 size; bool be; bool flt; b
                  bool nolay;   // ★ 2026-12-31 — `bits N` 칸(N 이 기계 정수의 폭이 아니다): 자리는 있으나 정해진 바이트 표현이 없다(정본 §6.2.13 (8))
                  bool bxself; proven_i32 bxs1;
                  // ★★ 2026-11-04 (W-20261104-0013 O4) — 짐을 싣는 열거(`is_penum`)의 칸이 **어느 갈래의 칸인가**(비트 v = 갈래 v · `$t` 는 모두).
-                 proven_u32 vmask; } low_ir_sfield_t;
+                 proven_u32 vmask;
+                 low_ir_rg_t rg; } low_ir_sfield_t;   // rg — 이 칸이 `range` 면 두 끝
 // ★★ 2026-10-31 (RFC-0015 §6.3 을 짓다 찾았다 · W-20261031-0048) — 이 칸이 **부호 있는 정수**인가(`i8` · `i16` · `i32` · `i64` · `idiff`).
 //   바이트에서 칸을 읽는 자리(뷰 · 네이티브 레코드)가 위 비트를 0 으로 채워서 `i32` 칸의 −5 가 4294967291 로 읽혔다(VM 의 레코드만 옳았다).
 static inline bool low_sfield_sgn(const low_ir_sfield_t *f) {
@@ -567,6 +571,7 @@ typedef struct {
     bool                out_ptr;
     // ★★★ 2026-11-24 (W-20261124-2235 · known-defects/ffi-import-struct-return) — `extern` 의 출력이 구조체면 그 인덱스 + 1(아니면 0).
     //   전엔 이것이 없어 C 가 돌려주는 구조체를 `long long` 으로 선언 · 수신했다(조용한 ABI 어긋남). cbe 가 `struct lw_sty_N` 으로 낸다.
+    low_ir_rg_t         out_rg;     // 출력 타입의 `range`(정본 §6.2.14 (2b))
     proven_u16          out_sidx1;
     proven_u8           ndropped;      // ★ 빌드 모드가 지운 이 op 의 계약 검사 수
     proven_u32          param_struct;  // bitmask: param i is a struct
@@ -919,6 +924,7 @@ bool low_ir_cfield_ok(const low_ir_t *ir, const low_ir_cfield_t *cf, const unsig
 // 프로그램 입구에서 `bool` 이어야 할 바이트가 모두 0 · 1 인가 — 매개변수 q 의 바이트 p[0..n) (나열 · 구조체 · 구조체의 나열).
 // 별칭(`type` · `newtype`)의 바탕 타입 낱말 — 별칭이 아니면 그대로.
 proven_u8str_view_t ir_base_word(const low_parse_result_t *pr, proven_u8str_view_t w);
+low_ir_rg_t ir_rg_of_word(const low_parse_result_t *pr, proven_u8str_view_t w);
 bool low_ir_param_bools_ok(const low_ir_t *ir, const low_ir_def_t *d, proven_size_t q, const unsigned char *p, proven_size_t n);
 bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si);                        // 폭을 적은 열거 칸이 (안쪽까지) 있는가
 bool low_ir_set_target(const char *name);

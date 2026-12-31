@@ -1125,6 +1125,12 @@ static bool ck_lit_elem_fits(proven_u8str_view_t ty, proven_u8str_view_t num) {
     unsigned long long lim = 1ull << (bits - 1);                      // 음수는 lim 까지, 양수는 lim-1 까지
     return neg ? v <= lim : v < lim;
 }
+bool tc_int_lit(proven_u8str_view_t v, proven_i64 *out);
+static bool ck_lit_in_range(const low_ir_rg_t *g, proven_u8str_view_t num) {
+    proven_i64 v;
+    if (!tc_int_lit(num, &v)) return false;      // 부호 없는 64 비트의 위쪽 — 범위의 끝은 그보다 작다
+    return v >= g->lo && v <= g->hi;
+}
 static bool ck_struct_layout(proven_u8str_view_t ty, unsigned *bytes, unsigned *align, int depth);
 bool ck_struct_exists(proven_u8str_view_t ty);
 static bool ck_struct_sliceable(proven_u8str_view_t ty);
@@ -1226,6 +1232,7 @@ void ck_lit_walk(low_check_result_t *out, const low_cst_t *nd) {
             i = 4;
         }
         proven_size_t cnt = 0; bool tail_fill = false;
+        const low_ir_rg_t rg = ir_rg_of_word(g_ck_pr, nd->kids[2]->tok.aux);   // 원소 타입이 `range` 의 이름이었다(정본 §6.2.6 (6e))
         // ★ RFC-0132 T2b-3 §5.3 — **칸 골라 채우기** `lit array T N do <번호> <값> . … [_ <값> .] end`. 번호는 정수
         //   리터럴이고 길이 안이며 한 번씩만, `_ <값> .` 은 끝에서 «나머지 칸 모두». 모든 칸이 정해져야 한다 —
         //   남는 칸이 있는데 `_` 가 없으면 거절한다(말없이 0 으로 채우지 않는다). 원소 나열과 섞지 않는다.
@@ -1267,6 +1274,9 @@ void ck_lit_walk(low_check_result_t *out, const low_cst_t *nd) {
                     bool tf = e->tok.kw == LOW_KW_TRUE || e->tok.kw == LOW_KW_FALSE;
                     if (tf && !isbool) { emit(out, "E-TYPE-WIDTH", "a `bool` value in a list of numbers — write the number", cl); low_free(seen); return; }
                     if (e->tok.kind == LOW_TOK_NUMBER && isbool) { emit(out, "E-TYPE-WIDTH", "a `bool` list holds `true`/`false` — a number is not a truth value", cl); low_free(seen); return; }
+                    if (e->tok.kind == LOW_TOK_NUMBER && rg.has && ck_lit_elem_fits(ty, e->tok.lex) && !ck_lit_in_range(&rg, e->tok.lex)) {
+                        emit(out, "E-TYPE-RANGE", "this value is outside the range the list's element type declares", cl); low_free(seen); return;
+                    }
                     if (e->tok.kind == LOW_TOK_NUMBER && !flt && !ck_lit_elem_fits(ty, e->tok.lex)) {
                         emit(out, "E-TYPE-WIDTH", "this value does not fit the list's element type (a negative number never fits an unsigned type)", cl); low_free(seen); return;
                     }
@@ -1320,10 +1330,18 @@ void ck_lit_walk(low_check_result_t *out, const low_cst_t *nd) {
                          "against the type written after `lit array`/`lit slice` (a negative number never fits an unsigned type)", ln);
                     return;
                 }
+                if (rg.has && !ck_lit_in_range(&rg, e->tok.lex)) {
+                    emit(out, "E-TYPE-RANGE", "this element is outside the range the list's element type declares", ln); return;
+                }
                 cnt++; continue;
             }
             // ★ RFC-0132 T2b-2 — 실행 중에 계산되는 원소도 된다(틀 안 자리 ⓐ·ⓒ). 그 타입은 타입 검사층이 원소 타입에 댄다.
             cnt++;
+        }
+        if (tail_fill && (long long)cnt < n && rg.has && (rg.lo > 0 || rg.hi < 0)) {
+            emit(out, "E-TYPE-RANGE", "`_` fills the remaining cells with 0, and 0 is outside the range the element type declares — list the values, or "
+                 "say what the rest hold: `lit array <length> <type> do _ <value> . end .`", ln);
+            return;
         }
         if (is_array && ((long long)cnt > n || ((long long)cnt < n && !tail_fill))) {
             emit(out, "E-LIT-COUNT", (long long)cnt > n

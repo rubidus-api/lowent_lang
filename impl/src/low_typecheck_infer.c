@@ -629,7 +629,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
             if (!sig_find(c, h2) && n >= 1 && veq(h2, "channel")) {
                 ty_t t = tk(TK_NAMED); t.nname = (proven_u8str_view_t){ (const proven_byte_t *)"chan", 4 };
                 if (n >= 2 && k[start + 1]->kind == LOW_CST_ATOM) {
-                    ty_t e = ty_of_word(tc_canon_name(k[start + 1]->tok.lex));
+                    ty_t e = tc_word_ty(k[start + 1]->tok.lex);
                     if ((e.k == TK_INT || e.k == TK_FLOAT) && e.bits) { t.pk = (proven_u8)e.k; t.pbits = e.bits; t.psign = e.sign; t.pnom = e.nominal; }
                     else if (e.k == TK_BOOL) t.pk = TK_BOOL;
                     else if (e.k == TK_NAMED) t.pname = k[start + 1]->tok.lex;
@@ -870,7 +870,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                 }
             }
             if (veq(h2, "view_array") && n >= 3 && k[start + 1]->kind == LOW_CST_ATOM) {
-                ty_t e = ty_of_word(k[start + 1]->tok.lex);
+                ty_t e = tc_word_ty(k[start + 1]->tok.lex);
                 for (proven_size_t q = 2; q < n; q++) { ty_t vx = tc_infer(c, k[start + q], env, nenv); if (q == 2) tc_view_operand(c, vx, e, k[start + 1]->tok.lex, k[start]->tok.line); }
                 if (e.k == TK_INT || e.k == TK_FLOAT) return tc_slice_of_elem(e);
             }

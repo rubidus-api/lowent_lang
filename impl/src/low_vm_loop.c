@@ -843,6 +843,9 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                           : (in->a & 2)
                               ? "this op returned an error on a path where the `when` condition "
                                 "declared for that error is FALSE — the `errors` clause lied"
+                              : (in->a & 16)
+                                  ? "the value is outside the `range` its type declares — a `range` "
+                                    "place takes only values between the two ends (canon 6.2.14 (2b))"
                               : (in->a & 1)
                                   ? "`ensures` violated at exit — THIS op broke its own promise "
                                     "(the caller was told a lie)"

@@ -2359,6 +2359,9 @@ static proven_size_t iv_block(ir_ctx_t *c, low_ir_def_t *d, proven_size_t b0, pr
                                  (proven_i64)r.lo, (proven_i64)r.hi);
                     }
                 }
+                // ★ 2026-12-31 (정본 §6.2.14 (2d)) — `range` 검사는 어느 모드에서도 남고, 지나왔으면 참이다. 뒤따르는 자리가 같은 값을 다시 재지 않게 사실로 싣는다.
+                if ((in->a & 16) && ops[0].pred && ops[0].slot >= 0 && (proven_size_t)ops[0].slot < IR_MAXLOCALS)
+                    iv_narrow(st, ops[0].pred, ops[0].slot, ops[0].rhs, -1, -1, true, -1, 0, -1, 0, 0, -1);
                 break;
             }
             case IRW_NOT:

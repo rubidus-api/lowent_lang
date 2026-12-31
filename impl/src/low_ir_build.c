@@ -1508,6 +1508,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 }
                 s->f[s->nf].flt = ir_is_float_ty(fld->kids[1]->tok.lex);
                 s->f[s->nf].cname = ir_content_word(fld, 1, fld->nkids);   // RFC-0148 S3
+                s->f[s->nf].rg = ir_rg_of(pr, fld, 1, fld->nkids);
                 s->f[s->nf].off = s->total;
                 s->total = (proven_u16)(s->total + sz);
                 s->nf++;
@@ -1973,6 +1974,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 }
                 s->f[s->nf].tyname = is_atom(fld->kids[1]) ? fld->kids[1]->tok.lex : (proven_u8str_view_t){0};
                 s->f[s->nf].cname = ir_content_word(fld, 1, fld->nkids);   // RFC-0148 S2
+                s->f[s->nf].rg = ir_rg_of(pr, fld, 1, fld->nkids);
                 // ★ **중첩 구조체** — 필드의 타입이 이미 선언된 구조체면 그 레이아웃을 쓴다.
                 //   (앞에서 선언된 것만 — 순환 구조체는 크기가 없다.)
                 if (!param_ty_ && !s->f[s->nf].size && is_atom(fld->kids[1])) {
@@ -2746,6 +2748,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             if (oh_.out_s < oh_.out_e && is_atom(f->kids[oh_.out_s])) {
                 d->out_tyname = f->kids[oh_.out_s]->tok.lex;
                 d->out_cname = ir_content_word(f, oh_.out_s, oh_.out_e);
+                d->out_rg = ir_rg_of(pr, f, oh_.out_s, oh_.out_e);
             }
         }
         ir_iface_hash(work, pr, f, d);
@@ -2793,6 +2796,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             if (hh.out_s < hh.out_e && is_atom(f->kids[hh.out_s])) {
                 d->out_tyname = f->kids[hh.out_s]->tok.lex;
                 d->out_cname = ir_content_word(f, hh.out_s, hh.out_e);   // RFC-0148 S2
+                d->out_rg = ir_rg_of(pr, f, hh.out_s, hh.out_e);
                 // ★★★ **출력이 생 포인터 newtype 이면 표시한다** (RFC-0068 S4 · C1) — extern 이 C 의
                 //   char* 를 돌려줄 자리. cbe 가 프로토타입 반환을 `const char *` 로 낸다.
                 for (proven_size_t pa = 0; pa < mod.nptr_alias; pa++)
@@ -2834,7 +2838,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 c.locals[sl].cname = ir_content_word(f, hh.p[q].ts, hh.p[q].te);   // RFC-0148 S2
                 if (sl < LOW_MAX_PARAMS) {                        // RFC-0055: 시그니처의 범위
                     ityp_t pt = c.locals[sl].ty;
-                    d->prng[sl].has_rng = pt.has_rng;
+                    d->prng[sl].has_rng = pt.has_rng && !ir_rg_of(pr, f, hh.p[q].ts, hh.p[q].te).nw;   // `option r` 의 범위는 그릇이 아니라 알맹이의 것이다
                     d->prng[sl].rlo = pt.rlo; d->prng[sl].rhi = pt.rhi;
                 }
             }
@@ -3125,6 +3129,19 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         c.ctcall_out = &d->nctcall;
         d->mtmp = 0; c.mtmp_out = &d->mtmp;
         ir_contract_entry(&c, f);   // ★ 계약을 사실로 쓰려면 강제해야 한다 (RFC-0053 §8-7)
+        {   // 정본 §6.2.14 (2b) — 그릇에 든 `range` 매개변수는 진입에서 잰다(맨 `range` 는 부름 자리와 진입이 이미 잰다). 이름에는 두 끝을 싣는다(`set`).
+            const low_op_header_t rh = low_op_header(f);
+            for (proven_size_t q = 0; q < rh.np && !rh.too_many; q++) {
+                bool sf; const proven_size_t sl = ir_local_find(&c, rh.p[q].name, &sf);
+                if (!sf) continue;
+                proven_size_t ts = rh.p[q].ts;
+                const bool isr = ts < rh.p[q].te && is_atom(f->kids[ts]) && (veq(f->kids[ts]->tok.lex, "ref") || veq(f->kids[ts]->tok.lex, "mut_ref"));
+                if (isr) ts++;
+                const low_ir_rg_t g = ir_rg_of(pr, f, ts, rh.p[q].te);
+                if (g.has && g.nw && !isr) { ir_emit(&c, IRW_LOAD, (proven_i64)sl); ir_rg_guard(&c, &g, f->line); ir_emit(&c, IRW_DROP, 0); }
+                c.locals[sl].rg = g;
+            }
+        }
         ir_named_contracts(&c, pr, f);   // ★ `satisfies N` — **명명 계약도 계약이다**
         ir_excl_entry(&c, f);            // ★ REQ-0036 — 쓰는 조각이 다른 조각과 겹치면 멈춘다(§8.12(6)·(7))
         // ★ RFC-0008 §6.4/Q6 — 계약이 **허용하는** 파라미터 구간을 뽑아 둔다(경계값 테스트의 원천).
@@ -3310,6 +3327,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             }
             // 계약은 **경계에서** 검사된다 — 그것이 이 언어의 FFI 가 다른 이유다.
             ir_emit(&c, IRW_EXTERN, (proven_i64)i);
+            { const low_op_header_t xh = low_op_header(f); const low_ir_rg_t g = ir_rg_of(pr, f, xh.out_s, xh.out_e); ir_rg_guard(&c, &g, f->line); }   // C 가 준 값도 잰다
             ir_emit(&c, IRW_RET, 0);
             d->code = (low_ir_ins_t *)(void *)c.code.data;
             d->ncode = c.code.len;

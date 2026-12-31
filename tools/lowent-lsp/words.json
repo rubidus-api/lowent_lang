@@ -883,7 +883,7 @@
    "meaning": "OS 엔트로피로 버퍼를 채운다"
   },
   "range": {
-   "meaning": "값의 범위를 좁힌 매개변수 표시"
+   "meaning": "값의 범위를 좁힌 타입"
   },
   "reactor_new": {
    "meaning": "reactor 를 만든다"

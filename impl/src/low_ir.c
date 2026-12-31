@@ -686,7 +686,56 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
     return found;
 }
 
+// ★ 2026-12-31 (정본 §6.2.14 (2b)) — 이 낱말이 스택 꼭대기의 값을 `range` 자리에 넣으면 그 자리의 두 끝을 낸다.
+static const low_ir_sfield_t *ir_rec_field(ir_ctx_t *c, proven_u8str_view_t rec, proven_u8str_view_t fname) {   // 칸 이름을 등록하지 않는다(표의 순서가 바뀐다)
+    if (!rec.size || !c->out) return NULL;
+    bool ok; const proven_size_t si = ir_struct_find(c->out, ir_strip_mod(c, rec), &ok);
+    if (!ok) return NULL;
+    for (proven_size_t z = 0; z < c->out->structs[si].nf; z++)
+        if (proven_u8str_view_eq(c->out->structs[si].f[z].name, fname)) return &c->out->structs[si].f[z];
+    return NULL;
+}
+// 꼭대기의 구조체가 바이트에서 왔을 수 있는가 — 창 · 구조체 슬라이스의 원소 · 매개변수 · 부름의 답이면 그 칸을 아무도 재지 않았을 수 있다.
+//   아니라고 말하는 것은 하나뿐이다: 그 자리에서 지은(`MAKE` — 칸마다 쟀다) 값을 `let` 으로 묶은 이름.
+static bool ir_from_bytes(ir_ctx_t *c) {
+    if (!c->code.len) return true;
+    const low_ir_ins_t *in = ir_at(c, c->code.len - 1);
+    return !(in->w == IRW_MAKE || (in->w == IRW_LOAD && (proven_size_t)in->a < c->nlocals && c->locals[in->a].made));
+}
+static void ir_rg_before(ir_ctx_t *c, low_irw_t w, proven_i64 a) {
+    low_ir_rg_t g = { 0 };
+    if (w == IRW_STORE) { if ((proven_size_t)a < c->nlocals) g = c->locals[a].rg; }
+    else if (w == IRW_FSTORE && !c->tstk_bad && c->tsp >= 2 && c->tsp <= 64) {
+        const low_ir_sfield_t *f = (proven_size_t)a < c->out->nfields ? ir_rec_field(c, c->tnam[c->tsp - 2], c->out->fields[a]) : NULL;
+        if (f) g = f->rg;
+    } else if (w == IRW_ISTORE && !c->tstk_bad && c->tsp >= 3 && c->tsp <= 64) {
+        const ityp_t t = c->tstk[c->tsp - 3];
+        if (t.known && t.has_rng) g = (low_ir_rg_t){ .has = true, .sign = t.sign, .bits = t.bits, .lo = t.rlo, .hi = t.rhi };
+    }
+    if (g.has) ir_rg_guard(c, &g, c->cur_form ? c->cur_form->line : 0);
+}
  proven_size_t ir_emit(ir_ctx_t *c, low_irw_t w, proven_i64 a) {
+    if (!c->rg_busy) {
+        if (c->rg_call && !c->failed) {   // 부름이 끝났다 — 부른 op 이 `mut_ref u8` 로 받아 범위 밖의 값을 적었을 수 있다
+            c->rg_call = false;
+            for (proven_u8 q = 0; q < c->nrg_mref; q++) {
+                c->rg_busy = true; ir_emit(c, IRW_LOAD, (proven_i64)c->rg_mref[q]); c->rg_busy = false;
+                ir_rg_guard(c, &c->locals[c->rg_mref[q]].rg, c->cur_form ? c->cur_form->line : 0);
+                c->rg_busy = true; ir_emit(c, IRW_DROP, 0); c->rg_busy = false;
+            }
+        }
+        if (w == IRW_STORE || w == IRW_FSTORE || w == IRW_ISTORE) ir_rg_before(c, w, a);
+        if (w == IRW_STORE && (proven_size_t)a < c->nlocals && !c->locals[a].name.size && !c->locals[a].ty.known && !c->locals[a].elem.known &&
+            !c->tstk_bad && c->tsp && c->tsp <= 64 && c->tstk[c->tsp - 1].known && c->tstk[c->tsp - 1].has_rng) c->locals[a].elem = c->tstk[c->tsp - 1];   // 숨은 지역 — `collect into` 의 버퍼
+        if (w == IRW_MREF && (proven_size_t)a < c->nlocals && c->locals[a].rg.has) {
+            bool had = false;
+            for (proven_u8 q = 0; q < c->nrg_mref; q++) if (c->rg_mref[q] == (proven_size_t)a) had = true;
+            if (!had && c->nrg_mref < 8) c->rg_mref[c->nrg_mref++] = (proven_size_t)a;
+            else if (!had) ir_fail(c, "E-IR-LIMIT", "more than 8 `range` names of one op are passed as `mut_ref`", c->cur_form ? c->cur_form->line : 0);
+        }
+        if ((w == IRW_CALL || w == IRW_EXTERN) && c->nrg_mref) c->rg_call = true;
+    }
+    low_ir_rg_t rd = { 0 };   // 바이트에서 읽은 값 — 다 읽은 뒤 잰다
     // 타입 그림자 스택 갱신 — 이항 수치 op 에는 부호를 실어 준다(S2).
     // ★ 2026-12-28 (known-defects/type-shadow-lost) — 값을 내는데도 `ir_word_arity` 가 -1 인 낱말(시각 · 난수 · 스택 꺼내기 · C 부름)이 있다: 그 답은
     //   def_hash 가 쓰므로 고치지 않고, 그림자는 표의 수를 따른다. 전엔 문장 경계로 보고 그림자를 비워서, 그 뒤의 셈이 모자란 칸을 꺼내다
@@ -714,6 +763,7 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
                 if (!res.known && (proven_size_t)a < c->nlocals && c->locals[a].elem.known)
                     res = c->locals[a].elem;
                 if ((proven_size_t)a < c->nlocals) rnam = c->locals[a].cname;
+                if (veq(rnam, "view") && c->locals[a].tyname.size) rnam = c->locals[a].tyname;   // 창 — 알맹이는 `view` 가 아니라 그 구조체다
                 break;
             case IRW_FCONST:
                 res = ITY_UNK;   // D3: 부동 리터럴도 **comptime 무타입** — 상대 피연산자가 타입을 준다
@@ -832,6 +882,7 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
             //   ☞ *«모르면 부호 있는 것으로 친다» 는 기본값이 조용한 오답을 만든다.*
             case IRW_INDEX:
                 res = ops[0]; rnam = onam0;
+                if (res.known && res.has_rng) rd = (low_ir_rg_t){ .has = true, .sign = res.sign, .bits = res.bits, .lo = res.rlo, .hi = res.rhi };
                 break;
             // ★★★ RFC-0148 S2 — **담긴 값을 꺼내면 담긴 값의 타입이 나온다.** `option u8` · `result u8 e` 의 칸은 알맹이의 타입을 싣고 있다.
             case IRW_SOMEVAL: case IRW_OKVAL:
@@ -846,7 +897,10 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
                         const low_ir_struct_t *st_ = &c->out->structs[si_];
                         for (proven_size_t z = 0; z < st_->nf; z++)
                             if (proven_u8str_view_eq(st_->f[z].name, c->out->fields[a])) {
-                                rnam = st_->f[z].cname; res = ity_of_cname(c, rnam); break;
+                                rnam = st_->f[z].cname; res = ity_of_cname(c, rnam);
+                                if (!res.known && st_->f[z].rg.has) res = (ityp_t){ true, st_->f[z].rg.bits, st_->f[z].rg.sign, false, false, 0, 0 };   // 칸에 바로 적은 `range`
+                                if (st_->f[z].rg.has && ir_from_bytes(c)) rd = st_->f[z].rg;
+                                break;
                             }
                     }
                 }
@@ -867,6 +921,9 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
                         if (!res.known) res = ity_of_cname(c, rnam);
                     }
                 }
+                break;
+            case IRW_SUBSLICE:   // 잘라 낸 조각의 원소는 원래 것의 원소다 — 원소가 `range` 일 때만 싣는다(읽고 쓸 때 재려고)
+                if (ops[0].known && ops[0].has_rng) { res = ops[0]; rnam = onam0; }
                 break;
             default:
                 res = ITY_UNK;
@@ -932,7 +989,9 @@ proven_size_t low_ir_config_count(void) { return g_ncfg; }
     }
     low_ir_ins_t ins = { .w = w, .a = a, .line = ln_, .fileid = fid_, .gct = c->gct };
     (void)proven_array_push(&c->code, &ins);
-    return c->code.len - 1;
+    const proven_size_t at_ = c->code.len - 1;
+    if (rd.has && !c->rg_busy) ir_rg_guard(c, &rd, ln_);
+    return at_;
 }
  low_ir_ins_t *ir_at(ir_ctx_t *c, proven_size_t i) { return (low_ir_ins_t *)proven_array_get(&c->code, i); }
 
@@ -1248,7 +1307,7 @@ static void ir_cint_forget(ir_ctx_t *c, proven_u8str_view_t name) {
     //   끝난 블록의 `let n u64 4 .` 뒤에 `let n u64 x. .` 를 적으면 `comptime mul n. 2 .` 가 죽은 값 4 로 8 을 냈다(검사층은 실행 이름으로 봤다).
     //   접히는 `let` 은 묶은 **뒤에** 제 값을 다시 싣는다(low_ir_stmt.c).
     bool f; proven_size_t i = ir_local_find(c, name, &f);
-    if (f) { ir_cint_forget(c, name); if (i < 64) c->xal_ok &= ~(1ull << i); return i; }   // ★ W-20261105-2304 — 다시 묶으면 별칭은 지운다
+    if (f) { ir_cint_forget(c, name); if (i < 64) c->xal_ok &= ~(1ull << i); c->locals[i].rg = (low_ir_rg_t){ 0 }; c->locals[i].made = false; return i; }   // ★ W-20261105-2304 — 다시 묶으면 별칭은 지운다
     return ir_local_declare_ty(c, name, (proven_u8str_view_t){ 0 }, line);
 }
 // ★ 2026-11-03 (W-20261103-2113) — 같은 이름을 **다른 타입 낱말**로 다시 묶으면(끝난 블록의 `let po option usize …` 뒤 다른 블록의 `let po u64 …`)
@@ -1259,10 +1318,11 @@ proven_size_t ir_local_declare_ty(ir_ctx_t *c, proven_u8str_view_t name, proven_
     ir_cint_forget(c, name);
     if (tyword.size) {
         bool f; proven_size_t i = ir_local_find(c, name, &f);
-        if (f && (!c->locals[i].tyname.size || proven_u8str_view_eq(c->locals[i].tyname, tyword))) { if (i < 64) c->xal_ok &= ~(1ull << i); return i; }
+        if (f && (!c->locals[i].tyname.size || proven_u8str_view_eq(c->locals[i].tyname, tyword))) { c->locals[i].rg = (low_ir_rg_t){ 0 }; c->locals[i].made = false; if (i < 64) c->xal_ok &= ~(1ull << i); return i; }
     }
     if (c->nlocals >= IR_MAXLOCALS) { ir_fail(c, "E-IR-LOCALS", "too many locals", line); return 0; }
     c->locals[c->nlocals].name = name;
+    c->locals[c->nlocals].rg = (low_ir_rg_t){ 0 }; c->locals[c->nlocals].made = false;
     c->locals[c->nlocals].bset_w = 0;   // ★ 기본은 '비트셋 아님' — 바인딩이 폭을 실어 준다
     c->locals[c->nlocals].narrowed = (proven_u8str_view_t){0};   // ★ 새 지역은 안 좁혀짐(RFC-0080 §4.6)
     c->locals[c->nlocals].cname = (proven_u8str_view_t){0};
@@ -2666,6 +2726,10 @@ void ir_make(ir_ctx_t *c, const low_cst_t *arg, proven_u32 line) {
             return;
         }
         ir_run(c, fld->kids, 1, fld->nkids - 1);   // field value (declaration order)
+        {
+            const low_ir_sfield_t *sf = ir_rec_field(c, form->kids[0]->tok.lex, fld->kids[0]->tok.lex);
+            if (sf) ir_rg_guard(c, &sf->rg, fld->line);
+        }
     }
     c->out->makes[my] = mk;
     ir_emit(c, IRW_MAKE, (proven_i64)my);

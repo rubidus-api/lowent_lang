@@ -19,6 +19,7 @@ const char *cbe_assert_msg(const low_ir_def_t *d, const low_ir_ins_t *in) {
     const char *base = (in->a & 4) ? LW_EXPECT_MSG   // ★ 2026-09-27 — expect 는 계약이 아니다(VM 의 E-TEST-FAIL)
                      : (in->a & 8) ? "an errors `when` condition is TRUE but the op returned normally"
                      : (in->a & 2) ? "errors `when` condition is false on this error path"
+                     : (in->a & 16) ? "value outside the range of its type"
                      : (in->a & 1) ? "ensures violated at exit" : "requires violated at entry";
     if ((in->a & 4) || !low_ir_mode_names_contracts()) return base;
     static char buf[320];

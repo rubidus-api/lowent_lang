@@ -1315,10 +1315,17 @@ ty_t tc_infer(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven_size
 // declared type of a var: `[mut] [ref|mut_ref] core …` (words up to `be`/form end)
 // `rr` 가 널이 아니면 range 선언의 적합성 결과를 돌려준다(호출자가 진단을 낸다).
 // ★★ 2026-12-30 (known-defects/alias-of-compound-type-unchecked) — 별칭은 그 타입과 같다(정본 §6.2.14). 알맹이 자리의 낱말도 별칭을 풀어 읽는다.
+static const low_cst_t *tc_alias_form(proven_u8str_view_t v);
 ty_t tc_word_ty(proven_u8str_view_t w) {
     ty_t t = ty_of_word(w);
     if (t.k != TK_NAMED || t.nominal) return t;
-    ty_t c = ty_of_word(tc_canon_name(w));
+    const proven_u8str_view_t cn = tc_canon_name(w);
+    if (veq(cn, "range")) {   // ★ 2026-12-31 — `type r range 0 5 .`: `option r` 의 알맹이와 `cast r …` 의 답이 «모름» 이었다
+        const low_cst_t *af = tc_alias_form(w);
+        ty_t rt; proven_size_t used = 0;
+        return af && ty_of_range_at(af, 2, af->nkids, &rt, &used) == RNG_OK ? rt : t;
+    }
+    ty_t c = ty_of_word(cn);
     return c.k == TK_INT || c.k == TK_FLOAT || c.k == TK_BOOL ? c : t;
 }
 // 낱말 여럿인 별칭의 선언 폼. 별칭의 별칭도 따라간다. 없으면 NULL.
@@ -1366,8 +1373,8 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
             f->kids[i + 1]->kind == LOW_CST_ATOM) {
             ty_t e = ty_of_word(f->kids[i + 1]->tok.lex);
             if (e.k == TK_NAMED && veq(w, "slice")) {   // RFC-0148 S5 — 구조체 원소의 이름을 싣는다(`for q ps.` 의 `q` · `idx ps. i.` 가 그 구조체다)
-                proven_u8str_view_t cn = tc_canon_name(f->kids[i + 1]->tok.lex); ty_t ce = ty_of_word(cn);
-                if (ce.k == TK_INT || ce.k == TK_FLOAT) e = ce;
+                ty_t ce = tc_word_ty(f->kids[i + 1]->tok.lex);   // 별칭 — `range` 의 이름도 그 정수다
+                if (ce.k == TK_INT || ce.k == TK_FLOAT || ce.k == TK_BOOL) e = ce;
                 else { ty_t sl = tk(TK_SLICE); sl.nname = f->kids[i + 1]->tok.lex; sl.rk = t.rk; sl.is_mut = mut_seen; return sl; }
             }
             if (e.k == TK_INT || e.k == TK_FLOAT || e.k == TK_BOOL) {   // `slice bool` — 원소 폭 칸 1(tc_elem_int)
@@ -1435,13 +1442,13 @@ static ty_t ty_of_decl_r(const low_cst_t *f, proven_size_t start, proven_size_t 
             core.targ = any ? (h ? h : 1u) : 0u;
             // ★ RFC-0148 S4 (2026-10-14) — `segments T` 는 조각들의 뷰다. 꺼내면 나오는 원소(`T`)를 e* 칸에 싣는다 — 하강층의 그림자가 싣는 것과 같다.
             if ((veq(w, "segments") || veq(w, "stack")) && i + 1 < end && i + 1 < f->nkids && f->kids[i + 1]->kind == LOW_CST_ATOM) {
-                ty_t e = ty_of_word(tc_canon_name(f->kids[i + 1]->tok.lex));
+                ty_t e = tc_word_ty(f->kids[i + 1]->tok.lex);
                 if ((e.k == TK_INT || e.k == TK_FLOAT) && e.bits) { core.ebits = e.bits; core.esign = e.sign; core.eflt = (e.k == TK_FLOAT); core.enom = e.nominal == 1 ? 1 : 0; }
             }
             // `task T` · `chan T` — 결과 · 원소의 타입은 **알맹이 칸**(pk · pbits)에 싣는다. e* 칸은 «꺼내면 나오는 것» 이라 하강층이 그 값 자체의
             //   폭으로 읽는다 — 핸들 번호가 `u8` 폭 검사를 받게 된다.
             if ((veq(w, "task") || veq(w, "chan")) && i + 1 < end && i + 1 < f->nkids && f->kids[i + 1]->kind == LOW_CST_ATOM) {
-                ty_t e = ty_of_word(tc_canon_name(f->kids[i + 1]->tok.lex));
+                ty_t e = tc_word_ty(f->kids[i + 1]->tok.lex);
                 if ((e.k == TK_INT || e.k == TK_FLOAT) && e.bits) { core.pk = (proven_u8)e.k; core.pbits = e.bits; core.psign = e.sign; core.pnom = e.nominal; }
                 else if (e.k == TK_BOOL) core.pk = (proven_u8)TK_BOOL;
                 else if (e.k == TK_NAMED) core.pname = f->kids[i + 1]->tok.lex;

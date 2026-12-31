@@ -19,10 +19,13 @@ static const g_pass builtin_passes[] = {
     {"apart", false, g_pass_apart, G_PASS_SETTLED},
     {"skip", false, g_pass_skip, G_PASS_SETTLED},
     {"fill", false, g_pass_fill, G_PASS_SETTLED},
+    {"literal", false, g_pass_literal, G_PASS_SETTLED},
     {"count", false, g_pass_count, G_PASS_SETTLED},
     {"strength", false, g_pass_strength, G_PASS_SETTLED},
     {"short", false, g_pass_short, G_PASS_LAST},
+    {"ask", false, g_pass_ask, G_PASS_ONCE},
     {"lanes", false, g_pass_lanes, G_PASS_ASIDE},
+    {"walk", false, g_pass_walk, G_PASS_ASIDE},
     {"facts", false, g_pass_facts, G_PASS_LAST},
     {"late", false, g_pass_late, G_PASS_AFTER},
 };
@@ -123,22 +126,38 @@ fail:
     return e;
 }
 
+/* A table of n entries, set from lo to hi and the m entries from `at` on. */
+static g_err table(g_arena *a, uint32_t n, uint32_t lo, uint32_t hi, uint32_t at, uint32_t m, size_t size, int fill, void **out) {
+    g_err e = g_arena_alloc_raw(a, ((size_t)n + 1) * size, size, out);
+    if (e != G_OK) return e;
+    unsigned char *p = *out;
+    if (hi > lo) memset(p + (size_t)lo * size, fill, (size_t)(hi - lo) * size);
+    if (m > 0) memset(p + (size_t)at * size, fill, (size_t)m * size);
+    return G_OK;
+}
+
+g_err g_pass_by_val(g_arena *a, const g_mod *m, const g_span *s, size_t size, int fill, void **out) {
+    g_err e = g_arena_alloc_raw(a, ((size_t)m->vals.len + 1) * size, size, out);
+    if (e == G_OK) g_span_fill(s, *out, size, fill);
+    return e;
+}
+
+g_err g_pass_by_node(g_arena *a, const g_mod *m, const g_span *s, size_t size, int fill, void **out) {
+    return table(a, m->nodes.len, s->nlo, s->nhi, 0, 0, size, fill, out);
+}
+
+g_err g_pass_by_rgn(g_arena *a, const g_mod *m, const g_span *s, size_t size, int fill, void **out) {
+    return table(a, m->rgns.len, s->rlo, s->rhi, s->body, 1, size, fill, out);
+}
+
 g_err g_pass_commit_if_changed(g_mod *dst, g_mod *rebuilt, bool *changed) {
     if (!dst || !rebuilt || !changed) return G_ERR_INVALID_ARG;
-    g_arena a;
-    g_arena_init(&a, 0);
-    g_memsink s1, s2;
-    g_memsink_init(&s1, &a);
-    g_memsink_init(&s2, &a);
-    g_err e = g_print_mod(dst, &s1.sink);
-    if (e == G_OK) e = g_print_mod(rebuilt, &s2.sink);
+    bool same;
+    g_err e = g_pass_same_text(dst, rebuilt, &same);
     if (e != G_OK) {
-        g_arena_free(&a);
         g_mod_free(rebuilt);
         return e;
     }
-    bool same = s1.len == s2.len && (s1.len == 0 || memcmp(s1.data, s2.data, s1.len) == 0);
-    g_arena_free(&a);
     if (same) {
         g_mod_free(rebuilt);
         *changed = false;
@@ -212,6 +231,7 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
         return G_OK;
     }
     bool settled = false; /* the last round changed nothing */
+    size_t once = 0; /* the passes before this one that run once have run */
     for (bool after = false; !after;) {
         after = settled || st.rounds == eff.max_rounds;
         bool round_changed = false, waits = false, unsettled = false; /* by any pass; by any but one aside; by one that runs in every round */
@@ -223,6 +243,10 @@ g_err g_pass_run_list(g_mod *m, const g_pass *passes, size_t npasses, const g_pa
             if (is_disabled(&eff, p->name)) continue;
             if (after != (p->settled == G_PASS_AFTER)) continue;
             if (p->settled >= G_PASS_LAST ? waits : p->settled && unsettled) continue;
+            if (p->settled == G_PASS_ONCE) {
+                if (i < once) continue;
+                once = i + 1;
+            }
             bool changed = false;
             st.runs++;
             g_err e = p->run(m, &changed);

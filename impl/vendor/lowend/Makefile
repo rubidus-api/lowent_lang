@@ -27,8 +27,8 @@ LIB_INC  := -Iinclude -Isrc -Ivendor/proven/include
 LIB_CFLAGS    := $(STD) $(WARN) $(OPT) $(SAN) $(LIB_INC)
 VENDOR_CFLAGS := $(STD) -Wall $(OPT) $(SAN) -Ivendor/proven/include
 
-LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_sets.c src/g_pass_apart.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_lanes.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_inline.c \
-              src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_x64_two.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
+LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_same.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_sets.c src/g_pass_apart.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_ask.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_lanes.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_walk.c src/g_pass_literal.c src/g_pass_inline.c \
+              src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_x64_two.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_late.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
 VENDOR_SRC := vendor/proven/src/proven/arena.c \
               vendor/proven/src/proven/heap.c \
               vendor/proven/platform/proven_sys_mem.c
@@ -74,7 +74,7 @@ $(PUBLIC_LIB): $(filter-out %/o_host.o %/o_tool.o %/o_import.o %/g_entry.o,$(LIB
 	$(AR) rcs $@ $(BUILD_DIR)/obj/lowend.o
 
 # The runtime `lowend build` puts into programs that bring none: its text, inside the tool.
-RT_FILES := src/rt/start_x86-64.s src/rt/start-none_x86-64.s src/rt/floor_x86-64.s src/rt/memcpy_x86-64.s src/rt/memset_x86-64.s src/rt/start_aarch64.s src/rt/start-none_aarch64.s src/rt/floor_aarch64.s src/rt/memcpy_aarch64.s src/rt/memset_aarch64.s src/rt/start_x86-64-windows.s src/rt/start-msvcrt_x86-64-windows.s src/rt/stdio_x86-64-windows.s src/rt/atexit_x86-64-windows.s src/rt/write_x86-64-windows.s src/rt/main_x86-64-windows.s src/rt/start-none_x86-64-windows.s src/rt/floor_x86-64-windows.s src/rt/memcpy_x86-64-windows.s src/rt/memset_x86-64-windows.s src/rt/args.gir src/rt/trap.gir src/rt/main.gir
+RT_FILES := src/rt/start_x86-64.s src/rt/start-none_x86-64.s src/rt/floor_x86-64.s src/rt/memcpy_x86-64.s src/rt/memmove_x86-64.s src/rt/memset_x86-64.s src/rt/start_aarch64.s src/rt/start-none_aarch64.s src/rt/floor_aarch64.s src/rt/memcpy_aarch64.s src/rt/memmove_aarch64.s src/rt/memset_aarch64.s src/rt/start_x86-64-windows.s src/rt/start-msvcrt_x86-64-windows.s src/rt/stdio_x86-64-windows.s src/rt/atexit_x86-64-windows.s src/rt/write_x86-64-windows.s src/rt/main_x86-64-windows.s src/rt/start-none_x86-64-windows.s src/rt/floor_x86-64-windows.s src/rt/memcpy_x86-64-windows.s src/rt/memmove_x86-64-windows.s src/rt/memset_x86-64-windows.s src/rt/args.gir src/rt/trap.gir src/rt/main.gir
 $(BUILD_DIR)/obj/rt_text.inc: $(RT_FILES) Makefile
 	@mkdir -p $(dir $@)
 	for f in $(RT_FILES); do \
@@ -254,21 +254,21 @@ test-a64-gen-O0: $(A64_TEST_BINS)
 	$(A64_NATIVE) gen --gen 3 --float 4 --all 4 --lanes 5
 test-a64-gen-O1: $(A64_TEST_BINS)
 	$(A64_NATIVE) gen --gen 3 --float 4 --all 4 --lanes 5 --O1
-# Programs without libc (lowend build --libc none): our memcpy and memset, the mini programs and generated modules
+# Programs without libc (lowend build --libc none): our memcpy, memmove and memset, the mini programs and generated modules
 # again; for aarch64 under qemu and for Windows under wine, or skipped; and the arguments of Windows, here.
 NONE_GEN := --gen 3 --float 4 --all 4 --lanes 5 --no-libc
 test-none: test-none-x86-64 test-none-aarch64 test-none-x86-64-windows test-none-args
 test-none-x86-64 test-none-aarch64 test-none-x86-64-windows: test-none-%: test-none-mem-% test-none-mini-% test-none-gen-O0-% test-none-gen-O1-%
-test-none-mem-%: tests/rt/rt_mem.c src/rt/memcpy_%.s src/rt/memset_%.s
+test-none-mem-%: tests/rt/rt_mem.c src/rt/memcpy_%.s src/rt/memmove_%.s src/rt/memset_%.s
 	@mkdir -p $(TEST_BUILD_DIR)/none-mem
 	@cc="$(CC)"; run=; if [ $* = aarch64 ]; then cc="aarch64-linux-gnu-gcc -static" run=qemu-aarch64; \
 	    command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/null || { echo "rt_mem: skipped (no aarch64 compiler or qemu)"; exit 0; }; fi; \
 	    $$cc -std=gnu2x -O2 -Wall -Wextra -fno-builtin $^ -o $(TEST_BUILD_DIR)/none-mem/$* && $$run $(TEST_BUILD_DIR)/none-mem/$*
-test-none-mem-x86-64-windows: tests/rt/rt_mem.c src/rt/memcpy_x86-64-windows.s src/rt/memset_x86-64-windows.s
+test-none-mem-x86-64-windows: tests/rt/rt_mem.c src/rt/memcpy_x86-64-windows.s src/rt/memmove_x86-64-windows.s src/rt/memset_x86-64-windows.s
 	@mkdir -p $(TEST_BUILD_DIR)/none-mem
 	@d=$(TEST_BUILD_DIR)/none-mem; [ "$$(uname -m)" = x86_64 ] || { echo "rt_mem: skipped (not an x86-64 host)"; exit 0; }; \
-	    for f in memcpy memset; do $(CC) -c src/rt/$${f}_x86-64-windows.s -o $$d/win_$$f.o && $(OBJCOPY) --redefine-sym $$f=win_$$f $$d/win_$$f.o || exit 1; done; \
-	    $(CC) -std=gnu2x -O2 -Wall -Wextra -fno-builtin -DWINDOWS -z noexecstack $< $$d/win_memcpy.o $$d/win_memset.o -o $$d/windows && $$d/windows
+	    for f in memcpy memmove memset; do $(CC) -c src/rt/$${f}_x86-64-windows.s -o $$d/win_$$f.o && $(OBJCOPY) --redefine-sym $$f=win_$$f $$d/win_$$f.o || exit 1; done; \
+	    $(CC) -std=gnu2x -O2 -Wall -Wextra -fno-builtin -DWINDOWS -z noexecstack $< $$d/win_memcpy.o $$d/win_memmove.o $$d/win_memset.o -o $$d/windows && $$d/windows
 test-none-args: tests/rt/rt_args.c src/rt/args.gir $(TOOL)
 	@mkdir -p $(TEST_BUILD_DIR)/none-mem
 	@d=$(TEST_BUILD_DIR)/none-mem; for o in O0 O1; do \
@@ -321,9 +321,13 @@ test-x64: $(X64_TEST_BINS) $(CPU_RUN)
 
 # The same checks on code lowered with instruction selection (-O1): each function against
 # g_run before and after both allocators, and the text under both assemblers.
-test-isel: $(TEST_BUILD_DIR)/lower_test $(TEST_BUILD_DIR)/asm_test
+test-isel: $(TEST_BUILD_DIR)/lower_test $(TEST_BUILD_DIR)/asm_test $(TOOL)
 	ASM_TEST_FLAGS=--isel sh tests/asm_test.sh $(TEST_BUILD_DIR)/asm_test $(TEST_BUILD_DIR)/asm-isel --gen 10
-	$(TEST_BUILD_DIR)/lower_test --isel --gen 40 --gen-mixed 40 --gen-wide 20 --gen-float 40 tests/golden/examples.gir tests/golden/traps.gir tests/golden/isel.gir tests/golden/layout.gir
+	$(TEST_BUILD_DIR)/lower_test --isel --gen 40 --gen-mixed 40 --gen-wide 20 --gen-float 40 tests/golden/examples.gir tests/golden/traps.gir tests/golden/isel.gir tests/golden/layout.gir tests/golden/late.gir
+	@mkdir -p $(TEST_BUILD_DIR)/cfi
+	@for t in x86-64 aarch64; do for f in asm examples isel lanes late layout traps walk; do \
+		$(TOOL) asm --no-pass inline --target $$t tests/golden/$$f.gir -o $(TEST_BUILD_DIR)/cfi/$$f.$$t.s || exit 1; done; done
+	python3 tests/cfi_test.py $(TEST_BUILD_DIR)/cfi/*.s
 
 # Every operation on lanes, at -O0 and -O1: every pair of bytes, every pair of edge values of the
 # wider elements, in some lane, against g_run before and after both allocators.

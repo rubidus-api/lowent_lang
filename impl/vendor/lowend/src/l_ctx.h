@@ -46,6 +46,7 @@ typedef enum {
     LZ_SHL,   /* a shift by a constant its one use adds or subtracts */
     LZ_TST,   /* an and whose one use compares it with 0 */
     LZ_BIT,   /* a comparison's bit widened, whose one use adds or subtracts it: the carry */
+    LZ_FIELD, /* a shift right by a constant whose one use keeps its low bits */
     LZ_LANES, /* the i128 constant under lanes, or lanes only a shuffle reads as its order */
 } lazy_kind;
 

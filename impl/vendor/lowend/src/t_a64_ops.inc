@@ -68,6 +68,7 @@ A_OP(LSL,      "lsl",     AX_SHIFT,  0, W4 | W8,           0,                   
 A_OP(LSR,      "lsr",     AX_SHIFT,  0, W4 | W8,           0,                    M_FL_NONE,         0,      o_bini,   0)
 A_OP(ASR,      "asr",     AX_SHIFT,  0, W4 | W8,           0,                    M_FL_NONE,         0,      o_bini,   0)
 A_OP(ROR,      "ror",     AX_SHIFT,  0, W4 | W8,           0,                    M_FL_NONE,         0,      o_bini,   0)
+A_OP(UBFX,     "ubfx",    AX_FIELD,  0, W4 | W8,           0,                    M_FL_NONE,         0,      o_field,  0)
 A_OP(EXTR,     "extr",    AX_SHIFT,  0, W4 | W8,           0,                    M_FL_NONE,         0,      o_extr,   0)
 A_OP(CLZ,      "clz",     AX_REGS,   0, W4 | W8,           0,                    M_FL_NONE,         0,      o_un,     0)
 A_OP(RBIT,     "rbit",    AX_REGS,   0, W4 | W8,           0,                    M_FL_NONE,         0,      o_un,     0)

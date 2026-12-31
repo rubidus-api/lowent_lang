@@ -52,6 +52,7 @@ static const m_opdesc o_rmw[] = {D_(K(REG), I), U_(K(REG), I), U_(K(REG), I), U_
 static const m_opdesc o_cas[] = {D_(K(REG), I), U_(K(REG), I), U_(K(REG), I), U_(K(REG), I), U_(K(IMM), I)}; /* old, address, expected, new */
 static const m_opdesc o_tri[] = {D_(K(REG), I), U_(K(REG), I), U_(K(REG), I), U_(K(REG), I)};
 static const m_opdesc o_extr[] = {D_(K(REG), I), U_(K(REG), I), U_(K(REG), I), U_(K(IMM), I)};
+static const m_opdesc o_field[] = {D_(K(REG), I), U_(K(REG), I), U_(K(IMM), I), U_(K(IMM), I)}; /* the lowest bit, how many */
 static const m_opdesc o_def[] = {D_(K(REG), I)};
 static const m_opdesc o_reg[] = {U_(K(REG), I)};
 static const m_opdesc o_block[] = {U_(K(BLOCK), I)};
@@ -76,7 +77,7 @@ static const m_opdesc o_fcmp[] = {U_(K(REG), F), U_(K(REG), F)};
 typedef enum { AX_MOV, AX_MOVI, AX_LEA, AX_LDS, AX_EXT, AX_ARITH, AX_LOGIC, AX_REGS, AX_MULL, AX_SHIFT, AX_COND, AX_PUSH,
                AX_POP, AX_FMOV, AX_FGPR, AX_FCVT, AX_BCC, AX_ONE, AX_BARE,
                AX_VEC, AX_TBL, AX_DUP, AX_DUPV, AX_UMOV, AX_LANE, AX_INS,
-               AX_ACQREL, AX_RMW, AX_CAS, AX_STZ, AX_SHIFTED } a_text;
+               AX_ACQREL, AX_RMW, AX_CAS, AX_STZ, AX_SHIFTED, AX_FIELD } a_text;
 
 #define W1 (1u << 0)
 #define W2 (1u << 1)
@@ -586,6 +587,15 @@ g_err t_a64_inst_text(const m_mod *m, const m_func *f, uint32_t fidx, const m_in
         g_put(o, ", lsl "), imm(&w, k->imm);
         break;
     }
+    case AX_FIELD: {
+        const m_opnd *lo = op_at(&w, in, 2), *n = op_at(&w, in, 3);
+        if (!lo || !n || lo->kind != M_OK_IMM || n->kind != M_OK_IMM || lo->imm < 0 || n->imm < 1 || lo->imm >= 8 * wd || n->imm > 8 * wd - lo->imm) {
+            w.bad = true;
+            break;
+        }
+        name(&w, d->name), reg(&w, in, 0, wd), comma(&w), reg(&w, in, 1, wd), comma(&w), imm(&w, lo->imm), comma(&w), imm(&w, n->imm);
+        break;
+    }
     case AX_ACQREL:
         g_put(o, d->name);
         g_put(o, wd == 1 ? "b " : wd == 2 ? "h " : " ");
@@ -596,5 +606,85 @@ g_err t_a64_inst_text(const m_mod *m, const m_func *f, uint32_t fidx, const m_in
     default: vector(&w, in, r->text, r->srcw); break;
     }
     if (d->flags & M_IF_CC && in->cc >= A_NCC) w.bad = true;
+    return w.bad ? G_ERR_INVALID_ARG : g_sink_err(o);
+}
+
+/* A plain load or store with a base and a displacement alone. */
+typedef struct {
+    bool load, fl;
+    uint32_t reg; /* NO_REG: a store of zero */
+    uint32_t base;
+    int64_t disp;
+    unsigned size;
+} access;
+
+static bool access_of(const m_func *f, const m_inst *in, access *x) {
+    unsigned op = in->op;
+    if (op != T_A64_MOV && op != T_A64_FMOV && op != T_A64_STZ) return false;
+    const m_opnd *d = m_func_opnd(f, in->ops), *s = op == T_A64_STZ ? nullptr : m_func_opnd(f, in->ops + 1);
+    bool load = d->kind != M_OK_MEM;
+    if (load && (!s || s->kind != M_OK_MEM)) return false;
+    const m_opnd *r = load ? d : s, *mo = load ? s : d;
+    const m_mem *mm = m_func_mem(f, mo->reg);
+    if ((r && (r->kind != M_OK_REG || !r->phys)) || mm->base == M_NONE || !mm->base_phys || mm->index != M_NONE || mm->sym != M_NONE || mm->slot != M_NONE)
+        return false;
+    *x = (access){load, op == T_A64_FMOV, r ? r->reg : NO_REG, mm->base, mm->disp, in->width};
+    return x->size >= 4;
+}
+
+static void put_access_reg(tw *w, const access *x) {
+    if (x->reg == NO_REG) g_put(w->o, x->size == 8 ? "xzr" : "wzr");
+    else put_reg(w, x->reg, x->size);
+}
+
+static bool two_accesses(tw *w, const m_inst *a, const m_inst *b) {
+    access x, y;
+    if (!access_of(w->f, a, &x) || !access_of(w->f, b, &y)) return false;
+    if (x.load != y.load || x.fl != y.fl || x.size != y.size || x.base != y.base) return false;
+    if (x.load && (x.reg == y.reg || x.reg == x.base)) return false; /* the second reads what the first changed */
+    int64_t size = x.size;
+    if (y.disp - x.disp != size && x.disp - y.disp != size) return false;
+    const access *lo = x.disp < y.disp ? &x : &y, *hi = lo == &x ? &y : &x;
+    if (lo->disp % size != 0 || lo->disp < -64 * size || lo->disp > 63 * size) return false;
+    name(w, x.load ? "ldp" : "stp");
+    put_access_reg(w, lo), comma(w), put_access_reg(w, hi);
+    g_put(w->o, ", ["), put_reg(w, x.base, 8);
+    if (lo->disp) comma(w), imm(w, lo->disp);
+    g_put(w->o, "]");
+    return true;
+}
+
+static bool test_and_branch(tw *w, const m_inst *a, const m_inst *b, bool near) {
+    if (b->op != T_A64_BCC || (a->op != T_A64_CMP && a->op != T_A64_TST)) return false;
+    const m_opnd *r = m_func_opnd(w->f, a->ops), *k = m_func_opnd(w->f, a->ops + 1), *to = m_func_opnd(w->f, b->ops);
+    if (r->kind != M_OK_REG || !r->phys || k->kind != M_OK_IMM || to->kind != M_OK_BLOCK) return false;
+    unsigned bits = 8 * a->width, bit, cc = b->cc;
+    bool set; /* branch when it is not zero */
+    if (a->op == T_A64_CMP) {
+        if (k->imm != 0) return false;
+        if (cc == A_CC_EQ || cc == A_CC_NE || cc == A_CC_HI || cc == A_CC_LS) { /* above 0: not 0 */
+            name(w, cc == A_CC_NE || cc == A_CC_HI ? "cbnz" : "cbz");
+            put_reg(w, r->reg, a->width), comma(w), t_label(w->o, w->fidx, to->reg);
+            return true;
+        }
+        if (cc != A_CC_LT && cc != A_CC_GE && cc != A_CC_MI && cc != A_CC_PL) return false;
+        bit = bits - 1;
+        set = cc == A_CC_LT || cc == A_CC_MI;
+    } else {
+        uint64_t v = a->width == 4 ? (uint32_t)k->imm : (uint64_t)k->imm;
+        if (v == 0 || (v & (v - 1)) != 0 || (cc != A_CC_EQ && cc != A_CC_NE)) return false;
+        for (bit = 0; !(v >> bit & 1);) bit++;
+        set = cc == A_CC_NE;
+    }
+    if (!near) return false;
+    name(w, set ? "tbnz" : "tbz");
+    put_reg(w, r->reg, bit < 32 ? 4 : 8), comma(w), imm(w, bit), comma(w), t_label(w->o, w->fidx, to->reg);
+    return true;
+}
+
+g_err t_a64_pair_text(const m_mod *m, const m_func *f, uint32_t fidx, const m_inst *a, const m_inst *b, bool near, g_sink *o, bool *one) {
+    if (m == nullptr || f == nullptr || a == nullptr || b == nullptr || o == nullptr || one == nullptr) return G_ERR_INVALID_ARG;
+    tw w = {m, f, nullptr, fidx, o, false};
+    *one = two_accesses(&w, a, b) || test_and_branch(&w, a, b, near);
     return w.bad ? G_ERR_INVALID_ARG : g_sink_err(o);
 }

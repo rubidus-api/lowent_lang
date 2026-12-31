@@ -21,7 +21,10 @@
  * the incoming area is further up by them; rsi and rdi are among them; the epilogue is the one shape
  * the system's unwinder knows (lea to rsp, the pops, ret or jmp); the notes are M_CFI_SEH_*.
  *
- * Only the prologue writes flags, at the top of the entry block, where none are live.
+ * The blocks l_late (l_late.h) marked bare run before the prologue, which then stands where
+ * l_late_plan says; such a function has more than one, and a return of a bare block only returns.
+ *
+ * Only the prologue writes flags, at the top of a block or before a jump, where none are live.
  *
  * What it does not do is refused with a reason: slots aligned to more than 4096 bytes, a
  * frame over 256 KiB, a function that names rbp or rsp itself or uses rbx while its aligned
@@ -31,6 +34,9 @@
 #define L_X64_FRAME_H
 
 #include "l_common.h"
+
+/* r12..r15: the registers an internal callee (L_F_PRESERVE_NONE) need not give back. */
+#define L_X64_PN_FREE (0xfull << 12)
 
 /* f2: an allocated function of m (as m_verify_func with allocated takes it). Arrays live in
  * arena a. flags may include L_F_PRESERVE_NONE to omit saving r12..r15 in internal callees.

@@ -18,6 +18,7 @@ typedef enum {
     G_PASS_EVERY,   /* in every round */
     G_PASS_SETTLED, /* in a round in which no pass of every round changed anything */
     G_PASS_LAST,    /* in a round in which nothing before it changed anything */
+    G_PASS_ONCE,    /* the first such round alone: another pass may undo what it did for nothing */
     G_PASS_ASIDE,   /* likewise, and what it changes keeps none of those after it waiting for another round */
     G_PASS_AFTER    /* once, behind the last round: another pass would undo it */
 } g_pass_when;
@@ -63,6 +64,17 @@ bool g_pass_known(const char *name);
 /* Clones declarations (types, structs, traps, files, locs, symbols with empty func bodies)
  * preserving exact 1:1 indices from src into freshly initialised dst. */
 [[nodiscard]] g_err g_pass_clone_decls(const g_mod *src, g_mod *dst);
+/* Whether two modules have the same canonical text; writes it only where walking both does not tell. */
+[[nodiscard]] g_err g_pass_same_text(const g_mod *a, const g_mod *b, bool *yes);
+
+/* Tables of a pass that works function by function, with an entry for every value, node or region of the
+ * module: only those of the function's own numbers are set to `fill`, the others hold anything, so that the
+ * time goes with the size of the function, not of the module. Freed with the arena.
+ * size: of an entry, which is also its alignment. */
+[[nodiscard]] g_err g_pass_by_val(g_arena *a, const g_mod *m, const g_span *s, size_t size, int fill, void **out);
+[[nodiscard]] g_err g_pass_by_node(g_arena *a, const g_mod *m, const g_span *s, size_t size, int fill, void **out);
+[[nodiscard]] g_err g_pass_by_rgn(g_arena *a, const g_mod *m, const g_span *s, size_t size, int fill, void **out);
+
 /* Compares canonical printed text of *dst and *rebuilt. Replaces *dst with *rebuilt and sets
  * *changed = true only when the canonical text differs; otherwise frees *rebuilt. */
 [[nodiscard]] g_err g_pass_commit_if_changed(g_mod *dst, g_mod *rebuilt, bool *changed);
@@ -73,6 +85,8 @@ bool g_pass_known(const char *name);
 typedef g_err (*g_pass_node_cb)(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap,
                                 bool *handled);
 [[nodiscard]] g_err g_pass_rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx);
+/* From within cb: one region of src copied to the end of dst_rgn, cb asked at each of its nodes. */
+[[nodiscard]] g_err g_pass_copy_rgn(const g_mod *src, g_mod *dst, uint32_t rgn, g_region dst_rgn, g_val *vmap, g_pass_node_cb cb, void *ctx);
 /* The same copy with loops that carry more: loop and next n are given count[n] further values, which
  * cb, asked at n, has put into vals; they stand before the state token. Once the loop is made vals holds
  * its new parameters, and made(ctx, n) is called before anything of its body is copied. count may be null:
@@ -102,6 +116,7 @@ void g_pass_put_drops(const g_mod *m, g_sink *s);
 [[nodiscard]] g_err g_pass_loads(g_mod *m, bool *changed);
 [[nodiscard]] g_err g_pass_skip(g_mod *m, bool *changed); /* past a question the way there has answered */
 [[nodiscard]] g_err g_pass_short(g_mod *m, bool *changed); /* an if on what the if before it decided */
+[[nodiscard]] g_err g_pass_ask(g_mod *m, bool *changed); /* what a function asks first, asked before it calls itself */
 [[nodiscard]] g_err g_pass_checks(g_mod *m, bool *changed);
 [[nodiscard]] g_err g_pass_apart(g_mod *m, bool *changed); /* trapif a or b: trapif a, trapif b */
 [[nodiscard]] g_err g_pass_order(g_mod *m, bool *changed); /* checks the order of values decides */
@@ -109,8 +124,10 @@ void g_pass_put_drops(const g_mod *m, g_sink *s);
 [[nodiscard]] g_err g_pass_div(g_mod *m, bool *changed); /* division by a constant */
 [[nodiscard]] g_err g_pass_fill(g_mod *m, bool *changed); /* a loop that writes one byte over and over: memset */
 [[nodiscard]] g_err g_pass_lanes(g_mod *m, bool *changed); /* what a loop does to rows of numbers, 16 bytes at a time */
+[[nodiscard]] g_err g_pass_literal(g_mod *m, bool *changed); /* bytes nobody writes, and short loops over them */
 [[nodiscard]] g_err g_pass_count(g_mod *m, bool *changed); /* x + 1 if c, x otherwise: x + zext c */
 [[nodiscard]] g_err g_pass_strength(g_mod *m, bool *changed); /* n * counter as a sum carried round the loop */
+[[nodiscard]] g_err g_pass_walk(g_mod *m, bool *changed); /* an address made of a sum each round: a pointer that walks */
 [[nodiscard]] g_err g_pass_late(g_mod *m, bool *changed); /* a sum only the ways out ask for: made there */
 [[nodiscard]] g_err g_pass_facts(g_mod *m, bool *changed); /* takes the facts out; run it last */
 [[nodiscard]] g_err g_pass_inline(g_mod *m, bool *changed);

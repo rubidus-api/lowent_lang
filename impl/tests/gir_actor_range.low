@@ -1,0 +1,31 @@
+rem 액터 상태 · 메시지 · 처리기의 답에 놓인 `range` — 들어가는 자리와 처음 0 을 읽는 자리에서 멈춘다 (정본 6.2.14 (2b)–(2e) · W-20261231-1906).
+module gir_actor_range .
+type r range u64 3 9 .
+type z range i32 -2 4 .
+actor a do
+  state do
+    v r .
+    w z .
+    k (range u64 5 6) .
+    n u64 .
+  end .
+  proc setv input x u64 . output u64 . effects state . do set v. x. . return v. . end .
+  fn getv output u64 . do return v. . end .
+  fn getw output i32 . do return w. . end .
+  fn getk output u64 . do return k. . end .
+  proc addv output u64 . effects state . do set v. add v. 1 . . return v. . end .
+  proc par input p r . output u64 . effects state . do set n. p. . return n. . end .
+  fn out_ input q u64 . output r . do return q. . end .
+end .
+proc unset output u64 . effects state . do var b a spawn actor a . . return send b. getv . . end .
+proc unsetk output u64 . effects state . do var b a spawn actor a . . return send b. getk . . end .
+proc zero_ok output i32 . effects state . do var b a spawn actor a . . return send b. getw . . end .
+proc good output u64 . effects state . do var b a spawn actor a . . let q u64 send b. setv 8 . . return send b. addv . . end .
+proc over output u64 . effects state . do var b a spawn actor a . . let q u64 send b. setv 9 . . return send b. addv . . end .
+proc badset output u64 . effects state . do var b a spawn actor a . . return send b. setv 2 . . end .
+proc later output u64 . effects state . do var b a spawn actor a . . spawn send b. setv 12 . . schedule . return 1 . end .
+proc badpar input x u64 . output u64 . effects state . do var b a spawn actor a . . return send b. par x. . . end .
+proc badpar0 output u64 . effects state . do return badpar 11 . . end .
+proc latepar output u64 . effects state . do var b a spawn actor a . . let x u64 badout 4 . . spawn send b. par add x. 7 . . . drain b. . return 1 . end .
+proc badout input x u64 . output u64 . effects state . do var b a spawn actor a . . return send b. out_ x. . . end .
+proc badout0 output u64 . effects state . do return badout 44 . . end .

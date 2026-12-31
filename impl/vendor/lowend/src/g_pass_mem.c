@@ -126,6 +126,7 @@ typedef struct {
     uint32_t *node_slot; /* by g_node: slot index if G_SLOT */
     uint32_t func_sym;
     uint32_t body_rgn;
+    g_span span;
 } fa;
 
 static slot_info *sl_at(const fa *f, uint32_t i) { return g_vec_at(&f->slots, i); }
@@ -260,13 +261,12 @@ static bool fa_init(fa *f, const g_mod *m, uint32_t sym) {
     f->body_rgn = g_mod_sym(m, (g_sym){sym})->body;
     g_arena_init(&f->a, 0);
     g_vec_init(&f->slots, sizeof(slot_info), alignof(slot_info));
-    size_t nv = (size_t)m->vals.len + 1;
-    size_t nn = (size_t)m->nodes.len + 1;
+    f->span = g_mod_span(m, sym);
     void *p1, *p2, *p3, *p4;
-    if (g_arena_alloc(&f->a, nv * sizeof(uint32_t), alignof(uint32_t), &p1) != G_OK ||
-        g_arena_alloc(&f->a, nv * sizeof(int64_t), alignof(int64_t), &p2) != G_OK ||
-        g_arena_alloc(&f->a, nv * sizeof(bool), 1, &p3) != G_OK ||
-        g_arena_alloc(&f->a, nn * sizeof(uint32_t), alignof(uint32_t), &p4) != G_OK) {
+    if (g_pass_by_val(&f->a, m, &f->span, sizeof(uint32_t), 0xff, &p1) != G_OK ||
+        g_pass_by_val(&f->a, m, &f->span, sizeof(int64_t), 0, &p2) != G_OK ||
+        g_pass_by_val(&f->a, m, &f->span, sizeof(bool), 0, &p3) != G_OK ||
+        g_pass_by_node(&f->a, m, &f->span, sizeof(uint32_t), 0xff, &p4) != G_OK) {
         g_arena_free(&f->a);
         return false;
     }
@@ -274,10 +274,6 @@ static bool fa_init(fa *f, const g_mod *m, uint32_t sym) {
     f->val_off = p2;
     f->val_const_off = p3;
     f->node_slot = p4;
-    memset(f->val_slot, 0xff, nv * sizeof(uint32_t));
-    memset(f->val_off, 0, nv * sizeof(int64_t));
-    memset(f->val_const_off, 0, nv * sizeof(bool));
-    memset(f->node_slot, 0xff, nn * sizeof(uint32_t));
     fa_collect_slots(f, f->body_rgn);
     fa_scan_uses(f, f->body_rgn);
     fa_check_ptr_dom(f);
@@ -285,6 +281,12 @@ static bool fa_init(fa *f, const g_mod *m, uint32_t sym) {
 }
 
 static void fa_free(fa *f) { g_arena_free(&f->a); }
+
+/* The body, then the regions inside it by number. */
+static uint32_t next_rgn(const fa *f, uint32_t r) {
+    r = r == f->body_rgn ? f->span.rlo : r + 1;
+    return r < f->span.rhi ? r : G_NONE;
+}
 
 /* Returns guaranteed base alignment for dst pointer if known (sret param or local slot). */
 static uint32_t known_base_align(const fa *f, uint32_t dst_v) {
@@ -377,6 +379,9 @@ static g_err clone_node_default(const g_mod *src, g_mod *dst, g_b *b, uint32_t n
         if (e != G_OK || handled) return e;
     }
     const uint32_t *gone = sh ? sh->gone : nullptr;
+    if (gone && (g_op_flags((g_op)ni->op) & G_OPF_PURE)) /* made of what nobody asks for: nobody asks for it either */
+        for (uint32_t k = 0; k < ni->nargs; k++)
+            if (vmap[g_mod_arg(src, ni, k)].i == G_NONE) return G_OK;
     const carry *out = sh ? sh->out : nullptr;
     const bool leaves = out && ni->op == G_EXIT;
     const uint32_t first = !out ? G_NONE : leaves ? next_needed(out, out->first[out->to[n]]) : next_needed(out, out->first[n]);
@@ -493,17 +498,20 @@ out:
     return e;
 }
 
+g_err g_pass_copy_rgn(const g_mod *src, g_mod *dst, uint32_t rgn, g_region dst_rgn, g_val *vmap, g_pass_node_cb cb, void *ctx) {
+    return clone_rgn(src, dst, rgn, dst_rgn, vmap, cb, ctx, nullptr);
+}
+
 static g_err rewrite_func(const g_mod *src, g_mod *dst, uint32_t sym, g_pass_node_cb cb, void *ctx, const shape *sh) {
     const g_syminfo *ssi = g_mod_sym(src, (g_sym){sym});
     const g_syminfo *dsi = g_mod_sym(dst, (g_sym){sym});
     g_arena a;
     g_arena_init(&a, 0);
     void *p;
-    size_t nv = (size_t)src->vals.len + 1;
-    g_err e = g_arena_alloc(&a, nv * sizeof(g_val), alignof(g_val), &p);
+    const g_span span = g_mod_span(src, sym);
+    g_err e = g_pass_by_val(&a, src, &span, sizeof(g_val), 0xff, &p);
     if (e != G_OK) { g_arena_free(&a); return e; }
     g_val *vmap = p;
-    memset(vmap, 0xff, nv * sizeof(g_val));
     const g_regioninfo *sbody = g_mod_rgn(src, (g_region){ssi->body});
     for (uint32_t k = 0; k < sbody->nparams; k++)
         vmap[sbody->params + k] = g_region_param(dst, (g_region){dsi->body}, k);
@@ -705,9 +713,8 @@ static g_err try_sret_direct_init(const g_mod *m, uint32_t sym, const fa *f, g_m
         uint32_t dst_v = G_NONE;
         uint32_t dropped_writes = 0;
         void *pd;
-        if (g_arena_alloc(&a, (size_t)m->nodes.len + 1, 1, &pd) != G_OK) { g_arena_free(&a); return G_ERR_NOMEM; }
+        if (g_pass_by_node(&a, m, &f->span, sizeof(bool), 0, &pd) != G_OK) { g_arena_free(&a); return G_ERR_NOMEM; }
         bool *drop = pd;
-        memset(drop, 0, (size_t)m->nodes.len + 1);
         g_vec stv;
         g_vec_init(&stv, sizeof(init_store), alignof(init_store));
 
@@ -851,13 +858,12 @@ static g_err try_memcpy_load_fwd(const g_mod *m, uint32_t sym, const fa *f, g_mo
     g_arena a;
     g_arena_init(&a, 0);
     void *pf;
-    if (g_arena_alloc(&a, (size_t)m->nodes.len + 1, 1, &pf) != G_OK) { g_arena_free(&a); return G_ERR_NOMEM; }
+    if (g_pass_by_node(&a, m, &f->span, sizeof(bool), 0, &pf) != G_OK) { g_arena_free(&a); return G_ERR_NOMEM; }
     bool *fwd = pf;
-    memset(fwd, 0, (size_t)m->nodes.len + 1);
     bool any = false;
     uint32_t chosen_sid = G_NONE, chosen_src = G_NONE;
 
-    for (uint32_t r = 0; r < m->rgns.len && !any; r++) {
+    for (uint32_t r = f->body_rgn; r != G_NONE && !any; r = next_rgn(f, r)) {
         const g_regioninfo *ri = g_mod_rgn(m, (g_region){r});
         for (uint32_t n = ri->first; n != G_NONE && !any; n = g_mod_node(m, (g_node){n})->next) {
             const g_nodeinfo *ni = g_mod_node(m, (g_node){n});
@@ -952,10 +958,9 @@ static g_err try_local_mem(const g_mod *m, uint32_t sym, const fa *f, g_mod *dst
     *hit = false;
     g_arena a;
     g_arena_init(&a, 0);
-    size_t nn = (size_t)m->nodes.len + 1;
     void *p1, *p2, *p3;
-    if (g_arena_alloc(&a, nn, 1, &p1) != G_OK ||
-        g_arena_alloc(&a, nn * sizeof(uint32_t), alignof(uint32_t), &p2) != G_OK ||
+    if (g_pass_by_node(&a, m, &f->span, sizeof(bool), 0, &p1) != G_OK ||
+        g_pass_by_node(&a, m, &f->span, sizeof(uint32_t), 0xff, &p2) != G_OK ||
         g_arena_alloc(&a, (f->slots.len ? f->slots.len : 1), 1, &p3) != G_OK) {
         g_arena_free(&a);
         return G_ERR_NOMEM;
@@ -963,11 +968,9 @@ static g_err try_local_mem(const g_mod *m, uint32_t sym, const fa *f, g_mod *dst
     bool *drop = p1;
     uint32_t *fwd_val = p2;
     bool *fresh_zero = p3;
-    memset(drop, 0, nn);
-    memset(fwd_val, 0xff, nn * sizeof(uint32_t));
     bool any = false;
 
-    for (uint32_t r = 0; r < m->rgns.len; r++) {
+    for (uint32_t r = f->body_rgn; r != G_NONE; r = next_rgn(f, r)) {
         const g_regioninfo *ri = g_mod_rgn(m, (g_region){r});
         memset(fresh_zero, 0, f->slots.len ? f->slots.len : 1);
         g_vec recs;
@@ -1400,18 +1403,15 @@ static g_err try_mem2reg(const g_mod *m, uint32_t sym, const fa *f, g_mod *dst, 
     g_arena_init(&x.a, 0);
     g_vec_init(&x.frames, sizeof(m2r_frame), alignof(m2r_frame));
     g_vec_init(&x.w_pool, sizeof(uint32_t), alignof(uint32_t));
-    size_t nr = (size_t)m->rgns.len + 1;
-    size_t nn = (size_t)m->nodes.len + 1;
-    size_t nv = (size_t)m->vals.len + 1;
     void *p1, *p2, *p3, *p4, *p5, *p6, *p7, *p8;
     g_err e = G_OK;
     if ((e = g_arena_alloc(&x.a, (size_t)nprom * sizeof(uint32_t), alignof(uint32_t), &p1)) != G_OK ||
         (e = g_arena_alloc(&x.a, (size_t)f->slots.len * sizeof(uint32_t), alignof(uint32_t), &p2)) != G_OK ||
-        (e = g_arena_alloc(&x.a, nr * sizeof(uint32_t), alignof(uint32_t), &p3)) != G_OK ||
-        (e = g_arena_alloc(&x.a, nr * sizeof(uint32_t), alignof(uint32_t), &p4)) != G_OK ||
-        (e = g_arena_alloc(&x.a, nn * sizeof(uint32_t), alignof(uint32_t), &p5)) != G_OK ||
-        (e = g_arena_alloc(&x.a, nn * sizeof(uint32_t), alignof(uint32_t), &p6)) != G_OK ||
-        (e = g_arena_alloc(&x.a, nv * sizeof(g_val), alignof(g_val), &p7)) != G_OK ||
+        (e = g_pass_by_rgn(&x.a, m, &f->span, sizeof(uint32_t), 0, &p3)) != G_OK ||
+        (e = g_pass_by_rgn(&x.a, m, &f->span, sizeof(uint32_t), 0xff, &p4)) != G_OK ||
+        (e = g_pass_by_node(&x.a, m, &f->span, sizeof(uint32_t), 0, &p5)) != G_OK ||
+        (e = g_pass_by_node(&x.a, m, &f->span, sizeof(uint32_t), 0, &p6)) != G_OK ||
+        (e = g_pass_by_val(&x.a, m, &f->span, sizeof(g_val), 0xff, &p7)) != G_OK ||
         (e = g_arena_alloc(&x.a, (size_t)nprom * sizeof(g_val), alignof(g_val), &p8)) != G_OK) {
         g_arena_free(&x.a);
         return e;
@@ -1425,10 +1425,6 @@ static g_err try_mem2reg(const g_mod *m, uint32_t sym, const fa *f, g_mod *dst, 
     g_val *vmap = p7;
     g_val *cur_val = p8;
     memset(x.sid_to_p, 0xff, (size_t)f->slots.len * sizeof(uint32_t));
-    memset(x.rgn_parent, 0xff, nr * sizeof(uint32_t));
-    memset(x.node_w_off, 0, nn * sizeof(uint32_t));
-    memset(x.node_w_len, 0, nn * sizeof(uint32_t));
-    memset(vmap, 0xff, nv * sizeof(g_val));
     memset(cur_val, 0xff, (size_t)nprom * sizeof(g_val));
 
     uint32_t pi = 0;
@@ -1778,23 +1774,16 @@ static g_err ld_func(const g_mod *m, uint32_t sym, const fa *f, const g_classmap
     ld x = {.m = m, .f = f, .classes = classes};
     g_arena_init(&x.a, 0);
     g_vec_init(&x.known, sizeof(ld_known), alignof(ld_known));
-    size_t nn = (size_t)m->nodes.len + 1;
     g_vec_init(&x.open, sizeof(ld_open), alignof(ld_open));
     g_vec_init(&x.out.all, sizeof(carried), alignof(carried));
     g_vec_init(&x.out.vals, sizeof(uint32_t), alignof(uint32_t));
-    const size_t nv = (size_t)m->vals.len;
+    uint32_t **const tables[] = {&x.fwd_val, &x.out.first, &x.out.to, &x.out.from, &x.out.more};
     void *p;
-    g_err e = g_arena_alloc(&x.a, (5 * nn + nv) * sizeof(uint32_t), alignof(uint32_t), &p);
+    g_err e = g_pass_by_val(&x.a, m, &f->span, sizeof(uint32_t), 0, &p); /* the parameters are there from the start */
+    if (e == G_OK) x.seen = p;
+    for (size_t k = 0; k < sizeof tables / sizeof *tables && e == G_OK; k++)
+        if ((e = g_pass_by_node(&x.a, m, &f->span, sizeof(uint32_t), 0xff, &p)) == G_OK) *tables[k] = p;
     if (e == G_OK) {
-        uint32_t *w = p;
-        memset(w, 0xff, 5 * nn * sizeof *w);
-        memset(w + 5 * nn, 0, nv * sizeof *w); /* the parameters are there from the start */
-        x.fwd_val = w;
-        x.out.first = w + nn;
-        x.out.to = w + 2 * nn;
-        x.out.from = w + 3 * nn;
-        x.out.more = w + 4 * nn;
-        x.seen = w + 5 * nn;
         e = ld_rgn(&x, f->body_rgn, 0);
         *hit = x.any;
         ld_ctx ctx = {x.fwd_val, &x.out};

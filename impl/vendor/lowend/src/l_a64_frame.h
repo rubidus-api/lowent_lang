@@ -15,6 +15,8 @@
  *     store to each part, so the stack's guard page is never stepped over;
  *   - before each return, the epilogue loads the registers back, moves x29 to sp and pops x29
  *     and x30;
+ *   - the blocks l_late (l_late.h) marked bare run before all that, and the prologue stands where
+ *     l_late_plan says; a return of a bare block only returns;
  *   - frame notes (M_OP_CFI) say where the frame address and the saved registers are: after the
  *     prologue the frame address is x29 + 16. An epilogue's are kept apart by M_CFI_REMEMBER.
  *
@@ -28,7 +30,9 @@
 #include "l_common.h"
 
 /* f2: an allocated function of m (as m_verify_func with allocated takes it). Arrays live in
- * arena a. No flag changes anything. G_OK (refused or not), G_ERR_INVALID_ARG, G_ERR_NOMEM. */
+ * arena a. With L_F_ISEL a function that calls nothing and keeps nothing on the stack gets no frame: x29 and x30
+ * stay as they are, the frame address is sp, and the incoming area begins there; and sp is not set back where it did
+ * not move. No other flag changes anything. G_OK (refused or not), G_ERR_INVALID_ARG, G_ERR_NOMEM. */
 [[nodiscard]] g_err l_a64_frame(m_mod *m, const m_func *f2, uint32_t flags, g_arena *a, l_frame_out *out);
 
 #endif /* L_A64_FRAME_H */

@@ -28,6 +28,7 @@ enum {
     ONCE = 150,          /* the most copied where the callee is called from one place: it is not needed after */
     SLOT_BYTES = 128,    /* the most slot bytes a callee may bring */
     CALLER_MAX = 2000,   /* a caller stops growing here */
+    LITERAL = 16,        /* a literal of so many bytes given to a callee lets it be copied as into a loop */
     SELF_TWICE = 20,     /* the most copied into itself two levels deep, with two calls: six copies */
     SELF_ONCE = 40,      /* and one level deep */
     SELF_CALLS = 3,      /* the most calls of itself such a function may have */
@@ -203,6 +204,22 @@ static g_err alloc(inl *x, size_t n, size_t size, size_t align, void **p) {
 
 /* A tail call frees the caller's slots; copied, they would stay for as long as the callee runs,
  * so a caller with many slot bytes keeps the call. */
+/* Whether a call is given a short literal: the address of data and its length. Copied, what the callee does with
+ * it is known when compiling (g_pass_literal.c). */
+static bool given_literal(const g_mod *m, const g_val *args, uint32_t n) {
+    uint32_t len = 0;
+    bool is = false;
+    for (int turn = 0; turn < 2; turn++)
+        for (uint32_t k = 0; k < n; k++) {
+            const g_valinfo *vi = g_mod_val(m, args[k]);
+            if (vi->def != G_VD_RESULT) continue;
+            const g_nodeinfo *ni = g_mod_node(m, (g_node){vi->at});
+            if (turn == 0 && ni->op == G_SYMADDR && g_mod_sym(m, (g_sym){ni->aux})->kind == G_SK_DATA) len = g_mod_sym(m, (g_sym){ni->aux})->nbytes;
+            if (turn == 1 && ni->op == G_CONST && len > 0 && len <= LITERAL && g_mod_const(m, ni->aux)->lo == len) is = true;
+        }
+    return is;
+}
+
 static bool takes(const inl *x, uint32_t callee, bool tail, uint32_t loops, uint32_t depth) {
     const fn_info *f = &x->fn[callee];
     if (tail && x->fn[x->cur].slots > SLOT_BYTES) return false;
@@ -234,7 +251,7 @@ static g_err copy_rgn(copy *c, uint32_t rg, g_region to, uint32_t depth, uint32_
 
         const bool self = c->selfs && op == G_CALL && ni.aux == x->cur && c->base + depth + 1 + x->fn[x->cur].depth <= G_MAX_DEPTH;
         if (self || (c->sites && (op == G_CALL || op == G_TAILCALL) &&
-            g_mod_sym(dst, (g_sym){ni.aux})->kind == G_SK_FUNC && takes(x, ni.aux, op == G_TAILCALL, loops, depth))) {
+            g_mod_sym(dst, (g_sym){ni.aux})->kind == G_SK_FUNC && takes(x, ni.aux, op == G_TAILCALL, loops + given_literal(dst, av, ni.nargs), depth))) {
             g_val *res;
             if ((e = alloc(x, ni.nres, sizeof *res, alignof(g_val), &p)) != G_OK) return e;
             res = p;

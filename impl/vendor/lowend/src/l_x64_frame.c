@@ -1,6 +1,7 @@
 /* l_x64_frame.c - the x86-64 stack frame (see l_x64_frame.h). */
 #include "l_x64_frame.h"
 
+#include "l_late.h"
 #include "l_x64.h"
 #include "t_x64.h"
 
@@ -121,6 +122,12 @@ static void sysv_prologue(fr *x, uint32_t b) {
     }
 }
 
+/* Enough for a call that does not come back: rsp at 16, and where the frame address is. */
+static void light(fr *x, uint32_t b) {
+    emit(x, b, T_X64_PUSH, 8, (const m_opnd[]){m_preg(T_RBP, M_USE)}, 1, M_NONE);
+    cfi(x, b, M_CFI_DEF_CFA_OFFSET, 16, 0);
+}
+
 static void prologue(fr *x, uint32_t b) {
     if (x->win) win_prologue(x, b);
     else sysv_prologue(x, b);
@@ -170,8 +177,7 @@ static void scan(fr *x) {
     if (named & ((1ull << T_RBP) | (1ull << T_RSP))) refuse(x, "the function names rbp or rsp itself");
     bool rbx_base = x->amax != 0;
     if (rbx_base && (named & (1ull << T_RBX))) refuse(x, "the function uses rbx, which its aligned slots need");
-    if ((x->flags & L_F_PRESERVE_NONE) && !x->win)
-        named &= ~((1ull << T_R12) | (1ull << T_R13) | (1ull << T_R14) | (1ull << T_R15));
+    if ((x->flags & L_F_PRESERVE_NONE) && !x->win) named &= ~L_X64_PN_FREE;
     for (unsigned k = 0; k < (x->win ? NSAVE : NSAVE - 2); k++)
         if ((named & (1ull << saveable[k])) || (saveable[k] == T_RBX && rbx_base)) x->saved[x->nsaved++] = saveable[k];
 }
@@ -227,6 +233,12 @@ static void layout(fr *x) {
     x->above = x->amax ? up(above, x->amax) : 0;
 }
 
+static uint64_t keeps(const fr *x) {
+    uint64_t r = 0;
+    for (unsigned k = 0; k < (x->win ? NSAVE : NSAVE - 2); k++) r |= 1ull << saveable[k];
+    return (x->flags & L_F_PRESERVE_NONE) && !x->win ? r & ~L_X64_PN_FREE : r;
+}
+
 static m_opnd copy_opnd(fr *x, const m_opnd *o) {
     if (o->kind != M_OK_MEM) return *o;
     m_mem mm = *m_func_mem(x->f2, o->reg);
@@ -243,6 +255,31 @@ static m_opnd copy_opnd(fr *x, const m_opnd *o) {
     return c;
 }
 
+/* Block b of f2 as block `at` of f3, made to have at its head what `head` says. */
+static void block(fr *x, const l_late_plan_t *late, uint32_t b, uint32_t at, unsigned head) {
+    const m_block *bk = m_func_block(x->f2, b);
+    m_func_block(x->f3, at)->bare = late->any && (bk->bare || head != L_AT_NONE);
+    bool makes = bk->makes;
+    for (uint32_t i = bk->first; i != M_NONE && x->err == G_OK; i = m_func_inst(x->f2, i)->next) {
+        const m_inst *in = m_func_inst(x->f2, i);
+        const m_instdesc *d = m_desc(x->m->target, in->op);
+        if ((head != L_AT_NONE && in->op != M_OP_ARGS) || (makes && (in->next == M_NONE || l_late_names(x->f2, in, keeps(x))))) {
+            if (head == L_AT_LIGHT) light(x, at);
+            else prologue(x, at);
+            head = L_AT_NONE;
+            makes = false;
+        }
+        if (d && (d->flags & M_IF_RET) && !bk->bare) epilogue(x, at, in->loc);
+        m_opnd ops[64];
+        if (in->nops > 64) {
+            refuse(x, "an instruction with more operands than the frame copies");
+            break;
+        }
+        for (uint32_t k = 0; k < in->nops; k++) ops[k] = copy_opnd(x, m_func_opnd(x->f2, in->ops + k));
+        ok(x, m_emit(x->m, x->f3, at, in->op, in->width, in->cc, ops, in->nops, in->loc, nullptr));
+    }
+}
+
 g_err l_x64_frame_ex(m_mod *m, const m_func *f2, uint32_t flags, g_arena *a, l_frame_out *out) {
     if (m == nullptr || f2 == nullptr || a == nullptr || out == nullptr) return G_ERR_INVALID_ARG;
     memset(out, 0, sizeof *out);
@@ -250,6 +287,12 @@ g_err l_x64_frame_ex(m_mod *m, const m_func *f2, uint32_t flags, g_arena *a, l_f
     layout(&x);
     if (x.err != G_OK) return x.err;
     if (!x.refused) scan(&x);
+    l_late_plan_t late = {0};
+    const char *why = nullptr;
+    if (!x.refused) ok(&x, l_late_plan(m, f2, keeps(&x), a, &late, &why));
+    if (x.err != G_OK) return x.err;
+    if (why) refuse(&x, why);
+    if (late.any && x.win) refuse(&x, "a frame made late, which Windows' unwinder cannot follow");
     if (x.refused) {
         out->refused = x.refused;
         return G_OK;
@@ -287,33 +330,32 @@ g_err l_x64_frame_ex(m_mod *m, const m_func *f2, uint32_t flags, g_arena *a, l_f
         ok(&x, m_block_new(m, x.f3, &nb));
     }
     for (uint32_t b = 0; b < f2->blocks.len && x.err == G_OK; b++) m_func_block(x.f3, b)->cold = m_func_block(f2, b)->cold;
+    uint32_t *twins = late.any ? alloc(&x, f2->blocks.len, sizeof *twins) : nullptr; /* the copies, after all of f2's */
+    for (uint32_t b = 0; twins && b < f2->blocks.len && x.err == G_OK; b++) {
+        if (!late.twin[b]) continue;
+        ok(&x, m_block_new(m, x.f3, &twins[b]));
+        if (x.err == G_OK) m_func_block(x.f3, twins[b])->cold = m_func_block(f2, b)->cold;
+    }
     for (uint32_t v = 0; v < f2->vregs.len; v++) {
         uint32_t nv = 0;
         ok(&x, m_vreg_new(m, x.f3, (m_rclass)m_func_vreg(f2, v)->cls, m_func_vreg(f2, v)->width, &nv));
     }
     for (uint32_t b = 0; b < f2->blocks.len && x.err == G_OK && !x.refused; b++) {
-        const m_block *bk = m_func_block(f2, b);
-        bool top = b == f2->entry;
-        for (uint32_t i = bk->first; i != M_NONE && x.err == G_OK; i = m_func_inst(f2, i)->next) {
-            const m_inst *in = m_func_inst(f2, i);
-            const m_instdesc *d = m_desc(m->target, in->op);
-            if (top && in->op != M_OP_ARGS) {
-                prologue(&x, b);
-                top = false;
-            }
-            if (d && (d->flags & M_IF_RET)) epilogue(&x, b, in->loc);
-            m_opnd ops[64];
-            if (in->nops > 64) {
-                refuse(&x, "an instruction with more operands than the frame copies");
-                break;
-            }
-            for (uint32_t k = 0; k < in->nops; k++) ops[k] = copy_opnd(&x, m_func_opnd(f2, in->ops + k));
-            ok(&x, m_emit(m, x.f3, b, in->op, in->width, in->cc, ops, in->nops, in->loc, nullptr));
-            if (top) { /* args: the prologue follows it */
-                prologue(&x, b);
-                top = false;
-            }
+        const bool twin = late.any && late.twin[b];
+        unsigned head = late.any ? late.at[b] : b == f2->entry ? L_AT_HEAD : L_AT_NONE;
+        if (twin) { /* what comes with a frame goes to b as it is, the rest to a copy */
+            block(&x, &late, b, twins[b], head);
+            head = L_AT_NONE;
         }
+        block(&x, &late, b, b, head);
+    }
+    for (uint32_t b = 0; twins && b < f2->blocks.len && x.err == G_OK; b++) {
+        if (!m_func_block(f2, b)->bare) continue;
+        for (uint32_t i = m_func_block(x.f3, b)->first; i != M_NONE; i = m_func_inst(x.f3, i)->next)
+            for (uint32_t k = 0; k < m_func_inst(x.f3, i)->nops; k++) {
+                m_opnd *o = m_func_opnd(x.f3, m_func_inst(x.f3, i)->ops + k);
+                if (o->kind == M_OK_BLOCK && late.twin[o->reg]) o->reg = twins[o->reg];
+            }
     }
     out->refused = x.refused;
     return x.err;

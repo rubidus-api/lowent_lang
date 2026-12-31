@@ -3,6 +3,7 @@
 
 #include "l_a64.h"
 #include "l_a64_frame.h"
+#include "l_late.h"
 #include "l_x64.h"
 #include "l_x64_frame.h"
 #include "m_alloc.h"
@@ -30,6 +31,7 @@ typedef struct {
     uint32_t *fileno; /* by G-IR file: its number in .file, 0 while unused */
     uint32_t nfiles;
     bool *rec;        /* by M-IR symbol: a record some function refers to */
+    bool pairs;       /* two instructions may be written as one */
 } W;
 
 static void refuse(W *w, const char *why) {
@@ -238,6 +240,44 @@ static void put_loc(W *w, uint32_t file, uint32_t line) {
     g_put(w->o, "\n");
 }
 
+/* So many instructions stay below 32 KiB: none of them takes more than five of the machine's. */
+enum { NEAR = 1600 };
+
+/* The notes from block b's first up to an epilogue's: a frame made in it. *whole: all of it, with a register of
+ * its own, not just what a call that does not come back needs. */
+static bool makes_frame(const m_func *f, uint32_t b, bool *whole) {
+    bool any = false;
+    *whole = false;
+    for (uint32_t i = m_func_block(f, b)->first; i != M_NONE; i = m_func_inst(f, i)->next) {
+        const m_inst *in = m_func_inst(f, i);
+        if (in->op != M_OP_CFI) continue;
+        if (in->cc == M_CFI_REMEMBER) break;
+        any = true;
+        *whole |= in->cc == M_CFI_DEF_CFA_REGISTER;
+    }
+    return any;
+}
+
+/* What the unwinder knows between two blocks of a function some of whose blocks are bare. The state
+ * without a frame is kept under the others, so it can always be taken back. */
+typedef enum { KNOWS_BARE, KNOWS_BODY, KNOWS_OTHER } knows;
+
+static void put_knows(W *w, const m_func *f, knows now, knows want) {
+    if (now == want) return;
+    if (now != KNOWS_BARE) g_put(w->o, "\t.cfi_restore_state\n\t.cfi_remember_state\n");
+    bool whole = false;
+    for (uint32_t b = 0; want == KNOWS_BODY && b < f->blocks.len; b++) {
+        if (!m_func_block(f, b)->bare || !makes_frame(f, b, &whole) || !whole) continue;
+        for (uint32_t i = m_func_block(f, b)->first; i != M_NONE; i = m_func_inst(f, i)->next) {
+            const m_inst *in = m_func_inst(f, i);
+            if (in->op != M_OP_CFI) continue;
+            if (in->cc == M_CFI_REMEMBER) return;
+            put_cfi(w, f, in);
+        }
+        return;
+    }
+}
+
 static void put_func(W *w, uint32_t s, const m_func *f, uint32_t *order, const l_layout *lay) {
     g_put(w->o, "\t.text\n");
     g_put(w->o, w->t->align);
@@ -266,8 +306,18 @@ static void put_func(W *w, uint32_t s, const m_func *f, uint32_t *order, const l
             const g_locinfo *li = place_of(w, m_func_inst(f, i));
             if ((placed = li != nullptr)) put_loc(w, w->fileno[li->file], li->line);
         }
+    bool bares = false, notes = false, whole = false; /* bares: the notes say more than one frame */
+    for (uint32_t k = 0; k < nb; k++) bares |= m_func_block(f, order[k])->bare, notes |= makes_frame(f, order[k], &whole);
+    if (!notes) bares = false;
+    if (bares) g_put(w->o, "\t.cfi_remember_state\n");
+    knows now = KNOWS_BARE;
     for (uint32_t k = 0; k < nb && !w->why; k++) {
         uint32_t b = order[k];
+        if (bares) {
+            const knows want = m_func_block(f, b)->bare ? KNOWS_BARE : KNOWS_BODY;
+            put_knows(w, f, now, want);
+            now = !makes_frame(f, b, &whole) ? want : whole ? KNOWS_BODY : KNOWS_OTHER;
+        }
         uint32_t next_b = (k + 1 < nb) ? order[k + 1] : M_NONE;
         const m_block *bk = m_func_block(f, b);
         w->t->label(w->o, s, b);
@@ -295,7 +345,13 @@ static void put_func(W *w, uint32_t s, const m_func *f, uint32_t *order, const l
                 }
             }
             g_put(w->o, "\t");
-            if (w->t->inst_text(w->m, f, s, in, w->o) != G_OK) refuse(w, "an instruction the target's text cannot spell");
+            const m_inst *after = w->pairs && in->next != M_NONE ? m_func_inst(f, in->next) : nullptr;
+            bool one = false;
+            if (after && after->op >= M_OP_TARGET && after->loc == in->loc) {
+                if (w->t->pair_text(w->m, f, s, in, after, f->insts.len < NEAR, w->o, &one) != G_OK) refuse(w, "two instructions the target's text cannot spell as one");
+                if (one) i = in->next;
+            }
+            if (!one && w->t->inst_text(w->m, f, s, in, w->o) != G_OK) refuse(w, "an instruction the target's text cannot spell");
             g_put(w->o, "\n");
         }
         if (remember) g_put(w->o, "\t.cfi_restore_state\n");
@@ -324,11 +380,11 @@ static bool takes_record(const g_mod *g, const g_syminfo *si) {
 }
 
 g_err l_asm(const l_backend *t, const g_mod *g, const m_mod *m, m_func *const *framed, const bool *exported,
-            const l_layout *lay, const bool *dropped, g_arena *scratch, g_sink *out, const char **why) {
+            const l_layout *lay, const bool *dropped, uint32_t flags, g_arena *scratch, g_sink *out, const char **why) {
     if (t == nullptr || g == nullptr || m == nullptr || framed == nullptr || scratch == nullptr || out == nullptr || why == nullptr)
         return G_ERR_INVALID_ARG;
     *why = nullptr;
-    W w = {.t = t, .g = g, .m = m, .o = out, .exported = exported};
+    W w = {.t = t, .g = g, .m = m, .o = out, .exported = exported, .pairs = t->pair_text && (flags & L_F_ISEL)};
     void *p;
     g_err e;
     if ((e = g_arena_alloc(scratch, ((size_t)g->files.len + 1) * sizeof(uint32_t), alignof(uint32_t), &p)) != G_OK) return e;
@@ -472,13 +528,15 @@ g_err l_compile(const l_backend *t, const g_mod *g, m_mod *m, const bool *export
             *why = ao.refused;
             return G_OK;
         }
+        const bool pn = lo.pn && lo.pn[s];
+        if ((flags & L_F_ISEL) && t->keeps && (e = l_late(m, lo.funcs[s], &ao, t->keeps & ~(pn ? t->pn_free : 0), a)) != G_OK) return e;
         /* no allocation reaches the text unchecked */
         if ((e = m_check(m, lo.funcs[s], ao.f2, ao.origin, ao.param_loc, nullptr, nullptr)) != G_OK) {
             if (e != G_ERR_VERIFY) return e;
             *why = "the allocation checker refused the allocation (a fault of lowend)";
             return e;
         }
-        uint32_t fflags = (lo.pn && lo.pn[s]) ? L_F_PRESERVE_NONE : 0u;
+        uint32_t fflags = (pn ? L_F_PRESERVE_NONE : 0u) | (flags & L_F_ISEL);
         if ((e = t->frame(m, ao.f2, fflags, a, &fo)) != G_OK) return e;
         if (fo.refused) {
             *why = fo.refused;
@@ -488,7 +546,7 @@ g_err l_compile(const l_backend *t, const g_mod *g, m_mod *m, const bool *export
         if (lay && (e = l_layout_func(m, fo.f3, a, &lay[s])) != G_OK) return e;
     }
     *at_sym = G_NONE;
-    return l_asm(t, g, m, framed, exported, lay, lo.dropped, a, out, why);
+    return l_asm(t, g, m, framed, exported, lay, lo.dropped, flags, a, out, why);
 }
 
 /* ---- x86-64 ------------------------------------------------------------------------------ */
@@ -509,6 +567,7 @@ const l_backend *l_x64_backend(void) {
     static const l_backend t = {
         .target = t_x64_target, .lowering = l_x64_lowering, .frame = l_x64_frame_ex, .sym_ok = t_sym_ok,
         .put_sym = t_put_sym, .label = t_label, .inst_text = t_x64_inst_text, .gpr = x64_gpr, .ngpr = 16,
+        .keeps = 1ull << T_RBX | L_X64_PN_FREE, .pn_free = L_X64_PN_FREE,
         .align = "\t.p2align 4, 0xcc\n", /* int3, not nops each assembler picks */
     };
     return &t;
@@ -522,7 +581,8 @@ const l_backend *l_a64_backend(void) {
                                         "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29", "x30", "sp"};
     static const l_backend t = {
         .target = t_a64_target, .lowering = l_a64_lowering, .frame = l_a64_frame, .sym_ok = t_sym_ok,
-        .put_sym = t_a64_put_sym, .label = t_label, .inst_text = t_a64_inst_text, .gpr = gpr, .ngpr = 32,
+        .put_sym = t_a64_put_sym, .label = t_label, .inst_text = t_a64_inst_text, .pair_text = t_a64_pair_text, .gpr = gpr, .ngpr = 32,
+        .keeps = 0x3ffull << 19, /* x19 to x28 */
         .align = "\t.p2align 4\n", /* both assemblers fill with nop here, whatever is asked */
     };
     return &t;

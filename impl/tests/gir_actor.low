@@ -1,0 +1,327 @@
+rem 액터 · 태스크 · 통로를 lowend 뒤끝으로 — 다른 시험에 없는 짜임 (W-20261231-1906).
+rem 인자 없는 op 마다 VM 과 lowend 실행 파일의 답이 같아야 한다(골든이 그렇게 잰다).
+module gir_actor .
+
+enum e do
+  bad .
+  worse .
+end .
+struct pt do
+  x u64 .
+  y u32 .
+end .
+
+actor box do
+  state do
+    p pt .
+    n u64 .
+    f f64 .
+    sgn i32 .
+    lit_ bool .
+  end .
+  proc put input q pt . input k i32 . input d f64 . input b bool . output u64 . effects state . do
+    set p. q. .
+    set n. add n. 1 . .
+    set sgn. k. .
+    set f. add f. d. . .
+    set lit_. b. .
+    return n. .
+  end .
+  fn sum output u64 . do
+    var r u64 add field p. x . cast u64 field p. y . . . .
+    if lit_. do set r. add r. 1000 . . end .
+    if lt sgn. 0 . do set r. add r. 10000 . . end .
+    if gt f. 2.0 . do set r. add r. 100000 . . end .
+    return r. .
+  end .
+  fn whole output pt . do return p. . end .
+  proc check input k u64 . output result u64 e . effects state . errors bad gt k. 5 . . do
+    set n. add n. 1 . .
+    if gt k. 5 . do return error bad . . end .
+    return ok k. . .
+  end .
+  fn half input k u64 . output option u64 . do
+    if eq k. 0 . do return none . end .
+    return some div k. 2 . . .
+  end .
+  proc bytes input s slice u8 . output u64 . effects state . do
+    var t u64 0 .
+    for c s. do set t. add t. cast u64 c. . . . end .
+    set n. add n. t. . .
+    return cast u64 len s. . . .
+  end .
+  fn count output u64 . do return n. . end .
+end .
+
+actor risky do
+  state do
+    a u64 .
+    b u64 .
+  end .
+  mailbox bounded 3 .
+  failure restart max 3 .
+  proc go input k u64 . output pt . effects state . do
+    set a. add a. 1 . .
+    if eq k. 9 . do panic . end .
+    set b. add b. k. . .
+    return lit pt do x a. . y cast u32 b. . . end . .
+  end .
+  proc late input dst box . input k u64 . output u64 . effects state . do
+    set a. add a. 1 . .
+    let z u64 send dst. put lit pt do x k. . y 1 . end . -1 1.0 true . .
+    if eq k. 9 . do panic . end .
+    return z. .
+  end .
+  fn seen output u64 . do return add mul a. 100 . b. . . end .
+end .
+
+rem 구조체 · 실수 · 부호 · 참거짓 인자를 기다리는 부름과 줄 서는 부름으로
+proc args_now output u64 . effects state . do
+  var b box spawn actor box . .
+  let z u64 send b. put lit pt do x 3 . y 4 . end . -7 1.5 true . .
+  let y u64 send b. put lit pt do x 5 . y 6 . end . 7 1.5 false . .
+  return add send b. sum . mul y. 1000000 . . .
+end .
+proc args_later output u64 . effects state . do
+  var b box spawn actor box . .
+  spawn send b. put lit pt do x 3 . y 4 . end . -7 1.5 true . .
+  spawn send b. put lit pt do x 5 . y 6 . end . -8 1.5 true . .
+  drain b. .
+  let w pt send b. whole . .
+  return add send b. sum . mul field w. x . 1000000 . . .
+end .
+rem 답이 `result` · `option` · 구조체
+proc answers output u64 . effects state . do
+  var b box spawn actor box . .
+  var r u64 0 .
+  let four result u64 e send b. check 4 . .
+  if is_ok four. . do set r. ok_value four. . . end .
+  if is_error send b. check 6 . . do set r. add r. 10 . . end .
+  if is_none send b. half 0 . . do set r. add r. 100 . . end .
+  let hf option u64 send b. half 14 . .
+  set r. add r. mul 1000 value_or hf. 0 . . . .
+  return add r. mul send b. count . 100000 . . .
+end .
+rem 조각을 실은 메시지
+proc slices output u64 . effects state . do
+  var b box spawn actor box . .
+  let s slice u8 "abc" .
+  spawn send b. bytes s. . .
+  spawn send b. bytes subslice s. 1 2 . . .
+  let k u64 send b. bytes "zz" . .
+  schedule .
+  return add mul send b. count . 10 . k. . .
+end .
+rem 다시 세우기: 답이 구조체인 처리 코드 · 줄 선 메시지 · 처리 중에 다른 액터를 쥔 채 멈춤
+proc again_struct output u64 . effects state . do
+  var r risky spawn actor risky . .
+  let p pt send r. go 5 . .
+  let q pt send r. go 6 . .
+  return add mul field p. x . 1000 . add mul field q. x . 100 . cast u64 field q. y . . . . .
+end .
+proc gives_up output u64 . effects state . do
+  var r risky spawn actor risky . .
+  let p pt send r. go 5 . .
+  let q pt send r. go 9 . .
+  return send r. seen . .
+end .
+proc full output u64 . effects state . do
+  var r risky spawn actor risky . .
+  var n u64 0 .
+  repeat i u64 5 do
+    let q result u64 mailbox_full try spawn send r. go i. . . . .
+    if is_error q. . do set n. add n. 1 . . end .
+  end .
+  schedule .
+  return add mul n. 1000 . send r. seen . . .
+end .
+
+rem 액터를 값으로 나르기: 돌려주기 · 칸에 담기 · 두 이름 · 통로로 보내기
+struct pair do
+  l box .
+  r box .
+end .
+proc make_box input k u64 . output box . effects state . do
+  var b box spawn actor box . .
+  let z u64 send b. bytes "a" . .
+  repeat i u64 k. do let q result u64 e send b. check 1 . . end .
+  return b. .
+end .
+proc returned output u64 . effects state . do
+  var a box make_box 1 . .
+  var b box make_box 2 . .
+  let c box a. .
+  let z result u64 e send c. check 1 . .
+  return add mul send a. count . 1000 . send b. count . . .
+end .
+proc in_field output u64 . effects state . do
+  let p pair lit pair do l make_box 3 . . r make_box 4 . . end . .
+  let z result u64 e send field p. l . check 1 . .
+  return add mul send field p. l . count . 1000 . send field p. r . count . . .
+end .
+rem 띄우고 버리기를 되풀이해도 힙이 자라지 않는다
+proc churn output u64 . effects state . do
+  var t u64 0 .
+  repeat i u64 200000 do set t. add t. one_shot i. . . . end .
+  return t. .
+end .
+proc one_shot input k u64 . output u64 . effects state . do
+  var b box spawn actor box . .
+  spawn send b. bytes "x" . .
+  drain b. .
+  return add send b. count . and_ k. . . .
+end .
+fn and_ input k u64 . output u64 . do return mod k. 2 . . end .
+
+rem 태스크의 답: 구조체 · 조각 없는 result · 실수 · 참거짓
+fn tp input k u64 . output pt . do return lit pt do x k. . y 2 . end . . end .
+fn tf input k f64 . output f64 . do return mul k. 2.0 . . end .
+fn tb input k u64 . output bool . do return gt k. 3 . . end .
+fn to_ input k u64 . output option u64 . do
+  if eq k. 0 . do return none . end .
+  return some k. . .
+end .
+fn tr input k u64 . output result pt e . errors bad gt k. 5 . . do
+  if gt k. 5 . do return error bad . . end .
+  return ok lit pt do x k. . y 3 . end . . .
+end .
+proc tasks output u64 . effects state . do
+  var r u64 0 .
+  task_group do
+    let a task pt spawn tp 7 . .
+    let b task f64 spawn tf 1.25 . .
+    let c task bool spawn tb 4 . .
+    let d task option u64 spawn to_ 0 . .
+    let p pt await a. . .
+    set r. add field p. x . mul 10 cast u64 field p. y . . . . .
+    if eq await b. . 2.5 . do set r. add r. 100 . . end .
+    if await c. . do set r. add r. 1000 . . end .
+    if is_none await d. . . do set r. add r. 10000 . . end .
+  end .
+  return r. .
+end .
+rem 취소: 구조체를 담은 `result` 의 형제가 그 오류로 끝난다
+proc cancelled output u64 . effects state . do
+  var r u64 0 .
+  task_group cancel_on_error do
+    let a task result pt e spawn tr 9 . .
+    let b task result pt e spawn tr 1 . .
+    if is_error await a. . . do set r. 1 . end .
+    if is_error await b. . . do set r. add r. 10 . . end .
+  end .
+  return r. .
+end .
+
+rem 통로: 구조체를 담고, 가득 차서 서로 멈춰 서고, 겹친 묶음 안에서
+proc feed input c chan pt . input n u64 . output u64 . effects concurrent . do
+  repeat i u64 n. do chsend c. lit pt do x i. . y 1 . end . . end .
+  return n. .
+end .
+proc eat input c chan pt . input n u64 . output u64 . effects concurrent . do
+  var t u64 0 .
+  repeat i u64 n. do
+    let p pt chrecv c. . .
+    set t. add t. add field p. x . cast u64 field p. y . . . . .
+  end .
+  return t. .
+end .
+proc pumped output u64 . effects state . do
+  var r u64 0 .
+  var c chan pt channel pt . .
+  task_group do
+    let a task u64 spawn feed c. 300 . .
+    let b task u64 spawn eat c. 300 . .
+    set r. add await b. . await a. . . .
+  end .
+  return r. .
+end .
+proc inner input k u64 . output u64 . effects state . do
+  var r u64 0 .
+  var c chan pt channel pt . .
+  task_group do
+    let a task u64 spawn feed c. k. . .
+    let b task u64 spawn eat c. k. . .
+    yield .
+    set r. await b. . .
+  end .
+  return r. .
+end .
+proc nested output u64 . effects state . do
+  var r u64 0 .
+  task_group do
+    let a task u64 spawn inner 5 . .
+    let b task u64 spawn inner 70 . .
+    let c task u64 spawn inner 3 . .
+    set r. add await a. . add await b. . await c. . . . .
+  end .
+  return r. .
+end .
+rem 되부름 안에서 줄을 비운다 — 틀의 끝을 스케줄러 너머로도 센다
+actor loopy do
+  state do n u64 . end .
+  proc again input o loopy . input k u64 . output u64 . effects state . do
+    set n. add n. 1 . .
+    if gt k. 0 . do
+      var x loopy spawn actor loopy . .
+      spawn send x. again o. sub k. 1 . . .
+      drain x. .
+    end .
+    return n. .
+  end .
+  fn got output u64 . do return n. . end .
+end .
+proc deep output u64 . effects state . do
+  var a loopy spawn actor loopy . .
+  var b loopy spawn actor loopy . .
+  spawn send a. again b. 40 . .
+  drain a. .
+  return send a. got . .
+end .
+proc too_deep output u64 . effects state . do
+  var a loopy spawn actor loopy . .
+  var b loopy spawn actor loopy . .
+  spawn send a. again b. 400 . .
+  drain a. .
+  return send a. got . .
+end .
+rem 제 형의 액터와 서로의 형을 담는 상태 칸
+actor ping do
+  state do
+    me ping .
+    other pong .
+    n u64 .
+  end .
+  mailbox bounded 4 .
+  proc meet input m ping . input o pong . output u64 . effects state . do
+    set me. m. .
+    set other. o. .
+    return 0 .
+  end .
+  proc hit input k u64 . output u64 . effects state . do
+    set n. add n. 1 . .
+    if gt k. 0 . do spawn send other. back me. sub k. 1 . . . end .
+    return n. .
+  end .
+  fn seen output u64 . do return n. . end .
+end .
+actor pong do
+  state do
+    last ping .
+    n u64 .
+  end .
+  proc back input p ping . input k u64 . output u64 . effects state . do
+    set last. p. .
+    set n. add n. k. . .
+    spawn send last. hit k. . .
+    return n. .
+  end .
+  fn sum output u64 . do return n. . end .
+end .
+proc rally output u64 . effects state . do
+  var a ping spawn actor ping . .
+  var b pong spawn actor pong . .
+  let z u64 send a. meet a. b. . .
+  spawn send a. hit 50 . .
+  schedule .
+  return add mul send b. sum . 1000 . send a. seen . . .
+end .

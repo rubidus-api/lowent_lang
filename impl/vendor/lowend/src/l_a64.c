@@ -322,12 +322,26 @@ static bool one_mov(uint64_t c, unsigned w) {
     return n <= 1 || ones <= 1;
 }
 
+/* Whether u, an and, keeps the n bits from lo on of what a shift right (*v is its value) takes down. */
+static bool field(const L *x, const g_nodeinfo *u, uint32_t *v, unsigned *lo, unsigned *n) {
+    g_ty t = (g_ty)u->ty;
+    uint64_t mask, by;
+    if (is_wide(t) || g_ty_is_lane(t) || t == G_TY_I1 || !with_k(x, u, true, v, &mask) || (mask & (mask + 1)) != 0 || mask == 0) return false;
+    const g_valinfo *vi = g_mod_val(x->g, (g_val){*v});
+    if (vi->def != G_VD_RESULT) return false;
+    const g_nodeinfo *d = g_mod_node(x->g, (g_node){vi->at});
+    if (d->op != G_SHR_U || !known(x, g_mod_arg(x->g, d, 1), &by)) return false;
+    *lo = (unsigned)(by & (bits_of(t) - 1));
+    for (*n = 0; *n < 64 && (mask >> *n & 1);) ++*n;
+    return *lo != 0;
+}
+
 /* How node u can take in argument k, whose definition is d (in the same region or not): the
  * lazy_kind, with ONE when it pays only if u is its one use; LZ_NO when it cannot. */
-enum { ONE = 8 };
+enum { ONE = 16 };
 static unsigned can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_nodeinfo *d, bool same) {
     uint32_t v;
-    unsigned sh, uk = u->nres ? x->lazy[u->res] : LZ_NO;
+    unsigned lo, n, sh, uk = u->nres ? x->lazy[u->res] : LZ_NO;
     int64_t disp;
     uint64_t c;
     g_op op = (g_op)u->op;
@@ -368,6 +382,7 @@ static unsigned can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_no
         if (uk == LZ_ADDR || (op == G_SUB && k == 0) || is_wide(ut) || g_ty_is_lane(ut) || known(x, g_mod_arg(x->g, u, 1 - k), &c)) return LZ_NO;
         if (d->op == G_MUL) return LZ_MUL | ONE;
         return d->op == G_SHL && ut != G_TY_I1 && known(x, g_mod_arg(x->g, d, 1), &c) ? LZ_SHL | ONE : LZ_NO;
+    case G_AND: return field(x, u, &v, &lo, &n) && v == d->res ? LZ_FIELD | ONE : LZ_NO;
     case G_ICMP:
         return d->op == G_AND && !is_wide((g_ty)d->ty) && u->sub <= G_ICMP_NE && known(x, g_mod_arg(x->g, u, 1 - k), &c) && c == 0 ? LZ_TST | ONE : LZ_NO;
     case G_SELECT:
@@ -384,7 +399,7 @@ static unsigned can_fold(const L *x, const g_nodeinfo *u, uint32_t k, const g_no
 /* Marks the lazy values of a function, users before definitions: those that every use takes in,
  * all in the same way. */
 static bool mark_lazy(L *x, uint32_t body) {
-    enum { COUNT = 0x0fffffff, KIND_AT = 28 }; /* folds: how many uses, and their kind and ONE above */
+    enum { COUNT = 0x07ffffff, KIND_AT = 27 }; /* folds: how many uses, and their kind and ONE above */
     g_vec w;
     g_vec_init(&w, sizeof(uint32_t), alignof(uint32_t));
     if (!l_walk(x, body, &w)) return false;
@@ -479,6 +494,19 @@ static bool lower_folded(L *x, uint32_t n, const g_nodeinfo *ni) {
         if (!with_k(x, ni, true, &v, &k)) return false;
         if (op == G_XOR && k == (w == 8 ? ~0ull : 0xffffffffull)) {
             bind(x, res, one(x, T_A64_MVN, w, l_reg(x, v, n), nb));
+            return true;
+        }
+        if (op == G_AND && x->lazy[v] == LZ_FIELD) {
+            unsigned lo, many;
+            if (!field(x, ni, &v, &lo, &many)) return false;
+            a = arg(x, def_of(x, v), 0, n);
+            uint32_t r;
+            if (lo + many >= bits_of(t)) r = two_k(x, T_A64_LSR, w, a, lo, nb); /* all that the shift leaves */
+            else {
+                r = newreg(x, nb, M_RC_INT);
+                emit(x, T_A64_UBFX, w, 0, (const m_opnd[]){D(r), U(a), m_imm(lo), m_imm(many)}, 4);
+            }
+            bind(x, res, r);
             return true;
         }
         if (!t_a64_logic_imm(k, w)) return false;

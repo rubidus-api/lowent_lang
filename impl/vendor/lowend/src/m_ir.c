@@ -98,7 +98,7 @@ g_err m_vreg_new(m_mod *m, m_func *f, m_rclass cls, unsigned width, uint32_t *ou
 
 g_err m_block_new(m_mod *m, m_func *f, uint32_t *out) {
     if (m == nullptr || f == nullptr) return G_ERR_INVALID_ARG;
-    m_block b = {M_NONE, 0, M_NONE, M_NONE, 0, false};
+    m_block b = {.params = M_NONE, .first = M_NONE, .last = M_NONE};
     return g_vec_push(&f->blocks, &m->arena, &b, out);
 }
 

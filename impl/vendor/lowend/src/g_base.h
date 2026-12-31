@@ -44,6 +44,8 @@ void g_arena_init(g_arena *a, size_t chunk_size);
 void g_arena_free(g_arena *a);
 /* size > 0, align a power of two (<= 4096). The memory is zero-filled. */
 [[nodiscard]] g_err g_arena_alloc(g_arena *a, size_t size, size_t align, void **out);
+/* The same with whatever the memory held: for a large table of which little is used. */
+[[nodiscard]] g_err g_arena_alloc_raw(g_arena *a, size_t size, size_t align, void **out);
 
 /* ---- vectors: arena-backed, indexed by 32-bit numbers -------------------------------- */
 

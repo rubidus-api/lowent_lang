@@ -10,7 +10,11 @@
  * line or a part says what follows), then its meaning, following the operation's text form
  * in g_ops.inc.
  *
- * Besides the canonical text the reader accepts any value names (%sum, $mem.1), any file
+ * A line that is only a place (!0:12) gives it to the statements below, up to the next such line
+ * or the end of the function, whatever regions open or close between; !- takes it away.
+ *
+ * Besides the canonical text the reader accepts a place at the end of a statement, for that
+ * statement alone, any value names (%sum, $mem.1), any file
  * numbers that are used, spaces, blank lines and \r\n, `;` comments to the end of a line,
  * integers spelled in decimal or hex (g_text.h), and trap and file declarations anywhere
  * after the header. Everything else that is not canonical is refused, with the canonical
@@ -35,7 +39,7 @@
 typedef enum {
     K_EOF, K_NL, K_NUM, K_STRING, K_BYTES, K_SYM, K_VALUE, K_STATE, K_TYPE, K_WORD,
     K_GIR, K_TRAP, K_DISJOINT, K_FILE, K_STRUCT, K_EXTERN, K_DATA, K_FUNC, K_ELSE, K_CASE, K_DEFAULT,
-    K_ARROW, K_EQ, K_COMMA, K_COLON, K_LP, K_RP, K_LB, K_RB, K_BANG, K_BAD,
+    K_ARROW, K_EQ, K_COMMA, K_COLON, K_LP, K_RP, K_LB, K_RB, K_BANG, K_NOPLACE, K_BAD,
 } tkind;
 
 #define B(k) (1u << (k))
@@ -69,6 +73,8 @@ typedef struct {
     uint32_t names_cap;
     uint32_t depth;
     const g_syminfo *fn; /* the function being read */
+    uint32_t held;       /* the place that the last place line gave, or G_NONE */
+    struct file *held_file;
     g_vec funcs;  /* struct fitem */
     g_vec files;  /* struct file */
 } parser;
@@ -289,6 +295,7 @@ static g_err lex(parser *p, const char *s, size_t n) {
         else if (c == ')') { k = K_RP; len = 1; }
         else if (c == '{') { k = K_LB; len = 1; }
         else if (c == '}') { k = K_RB; len = 1; }
+        else if (has(x, i, "!-")) { k = K_NOPLACE; len = 2; }
         else if (c == '!') { k = K_BANG; len = 1; }
         else if ((len = m_num(x, i))) k = K_NUM;
         else if ((len = m_type(x, i))) k = K_TYPE;
@@ -1149,6 +1156,9 @@ typedef struct {
 typedef struct { uint32_t tok, mod_word, mod_sym; } callarg;
 typedef struct { binder b; uint32_t use; } init;
 
+/* A place in the text, as tokens: file G_NONE without one, fn G_NONE without a name. */
+typedef struct { uint32_t file, line, fn; } place;
+
 typedef struct {
     uint32_t start;    /* the line's first token */
     g_vec res;         /* binder */
@@ -1157,7 +1167,7 @@ typedef struct {
     g_vec uses;        /* uint32_t token indices */
     g_vec inits;       /* init */
     attrs at;
-    uint32_t lfile, lline, lfn; /* location tokens, G_NONE without */
+    place place;
     uint32_t lb;       /* the "{" opening a body, G_NONE without */
 } line;
 
@@ -1257,11 +1267,36 @@ static bool syn_operand(parser *p, line *L) {
     return push(p, &L->ops, &o);
 }
 
+/* !file:line and perhaps a function's name. */
+static bool syn_place(parser *p, place *at) {
+    adv(p);
+    at->file = p->i;
+    at->fn = G_NONE;
+    if (!expect(p, K_NUM, "NUM") || !expect(p, K_COLON, ":")) return false;
+    at->line = p->i;
+    if (!expect(p, K_NUM, "NUM")) return false;
+    if (cur(p)->kind == K_SYM) {
+        at->fn = p->i;
+        adv(p);
+    }
+    return true;
+}
+
+/* A line that is only a place, or only !- (file G_NONE). */
+static bool syn_place_line(parser *p, place *at) {
+    at->file = at->fn = G_NONE;
+    if (cur(p)->kind == K_NOPLACE) {
+        adv(p);
+        return expect(p, K_NL, "NL");
+    }
+    return syn_place(p, at) && expect(p, K_NL, at->fn == G_NONE ? "NL or SYM" : "NL");
+}
+
 /* A statement line up to its end, or up to "{" and the line end after it. */
 static bool syn_line(parser *p, line *L) {
     memset(L, 0, sizeof *L);
     L->start = p->i;
-    L->lfile = L->lline = L->lfn = L->lb = G_NONE;
+    L->place.file = L->lb = G_NONE;
     g_vec_init(&L->res, sizeof(binder), alignof(binder));
     g_vec_init(&L->ops, sizeof(operand), alignof(operand));
     g_vec_init(&L->uses, sizeof(callarg), alignof(callarg));
@@ -1296,23 +1331,13 @@ static bool syn_line(parser *p, line *L) {
         return false;
     }
     if (!syn_attrs(p, &L->at, B(K_BANG) | B(K_NL) | B(K_LB), "! or NL or WORD or {")) return false;
-    if (cur(p)->kind == K_BANG) {
-        adv(p);
-        L->lfile = p->i;
-        if (!expect(p, K_NUM, "NUM") || !expect(p, K_COLON, ":")) return false;
-        L->lline = p->i;
-        if (!expect(p, K_NUM, "NUM")) return false;
-        if (cur(p)->kind == K_SYM) {
-            L->lfn = p->i;
-            adv(p);
-        }
-    }
+    if (cur(p)->kind == K_BANG && !syn_place(p, &L->place)) return false;
     if (cur(p)->kind == K_LB) {
         L->lb = p->i;
         adv(p);
         return expect(p, K_NL, "NL");
     }
-    if (L->lfile != G_NONE && cur(p)->kind != K_NL) { syn(p, L->lfn == G_NONE ? "NL or SYM or {" : "NL or {"); return false; }
+    if (L->place.file != G_NONE && cur(p)->kind != K_NL) { syn(p, L->place.fn == G_NONE ? "NL or SYM or {" : "NL or {"); return false; }
     return expect(p, K_NL, "NL");
 }
 
@@ -1323,6 +1348,11 @@ static bool syn_body_lines(parser *p) {
         const tok *t = cur(p);
         if (t->kind == K_NL) { adv(p); continue; }
         if (t->kind == K_RB) return true;
+        if (in(t, B(K_BANG) | B(K_NOPLACE))) {
+            place at;
+            if (!syn_place_line(p, &at)) return false;
+            continue;
+        }
         if (t->kind == K_CASE || t->kind == K_DEFAULT) {
             adv(p);
             if (t->kind == K_CASE && !expect(p, K_NUM, "NUM")) return false;
@@ -1347,7 +1377,7 @@ static bool syn_body_lines(parser *p) {
                 adv(p);
             }
         } else {
-            syn(p, "NL or STATE or VALUE or WORD or case or default or trap or }");
+            syn(p, "! or !- or NL or STATE or VALUE or WORD or case or default or trap or }");
             return false;
         }
     }
@@ -1635,6 +1665,28 @@ static result region_body(parser *p, g_b *b, g_region r, swctx *sw) {
 }
 
 /* The meaning of a line whose syntax was read, building its node. */
+/* The module's place for one in the text; none for !-. */
+static bool place_of(parser *p, const place *at_, uint32_t *loc, struct file **file) {
+    *loc = G_NONE;
+    *file = nullptr;
+    if (at_->file == G_NONE) return true;
+    uint32_t fno, lno, fn;
+    if (!u32_of(p, at(p, at_->file), &fno) || !u32_of(p, at(p, at_->line), &lno)) return false;
+    for (uint32_t k = 0; k < p->files.len; k++) {
+        struct file *x = g_vec_at(&p->files, k);
+        if (x->num == fno) *file = x;
+    }
+    if (*file == nullptr) { err(p, at(p, at_->file), "no file %u", (uint64_t)fno); return false; }
+    const char *fname = p->fn->name;
+    uint32_t flen = p->fn->len;
+    if (at_->fn != G_NONE && !sym_name(p, at(p, at_->fn), &fname, &flen)) return false;
+    if (g_mod_fname(p->m, fname, flen, &fn) != G_OK || g_mod_loc_in(p->m, (*file)->name, (*file)->len, lno, fn, loc) != G_OK) {
+        p->nerr++;
+        return false;
+    }
+    return true;
+}
+
 static result sem_line(parser *p, g_b *b, g_region r, line *L) {
     const tok *w = at(p, L->word);
     word wd;
@@ -1717,25 +1769,10 @@ static result sem_line(parser *p, g_b *b, g_region r, line *L) {
 
     attrvals v;
     if (!check_attrs(p, f.attrs, &L->at, w, &v)) return R_FAIL;
-    uint32_t loc = G_NONE;
-    if (L->lfile != G_NONE) {
-        uint32_t fno, lno;
-        if (!u32_of(p, at(p, L->lfile), &fno) || !u32_of(p, at(p, L->lline), &lno)) return R_FAIL;
-        struct file *fi = nullptr;
-        for (uint32_t k = 0; k < p->files.len; k++) {
-            struct file *x = g_vec_at(&p->files, k);
-            if (x->num == fno) fi = x;
-        }
-        if (fi == nullptr) { err(p, at(p, L->lfile), "no file %u", (uint64_t)fno); return R_FAIL; }
-        fi->used = true;
-        const char *fname = p->fn->name;
-        uint32_t flen = p->fn->len, fn;
-        if (L->lfn != G_NONE && !sym_name(p, at(p, L->lfn), &fname, &flen)) return R_FAIL;
-        if (g_mod_fname(p->m, fname, flen, &fn) != G_OK || g_mod_loc_in(p->m, fi->name, fi->len, lno, fn, &loc) != G_OK) {
-            p->nerr++;
-            return R_FAIL;
-        }
-    }
+    uint32_t loc = p->held;
+    struct file *file = p->held_file;
+    if (L->place.file != G_NONE && !place_of(p, &L->place, &loc, &file)) return R_FAIL;
+    if (loc != G_NONE) file->used = true;
     for (uint32_t k = 0; k < L->res.len; k++) if (!bind(p, res_at(L, k))) return R_FAIL;
     for (uint32_t k = 0; k < ninits; k++) if (!bind(p, &init_at(L, inits0 + k)->b)) return R_FAIL;
     if (!check_results(p, L, &wd, f, av, w)) return R_FAIL;
@@ -1918,6 +1955,12 @@ static result parse_body(parser *p, g_b *b, g_region r, swctx *sw) {
         const char *last;
         if (t->kind == K_NL) { adv(p); continue; }
         if (t->kind == K_RB) return R_OK;
+        if (in(t, B(K_BANG) | B(K_NOPLACE))) {
+            place at;
+            if (!syn_place_line(p, &at)) return R_ABANDON;
+            if (!place_of(p, &at, &p->held, &p->held_file)) p->held = G_NONE;
+            continue;
+        }
         if (t->kind == K_CASE || t->kind == K_DEFAULT) {
             if (sw == nullptr) { err(p, t, "'%t' outside a switch", t); return R_ABANDON; }
             res = parse_arm(p, b, sw);
@@ -1940,7 +1983,7 @@ static result parse_body(parser *p, g_b *b, g_region r, swctx *sw) {
             if (res != R_OK) poison_line(p, &L);
             if (res == R_FAIL && L.lb != G_NONE) res = R_ABANDON;
         } else {
-            syn(p, "NL or STATE or VALUE or WORD or case or default or trap or }");
+            syn(p, "! or !- or NL or STATE or VALUE or WORD or case or default or trap or }");
             return R_ABANDON;
         }
         if (res == R_ABANDON) return R_ABANDON;
@@ -1983,6 +2026,7 @@ static void pass_bodies(parser *p) {
         g_b b;
         g_b_init(&b, p->m, body);
         p->depth = 0;
+        p->held = G_NONE;
         (void)parse_body(p, &b, body, nullptr); /* errors are counted */
     }
 }

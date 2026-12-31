@@ -10,7 +10,8 @@
  * p is v when every value given for it is v, or p itself, or was found to be v before: true at the
  * first round, and at each later one if it was in the round before. v has to be seen where p's node
  * stands: a value made inside the region is another in every round, and is not seen after it.
- * A parameter asked for only to be given to itself, or to others nobody asks for, goes likewise.
+ * A parameter asked for only to be given to itself, or to others nobody asks for, goes likewise, also when
+ * something is made of it on the way: a counter that only counts.
  * States are left alone.
  */
 #include "g_pass.h"
@@ -69,6 +70,11 @@ static g_err unasked(const g_mod *m, g_arena *a, uint32_t *gone, bool *any) {
         more = false;
         for (uint32_t n = m->nodes.len; n-- > 0;) {
             const uint32_t to = g_pass_given_to(m, n);
+            if (g_op_flags((g_op)node(m, n)->op) & G_OPF_PURE) { /* asks for something only when it is asked for */
+                bool wanted = false;
+                for (uint32_t k = 0; k < node(m, n)->nres; k++) wanted |= asked[node(m, n)->res + k];
+                if (!wanted) continue;
+            }
             for (uint32_t k = 0; k < node(m, n)->nargs; k++) {
                 const uint32_t v = of(gone, g_mod_arg(m, node(m, n), k));
                 if (asked[v] || (to != G_NONE && (gone[to + k] != G_NONE || !asked[to + k]))) continue;

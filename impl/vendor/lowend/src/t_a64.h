@@ -52,4 +52,14 @@ void t_a64_put_sym(g_sink *out, const char *name, uint32_t len);
  * instruction does not hold, or an M-IR op. */
 [[nodiscard]] g_err t_a64_inst_text(const m_mod *m, const m_func *f, uint32_t fidx, const m_inst *in, g_sink *out);
 
+/* Writes a and b, which follow each other in f, as one instruction when there is one that does what both do:
+ *   - two loads or two stores of 4, 8 or 16 bytes next to each other: ldp, stp;
+ *   - a comparison with 0 and the branch on it: cbz, cbnz, or on the sign tbz, tbnz; a tst of one bit and the
+ *     branch: tbz, tbnz. The flags are then not set: b is their one reader, as a jump follows every conditional
+ *     branch and flags stay inside their block.
+ * near: every label of f is within the 32 KiB that tbz reaches. *one says whether it wrote; if not, nothing is
+ * written and each is to be written alone. */
+[[nodiscard]] g_err t_a64_pair_text(const m_mod *m, const m_func *f, uint32_t fidx, const m_inst *a, const m_inst *b, bool near,
+                                    g_sink *out, bool *one);
+
 #endif /* T_A64_H */

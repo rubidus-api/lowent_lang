@@ -516,8 +516,9 @@ g_err l_lower(const l_lowering *t, const g_mod *g, m_mod *m, const bool *exporte
     g_vec_init(&recs.all, sizeof(trap_rec), alignof(trap_rec));
     for (uint32_t s = 0; s < ns; s++) {
         if (g_mod_sym(g, (g_sym){s})->kind != G_SK_FUNC || (out->dropped && out->dropped[s])) continue;
-        memset(vmap, 0xff, ((size_t)g->vals.len + 1) * sizeof(uint32_t));
-        memset(vhi, 0xff, ((size_t)g->vals.len + 1) * sizeof(uint32_t));
+        const g_span span = g_mod_span(g, s);
+        g_span_fill(&span, vmap, sizeof *vmap, 0xff);
+        g_span_fill(&span, vhi, sizeof *vhi, 0xff);
         l_ctx x = {.t = t, .g = g, .m = m, .sym = s, .trap_sym = trap_sym, .memcpy_sym = memcpy_sym, .memset_sym = memset_sym, .vmap = vmap, .vhi = vhi,
                .loc = M_NONE, .out = M_NONE, .in = M_NONE, .pn = out->pn,
                .cabi_sret = G_NONE, .cabi_sret_reg = M_NONE, .cabi_sret_slot = M_NONE, .a = a, .recs = &recs,
@@ -525,8 +526,8 @@ g_err l_lower(const l_lowering *t, const g_mod *g, m_mod *m, const bool *exporte
                .of_val = G_NONE};
         bool done = true;
         if (x.isel) {
-            memset(lazy, LZ_NO, (size_t)g->vals.len + 1);
-            for (unsigned k = 0; k < 4; k++) memset(tab[k], k < 2 ? 0xff : 0, ((size_t)g->vals.len + 1) * sizeof(uint32_t));
+            g_span_fill(&span, lazy, sizeof *lazy, LZ_NO);
+            for (unsigned k = 0; k < 4; k++) g_span_fill(&span, tab[k], sizeof *tab[k], k < 2 ? 0xff : 0);
             done = t->mark_lazy(&x, g_mod_sym(g, (g_sym){s})->body);
         }
         done = done && t->func(&x, s);

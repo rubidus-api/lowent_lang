@@ -76,7 +76,7 @@ static g_err new_chunk(g_arena *a, size_t usable) {
     return G_OK;
 }
 
-g_err g_arena_alloc(g_arena *a, size_t size, size_t align, void **out) {
+g_err g_arena_alloc_raw(g_arena *a, size_t size, size_t align, void **out) {
     *out = nullptr;
     if (size == 0 || align == 0 || (align & (align - 1)) != 0 || align > G_ALIGN_MAX) {
         return G_ERR_INVALID_ARG;
@@ -86,7 +86,6 @@ g_err g_arena_alloc(g_arena *a, size_t size, size_t align, void **out) {
     if (a->head) {
         proven_result_mem_mut_t r = proven_arena_alloc_aligned(&a->head->bump, size, align);
         if (r.err == PROVEN_OK) {
-            memset(r.value.ptr, 0, size);
             *out = r.value.ptr;
             return G_OK;
         }
@@ -99,9 +98,14 @@ g_err g_arena_alloc(g_arena *a, size_t size, size_t align, void **out) {
     if (e != G_OK) return e;
     proven_result_mem_mut_t r = proven_arena_alloc_aligned(&a->head->bump, size, align);
     if (r.err != PROVEN_OK) return from_proven(r.err);
-    memset(r.value.ptr, 0, size);
     *out = r.value.ptr;
     return G_OK;
+}
+
+g_err g_arena_alloc(g_arena *a, size_t size, size_t align, void **out) {
+    g_err e = g_arena_alloc_raw(a, size, align, out);
+    if (e == G_OK) memset(*out, 0, size);
+    return e;
 }
 
 /* ---- vectors --------------------------------------------------------------------------- */
@@ -127,7 +131,7 @@ g_err g_vec_reserve(g_vec *v, g_arena *a, uint64_t cap) {
         grown = cap;
     }
     void *p = nullptr;
-    g_err e = g_arena_alloc(a, bytes, v->elem_align, &p);
+    g_err e = g_arena_alloc_raw(a, bytes, v->elem_align, &p);
     if (e != G_OK) return e;
     if (v->len) memcpy(p, v->data, (size_t)v->len * v->elem_size);
     v->data = p;

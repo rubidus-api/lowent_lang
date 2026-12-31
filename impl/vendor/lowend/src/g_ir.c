@@ -355,3 +355,45 @@ void g_put_loc(const g_mod *m, uint32_t loc, g_sink *s) {
     g_put(s, " in ");
     g_putn(s, fn->s, fn->len);
 }
+
+/* ---- the numbers of one function ---------------------------------------------------------- */
+
+static void span_rgn(const g_mod *m, uint32_t rg, g_span *s) {
+    for (uint32_t n = g_mod_rgn(m, (g_region){rg})->first; n != G_NONE; n = g_mod_node(m, (g_node){n})->next) {
+        const g_nodeinfo *ni = g_mod_node(m, (g_node){n});
+        if (n < s->nlo) s->nlo = n;
+        if (n >= s->nhi) s->nhi = n + 1;
+        if (ni->nres > 0) {
+            if (ni->res < s->vlo) s->vlo = ni->res;
+            if (ni->res + ni->nres > s->vhi) s->vhi = ni->res + ni->nres;
+        }
+        for (uint32_t k = 0; k < ni->nsub; k++) {
+            const uint32_t r = ni->sub_rgn + k;
+            const g_regioninfo *ri = g_mod_rgn(m, (g_region){r});
+            if (r < s->rlo) s->rlo = r;
+            if (r >= s->rhi) s->rhi = r + 1;
+            if (ri->nparams > 0) {
+                if (ri->params < s->vlo) s->vlo = ri->params;
+                if (ri->params + ri->nparams > s->vhi) s->vhi = ri->params + ri->nparams;
+            }
+            span_rgn(m, r, s);
+        }
+    }
+}
+
+g_span g_mod_span(const g_mod *m, uint32_t sym) {
+    const uint32_t body = g_mod_sym(m, (g_sym){sym})->body;
+    const g_regioninfo *ri = g_mod_rgn(m, (g_region){body});
+    g_span s = {.body = body, .params = ri->params, .nparams = ri->nparams, .vlo = G_NONE, .nlo = G_NONE, .rlo = G_NONE};
+    span_rgn(m, body, &s);
+    if (s.vlo > s.vhi) s.vlo = s.vhi;
+    if (s.nlo > s.nhi) s.nlo = s.nhi;
+    if (s.rlo > s.rhi) s.rlo = s.rhi;
+    return s;
+}
+
+void g_span_fill(const g_span *s, void *by_val, size_t size, int fill) {
+    unsigned char *p = by_val;
+    if (s->vhi > s->vlo) memset(p + (size_t)s->vlo * size, fill, (size_t)(s->vhi - s->vlo) * size);
+    if (s->nparams > 0) memset(p + (size_t)s->params * size, fill, (size_t)s->nparams * size);
+}

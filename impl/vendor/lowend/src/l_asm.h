@@ -41,8 +41,13 @@ typedef struct {
     void (*put_sym)(g_sink *out, const char *name, uint32_t len);
     void (*label)(g_sink *out, uint32_t fidx, uint32_t block);
     g_err (*inst_text)(const m_mod *m, const m_func *f, uint32_t fidx, const m_inst *in, g_sink *out);
+    /* two instructions that follow each other written as one, when *one says so; null for a target without
+     * such. near: the function is too short for any of its branches to go 32 KiB */
+    g_err (*pair_text)(const m_mod *m, const m_func *f, uint32_t fidx, const m_inst *a, const m_inst *b, bool near, g_sink *out, bool *one);
     const char *const *gpr; /* the registers frame notes name, by number */
     int64_t ngpr;
+    uint64_t keeps, pn_free; /* the registers a function gives back as they were; those of them an internal
+                              * callee need not (L_F_PRESERVE_NONE); no keeps: every frame is made at the top */
     const char *align;      /* the line that aligns a function */
     bool coff;              /* the object is COFF: its directives, .seh_* notes, and a word for the
                              * address of each extern the code takes (T_REF_PREFIX) */
@@ -63,9 +68,9 @@ void l_block_order(const m_func *f, uint32_t *order);
  * text is whole, else the reason for refusing it (and G_OK is still returned); scratch is
  * for its tables. The blocks go as lay[s] puts them (l_layout_func; null: as l_block_order
  * does), and the functions s with dropped[s] (null: none), which have no framed body, are left
- * out. G_ERR_NOMEM when memory runs out, G_ERR_INVALID_ARG for a null argument. */
+ * out. With L_F_ISEL in flags the target may write two instructions as one (pair_text). G_ERR_NOMEM when memory runs out, G_ERR_INVALID_ARG for a null argument. */
 [[nodiscard]] g_err l_asm(const l_backend *t, const g_mod *g, const m_mod *m, m_func *const *framed, const bool *exported,
-                          const l_layout *lay, const bool *dropped, g_arena *scratch, g_sink *out, const char **why);
+                          const l_layout *lay, const bool *dropped, uint32_t flags, g_arena *scratch, g_sink *out, const char **why);
 
 /* The whole way from G-IR to text: lowers g into m (made by the caller for t->target()),
  * and for each function verifies the M-IR, allocates it (linear scan),

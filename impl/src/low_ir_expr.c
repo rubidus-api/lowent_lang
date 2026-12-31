@@ -527,6 +527,27 @@ static void ir_lit_list_in(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
     if (typed) ir_emit(c, IRW_VARRAY, vmeta);
 }
 
+// 갓 만든 액터의 상태 칸 하나 — 그 칸의 형의 0 을 민다(정본 §10.2 (1c) «모두 0»). 2026-12-31 까지는 어느 칸이든 정수 0 이었다: 실수 칸의 첫 셈과
+//   구조체 칸의 첫 읽기가 VM · C 뒤끝에서 «정수가 아니다» · «레코드가 아니다» 로 멈췄다. 조각 · `option` 칸은 0 이 없다 — 읽으면 E-ACTOR-UNINIT.
+static void ir_zero_field(ir_ctx_t *c, const low_ir_sfield_t *f, int depth) {
+    bool sf = false;
+    proven_size_t si = 0;
+    if (f->flt) { ir_emit(c, IRW_FCONST, 0); return; }
+    if (!f->boxed && !f->arrn && !f->capkind && f->cname.size && depth < 8) si = ir_struct_find(c->out, ir_strip_mod(c, f->cname), &sf);
+    const low_ir_struct_t *st = sf ? &c->out->structs[si] : NULL;
+    if (st && (st->is_actor_state || st->is_mmio || st->is_reserve || st->is_penum || st->is_shadow || !st->nf)) st = NULL;
+    for (proven_size_t q = 0; st && q < st->nf; q++) if (st->f[q].arrn || st->f[q].bxself) st = NULL;
+    if (!st || !ir_room_makes(c->out)) { ir_emit(c, IRW_CONST, 0); return; }
+    const proven_size_t my = c->out->nmakes++;
+    low_ir_make_t mk = { .type_name = st->name, .nfields = 0 };
+    for (proven_size_t q = 0; q < st->nf; q++) {
+        IR_MKADD(c, mk, c->out->structs[si].f[q].name);
+        ir_zero_field(c, &c->out->structs[si].f[q], depth + 1);
+    }
+    c->out->makes[my] = mk;
+    ir_emit(c, IRW_MAKE, (proven_i64)my);
+}
+
 // ★★★ **send 하강** — 값 `send`(동기, IRW_CALL)와 `spawn send`(async, IRW_ASEND)가 공유한다.
 //   핸들러는 **수신자의 선언 타입** 안에서 찾는다(맨 이름이 아니라 — 두 액터가 같은 핸들러
 //   이름을 가지면 조용히 갈리기 때문, DECISION-0011). 인스턴스가 슬롯 0, 인자가 뒤따른다.
@@ -1088,7 +1109,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
             low_ir_make_t mk = { .type_name = st->name, .nfields = 0 };
             for (proven_size_t q = 0; q < st->nf; q++) {
                 IR_MKADD(c, mk, st->f[q].name);
-                ir_emit(c, IRW_CONST, 0);          // 상태의 초기값 — 0 (선언적 초기화는 후속)
+                ir_zero_field(c, &c->out->structs[as].f[q], 0);   // 상태의 초기값 — 모두 0 (정본 §10.2 (1c))
             }
             c->out->makes[my] = mk;
             (*pos)++;

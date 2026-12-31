@@ -342,6 +342,16 @@ void g_put_loc(const g_mod *m, uint32_t loc, g_sink *s);
 
 /* ---- the builder ----------------------------------------------------------------------- */
 
+/* Where the numbers of one function lie, each from lo up to below hi: the body and its parameters are given
+ * out with the declarations, everything else when the body is built. Numbers of others may lie between. */
+typedef struct {
+    uint32_t body, params, nparams;
+    uint32_t vlo, vhi, nlo, nhi, rlo, rhi; /* values, nodes, regions */
+} g_span;
+[[nodiscard]] g_span g_mod_span(const g_mod *m, uint32_t sym);
+/* Sets the function's own entries of a table by value, `size` bytes each. */
+void g_span_fill(const g_span *s, void *by_val, size_t size, int fill);
+
 typedef struct {
     g_mod *m;
     g_region at;  /* nodes are appended at the end of this region */

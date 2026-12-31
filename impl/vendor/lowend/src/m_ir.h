@@ -206,6 +206,8 @@ typedef struct {
     uint32_t first, last;     /* instructions, M_NONE when empty */
     uint32_t ninsts;
     bool cold;                /* rarely run (a trap's call): written after the others */
+    bool bare;                /* entered without a frame (l_late.h) */
+    bool makes;               /* bare, and makes the frame before its jump */
 } m_block;
 
 typedef struct {

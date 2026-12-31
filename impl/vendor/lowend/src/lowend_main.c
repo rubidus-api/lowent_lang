@@ -512,7 +512,7 @@ static int own_runtime(const lowend_options *o, const o_tool *as, const char *li
         size_t len;
         bool gir;
         const char *const *more;
-    } parts[8] = {{"trap.o", "__lw_trap", rt_trap, sizeof rt_trap, true, nullptr}};
+    } parts[10] = {{"trap.o", "__lw_trap", rt_trap, sizeof rt_trap, true, nullptr}};
     size_t n = 1; /* a part comes before what it calls, so that one pass of the linker finds all */
     if (with_main) parts[n++] = (struct part){"main.o", "main", rt_main, sizeof rt_main, true, nullptr};
 #define PART(file, symbol, text, others) (struct part){file, symbol, text, sizeof text, false, others}
@@ -521,11 +521,13 @@ static int own_runtime(const lowend_options *o, const o_tool *as, const char *li
         parts[n++] = none ? PART("start.o", "_start", rt_start_none_aarch64, nullptr) : PART("start.o", "_start", rt_start_aarch64, nullptr);
         parts[n++] = PART("floor.o", "__lw_syscall", rt_floor_aarch64, floor);
         if (none) parts[n++] = PART("memcpy.o", "memcpy", rt_memcpy_aarch64, nullptr);
+        if (none) parts[n++] = PART("memmove.o", "memmove", rt_memmove_aarch64, nullptr);
         if (none) parts[n++] = PART("memset.o", "memset", rt_memset_aarch64, nullptr);
     } else if (!win) {
         parts[n++] = none ? PART("start.o", "_start", rt_start_none_x86_64, nullptr) : PART("start.o", "_start", rt_start_x86_64, nullptr);
         parts[n++] = PART("floor.o", "__lw_syscall", rt_floor_x86_64, floor);
         if (none) parts[n++] = PART("memcpy.o", "memcpy", rt_memcpy_x86_64, nullptr);
+        if (none) parts[n++] = PART("memmove.o", "memmove", rt_memmove_x86_64, nullptr);
         if (none) parts[n++] = PART("memset.o", "memset", rt_memset_x86_64, nullptr);
     }
     if (win && none) {
@@ -533,6 +535,7 @@ static int own_runtime(const lowend_options *o, const o_tool *as, const char *li
         parts[n++] = (struct part){"args.o", "__lw_args", rt_args, sizeof rt_args, true, nullptr};
         parts[n++] = PART("floor.o", "__lw_write", rt_floor_x86_64_windows, floor + 1);
         parts[n++] = PART("memcpy.o", "memcpy", rt_memcpy_x86_64_windows, nullptr);
+        parts[n++] = PART("memmove.o", "memmove", rt_memmove_x86_64_windows, nullptr);
         parts[n++] = PART("memset.o", "memset", rt_memset_x86_64_windows, nullptr);
     } else if (win) {
         if (old) parts[n++] = PART("start.o", "mainCRTStartup", rt_start_msvcrt_x86_64_windows, nullptr);
@@ -708,7 +711,7 @@ static int cmd_build(int argc, char **argv) {
     g_err le = o_tool_link(&ld, objs, nobj, exe, loader, libc, &a, &res, &why);
     free(objs);
     if (none && why && (strstr(why, "undefined reference") || strstr(why, "undefined symbol")))
-        fprintf(stderr, "lowend: a name is missing: with --libc none a program has none of libc's functions, only memcpy, memset and %s\n",
+        fprintf(stderr, "lowend: a name is missing: with --libc none a program has none of libc's functions, only memcpy, memmove, memset and %s\n",
                 mach == O_X86_64_WIN ? "those of kernel32.dll" : "__lw_syscall");
     if (le != G_OK || why) goto tool;
     (void)o_remove(s_path);

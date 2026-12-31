@@ -208,18 +208,15 @@ static g_err checks_func(const g_mod *m, g_mod *dst, uint32_t sym, bool *hit) {
     g_arena_init(&x.a, 0);
     g_vec_init(&x.undo, sizeof(uint32_t), alignof(uint32_t));
     g_vec_init(&x.facts, sizeof(fact_seen), alignof(fact_seen));
-    size_t nv = (size_t)m->vals.len + 1, nn = (size_t)m->nodes.len + 1;
+    const g_span span = g_mod_span(m, sym);
     void *p1, *p2, *p3;
-    g_err e = g_arena_alloc(&x.a, nv * sizeof(uint32_t), alignof(uint32_t), &p1);
-    if (e == G_OK) e = g_arena_alloc(&x.a, nn * sizeof(bool), alignof(bool), &p2);
-    if (e == G_OK) e = g_arena_alloc(&x.a, nv * sizeof(uint32_t), alignof(uint32_t), &p3);
+    g_err e = g_pass_by_val(&x.a, m, &span, sizeof(uint32_t), 0xff, &p1);
+    if (e == G_OK) e = g_pass_by_node(&x.a, m, &span, sizeof(bool), 0, &p2);
+    if (e == G_OK) e = g_pass_by_val(&x.a, m, &span, sizeof(uint32_t), 0xff, &p3);
     if (e == G_OK) {
         x.known = p1;
         x.head = p3;
-        memset(x.head, 0xff, nv * sizeof(uint32_t));
         x.drop = p2;
-        memset(x.known, 0xff, nv * sizeof(uint32_t));
-        memset(x.drop, 0, nn * sizeof(bool));
         e = walk(&x, g_mod_sym(m, (g_sym){sym})->body);
         if (e == G_OK) e = g_pass_rewrite_func(m, dst, sym, x.any ? drop_cb : nullptr, &x);
         *hit |= x.any;

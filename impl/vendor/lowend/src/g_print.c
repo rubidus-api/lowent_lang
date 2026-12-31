@@ -7,8 +7,9 @@
  *   func @sum(%0: ptr, %1: i64, $2) -> (i64, st) {
  *     %3: i64 = const 0
  *     %5: i64, $6 = loop (%7: i64 = %3, $9 = $2) {
+ *       !0:12
  *       %12: i8, $13 = load %11, $9 align=1
- *       $17 = trapif %16, $13 code=1 !0:12
+ *       $17 = trapif %16, $13 code=1
  *       next %18, $17
  *     }
  *     return %5, $6
@@ -24,7 +25,8 @@
  * numbering. A value used before the text defines it (only in malformed input; the verifier
  * rejects that) is written %?<number>.
  *
- * A line is: results = word operands attributes [!file:line] [{]. The word is the
+ * A line is: results = word operands attributes [{]. A line !file:line gives the place of the
+ * statements below it, and stands where it changes; !- stands before those without. The word is the
  * operation's name, then its predicate, RMW operation or memory order, then .nt; operands,
  * attributes and result types follow the operation's text form in g_ops.inc, and the state
  * token comes last among the operands and the results. Regions open a body: `if %c { } else
@@ -43,7 +45,9 @@ typedef struct {
     g_sink *s;
     uint32_t *num;   /* module value -> text number, G_NONE before the text defines it */
     uint32_t next;   /* next text number in this function */
+    uint32_t *given; /* the values that have one, by it */
     const g_syminfo *fn; /* the function being written */
+    uint32_t held;   /* the place the last place line gave: an index of g_mod.locs, or G_NONE */
     uint32_t *fnum;  /* module file -> text file number, G_NONE when no node uses it */
 } printer;
 
@@ -67,7 +71,7 @@ static void put_name(printer *p, uint32_t v) {
 
 /* A definition: %n: type, or $n for the state token. */
 static void def_val(printer *p, uint32_t v) {
-    if (v < p->m->vals.len && p->num[v] == G_NONE) p->num[v] = p->next++;
+    if (v < p->m->vals.len && p->num[v] == G_NONE) p->given[p->next] = v, p->num[v] = p->next++;
     put_name(p, v);
     g_ty t = val_ty(p, v);
     if (t != G_TY_ST) {
@@ -148,17 +152,39 @@ static void put_const(printer *p, const g_nodeinfo *n) {
     g_putn(p->s, buf, len);
 }
 
-static void put_loc(printer *p, const g_nodeinfo *n) {
-    if (n->loc == G_NONE || n->loc >= p->m->locs.len) return;
-    const g_locinfo *l = g_vec_at(&p->m->locs, n->loc);
-    g_put(p->s, " !");
+/* The function a place stands in: the one being written when the place names none. */
+static g_name place_fn(const printer *p, uint32_t loc) {
+    const g_name *fn = g_mod_loc_fn(p->m, loc);
+    return fn ? *fn : (g_name){.s = p->fn->name, .len = p->fn->len};
+}
+
+/* Whether two places are written alike; the module may hold one name twice. */
+static bool same_place(const printer *p, uint32_t a, uint32_t b) {
+    if (a == b) return true;
+    if (a == G_NONE || b == G_NONE) return false;
+    const g_locinfo *x = g_vec_at(&p->m->locs, a), *y = g_vec_at(&p->m->locs, b);
+    g_name f = place_fn(p, a), g = place_fn(p, b);
+    return x->file == y->file && x->line == y->line && f.len == g.len && memcmp(f.s, g.s, f.len) == 0;
+}
+
+/* A place line when the node's place is not the one that holds. */
+static void put_place(printer *p, const g_nodeinfo *n, unsigned depth) {
+    uint32_t loc = n->loc < p->m->locs.len ? n->loc : G_NONE;
+    if (same_place(p, loc, p->held)) return;
+    p->held = loc;
+    indent(p, depth);
+    if (loc == G_NONE) { g_put(p->s, "!-\n"); return; }
+    const g_locinfo *l = g_vec_at(&p->m->locs, loc);
+    g_put(p->s, "!");
     g_put_u64(p->s, l->file < p->m->files.len ? p->fnum[l->file] : 0);
     g_put(p->s, ":");
     g_put_u64(p->s, l->line);
-    const g_name *fn = g_mod_loc_fn(p->m, n->loc);
-    if (!fn || (fn->len == p->fn->len && memcmp(fn->s, p->fn->name, fn->len) == 0)) return;
-    g_put(p->s, " ");
-    g_text_put_sym(p->s, fn->s, fn->len);
+    g_name fn = place_fn(p, loc);
+    if (!(fn.len == p->fn->len && memcmp(fn.s, p->fn->name, fn.len) == 0)) {
+        g_put(p->s, " ");
+        g_text_put_sym(p->s, fn.s, fn.len);
+    }
+    g_put(p->s, "\n");
 }
 
 /* Before an operand: a space before the first, a comma between the others. */
@@ -320,6 +346,7 @@ static void print_node(printer *p, uint32_t idx, unsigned depth) {
     const g_nodeinfo *n = g_mod_node(m, (g_node){idx});
     g_op op = (g_op)n->op;
     g_form f = g_op_form(op == G_EXIT && n->aux == 0 ? G_OP_COUNT : op);
+    put_place(p, n, depth);
     indent(p, depth);
     for (uint32_t k = 0; k < n->nres; k++) {
         if (k) g_put(p->s, ", ");
@@ -329,7 +356,6 @@ static void print_node(printer *p, uint32_t idx, unsigned depth) {
     put_word(p, n);
     put_operands(p, n, f);
     put_attrs(p, n, f);
-    put_loc(p, n);
     if (g_op_kind(op) != G_OPK_REGION) {
         g_put(p->s, "\n");
         return;
@@ -371,8 +397,7 @@ static void print_region(printer *p, g_region r, unsigned depth) {
 
 static void print_func(printer *p, const g_syminfo *si, uint32_t sym) {
     const g_mod *m = p->m;
-    for (uint32_t v = 0; v < m->vals.len; v++) p->num[v] = G_NONE;
-    p->next = 0;
+    p->held = G_NONE;
     p->fn = si;
     g_put(p->s, "func ");
     put_sym(p, sym);
@@ -391,6 +416,7 @@ static void print_func(printer *p, const g_syminfo *si, uint32_t sym) {
     g_put(p->s, " {\n");
     print_region(p, (g_region){si->body}, 1);
     g_put(p->s, "}\n");
+    while (p->next > 0) p->num[p->given[--p->next]] = G_NONE; /* no value of the next function */
 }
 
 /* Numbers the files in the order the functions' nodes first use them. */
@@ -413,11 +439,13 @@ g_err g_print_mod(const g_mod *m, g_sink *s) {
     g_arena_init(&scratch, 0);
     printer p = {.m = m, .s = s};
     void *mem;
-    g_err e = g_arena_alloc(&scratch, ((size_t)m->vals.len + m->files.len + 1) * sizeof(uint32_t),
+    g_err e = g_arena_alloc(&scratch, (2 * (size_t)m->vals.len + m->files.len + 1) * sizeof(uint32_t),
                             alignof(uint32_t), &mem);
     if (e != G_OK) { g_arena_free(&scratch); return e; }
     p.num = mem;
-    p.fnum = p.num + m->vals.len;
+    p.given = p.num + m->vals.len;
+    p.fnum = p.given + m->vals.len;
+    for (uint32_t v = 0; v < m->vals.len; v++) p.num[v] = G_NONE;
     for (uint32_t k = 0; k < m->files.len; k++) p.fnum[k] = G_NONE;
     uint32_t nfiles = 0;
     for (uint32_t i = 0; i < m->syms.len; i++) {

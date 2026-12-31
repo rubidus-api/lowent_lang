@@ -1283,11 +1283,11 @@ static g_err opt_func(const g_mod *src, g_mod *dst, uint32_t sym_idx, const bool
     g_vec_init(&x.sk_params, sizeof(uint32_t), alignof(uint32_t));
 
     void *p1, *p2, *p3, *p4;
-    size_t nvals = (size_t)src->vals.len + 1;
-    if ((x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p1)) != G_OK ||
-        (x.err = g_arena_alloc(&x.a, nvals * sizeof(g_val), alignof(g_val), &p2)) != G_OK ||
-        (x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p3)) != G_OK ||
-        (x.err = g_arena_alloc(&x.a, nvals * sizeof(uint32_t), alignof(uint32_t), &p4)) != G_OK) {
+    const g_span span = g_mod_span(src, sym_idx);
+    if ((x.err = g_pass_by_val(&x.a, src, &span, sizeof(uint32_t), 0xff, &p1)) != G_OK ||
+        (x.err = g_pass_by_val(&x.a, src, &span, sizeof(g_val), 0xff, &p2)) != G_OK ||
+        (x.err = g_pass_by_val(&x.a, src, &span, sizeof(uint32_t), 0, &p3)) != G_OK ||
+        (x.err = g_pass_by_val(&x.a, src, &span, sizeof(uint32_t), 0xff, &p4)) != G_OK) {
         g_arena_free(&x.a);
         return x.err;
     }
@@ -1295,10 +1295,8 @@ static g_err opt_func(const g_mod *src, g_mod *dst, uint32_t sym_idx, const bool
     g_val *st_map = p2;
     x.st_alias = p3;
     x.given = p4;
-    memset(x.given, 0xff, nvals * sizeof(uint32_t));
-    memset(x.val_en, 0xff, nvals * sizeof(uint32_t));
-    memset(st_map, 0xff, nvals * sizeof(g_val));
-    for (size_t i = 0; i < nvals; i++) x.st_alias[i] = (uint32_t)i;
+    for (uint32_t v = span.vlo; v < span.vhi; v++) x.st_alias[v] = v;
+    for (uint32_t k = 0; k < span.nparams; k++) x.st_alias[span.params + k] = span.params + k;
 
     x.body_rgn = new_sk_rgn(&x, G_RK_FUNC, G_NONE, 0);
     rg_at(&x, x.body_rgn)->dst_rgn = (g_region){dsi->body};

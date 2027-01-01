@@ -192,6 +192,9 @@ const char LW_PRELUDE[] =
 "    default:{ unsigned long long e=(unsigned long long)exp; return atomic_compare_exchange_strong_explicit((_Atomic unsigned long long *)a,&e,(unsigned long long)des,m,mf); } }\n"
 "}\n"
 "#endif\n"
+// 부호 있는 좁은 원소의 원자 읽기 — 부호를 늘린다(정본 §7.5 (1a) · W-20270101-0948). 부호 원소는 태그 경로로만 온다.
+"static long long lw_at_sx(long long r, long long meta, int esz) { if (!(meta & 0x20000) || esz >= 8) return r;\n"
+"    unsigned long long sb = 1ull << (esz*8 - 1), x = (unsigned long long)r & ((sb << 1) - 1u); return (long long)((x ^ sb) - sb); }\n"
 "typedef struct lowv lowv;\n"
 "struct lowv { int tag; long long i; const unsigned char *p; size_t n; int box; lowv *q; };\n"
 "enum { LWV_INT, LWV_SLICE, LWV_REC, LWV_OK, LWV_ERR, LWV_STACK, LWV_BITSET, LWV_VIEW, LWV_SOME, LWV_NONE, LWV_VARRAY, LWV_REF, LWV_VEC, LWV_MASK, LWV_FLT };\n"

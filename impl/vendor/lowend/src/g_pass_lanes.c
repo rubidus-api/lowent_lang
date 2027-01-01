@@ -17,6 +17,8 @@
  *
  * Only a loop that begins at the constant 0 and holds no other loop, so what this pass has written is not taken
  * up again; none that is known to go round for less than 16 bytes.
+ *
+ * A second pass, "seek" (at the end of the file), looks for a byte 16 at a time, where `readable` allows it.
  */
 #include "g_pass.h"
 
@@ -143,7 +145,7 @@ static bool walk(la *x, uint32_t r) {
             x->rows[x->nrows++] = (row){of(x, g_mod_arg(x->m, ni, 0)), op == G_LOAD ? ni->res : of(x, g_mod_arg(x->m, ni, 1)), op == G_STORE, ni->sub};
             continue;
         } else {
-            if (op != G_FACT && (ni->nsub || !(g_op_flags(op) & G_OPF_PURE))) return false;
+            if (!g_op_is_said(op) && (ni->nsub || !(g_op_flags(op) & G_OPF_PURE))) return false;
             continue;
         }
         const uint32_t to = g_pass_given_to(x->m, x->ends);
@@ -803,4 +805,283 @@ g_err g_pass_lanes(g_mod *m, bool *changed) {
     *m = dst;
     *changed = true;
     return G_OK;
+}
+
+/* ---- looking for a byte ------------------------------------------------------------------------- */
+
+/*     loop (%i = %a, $l = $s) {                 %j, $f = loop (%i = %a, $l = $s) {      (only if %n >= 16)
+ *       if %i >= %n { exit 1, ... }                 if %i > %n - 16 { exit 1, %i, $l }
+ *       if p[%i] == %c { exit 1, ... }    ->        %v = p[%i, 16] == %c                16 answers, all ones or 0
+ *       next %i + 1                                 if %v { exit 1, %i + where the first one is, $l }
+ *     }                                             next %i + 16
+ *                                               }
+ *                                               loop (%i = %j, $l = $f) { as before }
+ *
+ * The loop stays and goes on at the first byte at which it may not go round, so what it does there is its own. The
+ * bytes up to there are ones at which it is sure to: it compares %i with a bound, and bytes with what does not
+ * change, or with bytes of another row. It read none after the first it stopped at; `readable` allows that.
+ */
+
+typedef struct {
+    la l;
+    const bool *yes;    /* by node: the loop is one of these */
+    bool *marks;
+    uint32_t bound;     /* %n */
+    uint32_t place[2];  /* by row: what %i is added to */
+    uint64_t at[2];     /* and a number */
+    bool any;
+} se;
+
+/* Whether v is one of the bytes read, or a number made of one by itself; its row. */
+static bool is_byte(const la *x, uint32_t v, unsigned *which) {
+    v = of(x, v);
+    const g_nodeinfo *ni = made(x, v, nullptr);
+    if (ni && ni->op == G_ZEXT) v = of(x, g_mod_arg(x->m, ni, 0));
+    *which = read_by(x, v);
+    return *which != ROWS;
+}
+
+/* What does not change in the loop, its low byte being all that is asked of it. */
+static bool stays(const la *x, uint32_t v) {
+    uint64_t k;
+    v = of(x, v);
+    return number(x, v, &k) || (before(x, v) && g_ty_is_int(type_of(x, v)) && type_of(x, v) != G_TY_I128);
+}
+
+/* Whether the bytes at which c is not `want` can be told by lanes. Some more may be told, none left out. With `at`,
+ * the lanes of v16xi8 read by each row, they are written to *out: all ones at these bytes. */
+static bool told(la *x, uint32_t c, bool want, unsigned deep, const g_val *at, g_val *out) {
+    c = of(x, c);
+    unsigned which = 0, r[2];
+    const g_nodeinfo *ni = made(x, c, &which);
+    if (!ni || which || ni->nargs != 2 || deep == DEEP) return false;
+    if (ni->op == G_OR || ni->op == G_AND) {
+        g_val a, b;
+        if (!told(x, g_mod_arg(x->m, ni, 0), want, deep + 1, at, &a) || !told(x, g_mod_arg(x->m, ni, 1), want, deep + 1, at, &b)) return false;
+        if (at) *out = two(x, (ni->op == G_OR) == want ? G_AND : G_OR, a, b, G_TY_V16I8);
+        return true;
+    }
+    if (ni->op != G_ICMP || (ni->sub != G_ICMP_EQ && ni->sub != G_ICMP_NE)) return false;
+    const bool stops_at_same = (ni->sub == G_ICMP_EQ) != want;
+    uint32_t v[2] = {g_mod_arg(x->m, ni, 0), g_mod_arg(x->m, ni, 1)};
+    if (!is_byte(x, v[0], &r[0])) {
+        const uint32_t t = v[0];
+        v[0] = v[1], v[1] = t;
+        if (!is_byte(x, v[0], &r[0])) return false;
+    }
+    const bool two_rows = is_byte(x, v[1], &r[1]);
+    /* A loop that goes on only while it meets one byte skips a run of it. Runs are short: 16 at a time costs more. */
+    if (!two_rows && (!stops_at_same || !stays(x, v[1]))) return false;
+    if (!at) return true;
+    g_val with;
+    if (two_rows) {
+        with = at[r[1]];
+    } else {
+        with = first(x, v[1]);
+        if (type_of(x, of(x, v[1])) != G_TY_I8) with = op_of(x, G_TRUNC, 0, &with, 1, G_TY_I8);
+        with = op_of(x, G_SPLAT, 0, &with, 1, G_TY_V16I8);
+    }
+    *out = op_of(x, G_VICMP, stops_at_same ? G_ICMP_EQ : G_ICMP_NE, (const g_val[]){at[r[0]], with}, 2, G_TY_V16I8);
+    return true;
+}
+
+/* The condition is that %i stays below a bound. */
+static bool is_bound(const la *x, uint32_t c, bool want, uint32_t i, uint32_t *n) {
+    const g_nodeinfo *ni = made(x, of(x, c), nullptr);
+    if (!ni || ni->op != G_ICMP) return false;
+    uint32_t a = of(x, g_mod_arg(x->m, ni, 0)), b = of(x, g_mod_arg(x->m, ni, 1));
+    g_icmp p = want ? (g_icmp)ni->sub : turned((g_icmp)ni->sub);
+    if (b == i) {
+        const uint32_t t = a;
+        a = b, b = t;
+        p = swapped(p);
+    }
+    *n = b;
+    return a == i && p == G_ICMP_ULT && type_of(x, b) == G_TY_I64 && before(x, b);
+}
+
+/* Whether loop n looks for a byte; what is needed to write it into x. */
+static bool seeks(se *x, uint32_t n) {
+    la *l = &x->l;
+    const g_nodeinfo *ni = node(l->m, n);
+    if (ni->op != G_LOOP || ni->nargs < 2 || ni->nargs > PARAMS) return false;
+    l->loop = n;
+    l->params = rgn(l->m, ni->sub_rgn)->params;
+    l->nparams = ni->nargs;
+    l->nturns = 0;
+    for (unsigned t = 0;; t++) {
+        l->nnames = l->nconds = l->nrows = l->used = 0;
+        const bool there = walk(l, ni->sub_rgn);
+        if (there && node(l->m, l->ends)->op == G_NEXT) break;
+        if (t == TRIES || !turn(l)) return false;
+    }
+    if (l->nrows < 1 || l->nrows > 2) return false;
+    (void)sorts(l);
+    uint32_t i = G_NONE;
+    for (uint32_t k = 0; k < l->nparams; k++) {
+        if (l->p[k].kind == P_COUNTS && l->p[k].step == 1 && i == G_NONE) i = l->params + k;
+        else if (l->p[k].kind != P_SAME && l->p[k].kind != P_STATE) return false;
+    }
+    if (i == G_NONE) return false;
+    for (unsigned k = 0; k < l->nrows; k++) {
+        if (l->rows[k].puts || type_of(l, l->rows[k].v) != G_TY_I8) return false;
+        const g_place p = g_place_of(l->m, l->rows[k].at);
+        if (p.by != i || !before(l, p.base)) return false;
+        x->place[k] = p.base;
+        x->at[k] = p.at;
+    }
+    x->bound = G_NONE;
+    bool asks_byte = false;
+    for (unsigned k = 0; k < l->nconds; k++) {
+        uint32_t b;
+        if (is_bound(l, l->conds[k].v, l->conds[k].want, i, &b)) {
+            if (x->bound != G_NONE && x->bound != b) return false;
+            x->bound = b;
+        } else {
+            if (!told(l, l->conds[k].v, l->conds[k].want, 0, nullptr, nullptr)) return false;
+            asks_byte = true;
+        }
+    }
+    uint64_t k;
+    return asks_byte && x->bound != G_NONE && !(number(l, x->bound, &k) && k < 32);
+}
+
+/* The start of the loop comes from a loop over 16 bytes: this pass has been here. */
+static bool sought(const la *x) {
+    for (uint32_t k = 0; k < x->nparams; k++) {
+        const g_nodeinfo *ni = made(x, begins(x, k), nullptr);
+        if (x->p[k].kind == P_COUNTS && ni && ni->op == G_IF && ni->nsub == 2)
+            for (uint32_t n = rgn(x->m, ni->sub_rgn)->first; n != G_NONE; n = node(x->m, n)->next)
+                if (node(x->m, n)->op == G_LOOP && type_of(x, node(x->m, n)->res) == G_TY_I64) return true;
+    }
+    return false;
+}
+
+static g_err may_seek(void *ctx, const g_reads *r, uint32_t n) {
+    se *x = ctx;
+    if (!seeks(x, n)) return G_OK;
+    for (unsigned k = 0; k < x->l.nrows; k++)
+        if (!g_reads_row(r, x->place[k], x->at[k], x->bound)) return G_OK;
+    x->marks[n] = x->any = true;
+    return G_OK;
+}
+
+static void leaves(la *x, g_b *b, g_val when, const g_val *out, g_region *yes, g_region *no) {
+    g_node q;
+    g_b arm;
+    if (x->err == G_OK) ok(x, g_b_if(b, when, nullptr, 0, &q, yes, no));
+    if (x->err == G_OK && out) g_b_init(&arm, x->dst, *yes), ok(x, g_b_exit(&arm, 1, out, 2));
+    if (x->err == G_OK) g_b_init(&arm, x->dst, *no), ok(x, g_b_exit(&arm, 0, nullptr, 0));
+}
+
+static g_err seek_cb(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap, bool *handled) {
+    (void)src, (void)handled;
+    se *x = ctx;
+    la *l = &x->l;
+    l->begun = false;
+    if (!x->yes[n] || !seeks(x, n)) return G_OK;
+    l->dst = dst, l->b = b, l->vmap = vmap, l->err = G_OK;
+    uint32_t state = 0, count = 0;
+    for (uint32_t k = 0; k < l->nparams; k++) {
+        l->begin[k] = vmap[begins(l, k)];
+        if (l->p[k].kind == P_STATE) state = k;
+        if (l->p[k].kind == P_COUNTS) count = k;
+    }
+    const g_val bound = vmap[x->bound], per = num(l, G_TY_I64, 16), start[2] = {l->begin[count], l->begin[state]};
+    const g_ty ty[2] = {G_TY_I64, G_TY_ST};
+    g_node q, loop;
+    g_region yes, no, body, in, out;
+    if (l->err == G_OK) ok(l, g_b_if(b, asks(l, G_ICMP_UGE, bound, per), ty, 2, &q, &yes, &no));
+    if (l->err != G_OK) return l->err;
+    g_b arm, round, hit;
+    g_b_init(&arm, dst, no);
+    ok(l, g_b_exit(&arm, 0, start, 2));
+    g_b_init(&arm, dst, yes);
+    arm.loc = b->loc;
+    l->b = &arm;
+    const g_val last = two(l, G_SUB, bound, per, G_TY_I64);
+    g_val begin[2] = {{G_NONE}, {G_NONE}}, bytes[2] = {{G_NONE}, {G_NONE}}, stops = {G_NONE};
+    for (unsigned k = 0; k < l->nrows; k++) {
+        begin[k] = vmap[x->place[k]];
+        if (x->at[k]) begin[k] = two(l, G_PTRADD, begin[k], num(l, G_TY_I64, x->at[k]), G_TY_PTR);
+    }
+    if (l->err == G_OK) ok(l, g_b_loop(&arm, start, 2, ty, 2, &loop, &body));
+    if (l->err != G_OK) return l->err;
+    g_b_init(&round, dst, body);
+    round.loc = b->loc;
+    l->b = &round;
+    const g_val i = g_region_param(dst, body, 0);
+    g_val st = g_region_param(dst, body, 1);
+    leaves(l, &round, asks(l, G_ICMP_UGT, i, last), (const g_val[]){i, st}, &in, &out);
+    for (unsigned k = 0; k < l->nrows; k++) {
+        const g_val p = two(l, G_PTRADD, begin[k], i, G_TY_PTR);
+        const g_ty t[2] = {G_TY_V16I8, G_TY_ST};
+        g_node io;
+        if (l->err == G_OK) ok(l, g_b_op(&round, G_LOAD, l->rows[k].cls, 0, (const g_val[]){p, st}, 2, t, 2, 1, &io));
+        if (l->err != G_OK) return l->err;
+        bytes[k] = g_node_result(dst, io, 0);
+        st = g_node_result(dst, io, 1);
+    }
+    for (unsigned k = 0; k < l->nconds; k++) {
+        uint32_t none;
+        g_val one = {G_NONE};
+        if (is_bound(l, l->conds[k].v, l->conds[k].want, l->params + count, &none)) continue;
+        (void)told(l, l->conds[k].v, l->conds[k].want, 0, bytes, &one);
+        stops = stops.i == G_NONE ? one : two(l, G_OR, stops, one, G_TY_V16I8);
+    }
+    const g_val both = op_of(l, G_BITCAST, 0, &stops, 1, G_TY_V2I64), low = op_of(l, G_EXTRACT, 0, &both, 1, G_TY_I64),
+                high = op_of(l, G_EXTRACT, 1, &both, 1, G_TY_I64), zero = num(l, G_TY_I64, 0);
+    leaves(l, &round, asks(l, G_ICMP_NE, two(l, G_OR, low, high, G_TY_I64), zero), nullptr, &in, &out);
+    if (l->err != G_OK) return l->err;
+    g_b_init(&hit, dst, in);
+    hit.loc = b->loc;
+    l->b = &hit;
+    const g_val at_high = asks(l, G_ICMP_EQ, low, zero), half = op_of(l, G_SELECT, 0, (const g_val[]){at_high, high, low}, 3, G_TY_I64);
+    const g_val bit = op_of(l, G_CTZ, 0, &half, 1, G_TY_I64), byte = two(l, G_SHR_U, bit, num(l, G_TY_I64, 3), G_TY_I64);
+    const g_val past = op_of(l, G_SELECT, 0, (const g_val[]){at_high, num(l, G_TY_I64, 8), zero}, 3, G_TY_I64);
+    const g_val found = two(l, G_ADD, two(l, G_ADD, i, past, G_TY_I64), byte, G_TY_I64);
+    if (l->err == G_OK) ok(l, g_b_exit(&hit, 1, (const g_val[]){found, st}, 2));
+    l->b = &round;
+    const g_val more = two(l, G_ADD, i, per, G_TY_I64);
+    if (l->err == G_OK) ok(l, g_b_next(&round, (const g_val[]){more, st}, 2));
+    if (l->err == G_OK) ok(l, g_b_exit(&arm, 0, (const g_val[]){g_node_result(dst, loop, 0), g_node_result(dst, loop, 1)}, 2));
+    l->b = b;
+    l->begin[count] = g_node_result(dst, q, 0);
+    l->begin[state] = g_node_result(dst, q, 1);
+    l->begun = true;
+    return l->err;
+}
+
+static const g_val *seek_begins(void *ctx, uint32_t n) { return begins_cb(&((se *)ctx)->l, n); }
+
+g_err g_pass_seek(g_mod *m, bool *changed) {
+    if (!m || !changed) return G_ERR_INVALID_ARG;
+    *changed = false;
+    if (!g_reads_any(m)) return G_OK;
+    se x = {.l = {.m = m}};
+    g_arena a;
+    g_arena_init(&a, 0);
+    void *asked, *marks;
+    g_err e = g_arena_alloc(&a, (size_t)m->nodes.len + 1, 1, &asked);
+    if (e != G_OK || (e = g_arena_alloc(&a, (size_t)m->nodes.len + 1, 1, &marks)) != G_OK) goto out;
+    x.marks = marks;
+    x.yes = marks;
+    bool some = false;
+    for (uint32_t n = 0; n < m->nodes.len; n++) some |= ((bool *)asked)[n] = seeks(&x, n) && !sought(&x.l);
+    if (!some || (e = g_reads_tell(m, asked, may_seek, &x)) != G_OK || !x.any) goto out;
+    g_mod dst;
+    if ((e = g_pass_clone_decls(m, &dst)) != G_OK) goto out;
+    const g_pass_more more = {.begins = seek_begins};
+    for (uint32_t s = 0; s < m->syms.len && e == G_OK; s++)
+        if (g_mod_sym(m, (g_sym){s})->kind == G_SK_FUNC) e = g_pass_rewrite_more(m, &dst, s, seek_cb, &x, &more);
+    if (e != G_OK) {
+        g_mod_free(&dst);
+        goto out;
+    }
+    g_mod_free(m);
+    *m = dst;
+    *changed = true;
+out:
+    g_arena_free(&a);
+    return e;
 }

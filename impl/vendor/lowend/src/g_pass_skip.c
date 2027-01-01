@@ -94,7 +94,7 @@ static bool opens(const nd *n) { return n->op == G_IF || n->op == G_BLOCK; }
 /* Whether n only computes values, or states something about one. */
 static bool only_value(const sk *x, const nd *n) {
     if (n->nkids || is_exit(n)) return false;
-    if (n->op == G_FACT) return true;
+    if (g_op_is_said((g_op)n->op)) return true;
     if (!(g_op_flags((g_op)n->op) & G_OPF_PURE) && !(n->flags & G_NF_NT)) return false;
     return n->nres > 0 && at(x, n->res[n->nres - 1])->ty != G_TY_ST;
 }
@@ -446,7 +446,7 @@ static nd **raise(sk *x, nd **link) {
     for (uint32_t k = 0; k < x->n->nres; k++) give(x, x->n->res[k], G_NONE);
     for (nd **c = &x->n->next; *c != x->m;) {
         nd *n = *c;
-        bool free = n->op != G_FACT && !(n->flags & G_NF_NT);
+        bool free = !g_op_is_said((g_op)n->op) && !(n->flags & G_NF_NT);
         for (uint32_t k = 0; k < n->nargs; k++) (void)on_way(x, n->args[k], &free);
         if (!free) {
             for (uint32_t k = 0; k < n->nres; k++) give(x, n->res[k], G_NONE);

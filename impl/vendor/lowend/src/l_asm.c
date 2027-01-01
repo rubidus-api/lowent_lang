@@ -432,6 +432,10 @@ g_err l_asm(const l_backend *t, const g_mod *g, const m_mod *m, m_func *const *f
     }
     for (uint32_t s = 0; s < g->syms.len && !w.why; s++)
         if (g_mod_sym(g, (g_sym){s})->kind == G_SK_FUNC && !(dropped && dropped[s])) put_func(&w, s, framed[s], order, lay ? &lay[s] : nullptr);
+    for (uint32_t s = g->syms.len; s < m->syms.len; s++) {
+        const m_sym *ms = m_mod_symbol(m, s);
+        if (ms->len == strlen(L_CTX_SWAP) && memcmp(ms->name, L_CTX_SWAP, ms->len) == 0) g_put(out, l_context_text(t));
+    }
     if (w.nfiles) put_unit(&w, dropped);
     for (uint32_t s = 0; s < g->syms.len; s++) { /* data: writable, global */
         const g_syminfo *si = g_mod_sym(g, (g_sym){s});

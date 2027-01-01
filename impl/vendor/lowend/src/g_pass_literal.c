@@ -28,6 +28,7 @@ static bool reads(const g_mod *m, const bool *ro, uint32_t n, uint32_t k) {
     const uint32_t to = g_pass_given_to(m, n);
     if (to != G_NONE) return ro[to + k];
     switch ((g_op)ni->op) {
+    case G_READABLE: return true;
     case G_LOAD: return !(ni->flags & G_NF_VOLATILE);
     case G_MEMCPY: return k == 1 && !(ni->flags & G_NF_VOLATILE);
     case G_ICMP: return true;
@@ -185,7 +186,7 @@ static uint32_t size_of(const g_mod *m, uint32_t r) {
     for (uint32_t n = g_mod_rgn(m, (g_region){r})->first; n != G_NONE; n = node(m, n)->next) {
         const g_nodeinfo *ni = node(m, n);
         if (ni->op == G_LOOP) return NODES + 1;
-        c += ni->op != G_CONST && ni->op != G_FACT;
+        c += ni->op != G_CONST && !g_op_is_said((g_op)ni->op);
         for (uint32_t k = 0; k < ni->nsub; k++) c += size_of(m, ni->sub_rgn + k);
     }
     return c;

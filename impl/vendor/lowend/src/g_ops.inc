@@ -236,6 +236,21 @@ G_OP(TRAPIF,     "trapif",   G_OPK_PLAIN,  G_SIG_TRAPIF,    G_SUBK_NONE,    G_OP
 G_OP(FACT,       "fact",     G_OPK_PLAIN,  G_SIG_FACT,      G_SUBK_NONE,    0,
      "v",       "lo:lit0!,hi:lit0!,cert:u32!", "-")
 
+/* What the front end knows: the bytes from the pointer on, as many as the i64 (unsigned) says, may be read
+ * from here until a call that may reach C, or the end of their object. None: nothing is said. Another
+ * thread may write them. It gives nothing and takes no token, but keeps its place. */
+G_OP(READABLE,   "readable", G_OPK_PLAIN,  G_SIG_READABLE,  G_SUBK_NONE,    0,
+     "v,v",     "-",                     "-")
+
+/* stacks: a place is 64 bytes, a multiple of 16, whose inside is lowend's own. newctx makes one: from there
+ * fn(arg), a cabi function (ptr, st) -> (st) that never returns, starts on the `size` bytes at stack, which are no
+ * longer the program's; what ran there before is gone. swapctx keeps this place in the first and goes on from the
+ * second, which is used up by that. In between anything may have run: to the optimiser both are calls of C. */
+G_OP(NEWCTX,     "newctx",   G_OPK_PLAIN,  G_SIG_NEWCTX,    G_SUBK_NONE,    G_OPF_STATE | G_OPF_TRAPS | G_OPF_MEM,
+     "v,v,v,v,v", "-",                   "-")
+G_OP(SWAPCTX,    "swapctx",  G_OPK_PLAIN,  G_SIG_SWAPCTX,   G_SUBK_NONE,    G_OPF_STATE | G_OPF_TRAPS | G_OPF_MEM,
+     "v,v",     "-",                     "-")
+
 /* calls: the callee may trap and touch memory. calli must reach the start of a function
  * whose type is the call's; any other address breaks the memory precondition. */
 G_OP(CALL,       "call",     G_OPK_PLAIN,  G_SIG_CALL,      G_SUBK_NONE,    G_OPF_STATE | G_OPF_TRAPS | G_OPF_MEM,

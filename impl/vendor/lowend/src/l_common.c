@@ -512,6 +512,17 @@ g_err l_lower(const l_lowering *t, const g_mod *g, m_mod *m, const bool *exporte
         (e = m_mod_sym(m, "memcpy", 6, M_SK_EXTERN, &memcpy_sym)) != G_OK ||
         (e = m_mod_sym(m, "memset", 6, M_SK_EXTERN, &memset_sym)) != G_OK)
         return e;
+    uint32_t ctx_sym = M_NONE;
+    for (uint32_t n = 0; n < g->nodes.len && ctx_sym == M_NONE; n++) {
+        const g_op op = (g_op)g_mod_node(g, (g_node){n})->op;
+        if (op != G_NEWCTX && op != G_SWAPCTX) continue;
+        uint32_t at;
+        if ((e = m_mod_sym(m, L_CTX_STACK, strlen(L_CTX_STACK), M_SK_FUNC, &ctx_sym)) != G_OK ||
+            (e = m_mod_sym(m, L_CTX_START, strlen(L_CTX_START), M_SK_FUNC, &at)) != G_OK ||
+            (e = m_mod_sym(m, L_CTX_SWAP, strlen(L_CTX_SWAP), M_SK_FUNC, &at)) != G_OK)
+            return e;
+        for (at = ctx_sym; at < m->syms.len; at++) ((m_sym *)g_vec_at(&m->syms, at))->local = true;
+    }
     trap_recs recs = {0};
     g_vec_init(&recs.all, sizeof(trap_rec), alignof(trap_rec));
     for (uint32_t s = 0; s < ns; s++) {
@@ -519,7 +530,7 @@ g_err l_lower(const l_lowering *t, const g_mod *g, m_mod *m, const bool *exporte
         const g_span span = g_mod_span(g, s);
         g_span_fill(&span, vmap, sizeof *vmap, 0xff);
         g_span_fill(&span, vhi, sizeof *vhi, 0xff);
-        l_ctx x = {.t = t, .g = g, .m = m, .sym = s, .trap_sym = trap_sym, .memcpy_sym = memcpy_sym, .memset_sym = memset_sym, .vmap = vmap, .vhi = vhi,
+        l_ctx x = {.t = t, .g = g, .m = m, .sym = s, .trap_sym = trap_sym, .memcpy_sym = memcpy_sym, .memset_sym = memset_sym, .ctx_sym = ctx_sym, .vmap = vmap, .vhi = vhi,
                .loc = M_NONE, .out = M_NONE, .in = M_NONE, .pn = out->pn,
                .cabi_sret = G_NONE, .cabi_sret_reg = M_NONE, .cabi_sret_slot = M_NONE, .a = a, .recs = &recs,
                .isel = lazy != nullptr, .lazy = lazy, .kb = tab[0], .slotk = tab[1], .uses = tab[2], .folds = tab[3],

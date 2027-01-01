@@ -14,6 +14,7 @@
  *     and local, in .rodata, and only those a function refers to are written.
  *   - Which functions and data are global, the caller says (all of them by default); the
  *     others stay local to the object.
+ *   - A module that uses newctx or swapctx brings the routines they call, local to it (l_context.c).
  *   - A source location becomes .loc; the files used are numbered 1, 2, ... in the order
  *     they are first used.
  *   - Within the module, calls and addresses are pc-relative; an extern's address is loaded
@@ -56,6 +57,8 @@ typedef struct {
 const l_backend *l_x64_backend(void);
 const l_backend *l_x64w_backend(void); /* x86-64 Windows, for the GNU and LLVM tools */
 const l_backend *l_a64_backend(void);
+
+const char *l_context_text(const l_backend *t); /* the routines newctx and swapctx call */
 
 /* The order in which f's blocks are written into order[0 .. f->blocks.len): the entry first,
  * then every other block that is not cold, by number, then the cold ones, by number. The

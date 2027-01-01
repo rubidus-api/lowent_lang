@@ -2342,7 +2342,11 @@ fix_retry:;
                     if (any_bracket) {
                         if (take < nshaped) mixed[nmixed] = shaped[take++];
                     } else if (take < nrun_args) {
-                        mixed[nmixed] = (low_ir_arg_t){ .is_slice = false, .v = run_args[take++] };
+                        mixed[nmixed] = (low_ir_arg_t){ .is_slice = false, .v = run_args[take] };
+                        if (take < nshaped && !shaped[take].is_slice && !shaped[take].is_flt) {     /* 적힌 수 — 2^63 이상의 `u64` 는 이것으로 판정한다 */
+                            mixed[nmixed].wide = shaped[take].wide; mixed[nmixed].vlo = shaped[take].vlo; mixed[nmixed].vhi = shaped[take].vhi;
+                        }
+                        take++;
                     }
                     nmixed++;
                 }

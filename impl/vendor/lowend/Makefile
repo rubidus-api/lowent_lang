@@ -27,8 +27,8 @@ LIB_INC  := -Iinclude -Isrc -Ivendor/proven/include
 LIB_CFLAGS    := $(STD) $(WARN) $(OPT) $(SAN) $(LIB_INC)
 VENDOR_CFLAGS := $(STD) -Wall $(OPT) $(SAN) -Ivendor/proven/include
 
-LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_same.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_sets.c src/g_pass_apart.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_ask.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_lanes.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_walk.c src/g_pass_literal.c src/g_pass_inline.c \
-              src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_x64_two.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_late.c src/l_layout.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
+LIB_SRC    := src/g_base.c src/g_ops.c src/g_ir.c src/g_build.c src/g_text.c src/g_print.c src/g_parse.c src/g_verify.c src/g_run.c src/g_pass.c src/g_pass_same.c src/g_pass_aegraph.c src/g_pass_merge.c src/g_pass_mem.c src/g_pass_checks.c src/g_pass_order.c src/g_pass_sets.c src/g_pass_apart.c src/g_pass_skip.c src/g_pass_short.c src/g_pass_ask.c src/g_pass_div.c src/g_pass_fill.c src/g_pass_lanes.c src/g_pass_late.c src/g_pass_count.c src/g_pass_strength.c src/g_pass_walk.c src/g_pass_literal.c src/g_pass_readable.c src/g_pass_words.c src/g_pass_inline.c \
+              src/m_ir.c src/m_print.c src/m_verify.c src/t_text.c src/t_x64.c src/t_a64.c src/l_common.c src/l_x64.c src/l_x64_two.c src/l_a64.c src/m_live.c src/m_check.c src/m_moves.c src/m_alloc.c src/m_scan.c src/l_x64_frame.c src/l_a64_frame.c src/l_late.c src/l_layout.c src/l_context.c src/l_asm.c src/o_host.c src/o_tool.c src/o_import.c src/g_entry.c src/api.c
 VENDOR_SRC := vendor/proven/src/proven/arena.c \
               vendor/proven/src/proven/heap.c \
               vendor/proven/platform/proven_sys_mem.c
@@ -163,7 +163,9 @@ build-mini: $(MINI_TEST_BINS)
 # written modules and calls to C (native_cli.sh), then generated modules of integers
 # (native_test; LOWEND_NATIVE_COUNT=N for a larger run; modules with floats and atomics, and
 # modules of everything with i128, only in test-sweep, to keep this within its time).
-test-native: test-native-cli-O1 test-native-cli-O0 test-native-gen-O0 test-native-gen-O1 test-native-lanes
+test-native: test-native-context test-native-cli-O1 test-native-cli-O0 test-native-gen-O0 test-native-gen-O1 test-native-lanes
+test-native-context: $(TOOL)
+	CC="$(CC)" sh tests/context_test.sh $(TOOL) $(TEST_BUILD_DIR) x86-64
 test-native-cli-O1: $(NATIVE_TEST_BINS)
 	sh tests/native_cli.sh $(TOOL) $(TEST_BUILD_DIR)/rt/rt_min.o tests/rt/rt_start.s tests/rt/rt_c.s $(TEST_BUILD_DIR)/native
 test-native-cli-O0: $(NATIVE_TEST_BINS)
@@ -239,7 +241,9 @@ golden-s: $(TEST_BUILD_DIR)/asm_test
 # and lld, run by qemu-aarch64 with the cross libc: the test front end's programs and generated
 # modules of everything, against lowend run. Without those tools it says it skipped.
 A64_NATIVE := sh tests/cross_native.sh aarch64 $(TOOL) $(TEST_BUILD_DIR)
-test-a64: test-a64-text test-a64-own test-a64-unwind test-a64-threads test-a64-c test-a64-mini test-a64-gen-O0 test-a64-gen-O1
+test-a64: test-a64-context test-a64-text test-a64-own test-a64-unwind test-a64-threads test-a64-c test-a64-mini test-a64-gen-O0 test-a64-gen-O1
+test-a64-context: $(TOOL)
+	sh tests/context_test.sh $(TOOL) $(TEST_BUILD_DIR) aarch64
 test-a64-own: $(A64_TEST_BINS)
 	$(A64_NATIVE) own
 test-a64-unwind: $(A64_TEST_BINS)
@@ -282,7 +286,9 @@ test-none-gen-O1-%: $(NATIVE_TEST_BINS)
 	$(TEST_BUILD_DIR)/native_test $(TOOL) none none $(TEST_BUILD_DIR)/none-gen-O1-$* $(NONE_GEN) --target $* --O1
 # The same for x86-64 Windows, run by wine: without it, or the mingw binutils and compiler, skipped.
 WIN_NATIVE := sh tests/cross_native.sh x86-64-windows $(TOOL) $(TEST_BUILD_DIR)
-test-win: test-win-own test-win-crt test-win-args test-win-host test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
+test-win: test-win-context test-win-own test-win-crt test-win-args test-win-host test-win-unwind test-win-threads test-win-c test-win-mini test-win-gen-O0 test-win-gen-O1
+test-win-context: $(TOOL)
+	sh tests/context_test.sh $(TOOL) $(TEST_BUILD_DIR) x86-64-windows
 test-win-own: $(A64_TEST_BINS)
 	$(WIN_NATIVE) own
 # TMPDIR is set for one of them: wine dies of it, and tests/wine.sh keeps it away.
@@ -315,7 +321,7 @@ test-x64: $(X64_TEST_BINS) $(CPU_RUN)
 	sh tests/x64_asm.sh $(TEST_BUILD_DIR)/x64_test $(TEST_BUILD_DIR)/x64
 	sh tests/asm_test.sh $(TEST_BUILD_DIR)/asm_test $(TEST_BUILD_DIR)/asm tests/golden/asm.gir tests/golden/traps.gir --gen 10
 	$(TEST_BUILD_DIR)/sim_test
-	$(TEST_BUILD_DIR)/lower_test --gen 40 --gen-mixed 40 --gen-wide 20 --gen-float 40 tests/golden/examples.gir tests/golden/traps.gir
+	$(TEST_BUILD_DIR)/lower_test --gen 40 --gen-mixed 40 --gen-wide 20 --gen-float 40 tests/golden/examples.gir tests/golden/traps.gir tests/golden/unread.gir
 	$(TEST_BUILD_DIR)/alloc_test
 	@if [ -n "$(CPU_RUN)" ]; then echo $(CPU_RUN); $(CPU_RUN); else echo 'x64_cpu: skipped (not an x86-64 host)'; fi
 

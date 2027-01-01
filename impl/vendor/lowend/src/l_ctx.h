@@ -58,6 +58,7 @@ typedef struct {
     m_func *f;
     uint32_t sym;
     uint32_t trap_sym, memcpy_sym, memset_sym; /* the routines this code calls */
+    uint32_t ctx_sym; /* the first of three: L_CTX_STACK, L_CTX_START, L_CTX_SWAP; M_NONE when no node asks for one */
     uint32_t *vmap; /* G-IR value -> vreg, M_NONE until made; an i128's low half */
     uint32_t *vhi;  /* an i128's high half */
     uint32_t b;     /* the block being filled; M_NONE when the code here cannot run */

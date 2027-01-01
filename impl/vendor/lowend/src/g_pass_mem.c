@@ -183,6 +183,7 @@ static void fa_scan_uses(fa *f, uint32_t rg) {
             if (sid == G_NONE) continue;
             slot_info *si = sl_at(f, sid);
             if (op == G_PTRADD && k == 0) continue;
+            if (op == G_READABLE && k == 0) continue; /* reads nothing: it goes when the slot does */
             if (op == G_LOAD && k == 0 && !(ni->flags & G_NF_VOLATILE)) {
                 si->reads++;
                 g_ty lty = (g_ty)ni->ty;
@@ -552,7 +553,7 @@ static g_err dead_cb(void *vctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t 
             *handled = true;
             return G_OK;
         }
-    } else if (op == G_PTRADD) {
+    } else if (op == G_PTRADD || op == G_READABLE) {
         uint32_t sid = c->f->val_slot[g_mod_arg(src, ni, 0)];
         if (sid != G_NONE && c->kill_slot[sid]) {
             *handled = true;
@@ -654,7 +655,7 @@ static g_err sret_cb(void *vctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t 
         *handled = true;
         return G_OK;
     }
-    if ((g_op)ni->op == G_PTRADD && c->f->val_slot[g_mod_arg(src, ni, 0)] == c->sid) {
+    if (((g_op)ni->op == G_PTRADD || (g_op)ni->op == G_READABLE) && c->f->val_slot[g_mod_arg(src, ni, 0)] == c->sid) {
         *handled = true;
         return G_OK;
     }
@@ -723,7 +724,7 @@ static g_err try_sret_direct_init(const g_mod *m, uint32_t sym, const fa *f, g_m
             if (!started) continue;
             const g_nodeinfo *ni = g_mod_node(m, (g_node){n});
             g_op op = (g_op)ni->op;
-            if (op == G_CONST || op == G_PTRADD || (g_op_flags(op) & G_OPF_PURE)) continue;
+            if (op == G_CONST || op == G_PTRADD || g_op_is_said(op) || (g_op_flags(op) & G_OPF_PURE)) continue;
             if (op == G_SLOT && n != si->slot_node) continue;
             if (op == G_STORE && !(ni->flags & G_NF_VOLATILE)) {
                 uint32_t pv = g_mod_arg(m, ni, 0);
@@ -893,7 +894,7 @@ static g_err try_memcpy_load_fwd(const g_mod *m, uint32_t sym, const fa *f, g_mo
                     }
                     continue;
                 }
-                if (g_op_flags(qo) & G_OPF_PURE) continue;
+                if (g_op_is_said(qo) || (g_op_flags(qo) & G_OPF_PURE)) continue;
                 /* Any write, call, atomic, volatile, trap, or sub-region invalidates forwarding. */
                 invalidated = true;
             }
@@ -1112,7 +1113,7 @@ static g_err try_local_mem(const g_mod *m, uint32_t sym, const fa *f, g_mod *dst
                 }
                 continue;
             }
-            if (g_op_flags(op) & G_OPF_PURE) continue;
+            if (g_op_is_said(op) || (g_op_flags(op) & G_OPF_PURE)) continue;
             /* Barriers: calls, atomics, volatile, traps, regions reset straight-line facts. */
             recs.len = 0;
             memset(fresh_zero, 0, f->slots.len ? f->slots.len : 1);
@@ -1245,7 +1246,7 @@ static g_err m2r_rgn(m2r *x, g_mod *dst, uint32_t src_rg, g_region dst_rg, g_val
                 vmap[ni->res + 1] = vmap[g_mod_arg(src, ni, 0)];
                 continue;
             }
-        } else if (op == G_PTRADD) {
+        } else if (op == G_PTRADD || op == G_READABLE) {
             uint32_t sid = x->f->val_slot[g_mod_arg(src, ni, 0)];
             if (sid != G_NONE && x->sid_to_p[sid] != G_NONE) continue;
         } else if (op == G_LOAD && !(ni->flags & G_NF_VOLATILE)) {

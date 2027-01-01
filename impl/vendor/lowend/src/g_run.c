@@ -134,7 +134,7 @@ static g_err new_obj(g_runner *r, uint64_t size, uint64_t align, g_run_objkind k
         memset(r->shadow + r->nbytes, kind == G_RUN_OBJ_SLOT ? 0 : 1, (size_t)size);
     }
     r->objs[r->nobj++] = (g_run_obj){.id = ++r->next_id, .addr = addr, .size = size, .at = r->nbytes,
-                                     .node = node, .call = call, .kind = (uint8_t)kind};
+                                     .node = node, .call = call, .ctx = r->cur, .kind = (uint8_t)kind};
     r->nbytes += (uint32_t)size;
     r->next_addr = addr + size + GAP;
     r->live_bytes += size;
@@ -170,6 +170,12 @@ static void remove_obj(g_runner *r, uint32_t k) {
     r->live_bytes -= size;
 }
 
+/* Takes out the slots that calls of c from this depth on made. */
+static void drop_slots(g_runner *r, uint32_t c, uint32_t depth) {
+    for (uint32_t k = r->nobj; k-- > r->nkeep;)
+        if (r->objs[k].kind == G_RUN_OBJ_SLOT && r->objs[k].ctx == c && r->objs[k].call >= depth) remove_obj(r, k);
+}
+
 /* The object with this id, or -1 when it died (or was never made). */
 static int64_t find_id(const g_runner *r, uint64_t id) {
     uint32_t lo = 0, hi = r->nobj;
@@ -179,6 +185,24 @@ static int64_t find_id(const g_runner *r, uint64_t id) {
         else hi = mid;
     }
     return lo < r->nobj && r->objs[lo].id == id ? (int64_t)lo : -1;
+}
+
+static void end_ctx(g_runner *r, uint32_t c) {
+    r->ctxs[c].live = false;
+    r->ctxs[c].place = 0;
+    drop_slots(r, c, 0);
+}
+
+/* Ends all whose stack is gone, then those whose stack was a slot of these. */
+static void end_stackless(g_runner *r) {
+    for (bool more = true; more;) {
+        more = false;
+        for (uint32_t c = 1; c < r->nctx; c++)
+            if (r->ctxs[c].live && find_id(r, r->ctxs[c].stack) < 0) {
+                end_ctx(r, c);
+                more = true;
+            }
+    }
 }
 
 /* The id of the live object whose [addr, addr + size] holds a; 0 for none. */
@@ -742,7 +766,12 @@ static void leave(run *x) {
     frame *fr = &x->f[--x->nf];
     x->vtop = fr->base;
     x->nctl = fr->ctl;
-    pop_to(x->r, fr->obj);
+    if (x->r->nctx == 0) {
+        pop_to(x->r, fr->obj);
+        return;
+    }
+    drop_slots(x->r, x->r->cur, x->nf); /* those of others lie among them */
+    end_stackless(x->r);
 }
 
 static bool stop(run *x, g_run_end end, uint32_t n) {
@@ -862,6 +891,118 @@ static bool touch(g_runner *r, uint8_t c, bool writes, uint64_t at, unsigned n) 
 /* the address a ptr value holds, for comparing */
 static u128 addr_of(const run *x, u128 p) { return p & mask(x->m->ptr_bits); }
 
+/* ---- stacks ------------------------------------------------------------------------------ */
+
+enum { PLACE = 64, STACK_MIN = 1024 };
+
+/* The place kept at p, which is n's: 64 bytes, a multiple of 16. */
+static bool place_at(run *x, u128 p, uint32_t n, uint64_t *at) {
+    uint32_t obj;
+    const g_run_why why = access(x, p, PLACE, 16, at, &obj);
+    return why == G_RUN_WHY_NONE || mem_stop(x, why, n);
+}
+
+/* Keeps at p a place for ctxs + c. Its number is not given twice, so one that was copied or used is told apart. */
+static void keep_place(run *x, uint32_t c, u128 p, uint64_t at) {
+    g_runner *r = x->r;
+    g_run_ctx *to = &r->ctxs[c];
+    to->place = ++r->next_place;
+    to->at = (uint64_t)p;
+    memset(r->bytes + at, 0xa5, PLACE);
+    memset(r->shadow + at, 1, PLACE);
+    for (unsigned k = 0; k < 8; k++) r->bytes[at + k] = (unsigned char)(to->place >> (8 * k));
+}
+
+static g_err push_ctx(g_runner *r, uint32_t *c) {
+    for (*c = 1; *c < r->nctx && r->ctxs[*c].live;) ++*c;
+    if (*c < r->nctx) return G_OK; /* its stacks serve again */
+    void *p = r->ctxs;
+    const g_err e = grow(r, &p, &r->xcap, (uint64_t)r->nctx + 1, r->nctx, sizeof(g_run_ctx));
+    if (e != G_OK) return e;
+    r->ctxs = p;
+    r->ctxs[r->nctx++] = (g_run_ctx){0};
+    return G_OK;
+}
+
+static bool new_ctx(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
+    g_runner *r = x->r;
+    const g_mod *m = x->m;
+    const u128 p = get(x, ni, 0), stack = get(x, ni, 1), fn = get(x, ni, 3), arg = get(x, ni, 4);
+    const uint64_t size = (uint64_t)get(x, ni, 2), lo = (uint64_t)stack;
+    uint64_t at, sat;
+    uint32_t obj;
+    if (!place_at(x, p, n, &at)) return false;
+    const g_run_why why = access(x, stack, size, 1, &sat, &obj);
+    if (why != G_RUN_WHY_NONE) return mem_stop(x, why, n);
+    if (size < STACK_MIN) return mem_stop(x, G_RUN_WHY_STACK, n);
+    if (at < sat + size && sat < at + PLACE) return mem_stop(x, G_RUN_WHY_OVERLAP, n);
+    const int64_t f = find_id(r, (uint64_t)(fn >> 64));
+    if (f < 0 || r->objs[f].kind != G_RUN_OBJ_FUNC || (uint64_t)fn != r->objs[f].addr) return mem_stop(x, G_RUN_WHY_START, n);
+    const uint32_t sym = r->objs[f].node;
+    const g_syminfo *si = g_mod_sym(m, (g_sym){sym});
+    const g_ftypeinfo *ft = g_mod_ftypeinfo(m, (g_ftype){si->ftype});
+    if (!(si->kind == G_SK_EXTERN || g_sym_is_cabi(si)) || ft->nparams != 2 || ft->nres != 1 || g_mod_ftype_param(m, ft, 0) != G_TY_PTR ||
+        g_mod_ftype_param(m, ft, 1) != G_TY_ST || g_mod_ftype_result(m, ft, 0) != G_TY_ST || (si->pabi && si->pabi[0].kind != G_PABI_NONE))
+        return mem_stop(x, G_RUN_WHY_START, n);
+    if (si->kind != G_SK_FUNC) return stop(x, G_RUN_UNSUPPORTED, n);
+    uint32_t c;
+    if (r->nctx == 0) {
+        if ((*err = push_ctx(r, &c)) != G_OK) return false;
+        r->ctxs[0].live = true;
+    }
+    for (uint32_t k = 1; k < r->nctx; k++) /* what ran on these bytes is gone */
+        if (r->ctxs[k].live && r->ctxs[k].stack == r->objs[obj].id && r->ctxs[k].lo < lo + size && lo < r->ctxs[k].hi) end_ctx(r, k);
+    end_stackless(r);
+    if (!r->ctxs[r->cur].live) return mem_stop(x, G_RUN_WHY_STACK, n);
+    if ((*err = push_ctx(r, &c)) != G_OK) return false;
+    if (!place_at(x, p, n, &at)) return false; /* objects moved */
+    g_run_ctx *to = &r->ctxs[c];
+    to->nf = to->nctl = to->vtop = 0;
+    to->stack = (uint64_t)(stack >> 64);
+    to->lo = lo;
+    to->hi = lo + size;
+    to->arg = (uint64_t)arg;
+    to->arg_obj = (uint64_t)(arg >> 64);
+    to->node = G_NONE;
+    to->fn = sym;
+    to->live = true;
+    keep_place(x, c, p, at);
+    return true;
+}
+
+/* Keeps this place and goes over to the other; when that one starts, r->tmp holds what its function gets. */
+static bool swap_ctx(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
+    g_runner *r = x->r;
+    const u128 from = get(x, ni, 0), to = get(x, ni, 1);
+    uint64_t at, tat, num = 0;
+    uint32_t c = 0;
+    if (!place_at(x, from, n, &at) || !place_at(x, to, n, &tat)) return false;
+    if (at != tat && at < tat + PLACE && tat < at + PLACE) return mem_stop(x, G_RUN_WHY_OVERLAP, n);
+    if (r->nctx == 0) {
+        if ((*err = push_ctx(r, &c)) != G_OK) return false;
+        r->ctxs[0].live = true;
+    }
+    keep_place(x, r->cur, from, at);
+    for (unsigned k = 8; k-- > 0;) num = num << 8 | r->bytes[tat + k];
+    for (c = 0; c < r->nctx; c++)
+        if (r->ctxs[c].live && num && r->ctxs[c].place == num && r->ctxs[c].at == (uint64_t)to) break;
+    if (c == r->nctx) return mem_stop(x, G_RUN_WHY_PLACE, n);
+    g_run_ctx *was = &r->ctxs[r->cur], *now = &r->ctxs[c];
+    was->node = n;
+    was->vals = r->vals, was->frames = r->frames, was->ctl = r->ctl;
+    was->vcap = r->vcap, was->fcap = r->fcap, was->ccap = r->ccap;
+    was->nf = x->nf, was->nctl = x->nctl, was->vtop = x->vtop;
+    r->vals = now->vals, r->frames = now->frames, r->ctl = now->ctl;
+    r->vcap = now->vcap, r->fcap = now->fcap, r->ccap = now->ccap;
+    x->nf = now->nf, x->nctl = now->nctl, x->vtop = now->vtop;
+    x->v = r->vals, x->f = r->frames;
+    r->cur = c;
+    if ((*err = grow(r, &r->tmp, &r->tcap, 2, 0, sizeof(u128))) != G_OK) return false;
+    ((u128 *)r->tmp)[0] = (u128)now->arg_obj << 64 | now->arg;
+    ((u128 *)r->tmp)[1] = 0;
+    return true;
+}
+
 /* Runs a memory or atomic node; false when the run stops there. */
 static bool memory(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
     g_runner *r = x->r;
@@ -918,6 +1059,8 @@ static bool memory(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
     }
     case G_FENCE:
         return true; /* one thread: nothing to order */
+    case G_NEWCTX:
+        return new_ctx(x, n, ni, err);
     case G_MEMCPY:
     case G_MEMSET: {
         u128 len = get(x, ni, 2);
@@ -938,8 +1081,13 @@ static bool memory(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
         const g_const *c = g_mod_const(x->m, ni->aux);
         u128 *res = slot(x, ni->res);
         int64_t k = find_id(r, (uint64_t)(*res >> 64)); /* this node's slot from the last time round */
-        if (k >= 0 && r->objs[k].kind == G_RUN_OBJ_SLOT && r->objs[k].node == n && r->objs[k].call == x->nf - 1)
-            remove_obj(r, (uint32_t)k); /* only this call's objects are above it */
+        if (k >= 0 && r->objs[k].kind == G_RUN_OBJ_SLOT && r->objs[k].node == n && r->objs[k].call == x->nf - 1 && r->objs[k].ctx == r->cur) {
+            remove_obj(r, (uint32_t)k);
+            if (r->nctx) {
+                end_stackless(r);
+                if (!r->ctxs[r->cur].live) return mem_stop(x, G_RUN_WHY_STACK, n);
+            }
+        }
         bool made;
         if ((*err = new_obj(r, c->lo, c->hi, G_RUN_OBJ_SLOT, n, x->nf - 1, x->max_bytes, &made)) != G_OK) return false;
         if (!made) return stop(x, G_RUN_BYTES, n);
@@ -1101,6 +1249,13 @@ static bool plain(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
         if (((get(x, ni, 0) - f->lo) & all) > (((u128)f->hi - f->lo) & all)) return stop(x, G_RUN_FACT, n);
         return true;
     }
+    case G_SIG_READABLE: {
+        const uint64_t len = (uint64_t)get(x, ni, 1);
+        uint64_t at;
+        uint32_t obj;
+        const g_run_why why = len ? access(x, get(x, ni, 0), len, 1, &at, &obj) : G_RUN_WHY_NONE;
+        return why == G_RUN_WHY_NONE || mem_stop(x, why, n);
+    }
     case G_SIG_LOAD:
     case G_SIG_STORE:
     case G_SIG_MEMCPY:
@@ -1109,6 +1264,7 @@ static bool plain(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
     case G_SIG_ARMW:
     case G_SIG_ACAS:
     case G_SIG_FENCE:
+    case G_SIG_NEWCTX:
         return memory(x, n, ni, err);
     case G_SIG_LICMP:
     case G_SIG_LFCMP:
@@ -1117,6 +1273,7 @@ static bool plain(run *x, uint32_t n, const g_nodeinfo *ni, g_err *err) {
     case G_SIG_EXTRACT:
     case G_SIG_INSERT:
     case G_SIG_SHUFFLE: /* run above */
+    case G_SIG_SWAPCTX:
     case G_SIG_CALL:
     case G_SIG_CALLI:
     case G_SIG_IF:
@@ -1213,6 +1370,23 @@ static g_err run_body(run *x, uint32_t fn, g_word *res, uint32_t nres, uint64_t 
             n = g_mod_rgn(m, (g_region){g_mod_sym(m, (g_sym){callee})->body})->first;
             continue;
         }
+        if (op == G_SWAPCTX) {
+            e = G_OK;
+            if (!swap_ctx(x, n, ni, &e)) {
+                if (e != G_OK) return e;
+                break;
+            }
+            const g_run_ctx *c = &r->ctxs[r->cur];
+            if (c->node != G_NONE) {
+                n = g_mod_node(m, (g_node){c->node})->next;
+                continue;
+            }
+            bool stopped = false;
+            const uint32_t starts = c->fn;
+            if ((e = enter(x, starts, G_NONE, n, &stopped)) != G_OK) return e;
+            n = g_mod_rgn(m, (g_region){g_mod_sym(m, (g_sym){starts})->body})->first;
+            continue;
+        }
         if (op == G_TAILCALL) {
             const g_syminfo *callee = g_mod_sym(m, (g_sym){ni->aux});
             if (callee->kind != G_SK_FUNC) {
@@ -1253,6 +1427,10 @@ static g_err run_body(run *x, uint32_t fn, g_word *res, uint32_t nres, uint64_t 
         if (op == G_RETURN) {
             if ((e = take(x, ni, 0, &cnt)) != G_OK) return e;
             uint32_t ret = x->f[x->nf - 1].ret;
+            if (ret == G_NONE && r->cur) {
+                mem_stop(x, G_RUN_WHY_ENDED, n);
+                break;
+            }
             leave(x);
             const u128 *t = r->tmp;
             if (ret == G_NONE) {
@@ -1293,6 +1471,7 @@ g_err g_run_call(g_runner *r, g_sym fn, const g_word *args, uint32_t nargs, g_wo
     }
     *out = (g_run_out){.end = G_RUN_RETURNED, .node = G_NONE, .trap = G_NONE, .why = G_RUN_WHY_NONE};
     pop_to(r, r->nkeep);
+    r->nctx = r->cur = 0;
     run x = {.r = r, .m = m, .out = out};
     x.max_bytes = lim && lim->max_bytes ? lim->max_bytes : G_RUN_MAX_BYTES;
     uint64_t max_steps = lim ? lim->max_steps : 0;

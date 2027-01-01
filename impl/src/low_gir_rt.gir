@@ -1682,3 +1682,22 @@ func @lw$pkill(%h: i64, $s) -> (i64, st) {
   %v: i64 = zext %gone
   return %v, $5
 }
+; reactor(RFC-0071) — 몸은 `low_gir_sched.gir` 의 `rio`. 여기는 답을 `option` 으로 바꾸기만 한다.
+==rnew needs rio some_ge0
+func @lw$rnew(%p: ptr, %n: i64, %d: i64, $s) -> (i64, i64, st) {
+  %r: i64, $0 = call @lw$io_new(%p, %n, %d, $s)
+  %a: i64, %t: i64, $1 = call @lw$some_ge0(%r, $0)
+  return %a, %t, $1
+}
+==rread needs rio some_ge0
+func @lw$rread(%h: i64, %fd: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %r: i64, $0 = call @lw$io_take(%h, %fd, %p, %n, $s)
+  %a: i64, %t: i64, $1 = call @lw$some_ge0(%r, $0)
+  return %a, %t, $1
+}
+==rwrite needs rio some_ge0
+func @lw$rwrite(%h: i64, %fd: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %r: i64, $0 = call @lw$io_give(%h, %fd, %p, %n, $s)
+  %a: i64, %t: i64, $1 = call @lw$some_ge0(%r, $0)
+  return %a, %t, $1
+}

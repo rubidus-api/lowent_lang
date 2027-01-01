@@ -1,0 +1,288 @@
+rem `parallel <op>` 과 `parallel bulk` 를 여러 일꾼으로 가른 답이 차례로 돈 답과 같은가(W-20270101-0948). 길이 0 에서 3000 까지, 줄이기 연산과 끝맺음마다.
+rem 다르면 다른 것의 수를, 모두 같으면 77 을 낸다.
+module gir_split .
+fn p_sum input s slice u32 . output u64 .
+  parallel s split .
+  reduce acc add .
+do
+  var acc u64 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. add acc. widen u64 idx s. i. . . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_mn input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc min .
+do
+  var acc u32 4294967295 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. min acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_mx input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc max .
+do
+  var acc u32 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. max acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_an input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc bit_and .
+do
+  var acc u32 4294967295 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. bit_and acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_bo input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc bit_or .
+do
+  var acc u32 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. bit_or acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_xo input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc bit_xor .
+do
+  var acc u32 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. bit_xor acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_wa input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc wrap_add .
+do
+  var acc u32 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. wrap_add acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_wm input s slice u32 . output u32 .
+  parallel s split .
+  reduce acc wrap_mul .
+do
+  var acc u32 1 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. wrap_mul acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_smn input s slice i32 . output i32 .
+  parallel s split .
+  reduce acc min .
+do
+  var acc i32 2147483647 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. min acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_smx input s slice i32 . output i32 .
+  parallel s split .
+  reduce acc max .
+do
+  var acc i32 -2147483648 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. max acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_swa input s slice i32 . output i32 .
+  parallel s split .
+  reduce acc wrap_add .
+do
+  var acc i32 0 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. wrap_add acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn p_swm input s slice i32 . output i32 .
+  parallel s split .
+  reduce acc wrap_mul .
+do
+  var acc i32 1 .
+  var i usize 0 .
+  while lt i. len s. . . do
+    set acc. wrap_mul acc. idx s. i. . . .
+    set i. add i. 1 . .
+  end .
+  return acc. .
+end .
+fn odd input x u32 . output bool . do return eq bit_and x. 1 . 1 . . end .
+fn twist input x u32 . input k u32 . output u32 . do return bit_xor wrap_mul x. 2654435761 . k. . . end .
+fn top input x u32 . output bool . do return gt x. 4294900000 . . end .
+fn mixp input p u64 . input x u32 . output u32 . do return wrap_add x. narrow_wrap u32 p. . . . end .
+fn plus input x u32 . input y u32 . output u32 . do return wrap_add x. y. . . end .
+proc tally input k cap atomic . input s slice u32 . input c mut slice u64 . output void . effects atomic .
+  parallel s split .
+do
+  var i usize 0 .
+  while lt i. len s. . . do
+    atomic_add c. cast usize bit_and idx s. i. . 7 . . 1 order relaxed .
+    set i. add i. 1 . .
+  end .
+  return .
+end .
+fn same input a slice u32 . input b slice u32 . output u64 . do
+  var i usize 0 .
+  while lt i. len a. . . do
+    if ne idx a. i. . idx b. i. . . do return 1 . end .
+    set i. add i. 1 . .
+  end .
+  return 0 .
+end .
+proc check0 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  if ne p_sum s. . parallel p_sum s. . . do set bad. add bad. 1 . . end .
+  if ne p_mn s. . parallel p_mn s. . . do set bad. add bad. 1 . . end .
+  if ne p_mx s. . parallel p_mx s. . . do set bad. add bad. 1 . . end .
+  if ne p_an s. . parallel p_an s. . . do set bad. add bad. 1 . . end .
+  if ne p_bo s. . parallel p_bo s. . . do set bad. add bad. 1 . . end .
+  if ne p_xo s. . parallel p_xo s. . . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check1 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  if ne p_wa s. . parallel p_wa s. . . do set bad. add bad. 1 . . end .
+  if ne p_wm s. . parallel p_wm s. . . do set bad. add bad. 1 . . end .
+  if ne p_smn g. . parallel p_smn g. . . do set bad. add bad. 1 . . end .
+  if ne p_smx g. . parallel p_smx g. . . do set bad. add bad. 1 . . end .
+  if ne p_swa g. . parallel p_swa g. . . do set bad. add bad. 1 . . end .
+  if ne p_swm g. . parallel p_swm g. . . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check2 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  let a_min u32 bulk s. do map twist with 99 . reduce 4294967295 min . end . .
+  let b_min u32 parallel bulk s. do map twist with 99 . reduce 4294967295 min . end . .
+  if ne a_min. b_min. . do set bad. add bad. 1 . . end .
+  let a_max u32 bulk s. do map twist with 99 . reduce 0 max . end . .
+  let b_max u32 parallel bulk s. do map twist with 99 . reduce 0 max . end . .
+  if ne a_max. b_max. . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check3 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  let a_bit_and u32 bulk s. do map twist with 99 . reduce 4294967295 bit_and . end . .
+  let b_bit_and u32 parallel bulk s. do map twist with 99 . reduce 4294967295 bit_and . end . .
+  if ne a_bit_and. b_bit_and. . do set bad. add bad. 1 . . end .
+  let a_bit_or u32 bulk s. do map twist with 99 . reduce 0 bit_or . end . .
+  let b_bit_or u32 parallel bulk s. do map twist with 99 . reduce 0 bit_or . end . .
+  if ne a_bit_or. b_bit_or. . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check4 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  let a_bit_xor u32 bulk s. do map twist with 99 . reduce 0 bit_xor . end . .
+  let b_bit_xor u32 parallel bulk s. do map twist with 99 . reduce 0 bit_xor . end . .
+  if ne a_bit_xor. b_bit_xor. . do set bad. add bad. 1 . . end .
+  let a_wrap_add u32 bulk s. do map twist with 99 . reduce 0 wrap_add . end . .
+  let b_wrap_add u32 parallel bulk s. do map twist with 99 . reduce 0 wrap_add . end . .
+  if ne a_wrap_add. b_wrap_add. . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check5 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  let a_wrap_mul u32 bulk s. do map twist with 99 . reduce 1 wrap_mul . end . .
+  let b_wrap_mul u32 parallel bulk s. do map twist with 99 . reduce 1 wrap_mul . end . .
+  if ne a_wrap_mul. b_wrap_mul. . do set bad. add bad. 1 . . end .
+  let a_count u64 bulk s. do filter odd . count . end . .
+  let b_count u64 parallel bulk s. do filter odd . count . end . .
+  if ne a_count. b_count. . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check6 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  let a_any bool bulk s. do filter odd . any top . end . .
+  let b_any bool parallel bulk s. do filter odd . any top . end . .
+  if ne a_any. b_any. . do set bad. add bad. 1 . . end .
+  let a_all bool bulk s. do filter odd . all odd . end . .
+  let b_all bool parallel bulk s. do filter odd . all odd . end . .
+  if ne a_all. b_all. . do set bad. add bad. 1 . . end .
+  return bad. .
+end .
+proc check7 input s slice u32 . input g slice i32 . input x mut slice u32 . input y mut slice u32 . output u64 . effects concurrent . do
+  var bad u64 0 .
+  let a_collect u64 bulk s. do skip 3 . enumerate mixp . zip s. plus . collect into x. . end . .
+  let b_collect u64 parallel bulk s. do skip 3 . enumerate mixp . zip s. plus . collect into y. . end . .
+  if ne a_collect. b_collect. . do set bad. add bad. 1 . . end .
+  set bad. add bad. same subslice x. 0 cast usize a_collect. . . subslice y. 0 cast usize a_collect. . . . . .
+  let a_compact u64 bulk s. do enumerate mixp . filter odd . map twist with 7 . compact into x. . end . .
+  let b_compact u64 parallel bulk s. do enumerate mixp . filter odd . map twist with 7 . compact into y. . end . .
+  if ne a_compact. b_compact. . do set bad. add bad. 1 . . end .
+  set bad. add bad. same subslice x. 0 cast usize a_compact. . . subslice y. 0 cast usize a_compact. . . . . .
+  return bad. .
+end .
+export proc main input k cap atomic . output u8 . effects concurrent atomic . do
+  var s lit array 3000 u32 do _ 0 . end . .
+  var g lit array 3000 i32 do _ 0 . end . .
+  var x lit array 3000 u32 do _ 0 . end . .
+  var y lit array 3000 u32 do _ 0 . end . .
+  var i usize 0 .
+  var h u32 2463534242 .
+  while lt i. 3000 . do
+    set h. bit_xor h. wrap_shl h. 13 . . .
+    set h. bit_xor h. shr h. 17 . . .
+    set h. bit_xor h. wrap_shl h. 5 . . .
+    set idx s. i. . h. .
+    set idx g. i. . narrow_wrap i32 h. . .
+    set i. add i. 1 . .
+  end .
+  var bad u64 0 .
+  var n usize 0 .
+  while le n. 3000 . do
+    set bad. add bad. check0 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check1 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check2 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check3 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check4 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check5 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check6 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set bad. add bad. check7 subslice s. 0 n. . subslice g. 0 n. . x. y. . . .
+    set n. add n. add 1 div n. 5 . . . .
+  end .
+  var c lit array 8 u64 do _ 0 . end . .
+  parallel tally k. s. c. .
+  var t u64 0 .
+  for v c. do set t. add t. v. . . end .
+  if ne t. 3000 . do set bad. add bad. 1 . . end .
+  if eq bad. 0 . do return 77 . end .
+  return cast u8 mod bad. 70 . . .
+end .

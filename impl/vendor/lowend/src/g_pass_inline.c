@@ -86,7 +86,7 @@ static g_err scan_rgn(inl *x, const g_mod *m, uint32_t rg, uint32_t depth, uint3
     for (uint32_t n = g_mod_rgn(m, (g_region){rg})->first; n != G_NONE; n = g_mod_node(m, (g_node){n})->next) {
         const g_nodeinfo *ni = g_mod_node(m, (g_node){n});
         g_op op = (g_op)ni->op;
-        if (op != G_CONST && op != G_SYMADDR && op != G_EXIT && op != G_FACT) fi->size++;
+        if (op != G_CONST && op != G_SYMADDR && op != G_EXIT && !g_op_is_said(op)) fi->size++;
         if (op == G_SLOT) fi->slots += g_mod_const(m, ni->aux)->lo;
         if (op == G_SYMADDR && x) x->fn[ni->aux].taken = true;
         if (depth > 0 && (op == G_RETURN || op == G_TAILCALL)) fi->inner_end = true;

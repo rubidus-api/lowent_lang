@@ -1709,7 +1709,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 // ★★★ **level-3 atomic** (RFC-0018) — place = 슬라이스 + 인덱스. esz 는 런타임 box.
                 case IRW_ALOAD:
                     low_fpf(out, "    {{ lowv s_=st[sp-2]; long long i_=st[sp-1].i; int e_=s_.box?s_.box:8; if (LW_UNLIKELY(i_ < 0 || (unsigned long long)i_ >= s_.n)) lw_panic(\"atomic index out of bounds\");"
-                          " st[sp-2]=lw_int(lw_at_rmw((unsigned char*)s_.p,i_,e_,0,0,{})); sp--; }}\n", PROVEN_ARG((int)((int)(in->a & 7))));
+                          " st[sp-2]=lw_int(lw_at_sx(lw_at_rmw((unsigned char*)s_.p,i_,e_,0,0,{}),s_.i,e_)); sp--; }}\n", PROVEN_ARG((int)((int)(in->a & 7))));
                     break;
                 case IRW_ASTORE: case IRW_AADD: case IRW_ASUB: case IRW_AAND:
                 case IRW_AOR: case IRW_AXOR: case IRW_ASWAP: {
@@ -1717,7 +1717,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                             :in->w==IRW_AOR?5:in->w==IRW_AXOR?6:7;
                     low_fpf(out, "    {{ lowv s_=st[sp-3]; long long i_=st[sp-2].i, v_=st[sp-1].i;"
                                  " int e_=s_.box?s_.box:8; if (LW_UNLIKELY(i_ < 0 || (unsigned long long)i_ >= s_.n)) lw_panic(\"atomic index out of bounds\");"
-                                 " st[sp-3]=lw_int(lw_at_rmw((unsigned char*)s_.p,i_,e_,{},v_,{})); sp-=2; }}\n", PROVEN_ARG((int)(op2)), PROVEN_ARG((int)((int)(in->a & 7))));
+                                 " st[sp-3]=lw_int(lw_at_sx(lw_at_rmw((unsigned char*)s_.p,i_,e_,{},v_,{}),s_.i,e_)); sp-=2; }}\n", PROVEN_ARG((int)(op2)), PROVEN_ARG((int)((int)(in->a & 7))));
                     break;
                 }
                 case IRW_ACAS:

@@ -1,0 +1,37 @@
+rem 좁은 원소와 부호 있는 원소의 원자 연산(W-20270101-0948). 부호 있는 원소는 VM 과 C 가 모두 부호를 늘리지 않아 `slice i8` 의 -1 이 255 로 나왔다.
+module vm_atomic_narrow .
+proc nar8 input k cap atomic . input s mut slice u8 . input i usize . input v u8 . output u64 . effects atomic . do
+  let a u8 atomic_add s. i. v. . .
+  let b u8 atomic_swap s. i. v. . .
+  let c u8 atomic_cas s. i. v. 9 . .
+  return add mul widen u64 a. . 1000 . add widen u64 b. . widen u64 atomic_load s. i. . . . . .
+end .
+proc nar32 input k cap atomic . input s mut slice u32 . input i usize . input v u32 . output u64 . effects atomic . do
+  let a u32 atomic_sub s. i. v. . .
+  atomic_xor s. i. 77 order acq_rel .
+  atomic_fence .
+  return add widen u64 a. . widen u64 atomic_load s. i. order relaxed . . . .
+end .
+proc sg8 input k cap atomic . input s mut slice i8 . input v i8 . output i64 . effects atomic . do
+  atomic_store s. 0 v. .
+  let c i8 atomic_cas s. 0 v. 5 . .
+  let a i8 atomic_load s. 0 . .
+  atomic_store s. 0 v. .
+  let b i8 atomic_load s. 0 . .
+  return add mul widen i64 a. . 1000 . widen i64 b. . . .
+end .
+proc sg16 input k cap atomic . input s mut slice i16 . input v i16 . output i64 . effects atomic . do
+  let a i16 atomic_swap s. 0 v. . .
+  let b i16 atomic_or s. 0 1 . .
+  let c i16 atomic_and s. 0 v. . .
+  return add mul widen i64 a. . 1000 . add widen i64 b. . widen i64 c. . . . .
+end .
+proc sg64 input k cap atomic . input s mut slice i64 . input v i64 . output i64 . effects atomic . do
+  atomic_store s. 0 v. .
+  let c i64 atomic_cas s. 0 v. 5 . .
+  return atomic_load s. 0 . .
+end .
+proc sg32 input k cap atomic . input s mut slice i32 . input v i32 . output i64 . effects atomic . do
+  atomic_store s. 0 v. .
+  return widen i64 atomic_load s. 0 . . .
+end .

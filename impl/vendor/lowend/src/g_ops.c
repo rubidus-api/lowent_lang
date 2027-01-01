@@ -108,6 +108,9 @@ static void sig_counts(g_sig sig, int16_t *nargs, int16_t *nres) {
     case G_SIG_FENCE:    a = 0;  r = 0;  break;
     case G_SIG_TRAPIF:   a = 1;  r = 0;  break;
     case G_SIG_FACT:     a = 1;  r = 0;  break;
+    case G_SIG_READABLE: a = 2;  r = 0;  break;
+    case G_SIG_NEWCTX:   a = 5;  r = 0;  break;
+    case G_SIG_SWAPCTX:  a = 2;  r = 0;  break;
     case G_SIG_LICMP:    a = 2;  r = 1;  break;
     case G_SIG_LFCMP:    a = 2;  r = 1;  break;
     case G_SIG_VSEL:     a = 3;  r = 1;  break;

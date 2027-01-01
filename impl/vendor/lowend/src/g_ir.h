@@ -392,6 +392,10 @@ static inline void g_b_set_loc(g_b *b, uint32_t loc) { b->loc = loc; }
 /* A slot of `size` bytes aligned to `align`, created zero-filled. */
 [[nodiscard]] g_err g_b_slot(g_b *b, uint64_t size, uint64_t align, g_val st, g_val *p, g_val *st_out);
 [[nodiscard]] g_err g_b_symaddr(g_b *b, g_sym s, g_val *out);
+/* A place, 64 bytes, from which fn(arg) starts on `size` bytes of stack; and: keep this place, go on from that. */
+[[nodiscard]] g_err g_b_newctx(g_b *b, g_val place, g_val stack, g_val size, g_val fn, g_val arg, g_val st, g_val *st_out);
+[[nodiscard]] g_err g_b_swapctx(g_b *b, g_val from, g_val to, g_val st, g_val *st_out);
+[[nodiscard]] g_err g_b_readable(g_b *b, g_val p, g_val n); /* n bytes at p may be read; n is an i64 */
 [[nodiscard]] g_err g_b_fact(g_b *b, g_val v, uint64_t lo, uint64_t hi, uint32_t cert);
 [[nodiscard]] g_err g_b_trapif(g_b *b, g_val cond, g_trap t, g_val st, g_val *st_out);
 /* A direct call: results follow the callee's function type (its last result is st). */

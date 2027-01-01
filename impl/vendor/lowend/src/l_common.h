@@ -35,6 +35,9 @@ typedef struct {
 
 /* The trap routine's symbol name. */
 #define L_TRAP_NAME "__lw_trap"
+#define L_CTX_STACK ".Llw_ctx_stack" /* l_context.c */
+#define L_CTX_START ".Llw_ctx_start"
+#define L_CTX_SWAP ".Llw_ctx_swap"
 
 /* A trap record, read-only data local to the module, one for each distinct (trap, place): four
  * 32-bit little-endian numbers, aligned to 4,

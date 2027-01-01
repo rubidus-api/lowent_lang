@@ -1,0 +1,59 @@
+rem W-20261231-2315 — `parallel do` 를 lowend 로. 갈래의 답을 제 칸에 옮기는지, 무리를 되풀이해 써도 답이 같은지 본다.
+rem   일꾼의 수(LOWENT_WORKERS)가 답을 바꾸면 안 된다.
+
+module gir_par .
+fn spin input n u64 . input seed u64 . output u64 . do
+  var x u64 seed. .
+  var k u64 0 .
+  while lt k. n. . do
+    set x. wrap_add wrap_mul x. 6364136223846793005 . 1442695040888963407 . .
+    set k. wrap_add k. 1 . .
+  end .
+  return x. .
+end .
+fn sum input a slice u8 . output u64 . do
+  var s u64 0 .
+  for x a. do set s. wrap_add s. widen u64 x. . . . end .
+  return s. .
+end .
+fn halve input x f64 . output f64 . do return mul x. 0.5 . . end .
+export proc heavy output u64 . effects concurrent . do
+  parallel do
+    let a u64 spin 20000 1 . .
+    let b u64 spin 20000 2 . .
+    let c u64 spin 20000 3 . .
+    let d u64 spin 20000 4 . .
+  end .
+  return bit_xor bit_xor a. b. . bit_xor c. d. . . .
+end .
+export proc small output u64 . effects concurrent . do
+  let z slice u8 lit array 6 u8 9 8 7 250 251 252 . .
+  let y slice u8 subslice z. 1 4 . .
+  var t u64 0 .
+  var i u64 0 .
+  while lt i. 300 . do
+    parallel do
+      let a u64 sum z. . .
+      let b u64 spin i. 7 . .
+      let c u64 sum y. . .
+    end .
+    set t. wrap_add t. wrap_add a. wrap_mul b. c. . . . .
+    set i. add i. 1 . .
+  end .
+  return t. .
+end .
+export proc fl output u64 . effects concurrent . do
+  parallel do
+    let a f64 halve 5.0 . .
+    let b f64 halve 3.0 . .
+    let c u64 spin 3 9 . .
+  end .
+  if eq add a. b. . 4.0 . do return c. . end .
+  return 0 .
+end .
+export proc main output u8 . effects concurrent . do
+  let h u64 heavy . .
+  let s u64 small . .
+  let f u64 fl . .
+  return narrow_wrap u8 bit_xor h. bit_xor s. f. . . . .
+end .

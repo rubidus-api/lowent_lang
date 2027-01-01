@@ -24,6 +24,8 @@ static const g_pass builtin_passes[] = {
     {"strength", false, g_pass_strength, G_PASS_SETTLED},
     {"short", false, g_pass_short, G_PASS_LAST},
     {"ask", false, g_pass_ask, G_PASS_ONCE},
+    {"seek", false, g_pass_seek, G_PASS_ASIDE},
+    {"words", false, g_pass_words, G_PASS_ASIDE},
     {"lanes", false, g_pass_lanes, G_PASS_ASIDE},
     {"walk", false, g_pass_walk, G_PASS_ASIDE},
     {"facts", false, g_pass_facts, G_PASS_LAST},

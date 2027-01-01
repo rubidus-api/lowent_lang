@@ -1,6 +1,6 @@
 ; low_gir_sched.gir — 액터 · 태스크 · 통로의 실행 때 조각. `ops/scripts/gen-gir-sched.py` 가 냈다 — 손으로 고치지 않는다.
 ==actors needs null c calloc free
-data @lw$G x"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" align=8
+data @lw$G x"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" align=8
 
 func @lw$spawn(%size: i64, $s) -> (ptr, st) {
   %v1: ptr, $t2 = slot $s size=8 align=8
@@ -735,7 +735,7 @@ func @lw$letgo_to(%to: ptr, $s) -> (st) {
   }
   return $t6
 }
-==conc_ctx needs actors c getcontext swapcontext makecontext calloc malloc
+==conc_ctx needs actors
 func @lw$wait(%state: i64, %blk: ptr, %recv: i64, $s) -> (st) {
   %v1: ptr, $t2 = slot $s size=8 align=8
   %v3: ptr, $t4 = slot $t2 size=8 align=8
@@ -780,82 +780,46 @@ func @lw$wait(%state: i64, %blk: ptr, %recv: i64, $s) -> (st) {
   %v63: ptr, $t64 = load %v62, $t59 align=8
   %v65: i64 = const 128
   %v66: ptr = ptradd %v63, %v65
-  %v67: i32, $t68 = call @swapcontext(%v58, %v66, $t64)
+  $t68 = swapctx %v58, %v66, $t64
   return $t68
 }
-
-func @lw$ctx_new(%ctx: ptr, %stack: ptr, %size: i64, %main: ptr, $s) -> (st) {
+==restart needs hold actors conc_ctx sched c malloc
+func @lw$bnd_main(%b: ptr, $s) -> (st) cabi {
   %v1: ptr, $t2 = slot $s size=8 align=8
   %v3: ptr, $t4 = slot $t2 size=8 align=8
-  %v5: ptr, $t6 = slot $t4 size=8 align=8
-  %v7: ptr, $t8 = slot $t6 size=8 align=8
-  $t10 = store %v1, %ctx, $t8 align=8
-  $t12 = store %v3, %stack, $t10 align=8
-  $t14 = store %v5, %size, $t12 align=8
-  $t16 = store %v7, %main, $t14 align=8
-  %v17: ptr, $t18 = load %v1, $t16 align=8
-  %v19: i32, $t20 = call @getcontext(%v17, $t18)
-  %v21: ptr, $t22 = load %v1, $t20 align=8
-  %v23: i64 = const 8
-  %v24: ptr = symaddr @lw$nil
-  %v25: ptr, $t26 = load %v24, $t22 align=8
-  %v27: ptr = ptradd %v21, %v23
-  $t29 = store %v27, %v25, $t26 align=8
-  %v30: ptr, $t31 = load %v1, $t29 align=8
-  %v32: i64 = const 16
-  %v33: ptr, $t34 = load %v3, $t31 align=8
-  %v35: ptr = ptradd %v30, %v32
-  $t37 = store %v35, %v33, $t34 align=8
-  %v38: ptr, $t39 = load %v1, $t37 align=8
-  %v40: i64 = const 32
-  %v41: i64, $t42 = load %v5, $t39 align=8
-  %v43: ptr = ptradd %v38, %v40
-  $t45 = store %v43, %v41, $t42 align=8
-  %v46: ptr, $t47 = load %v1, $t45 align=8
-  %v48: ptr, $t49 = load %v7, $t47 align=8
-  %v50: i64 = const 0
-  %v51: i32 = trunc %v50
-  $t53 = call @makecontext(%v46, %v48, %v51, $t49)
-  return $t53
-}
-==restart needs hold actors conc_ctx sched c setcontext swapcontext calloc malloc free
-func @lw$bnd_main($s) -> (st) cabi {
-  %v1: ptr, $t2 = slot $s size=8 align=8
-  %v3: ptr, $t4 = slot $t2 size=8 align=8
-  %v5: ptr = symaddr @lw$G
-  %v6: i64 = const 160
-  %v7: ptr = ptradd %v5, %v6
-  %v8: ptr, $t9 = load %v7, $t4 align=8
-  $t11 = store %v1, %v8, $t9 align=8
-  %v12: ptr, $t13 = load %v1, $t11 align=8
-  %v14: i64 = const 8
-  %v15: ptr = ptradd %v12, %v14
-  %v16: ptr, $t17 = load %v15, $t13 align=8
-  %v18: ptr, $t19 = load %v1, $t17 align=8
-  %v20: i64 = const 16
-  %v21: ptr = ptradd %v18, %v20
-  %v22: ptr, $t23 = load %v21, $t19 align=8
-  %v24: ptr, $t25 = load %v1, $t23 align=8
-  %v26: i64 = const 24
-  %v27: ptr = ptradd %v24, %v26
-  %v28: ptr, $t29 = load %v27, $t25 align=8
-  %v30: i64, $t31 = calli %v16(%v22, %v28, $t29)
-  $t33 = store %v3, %v30, $t31 align=8
-  %v34: ptr, $t35 = load %v1, $t33 align=8
-  %v36: i64 = const 40
-  %v37: ptr = ptradd %v34, %v36
-  %v38: i64, $t39 = load %v3, $t35 align=8
-  $t41 = store %v37, %v38, $t39 align=8
-  %v42: ptr, $t43 = load %v1, $t41 align=8
-  %v44: i64 = const 32
-  %v45: ptr = ptradd %v42, %v44
-  %v46: i64 = const 1
-  $t48 = store %v45, %v46, $t43 align=8
-  %v49: ptr, $t50 = load %v1, $t48 align=8
-  %v51: i64 = const 176
-  %v52: ptr = ptradd %v49, %v51
-  %v53: i32, $t54 = call @setcontext(%v52, $t50)
-  return $t54
+  $t6 = store %v3, %b, $t4 align=8
+  %v7: ptr, $t8 = load %v3, $t6 align=8
+  %v9: i64 = const 8
+  %v10: ptr = ptradd %v7, %v9
+  %v11: ptr, $t12 = load %v10, $t8 align=8
+  %v13: ptr, $t14 = load %v3, $t12 align=8
+  %v15: i64 = const 16
+  %v16: ptr = ptradd %v13, %v15
+  %v17: ptr, $t18 = load %v16, $t14 align=8
+  %v19: ptr, $t20 = load %v3, $t18 align=8
+  %v21: i64 = const 24
+  %v22: ptr = ptradd %v19, %v21
+  %v23: ptr, $t24 = load %v22, $t20 align=8
+  %v25: i64, $t26 = calli %v11(%v17, %v23, $t24)
+  $t28 = store %v1, %v25, $t26 align=8
+  %v29: ptr, $t30 = load %v3, $t28 align=8
+  %v31: i64 = const 40
+  %v32: ptr = ptradd %v29, %v31
+  %v33: i64, $t34 = load %v1, $t30 align=8
+  $t36 = store %v32, %v33, $t34 align=8
+  %v37: ptr, $t38 = load %v3, $t36 align=8
+  %v39: i64 = const 32
+  %v40: ptr = ptradd %v37, %v39
+  %v41: i64 = const 1
+  $t43 = store %v40, %v41, $t38 align=8
+  %v44: ptr, $t45 = load %v3, $t43 align=8
+  %v46: i64 = const 240
+  %v47: ptr = ptradd %v44, %v46
+  %v48: ptr, $t49 = load %v3, $t45 align=8
+  %v50: i64 = const 176
+  %v51: ptr = ptradd %v48, %v50
+  $t53 = swapctx %v47, %v51, $t49
+  trap $t53 code=2
 }
 
 func @lw$bnd_put(%b: ptr, $s) -> (st) {
@@ -863,12 +827,12 @@ func @lw$bnd_put(%b: ptr, $s) -> (st) {
   $t4 = store %v1, %b, $t2 align=8
   %v5: ptr, $t6 = load %v1, $t4 align=8
   %v7: ptr = symaddr @lw$G
-  %v8: i64 = const 168
+  %v8: i64 = const 160
   %v9: ptr = ptradd %v7, %v8
   %v10: ptr, $t11 = load %v9, $t6 align=8
   $t13 = store %v5, %v10, $t11 align=8
   %v14: ptr = symaddr @lw$G
-  %v15: i64 = const 168
+  %v15: i64 = const 160
   %v16: ptr = ptradd %v14, %v15
   %v17: ptr, $t18 = load %v1, $t13 align=8
   $t20 = store %v16, %v17, $t18 align=8
@@ -895,7 +859,7 @@ func @lw$restart(%fn: ptr, %pay: ptr, %res: ptr, %inst: ptr, %maxr: i64, $s) -> 
   $t34 = store %v1, %v31, $t32 align=8
   loop ($t35 = $t34) {
     %v37: ptr = symaddr @lw$G
-    %v38: i64 = const 168
+    %v38: i64 = const 160
     %v39: ptr = ptradd %v37, %v38
     %v40: ptr, $t41 = load %v39, $t35 align=8
     $t43 = store %v3, %v40, $t41 align=8
@@ -905,14 +869,14 @@ func @lw$restart(%fn: ptr, %pay: ptr, %res: ptr, %inst: ptr, %maxr: i64, $s) -> 
     %v49: i1 = icmp.ne %v44, %v47
     $t79 = if %v49 {
       %v50: ptr = symaddr @lw$G
-      %v51: i64 = const 168
+      %v51: i64 = const 160
       %v52: ptr = ptradd %v50, %v51
       %v53: ptr, $t54 = load %v3, $t48 align=8
       %v55: ptr, $t56 = load %v53, $t54 align=8
       $t58 = store %v52, %v55, $t56 align=8
       yield $t58
     } else {
-      %v59: i64 = const 9392
+      %v59: i64 = const 304
       %v60: i64 = const 8388608
       %v61: i64 = add %v59, %v60
       %v62: ptr, $t63 = call @malloc(%v61, $t48)
@@ -1030,73 +994,69 @@ func @lw$restart(%fn: ptr, %pay: ptr, %res: ptr, %inst: ptr, %maxr: i64, $s) -> 
     %v216: ptr = ptradd %v214, %v215
     %v217: ptr, $t218 = load %v3, $t213 align=8
     $t220 = store %v216, %v217, $t218 align=8
-    %v221: ptr = symaddr @lw$G
-    %v222: i64 = const 160
-    %v223: ptr = ptradd %v221, %v222
-    %v224: ptr, $t225 = load %v3, $t220 align=8
-    $t227 = store %v223, %v224, $t225 align=8
-    %v228: ptr, $t229 = load %v3, $t227 align=8
-    %v230: i64 = const 4784
-    %v231: ptr = ptradd %v228, %v230
-    %v232: ptr, $t233 = load %v3, $t229 align=8
-    %v234: i64 = const 9392
-    %v235: ptr = ptradd %v232, %v234
-    %v236: i64 = const 8388608
-    %v237: ptr = symaddr @lw$bnd_main
-    $t239 = call @lw$ctx_new(%v231, %v235, %v236, %v237, $t233)
-    %v240: ptr, $t241 = load %v3, $t239 align=8
-    %v242: i64 = const 176
-    %v243: ptr = ptradd %v240, %v242
-    %v244: ptr, $t245 = load %v3, $t241 align=8
-    %v246: i64 = const 4784
-    %v247: ptr = ptradd %v244, %v246
-    %v248: i32, $t249 = call @swapcontext(%v243, %v247, $t245)
-    %v250: ptr = symaddr @lw$G
-    %v251: i64 = const 144
-    %v252: ptr = ptradd %v250, %v251
-    %v253: ptr, $t254 = load %v3, $t249 align=8
-    %v255: ptr, $t256 = load %v253, $t254 align=8
-    $t258 = store %v252, %v255, $t256 align=8
-    %v259: ptr, $t260 = load %v3, $t258 align=8
-    %v261: i64 = const 32
-    %v262: ptr = ptradd %v259, %v261
-    %v263: i64, $t264 = load %v262, $t260 align=8
-    $t266 = store %v5, %v263, $t264 align=8
-    %v267: ptr, $t268 = load %v3, $t266 align=8
-    %v269: i64 = const 40
-    %v270: ptr = ptradd %v267, %v269
-    %v271: i64, $t272 = load %v270, $t268 align=8
-    $t274 = store %v7, %v271, $t272 align=8
-    %v275: ptr, $t276 = load %v3, $t274 align=8
-    %v277: i64 = const 112
-    %v278: ptr = ptradd %v275, %v277
-    %v279: i64, $t280 = load %v278, $t276 align=8
-    $t282 = store %v9, %v279, $t280 align=8
-    %v283: ptr, $t284 = load %v3, $t282 align=8
-    $t286 = call @lw$bnd_put(%v283, $t284)
-    %v287: i64, $t288 = load %v5, $t286 align=8
-    %v289: i64 = const 1
-    %v290: i1 = icmp.eq %v287, %v289
-    $t293 = if %v290 {
-      %v291: i64, $t292 = load %v7, $t288 align=8
-      return %v291, $t292
+    %v221: ptr, $t222 = load %v3, $t220 align=8
+    %v223: i64 = const 240
+    %v224: ptr = ptradd %v221, %v223
+    %v225: ptr, $t226 = load %v3, $t222 align=8
+    %v227: i64 = const 304
+    %v228: ptr = ptradd %v225, %v227
+    %v229: i64 = const 8388608
+    %v230: ptr = symaddr @lw$bnd_main
+    %v231: ptr, $t232 = load %v3, $t226 align=8
+    $t234 = newctx %v224, %v228, %v229, %v230, %v231, $t232
+    %v235: ptr, $t236 = load %v3, $t234 align=8
+    %v237: i64 = const 176
+    %v238: ptr = ptradd %v235, %v237
+    %v239: ptr, $t240 = load %v3, $t236 align=8
+    %v241: i64 = const 240
+    %v242: ptr = ptradd %v239, %v241
+    $t244 = swapctx %v238, %v242, $t240
+    %v245: ptr = symaddr @lw$G
+    %v246: i64 = const 144
+    %v247: ptr = ptradd %v245, %v246
+    %v248: ptr, $t249 = load %v3, $t244 align=8
+    %v250: ptr, $t251 = load %v248, $t249 align=8
+    $t253 = store %v247, %v250, $t251 align=8
+    %v254: ptr, $t255 = load %v3, $t253 align=8
+    %v256: i64 = const 32
+    %v257: ptr = ptradd %v254, %v256
+    %v258: i64, $t259 = load %v257, $t255 align=8
+    $t261 = store %v5, %v258, $t259 align=8
+    %v262: ptr, $t263 = load %v3, $t261 align=8
+    %v264: i64 = const 40
+    %v265: ptr = ptradd %v262, %v264
+    %v266: i64, $t267 = load %v265, $t263 align=8
+    $t269 = store %v7, %v266, $t267 align=8
+    %v270: ptr, $t271 = load %v3, $t269 align=8
+    %v272: i64 = const 112
+    %v273: ptr = ptradd %v270, %v272
+    %v274: i64, $t275 = load %v273, $t271 align=8
+    $t277 = store %v9, %v274, $t275 align=8
+    %v278: ptr, $t279 = load %v3, $t277 align=8
+    $t281 = call @lw$bnd_put(%v278, $t279)
+    %v282: i64, $t283 = load %v5, $t281 align=8
+    %v284: i64 = const 1
+    %v285: i1 = icmp.eq %v282, %v284
+    $t288 = if %v285 {
+      %v286: i64, $t287 = load %v7, $t283 align=8
+      return %v286, $t287
     } else {
-      yield $t288
+      yield $t283
     }
-    %v294: i64, $t295 = load %v9, $t293 align=8
-    $t297 = call @lw$acts_rewind(%v294, $t295)
-    %v298: i64, $t299 = load %v1, $t297 align=8
-    %v300: i64 = const 1
-    %v301: i64 = sub %v298, %v300
-    $t303 = store %v1, %v301, $t299 align=8
-    %v304: ptr, $t305 = load %v17, $t303 align=8
-    %v306: ptr, $t307 = load %v17, $t305 align=8
-    %v308: i64 = const -8
-    %v309: ptr = ptradd %v306, %v308
-    %v310: i64, $t311 = load %v309, $t307 align=8
-    %v312: i8 = const 0
-    $t314 = memset %v304, %v312, %v310, $t311
-    next $t314
+    %v289: i64, $t290 = load %v9, $t288 align=8
+    $t292 = call @lw$acts_rewind(%v289, $t290)
+    %v293: i64, $t294 = load %v1, $t292 align=8
+    %v295: i64 = const 1
+    %v296: i64 = sub %v293, %v295
+    $t298 = store %v1, %v296, $t294 align=8
+    %v299: ptr, $t300 = load %v17, $t298 align=8
+    %v301: ptr, $t302 = load %v17, $t300 align=8
+    %v303: i64 = const -8
+    %v304: ptr = ptradd %v301, %v303
+    %v305: i64, $t306 = load %v304, $t302 align=8
+    %v307: i8 = const 0
+    $t309 = memset %v299, %v307, %v305, $t306
+    next $t309
   }
   trap $t34 code=2
 }
@@ -1228,10 +1188,13 @@ func @lw$upanic($s) -> (st) {
   %v149: i64 = const 2
   $t151 = store %v148, %v149, $t146 align=8
   %v152: ptr, $t153 = load %v1, $t151 align=8
-  %v154: i64 = const 176
+  %v154: i64 = const 240
   %v155: ptr = ptradd %v152, %v154
-  %v156: i32, $t157 = call @setcontext(%v155, $t153)
-  return $t157
+  %v156: ptr, $t157 = load %v1, $t153 align=8
+  %v158: i64 = const 176
+  %v159: ptr = ptradd %v156, %v158
+  $t161 = swapctx %v155, %v159, $t157
+  return $t161
 }
 ==queue needs hold actors c calloc free
 func @lw$msg(%h: ptr, %bytes: i64, %fn: ptr, %rmax: i64, %noy: i64, $s) -> (ptr, st) {
@@ -1817,7 +1780,7 @@ func @lw$run(%m: ptr, $s) -> (i64, st) {
   %v71: i64, $t72 = calli %v59(%v64, %v69, $t70)
   return %v71, $t72
 }
-==sched needs hold queue conc_ctx c calloc malloc realloc swapcontext free
+==sched needs hold queue conc_ctx c calloc malloc realloc free
 func @lw$gensure(%need: i64, $s) -> (st) {
   %v1: ptr, $t2 = slot $s size=8 align=8
   %v3: ptr, $t4 = slot $t2 size=8 align=8
@@ -1901,7 +1864,7 @@ func @lw$gensure(%need: i64, $s) -> (st) {
       exit 1, $t83
     }
     %v85: i64 = const 1
-    %v86: i64 = const 88
+    %v86: i64 = const 112
     %v87: ptr, $t88 = call @calloc(%v85, %v86, $t83)
     $t90 = store %v5, %v87, $t88 align=8
     %v91: ptr, $t92 = load %v5, $t90 align=8
@@ -2839,132 +2802,122 @@ func @lw$tramp($s) -> (st) {
     %v131: i64, $t132 = load %v13, $t130 align=8
     %v133: i64 = const 0
     %v134: i1 = icmp.ne %v131, %v133
-    $t234 = if %v134 {
+    $t238 = if %v134 {
       %v135: ptr, $t136 = load %v9, $t132 align=8
-      %v137: i64 = const 4
-      $t139 = store %v135, %v137, $t136 align=8
-      %v140: i64, $t141 = load %v11, $t139 align=8
-      %v142: i64 = const 1
-      %v143: i1 = icmp.ne %v140, %v142
-      $t148 = if %v143 {
-        %v144: ptr, $t145 = load %v9, $t141 align=8
-        $t147 = call @lw$drop_flow(%v144, $t145)
-        yield $t147
+      $t138 = call @lw$io_drop(%v135, $t136)
+      %v139: ptr, $t140 = load %v9, $t138 align=8
+      %v141: i64 = const 4
+      $t143 = store %v139, %v141, $t140 align=8
+      %v144: i64, $t145 = load %v11, $t143 align=8
+      %v146: i64 = const 1
+      %v147: i1 = icmp.ne %v144, %v146
+      $t152 = if %v147 {
+        %v148: ptr, $t149 = load %v9, $t145 align=8
+        $t151 = call @lw$drop_flow(%v148, $t149)
+        yield $t151
       } else {
-        yield $t141
+        yield $t145
       }
-      %v149: ptr, $t150 = load %v9, $t148 align=8
-      %v151: i64 = const 8
-      %v152: ptr = ptradd %v149, %v151
-      %v153: ptr, $t154 = load %v152, $t150 align=8
-      %v155: i64 = const 56
+      %v153: ptr, $t154 = load %v9, $t152 align=8
+      %v155: i64 = const 8
       %v156: ptr = ptradd %v153, %v155
       %v157: ptr, $t158 = load %v156, $t154 align=8
-      $t160 = store %v15, %v157, $t158 align=8
-      %v161: ptr, $t162 = load %v15, $t160 align=8
-      %v163: ptr = symaddr @lw$nil
-      %v164: ptr, $t165 = load %v163, $t162 align=8
-      %v166: i1 = icmp.ne %v161, %v164
-      $t233 = if %v166 {
-        %v167: ptr, $t168 = load %v15, $t165 align=8
-        %v169: i64 = const 8
-        %v170: ptr = ptradd %v167, %v169
-        %v171: i64 = const 1
-        $t173 = store %v170, %v171, $t168 align=8
-        %v174: ptr, $t175 = load %v15, $t173 align=8
-        %v176: i64 = const 16
-        %v177: ptr = ptradd %v174, %v176
-        %v178: i64, $t179 = load %v177, $t175 align=8
-        %v180: i64 = const 1
-        %v181: i1 = icmp.eq %v178, %v180
-        $t197 = if %v181 {
-          %v182: ptr, $t183 = load %v15, $t179 align=8
-          %v184: i64 = const 32
-          %v185: i64, $t186 = load %v5, $t183 align=8
-          %v187: ptr = ptradd %v182, %v184
-          $t189 = store %v187, %v185, $t186 align=8
-          %v190: ptr, $t191 = load %v15, $t189 align=8
-          %v192: i64 = const 40
-          %v193: i64 = const 4
-          %v194: ptr = ptradd %v190, %v192
-          $t196 = store %v194, %v193, $t191 align=8
-          yield $t196
+      %v159: i64 = const 56
+      %v160: ptr = ptradd %v157, %v159
+      %v161: ptr, $t162 = load %v160, $t158 align=8
+      $t164 = store %v15, %v161, $t162 align=8
+      %v165: ptr, $t166 = load %v15, $t164 align=8
+      %v167: ptr = symaddr @lw$nil
+      %v168: ptr, $t169 = load %v167, $t166 align=8
+      %v170: i1 = icmp.ne %v165, %v168
+      $t237 = if %v170 {
+        %v171: ptr, $t172 = load %v15, $t169 align=8
+        %v173: i64 = const 8
+        %v174: ptr = ptradd %v171, %v173
+        %v175: i64 = const 1
+        $t177 = store %v174, %v175, $t172 align=8
+        %v178: ptr, $t179 = load %v15, $t177 align=8
+        %v180: i64 = const 16
+        %v181: ptr = ptradd %v178, %v180
+        %v182: i64, $t183 = load %v181, $t179 align=8
+        %v184: i64 = const 1
+        %v185: i1 = icmp.eq %v182, %v184
+        $t201 = if %v185 {
+          %v186: ptr, $t187 = load %v15, $t183 align=8
+          %v188: i64 = const 32
+          %v189: i64, $t190 = load %v5, $t187 align=8
+          %v191: ptr = ptradd %v186, %v188
+          $t193 = store %v191, %v189, $t190 align=8
+          %v194: ptr, $t195 = load %v15, $t193 align=8
+          %v196: i64 = const 40
+          %v197: i64 = const 4
+          %v198: ptr = ptradd %v194, %v196
+          $t200 = store %v198, %v197, $t195 align=8
+          yield $t200
         } else {
-          yield $t179
+          yield $t183
         }
-        %v198: ptr, $t199 = load %v15, $t197 align=8
-        %v200: i64 = const 16
-        %v201: ptr = ptradd %v198, %v200
-        %v202: i64, $t203 = load %v201, $t199 align=8
-        %v204: i64 = const 2
-        %v205: i1 = icmp.eq %v202, %v204
-        $t224 = if %v205 {
-          %v206: ptr, $t207 = load %v15, $t203 align=8
-          %v208: i64 = const 32
-          %v209: i64 = const -1
-          %v210: i64, $t211 = load %v5, $t207 align=8
-          %v212: i64 = sub %v209, %v210
-          %v213: ptr = ptradd %v206, %v208
-          $t215 = store %v213, %v212, $t211 align=8
-          %v216: ptr, $t217 = load %v15, $t215 align=8
-          %v218: i64 = const 40
-          %v219: ptr, $t220 = load %v15, $t217 align=8
-          %v221: ptr = ptradd %v216, %v218
-          $t223 = store %v221, %v219, $t220 align=8
-          yield $t223
+        %v202: ptr, $t203 = load %v15, $t201 align=8
+        %v204: i64 = const 16
+        %v205: ptr = ptradd %v202, %v204
+        %v206: i64, $t207 = load %v205, $t203 align=8
+        %v208: i64 = const 2
+        %v209: i1 = icmp.eq %v206, %v208
+        $t228 = if %v209 {
+          %v210: ptr, $t211 = load %v15, $t207 align=8
+          %v212: i64 = const 32
+          %v213: i64 = const -1
+          %v214: i64, $t215 = load %v5, $t211 align=8
+          %v216: i64 = sub %v213, %v214
+          %v217: ptr = ptradd %v210, %v212
+          $t219 = store %v217, %v216, $t215 align=8
+          %v220: ptr, $t221 = load %v15, $t219 align=8
+          %v222: i64 = const 40
+          %v223: ptr, $t224 = load %v15, $t221 align=8
+          %v225: ptr = ptradd %v220, %v222
+          $t227 = store %v225, %v223, $t224 align=8
+          yield $t227
         } else {
-          yield $t203
+          yield $t207
         }
-        %v225: ptr, $t226 = load %v9, $t224 align=8
-        %v227: i64 = const 8
-        %v228: ptr = ptradd %v225, %v227
-        %v229: ptr, $t230 = load %v228, $t226 align=8
-        $t232 = call @lw$finish(%v229, $t230)
-        yield $t232
+        %v229: ptr, $t230 = load %v9, $t228 align=8
+        %v231: i64 = const 8
+        %v232: ptr = ptradd %v229, %v231
+        %v233: ptr, $t234 = load %v232, $t230 align=8
+        $t236 = call @lw$finish(%v233, $t234)
+        yield $t236
       } else {
-        yield $t165
+        yield $t169
       }
-      yield $t233
+      yield $t237
     } else {
       yield $t132
     }
-    %v235: i64, $t236 = load %v7, $t234 align=8
-    %v237: i64 = const 1
-    %v238: i64 = add %v235, %v237
-    $t240 = store %v7, %v238, $t236 align=8
-    next $t240
+    %v239: i64, $t240 = load %v7, $t238 align=8
+    %v241: i64 = const 1
+    %v242: i64 = add %v239, %v241
+    $t244 = store %v7, %v242, $t240 align=8
+    next $t244
   }
   return $t74
 }
 
-func @lw$gmain($s) -> (st) cabi {
+func @lw$gmain(%g: ptr, $s) -> (st) cabi {
   %v1: ptr, $t2 = slot $s size=8 align=8
-  $t4 = call @lw$tramp($t2)
-  %v5: ptr = symaddr @lw$G
-  %v6: i64 = const 88
-  %v7: ptr = ptradd %v5, %v6
-  %v8: ptr, $t9 = load %v7, $t4 align=8
-  %v10: ptr = symaddr @lw$G
-  %v11: i64 = const 112
-  %v12: ptr = ptradd %v10, %v11
-  %v13: i64, $t14 = load %v12, $t9 align=8
-  %v15: i64 = const 8
-  %v16: i64 = mul %v13, %v15
-  %v17: ptr = ptradd %v8, %v16
-  %v18: ptr, $t19 = load %v17, $t14 align=8
-  $t21 = store %v1, %v18, $t19 align=8
-  %v22: ptr, $t23 = load %v1, $t21 align=8
-  %v24: i64 = const 80
-  %v25: ptr = ptradd %v22, %v24
-  %v26: ptr, $t27 = load %v25, $t23 align=8
-  %v28: ptr = symaddr @lw$G
-  %v29: i64 = const 136
-  %v30: ptr = ptradd %v28, %v29
-  %v31: ptr, $t32 = load %v30, $t27 align=8
-  %v33: i64 = const 128
-  %v34: ptr = ptradd %v31, %v33
-  %v35: i32, $t36 = call @swapcontext(%v26, %v34, $t32)
-  return $t36
+  $t4 = store %v1, %g, $t2 align=8
+  $t6 = call @lw$tramp($t4)
+  %v7: ptr, $t8 = load %v1, $t6 align=8
+  %v9: i64 = const 80
+  %v10: ptr = ptradd %v7, %v9
+  %v11: ptr, $t12 = load %v10, $t8 align=8
+  %v13: ptr = symaddr @lw$G
+  %v14: i64 = const 136
+  %v15: ptr = ptradd %v13, %v14
+  %v16: ptr, $t17 = load %v15, $t12 align=8
+  %v18: i64 = const 128
+  %v19: ptr = ptradd %v16, %v18
+  $t21 = swapctx %v11, %v19, $t17
+  trap $t21 code=2
 }
 
 func @lw$switch(%g: ptr, $s) -> (st) {
@@ -3017,7 +2970,7 @@ func @lw$switch(%g: ptr, $s) -> (st) {
   %v69: i64, $t70 = load %v67, $t68 align=8
   %v71: i64 = const 1
   %v72: i1 = icmp.eq %v69, %v71
-  $t142 = if %v72 {
+  $t144 = if %v72 {
     %v73: ptr, $t74 = load %v5, $t70 align=8
     %v75: i64 = const 80
     %v76: ptr = ptradd %v73, %v75
@@ -3026,7 +2979,7 @@ func @lw$switch(%g: ptr, $s) -> (st) {
     %v80: ptr, $t81 = load %v79, $t78 align=8
     %v82: i1 = icmp.eq %v77, %v80
     $t105 = if %v82 {
-      %v83: i64 = const 4608
+      %v83: i64 = const 64
       %v84: i64 = const 262144
       %v85: i64 = add %v83, %v84
       %v86: ptr, $t87 = call @malloc(%v85, $t81)
@@ -3057,148 +3010,149 @@ func @lw$switch(%g: ptr, $s) -> (st) {
     %v114: i64 = const 80
     %v115: ptr = ptradd %v112, %v114
     %v116: ptr, $t117 = load %v115, $t113 align=8
-    %v118: i64 = const 4608
+    %v118: i64 = const 64
     %v119: ptr = ptradd %v116, %v118
     %v120: i64 = const 262144
     %v121: ptr = symaddr @lw$gmain
-    $t123 = call @lw$ctx_new(%v110, %v119, %v120, %v121, $t117)
-    %v124: ptr, $t125 = load %v5, $t123 align=8
-    %v126: i64 = const 40
-    %v127: ptr = ptradd %v124, %v126
-    %v128: i64 = const 4128768
-    $t130 = store %v127, %v128, $t125 align=8
-    %v131: ptr, $t132 = load %v5, $t130 align=8
-    %v133: i64 = const 56
-    %v134: ptr = ptradd %v131, %v133
-    %v135: ptr = symaddr @lw$G
-    %v136: i64 = const 144
-    %v137: ptr = ptradd %v135, %v136
-    %v138: ptr, $t139 = load %v137, $t132 align=8
-    $t141 = store %v134, %v138, $t139 align=8
-    yield $t141
+    %v122: ptr, $t123 = load %v5, $t117 align=8
+    $t125 = newctx %v110, %v119, %v120, %v121, %v122, $t123
+    %v126: ptr, $t127 = load %v5, $t125 align=8
+    %v128: i64 = const 40
+    %v129: ptr = ptradd %v126, %v128
+    %v130: i64 = const 4128768
+    $t132 = store %v129, %v130, $t127 align=8
+    %v133: ptr, $t134 = load %v5, $t132 align=8
+    %v135: i64 = const 56
+    %v136: ptr = ptradd %v133, %v135
+    %v137: ptr = symaddr @lw$G
+    %v138: i64 = const 144
+    %v139: ptr = ptradd %v137, %v138
+    %v140: ptr, $t141 = load %v139, $t134 align=8
+    $t143 = store %v136, %v140, $t141 align=8
+    yield $t143
   } else {
     yield $t70
   }
-  %v143: ptr, $t144 = load %v5, $t142 align=8
-  %v145: i64 = const 3
-  $t147 = store %v143, %v145, $t144 align=8
-  %v148: ptr, $t149 = load %v5, $t147 align=8
-  %v150: i64 = const 40
-  %v151: ptr = ptradd %v148, %v150
-  %v152: i64, $t153 = load %v151, $t149 align=8
-  %v154: ptr = symaddr @lw$sbytes
-  $t156 = store %v154, %v152, $t153 align=8
-  %v157: ptr = symaddr @lw$G
-  %v158: ptr, $t159 = load %v5, $t156 align=8
-  %v160: i64 = const 48
-  %v161: ptr = ptradd %v158, %v160
-  %v162: ptr, $t163 = load %v161, $t159 align=8
-  $t165 = store %v157, %v162, $t163 align=8
-  %v166: ptr = symaddr @lw$G
-  %v167: i64 = const 144
-  %v168: ptr = ptradd %v166, %v167
-  %v169: ptr, $t170 = load %v5, $t165 align=8
-  %v171: i64 = const 56
-  %v172: ptr = ptradd %v169, %v171
-  %v173: ptr, $t174 = load %v172, $t170 align=8
-  $t176 = store %v168, %v173, $t174 align=8
-  %v177: ptr = symaddr @lw$G
-  %v178: i64 = const 152
-  %v179: ptr = ptradd %v177, %v178
-  %v180: ptr, $t181 = load %v5, $t176 align=8
-  %v182: i64 = const 64
-  %v183: ptr = ptradd %v180, %v182
-  %v184: ptr, $t185 = load %v183, $t181 align=8
-  $t187 = store %v179, %v184, $t185 align=8
-  %v188: ptr = symaddr @lw$G
-  %v189: i64 = const 16
-  %v190: ptr = ptradd %v188, %v189
-  %v191: ptr, $t192 = load %v5, $t187 align=8
-  %v193: i64 = const 72
-  %v194: ptr = ptradd %v191, %v193
-  %v195: i64, $t196 = load %v194, $t192 align=8
-  $t198 = store %v190, %v195, $t196 align=8
-  %v199: ptr, $t200 = load %v1, $t198 align=8
-  %v201: i64 = const 128
-  %v202: ptr = ptradd %v199, %v201
-  %v203: ptr, $t204 = load %v5, $t200 align=8
-  %v205: i64 = const 80
-  %v206: ptr = ptradd %v203, %v205
-  %v207: ptr, $t208 = load %v206, $t204 align=8
-  %v209: i32, $t210 = call @swapcontext(%v202, %v207, $t208)
-  %v211: ptr, $t212 = load %v5, $t210 align=8
-  %v213: i64 = const 40
-  %v214: ptr = ptradd %v211, %v213
-  %v215: ptr = symaddr @lw$sbytes
-  %v216: i64, $t217 = load %v215, $t212 align=8
-  $t219 = store %v214, %v216, $t217 align=8
-  %v220: ptr, $t221 = load %v5, $t219 align=8
-  %v222: i64 = const 48
-  %v223: ptr = ptradd %v220, %v222
-  %v224: ptr = symaddr @lw$G
-  %v225: ptr, $t226 = load %v224, $t221 align=8
-  $t228 = store %v223, %v225, $t226 align=8
-  %v229: ptr, $t230 = load %v5, $t228 align=8
-  %v231: i64 = const 56
-  %v232: ptr = ptradd %v229, %v231
-  %v233: ptr = symaddr @lw$G
-  %v234: i64 = const 144
-  %v235: ptr = ptradd %v233, %v234
-  %v236: ptr, $t237 = load %v235, $t230 align=8
-  $t239 = store %v232, %v236, $t237 align=8
-  %v240: ptr, $t241 = load %v5, $t239 align=8
-  %v242: i64 = const 64
-  %v243: ptr = ptradd %v240, %v242
-  %v244: ptr = symaddr @lw$G
-  %v245: i64 = const 152
-  %v246: ptr = ptradd %v244, %v245
-  %v247: ptr, $t248 = load %v246, $t241 align=8
-  $t250 = store %v243, %v247, $t248 align=8
-  %v251: ptr, $t252 = load %v5, $t250 align=8
-  %v253: i64 = const 72
-  %v254: ptr = ptradd %v251, %v253
-  %v255: ptr = symaddr @lw$G
-  %v256: i64 = const 16
-  %v257: ptr = ptradd %v255, %v256
-  %v258: i64, $t259 = load %v257, $t252 align=8
-  $t261 = store %v254, %v258, $t259 align=8
-  %v262: ptr, $t263 = load %v1, $t261 align=8
-  %v264: i64 = const 32
-  %v265: ptr = ptradd %v262, %v264
-  %v266: i64, $t267 = load %v265, $t263 align=8
-  %v268: ptr = symaddr @lw$sbytes
-  $t270 = store %v268, %v266, $t267 align=8
-  %v271: ptr = symaddr @lw$G
-  %v272: ptr, $t273 = load %v1, $t270 align=8
-  %v274: i64 = const 40
-  %v275: ptr = ptradd %v272, %v274
-  %v276: ptr, $t277 = load %v275, $t273 align=8
-  $t279 = store %v271, %v276, $t277 align=8
-  %v280: ptr = symaddr @lw$G
-  %v281: i64 = const 144
-  %v282: ptr = ptradd %v280, %v281
-  %v283: ptr, $t284 = load %v1, $t279 align=8
-  %v285: i64 = const 48
-  %v286: ptr = ptradd %v283, %v285
-  %v287: ptr, $t288 = load %v286, $t284 align=8
-  $t290 = store %v282, %v287, $t288 align=8
-  %v291: ptr = symaddr @lw$G
-  %v292: i64 = const 152
-  %v293: ptr = ptradd %v291, %v292
-  %v294: ptr, $t295 = load %v1, $t290 align=8
-  %v296: i64 = const 56
-  %v297: ptr = ptradd %v294, %v296
-  %v298: ptr, $t299 = load %v297, $t295 align=8
-  $t301 = store %v293, %v298, $t299 align=8
-  %v302: ptr = symaddr @lw$G
-  %v303: i64 = const 16
-  %v304: ptr = ptradd %v302, %v303
-  %v305: ptr, $t306 = load %v1, $t301 align=8
-  %v307: i64 = const 64
-  %v308: ptr = ptradd %v305, %v307
-  %v309: i64, $t310 = load %v308, $t306 align=8
-  $t312 = store %v304, %v309, $t310 align=8
-  return $t312
+  %v145: ptr, $t146 = load %v5, $t144 align=8
+  %v147: i64 = const 3
+  $t149 = store %v145, %v147, $t146 align=8
+  %v150: ptr, $t151 = load %v5, $t149 align=8
+  %v152: i64 = const 40
+  %v153: ptr = ptradd %v150, %v152
+  %v154: i64, $t155 = load %v153, $t151 align=8
+  %v156: ptr = symaddr @lw$sbytes
+  $t158 = store %v156, %v154, $t155 align=8
+  %v159: ptr = symaddr @lw$G
+  %v160: ptr, $t161 = load %v5, $t158 align=8
+  %v162: i64 = const 48
+  %v163: ptr = ptradd %v160, %v162
+  %v164: ptr, $t165 = load %v163, $t161 align=8
+  $t167 = store %v159, %v164, $t165 align=8
+  %v168: ptr = symaddr @lw$G
+  %v169: i64 = const 144
+  %v170: ptr = ptradd %v168, %v169
+  %v171: ptr, $t172 = load %v5, $t167 align=8
+  %v173: i64 = const 56
+  %v174: ptr = ptradd %v171, %v173
+  %v175: ptr, $t176 = load %v174, $t172 align=8
+  $t178 = store %v170, %v175, $t176 align=8
+  %v179: ptr = symaddr @lw$G
+  %v180: i64 = const 152
+  %v181: ptr = ptradd %v179, %v180
+  %v182: ptr, $t183 = load %v5, $t178 align=8
+  %v184: i64 = const 64
+  %v185: ptr = ptradd %v182, %v184
+  %v186: ptr, $t187 = load %v185, $t183 align=8
+  $t189 = store %v181, %v186, $t187 align=8
+  %v190: ptr = symaddr @lw$G
+  %v191: i64 = const 16
+  %v192: ptr = ptradd %v190, %v191
+  %v193: ptr, $t194 = load %v5, $t189 align=8
+  %v195: i64 = const 72
+  %v196: ptr = ptradd %v193, %v195
+  %v197: i64, $t198 = load %v196, $t194 align=8
+  $t200 = store %v192, %v197, $t198 align=8
+  %v201: ptr, $t202 = load %v1, $t200 align=8
+  %v203: i64 = const 128
+  %v204: ptr = ptradd %v201, %v203
+  %v205: ptr, $t206 = load %v5, $t202 align=8
+  %v207: i64 = const 80
+  %v208: ptr = ptradd %v205, %v207
+  %v209: ptr, $t210 = load %v208, $t206 align=8
+  $t212 = swapctx %v204, %v209, $t210
+  %v213: ptr, $t214 = load %v5, $t212 align=8
+  %v215: i64 = const 40
+  %v216: ptr = ptradd %v213, %v215
+  %v217: ptr = symaddr @lw$sbytes
+  %v218: i64, $t219 = load %v217, $t214 align=8
+  $t221 = store %v216, %v218, $t219 align=8
+  %v222: ptr, $t223 = load %v5, $t221 align=8
+  %v224: i64 = const 48
+  %v225: ptr = ptradd %v222, %v224
+  %v226: ptr = symaddr @lw$G
+  %v227: ptr, $t228 = load %v226, $t223 align=8
+  $t230 = store %v225, %v227, $t228 align=8
+  %v231: ptr, $t232 = load %v5, $t230 align=8
+  %v233: i64 = const 56
+  %v234: ptr = ptradd %v231, %v233
+  %v235: ptr = symaddr @lw$G
+  %v236: i64 = const 144
+  %v237: ptr = ptradd %v235, %v236
+  %v238: ptr, $t239 = load %v237, $t232 align=8
+  $t241 = store %v234, %v238, $t239 align=8
+  %v242: ptr, $t243 = load %v5, $t241 align=8
+  %v244: i64 = const 64
+  %v245: ptr = ptradd %v242, %v244
+  %v246: ptr = symaddr @lw$G
+  %v247: i64 = const 152
+  %v248: ptr = ptradd %v246, %v247
+  %v249: ptr, $t250 = load %v248, $t243 align=8
+  $t252 = store %v245, %v249, $t250 align=8
+  %v253: ptr, $t254 = load %v5, $t252 align=8
+  %v255: i64 = const 72
+  %v256: ptr = ptradd %v253, %v255
+  %v257: ptr = symaddr @lw$G
+  %v258: i64 = const 16
+  %v259: ptr = ptradd %v257, %v258
+  %v260: i64, $t261 = load %v259, $t254 align=8
+  $t263 = store %v256, %v260, $t261 align=8
+  %v264: ptr, $t265 = load %v1, $t263 align=8
+  %v266: i64 = const 32
+  %v267: ptr = ptradd %v264, %v266
+  %v268: i64, $t269 = load %v267, $t265 align=8
+  %v270: ptr = symaddr @lw$sbytes
+  $t272 = store %v270, %v268, $t269 align=8
+  %v273: ptr = symaddr @lw$G
+  %v274: ptr, $t275 = load %v1, $t272 align=8
+  %v276: i64 = const 40
+  %v277: ptr = ptradd %v274, %v276
+  %v278: ptr, $t279 = load %v277, $t275 align=8
+  $t281 = store %v273, %v278, $t279 align=8
+  %v282: ptr = symaddr @lw$G
+  %v283: i64 = const 144
+  %v284: ptr = ptradd %v282, %v283
+  %v285: ptr, $t286 = load %v1, $t281 align=8
+  %v287: i64 = const 48
+  %v288: ptr = ptradd %v285, %v287
+  %v289: ptr, $t290 = load %v288, $t286 align=8
+  $t292 = store %v284, %v289, $t290 align=8
+  %v293: ptr = symaddr @lw$G
+  %v294: i64 = const 152
+  %v295: ptr = ptradd %v293, %v294
+  %v296: ptr, $t297 = load %v1, $t292 align=8
+  %v298: i64 = const 56
+  %v299: ptr = ptradd %v296, %v298
+  %v300: ptr, $t301 = load %v299, $t297 align=8
+  $t303 = store %v295, %v300, $t301 align=8
+  %v304: ptr = symaddr @lw$G
+  %v305: i64 = const 16
+  %v306: ptr = ptradd %v304, %v305
+  %v307: ptr, $t308 = load %v1, $t303 align=8
+  %v309: i64 = const 64
+  %v310: ptr = ptradd %v307, %v309
+  %v311: i64, $t312 = load %v310, $t308 align=8
+  $t314 = store %v306, %v311, $t312 align=8
+  return $t314
 }
 
 func @lw$sch_leave(%to: ptr, $s) -> (st) {
@@ -3378,7 +3332,7 @@ func @lw$sch_leave(%to: ptr, $s) -> (st) {
 }
 
 func @lw$schedule($s) -> (st) {
-  %v1: ptr, $t2 = slot $s size=4736 align=16
+  %v1: ptr, $t2 = slot $s size=192 align=16
   %v3: ptr, $t4 = slot $t2 size=8 align=8
   %v5: ptr, $t6 = slot $t4 size=8 align=8
   %v7: ptr, $t8 = slot $t6 size=8 align=8
@@ -3390,373 +3344,395 @@ func @lw$schedule($s) -> (st) {
   %v19: ptr, $t20 = slot $t18 size=8 align=8
   %v21: ptr, $t22 = slot $t20 size=8 align=8
   %v23: ptr, $t24 = slot $t22 size=8 align=8
-  %v25: ptr = symaddr @lw$G
-  %v26: i64 = const 136
-  %v27: ptr = ptradd %v25, %v26
-  %v28: ptr, $t29 = load %v27, $t24 align=8
-  $t31 = store %v1, %v28, $t29 align=8
-  %v32: i64 = const 8
-  %v33: ptr = ptradd %v1, %v32
-  %v34: ptr = symaddr @lw$G
-  %v35: i64 = const 96
-  %v36: ptr = ptradd %v34, %v35
-  %v37: i64, $t38 = load %v36, $t31 align=8
-  $t40 = store %v33, %v37, $t38 align=8
-  %v41: i64 = const 16
-  %v42: ptr = ptradd %v1, %v41
-  %v43: ptr = symaddr @lw$G
-  %v44: i64 = const 112
-  %v45: ptr = ptradd %v43, %v44
-  %v46: i64, $t47 = load %v45, $t40 align=8
-  $t49 = store %v42, %v46, $t47 align=8
-  %v50: i64 = const 24
-  %v51: ptr = ptradd %v1, %v50
-  %v52: ptr = symaddr @lw$G
-  %v53: i64 = const 120
-  %v54: ptr = ptradd %v52, %v53
-  %v55: i64, $t56 = load %v54, $t49 align=8
-  $t58 = store %v51, %v55, $t56 align=8
-  %v59: ptr = symaddr @lw$G
-  %v60: i64 = const 136
-  %v61: ptr = ptradd %v59, %v60
-  $t63 = store %v61, %v1, $t58 align=8
-  %v64: ptr = symaddr @lw$G
-  %v65: i64 = const 120
-  %v66: ptr = ptradd %v64, %v65
-  %v67: i64 = const 1
-  $t69 = store %v66, %v67, $t63 align=8
-  %v70: ptr = symaddr @lw$G
-  %v71: i64 = const 16
-  %v72: ptr = ptradd %v70, %v71
-  %v73: ptr = symaddr @lw$G
-  %v74: i64 = const 16
-  %v75: ptr = ptradd %v73, %v74
-  %v76: i64, $t77 = load %v75, $t69 align=8
-  %v78: i64 = const 1
-  %v79: i64 = add %v76, %v78
-  $t81 = store %v72, %v79, $t77 align=8
-  %v82: ptr = symaddr @lw$G
-  %v83: i64 = const 16
-  %v84: ptr = ptradd %v82, %v83
-  %v85: i64, $t86 = load %v84, $t81 align=8
-  %v87: i64 = const 128
-  %v88: i1 = icmp.sgt %v85, %v87
-  $t89 = if %v88 {
-    trap $t86 code=3
+  %v25: ptr, $t26 = slot $t24 size=8 align=8
+  %v27: ptr = symaddr @lw$G
+  %v28: i64 = const 136
+  %v29: ptr = ptradd %v27, %v28
+  %v30: ptr, $t31 = load %v29, $t26 align=8
+  $t33 = store %v1, %v30, $t31 align=8
+  %v34: i64 = const 8
+  %v35: ptr = ptradd %v1, %v34
+  %v36: ptr = symaddr @lw$G
+  %v37: i64 = const 96
+  %v38: ptr = ptradd %v36, %v37
+  %v39: i64, $t40 = load %v38, $t33 align=8
+  $t42 = store %v35, %v39, $t40 align=8
+  %v43: i64 = const 16
+  %v44: ptr = ptradd %v1, %v43
+  %v45: ptr = symaddr @lw$G
+  %v46: i64 = const 112
+  %v47: ptr = ptradd %v45, %v46
+  %v48: i64, $t49 = load %v47, $t42 align=8
+  $t51 = store %v44, %v48, $t49 align=8
+  %v52: i64 = const 24
+  %v53: ptr = ptradd %v1, %v52
+  %v54: ptr = symaddr @lw$G
+  %v55: i64 = const 120
+  %v56: ptr = ptradd %v54, %v55
+  %v57: i64, $t58 = load %v56, $t51 align=8
+  $t60 = store %v53, %v57, $t58 align=8
+  %v61: ptr = symaddr @lw$G
+  %v62: i64 = const 136
+  %v63: ptr = ptradd %v61, %v62
+  $t65 = store %v63, %v1, $t60 align=8
+  %v66: ptr = symaddr @lw$G
+  %v67: i64 = const 120
+  %v68: ptr = ptradd %v66, %v67
+  %v69: i64 = const 1
+  $t71 = store %v68, %v69, $t65 align=8
+  %v72: ptr = symaddr @lw$G
+  %v73: i64 = const 16
+  %v74: ptr = ptradd %v72, %v73
+  %v75: ptr = symaddr @lw$G
+  %v76: i64 = const 16
+  %v77: ptr = ptradd %v75, %v76
+  %v78: i64, $t79 = load %v77, $t71 align=8
+  %v80: i64 = const 1
+  %v81: i64 = add %v78, %v80
+  $t83 = store %v74, %v81, $t79 align=8
+  %v84: ptr = symaddr @lw$G
+  %v85: i64 = const 16
+  %v86: ptr = ptradd %v84, %v85
+  %v87: i64, $t88 = load %v86, $t83 align=8
+  %v89: i64 = const 128
+  %v90: i1 = icmp.sgt %v87, %v89
+  $t91 = if %v90 {
+    trap $t88 code=3
   } else {
-    yield $t86
+    yield $t88
   }
-  %v90: ptr = symaddr @lw$G
-  %v91: i64 = const 96
-  %v92: ptr = ptradd %v90, %v91
-  %v93: i64, $t94 = load %v92, $t89 align=8
-  $t96 = store %v3, %v93, $t94 align=8
-  %v97: i64 = const 0
-  $t99 = store %v5, %v97, $t96 align=8
-  %v100: i64 = const 16
-  $t102 = call @lw$gensure(%v100, $t99)
-  $t104 = loop ($t103 = $t102) {
-    %v105: i64, $t106 = load %v3, $t103 align=8
-    $t108 = call @lw$refill(%v105, $t106)
-    %v109: i64 = const 0
-    $t111 = store %v7, %v109, $t108 align=8
-    %v112: i64 = const 0
-    $t114 = store %v9, %v112, $t111 align=8
-    %v115: i64, $t116 = load %v3, $t114 align=8
-    $t118 = store %v11, %v115, $t116 align=8
-    $t120 = loop ($t119 = $t118) {
-      %v121: i64, $t122 = load %v11, $t119 align=8
-      %v123: ptr = symaddr @lw$G
-      %v124: i64 = const 96
-      %v125: ptr = ptradd %v123, %v124
-      %v126: i64, $t127 = load %v125, $t122 align=8
-      %v128: i1 = icmp.slt %v121, %v126
-      if %v128 {
+  %v92: ptr = symaddr @lw$G
+  %v93: i64 = const 96
+  %v94: ptr = ptradd %v92, %v93
+  %v95: i64, $t96 = load %v94, $t91 align=8
+  $t98 = store %v3, %v95, $t96 align=8
+  %v99: i64 = const 0
+  $t101 = store %v5, %v99, $t98 align=8
+  %v102: i64 = const 16
+  $t104 = call @lw$gensure(%v102, $t101)
+  $t106 = loop ($t105 = $t104) {
+    %v107: i64, $t108 = load %v3, $t105 align=8
+    $t110 = call @lw$refill(%v107, $t108)
+    %v111: i64 = const 0
+    $t113 = store %v7, %v111, $t110 align=8
+    %v114: i64 = const 0
+    $t116 = store %v9, %v114, $t113 align=8
+    %v117: i64, $t118 = load %v3, $t116 align=8
+    $t120 = store %v11, %v117, $t118 align=8
+    $t122 = loop ($t121 = $t120) {
+      %v123: i64, $t124 = load %v11, $t121 align=8
+      %v125: ptr = symaddr @lw$G
+      %v126: i64 = const 96
+      %v127: ptr = ptradd %v125, %v126
+      %v128: i64, $t129 = load %v127, $t124 align=8
+      %v130: i1 = icmp.slt %v123, %v128
+      if %v130 {
         yield
       } else {
-        exit 1, $t127
+        exit 1, $t129
       }
-      %v129: ptr = symaddr @lw$G
-      %v130: i64 = const 88
-      %v131: ptr = ptradd %v129, %v130
-      %v132: ptr, $t133 = load %v131, $t127 align=8
-      %v134: i64, $t135 = load %v11, $t133 align=8
-      %v136: i64 = const 8
-      %v137: i64 = mul %v134, %v136
-      %v138: ptr = ptradd %v132, %v137
-      %v139: ptr, $t140 = load %v138, $t135 align=8
-      $t142 = store %v13, %v139, $t140 align=8
-      %v143: ptr, $t144 = load %v13, $t142 align=8
-      %v145: i64, $t146 = load %v143, $t144 align=8
-      $t148 = store %v15, %v145, $t146 align=8
-      %v149: i64, $t150 = load %v15, $t148 align=8
-      %v151: i64 = const 1
-      %v152: i1 = icmp.eq %v149, %v151
-      $t159 = if %v152 {
-        %v153: i64, $t154 = load %v7, $t150 align=8
-        %v155: i64 = const 1
-        %v156: i64 = add %v153, %v155
-        $t158 = store %v7, %v156, $t154 align=8
-        yield $t158
+      %v131: ptr = symaddr @lw$G
+      %v132: i64 = const 88
+      %v133: ptr = ptradd %v131, %v132
+      %v134: ptr, $t135 = load %v133, $t129 align=8
+      %v136: i64, $t137 = load %v11, $t135 align=8
+      %v138: i64 = const 8
+      %v139: i64 = mul %v136, %v138
+      %v140: ptr = ptradd %v134, %v139
+      %v141: ptr, $t142 = load %v140, $t137 align=8
+      $t144 = store %v13, %v141, $t142 align=8
+      %v145: ptr, $t146 = load %v13, $t144 align=8
+      %v147: i64, $t148 = load %v145, $t146 align=8
+      $t150 = store %v15, %v147, $t148 align=8
+      %v151: i64, $t152 = load %v15, $t150 align=8
+      %v153: i64 = const 1
+      %v154: i1 = icmp.eq %v151, %v153
+      $t161 = if %v154 {
+        %v155: i64, $t156 = load %v7, $t152 align=8
+        %v157: i64 = const 1
+        %v158: i64 = add %v155, %v157
+        $t160 = store %v7, %v158, $t156 align=8
+        yield $t160
       } else {
-        yield $t150
+        yield $t152
       }
-      %v160: i64, $t161 = load %v15, $t159 align=8
-      %v162: i64 = const 2
-      %v163: i1 = icmp.eq %v160, %v162
-      $t170 = if %v163 {
-        %v164: i64, $t165 = load %v7, $t161 align=8
-        %v166: i64 = const 1
-        %v167: i64 = add %v164, %v166
-        $t169 = store %v7, %v167, $t165 align=8
-        yield $t169
+      %v162: i64, $t163 = load %v15, $t161 align=8
+      %v164: i64 = const 2
+      %v165: i1 = icmp.eq %v162, %v164
+      $t172 = if %v165 {
+        %v166: i64, $t167 = load %v7, $t163 align=8
+        %v168: i64 = const 1
+        %v169: i64 = add %v166, %v168
+        $t171 = store %v7, %v169, $t167 align=8
+        yield $t171
       } else {
-        yield $t161
+        yield $t163
       }
-      %v171: i64, $t172 = load %v15, $t170 align=8
-      %v173: i64 = const 5
-      %v174: i1 = icmp.eq %v171, %v173
-      $t183 = if %v174 {
-        %v175: i64, $t176 = load %v9, $t172 align=8
-        %v177: i64 = const 0
-        %v178: i1 = icmp.eq %v175, %v177
-        $t182 = if %v178 {
-          %v179: i64 = const 1
-          $t181 = store %v9, %v179, $t176 align=8
-          yield $t181
+      %v173: i64, $t174 = load %v15, $t172 align=8
+      %v175: i64 = const 5
+      %v176: i1 = icmp.eq %v173, %v175
+      $t185 = if %v176 {
+        %v177: i64, $t178 = load %v9, $t174 align=8
+        %v179: i64 = const 0
+        %v180: i1 = icmp.eq %v177, %v179
+        $t184 = if %v180 {
+          %v181: i64 = const 1
+          $t183 = store %v9, %v181, $t178 align=8
+          yield $t183
         } else {
-          yield $t176
+          yield $t178
         }
-        yield $t182
+        yield $t184
       } else {
-        yield $t172
+        yield $t174
       }
-      %v184: i64, $t185 = load %v15, $t183 align=8
-      %v186: i64 = const 6
-      %v187: i1 = icmp.eq %v184, %v186
-      $t196 = if %v187 {
-        %v188: i64, $t189 = load %v9, $t185 align=8
-        %v190: i64 = const 0
-        %v191: i1 = icmp.eq %v188, %v190
-        $t195 = if %v191 {
-          %v192: i64 = const 1
-          $t194 = store %v9, %v192, $t189 align=8
-          yield $t194
+      %v186: i64, $t187 = load %v15, $t185 align=8
+      %v188: i64 = const 6
+      %v189: i1 = icmp.eq %v186, %v188
+      $t198 = if %v189 {
+        %v190: i64, $t191 = load %v9, $t187 align=8
+        %v192: i64 = const 0
+        %v193: i1 = icmp.eq %v190, %v192
+        $t197 = if %v193 {
+          %v194: i64 = const 1
+          $t196 = store %v9, %v194, $t191 align=8
+          yield $t196
         } else {
-          yield $t189
+          yield $t191
         }
-        yield $t195
+        yield $t197
       } else {
-        yield $t185
+        yield $t187
       }
-      %v197: i64, $t198 = load %v15, $t196 align=8
-      %v199: i64 = const 8
-      %v200: i1 = icmp.eq %v197, %v199
-      $t204 = if %v200 {
-        %v201: i64 = const 2
-        $t203 = store %v9, %v201, $t198 align=8
-        yield $t203
+      %v199: i64, $t200 = load %v15, $t198 align=8
+      %v201: i64 = const 8
+      %v202: i1 = icmp.eq %v199, %v201
+      $t206 = if %v202 {
+        %v203: i64 = const 2
+        $t205 = store %v9, %v203, $t200 align=8
+        yield $t205
       } else {
-        yield $t198
+        yield $t200
       }
-      %v205: i64, $t206 = load %v11, $t204 align=8
-      %v207: i64 = const 1
-      %v208: i64 = add %v205, %v207
-      $t210 = store %v11, %v208, $t206 align=8
-      next $t210
+      %v207: i64, $t208 = load %v11, $t206 align=8
+      %v209: i64 = const 1
+      %v210: i64 = add %v207, %v209
+      $t212 = store %v11, %v210, $t208 align=8
+      next $t212
     }
-    %v211: i64, $t212 = load %v7, $t120 align=8
     %v213: i64 = const 0
-    %v214: i1 = icmp.eq %v211, %v213
-    $t225 = if %v214 {
-      %v215: i64, $t216 = load %v9, $t212 align=8
-      %v217: i64 = const 2
-      %v218: i1 = icmp.eq %v215, %v217
-      $t219 = if %v218 {
-        trap $t216 code=46
+    $t215 = store %v17, %v213, $t122 align=8
+    %v216: i64, $t217 = load %v7, $t215 align=8
+    %v218: i64 = const 0
+    %v219: i1 = icmp.eq %v216, %v218
+    $t241 = if %v219 {
+      %v220: i64, $t221 = load %v3, $t217 align=8
+      %v222: i64, $t223 = call @lw$io_once(%v220, $t221)
+      $t225 = store %v17, %v222, $t223 align=8
+      %v226: i64, $t227 = load %v17, $t225 align=8
+      %v228: i64 = const 0
+      %v229: i1 = icmp.eq %v226, %v228
+      $t240 = if %v229 {
+        %v230: i64, $t231 = load %v9, $t227 align=8
+        %v232: i64 = const 2
+        %v233: i1 = icmp.eq %v230, %v232
+        $t234 = if %v233 {
+          trap $t231 code=46
+        } else {
+          yield $t231
+        }
+        %v235: i64, $t236 = load %v9, $t234 align=8
+        %v237: i64 = const 1
+        %v238: i1 = icmp.eq %v235, %v237
+        $t239 = if %v238 {
+          trap $t236 code=47
+        } else {
+          yield $t236
+        }
+        exit 2, $t239
       } else {
-        yield $t216
+        yield $t227
       }
-      %v220: i64, $t221 = load %v9, $t219 align=8
-      %v222: i64 = const 1
-      %v223: i1 = icmp.eq %v220, %v222
-      $t224 = if %v223 {
-        trap $t221 code=47
-      } else {
-        yield $t221
-      }
-      exit 1, $t224
+      yield $t240
     } else {
-      yield $t212
+      yield $t217
     }
-    %v226: i64, $t227 = load %v5, $t225 align=8
-    %v228: i64, $t229 = load %v7, $t227 align=8
-    %v230: i64 = rem.u.nt %v226, %v228
-    $t232 = store %v17, %v230, $t229 align=8
-    %v233: i64, $t234 = load %v5, $t232 align=8
-    %v235: i64 = const 1
-    %v236: i64 = add %v233, %v235
-    $t238 = store %v5, %v236, $t234 align=8
-    %v239: i64, $t240 = load %v3, $t238 align=8
-    $t242 = store %v11, %v239, $t240 align=8
-    $t244 = loop ($t243 = $t242) {
-      %v245: ptr = symaddr @lw$G
-      %v246: i64 = const 88
-      %v247: ptr = ptradd %v245, %v246
-      %v248: ptr, $t249 = load %v247, $t243 align=8
-      %v250: i64, $t251 = load %v11, $t249 align=8
-      %v252: i64 = const 8
-      %v253: i64 = mul %v250, %v252
-      %v254: ptr = ptradd %v248, %v253
-      %v255: ptr, $t256 = load %v254, $t251 align=8
-      $t258 = store %v13, %v255, $t256 align=8
-      %v259: ptr, $t260 = load %v13, $t258 align=8
-      %v261: i64, $t262 = load %v259, $t260 align=8
-      $t264 = store %v15, %v261, $t262 align=8
-      %v265: i64 = const 0
-      $t267 = store %v19, %v265, $t264 align=8
-      %v268: i64, $t269 = load %v15, $t267 align=8
-      %v270: i64 = const 1
-      %v271: i1 = icmp.eq %v268, %v270
-      $t275 = if %v271 {
-        %v272: i64 = const 1
-        $t274 = store %v19, %v272, $t269 align=8
-        yield $t274
-      } else {
-        yield $t269
-      }
-      %v276: i64, $t277 = load %v15, $t275 align=8
-      %v278: i64 = const 2
-      %v279: i1 = icmp.eq %v276, %v278
-      $t283 = if %v279 {
-        %v280: i64 = const 1
-        $t282 = store %v19, %v280, $t277 align=8
-        yield $t282
-      } else {
-        yield $t277
-      }
-      %v284: i64, $t285 = load %v19, $t283 align=8
-      %v286: i64 = const 0
-      %v287: i1 = icmp.ne %v284, %v286
-      $t299 = if %v287 {
-        %v288: i64, $t289 = load %v17, $t285 align=8
-        %v290: i64 = const 0
+    %v242: i64, $t243 = load %v17, $t241 align=8
+    %v244: i64 = const 0
+    %v245: i1 = icmp.eq %v242, %v244
+    $t399 = if %v245 {
+      %v246: i64, $t247 = load %v5, $t243 align=8
+      %v248: i64, $t249 = load %v7, $t247 align=8
+      %v250: i64 = rem.u.nt %v246, %v248
+      $t252 = store %v19, %v250, $t249 align=8
+      %v253: i64, $t254 = load %v5, $t252 align=8
+      %v255: i64 = const 1
+      %v256: i64 = add %v253, %v255
+      $t258 = store %v5, %v256, $t254 align=8
+      %v259: i64, $t260 = load %v3, $t258 align=8
+      $t262 = store %v11, %v259, $t260 align=8
+      $t264 = loop ($t263 = $t262) {
+        %v265: ptr = symaddr @lw$G
+        %v266: i64 = const 88
+        %v267: ptr = ptradd %v265, %v266
+        %v268: ptr, $t269 = load %v267, $t263 align=8
+        %v270: i64, $t271 = load %v11, $t269 align=8
+        %v272: i64 = const 8
+        %v273: i64 = mul %v270, %v272
+        %v274: ptr = ptradd %v268, %v273
+        %v275: ptr, $t276 = load %v274, $t271 align=8
+        $t278 = store %v13, %v275, $t276 align=8
+        %v279: ptr, $t280 = load %v13, $t278 align=8
+        %v281: i64, $t282 = load %v279, $t280 align=8
+        $t284 = store %v15, %v281, $t282 align=8
+        %v285: i64 = const 0
+        $t287 = store %v21, %v285, $t284 align=8
+        %v288: i64, $t289 = load %v15, $t287 align=8
+        %v290: i64 = const 1
         %v291: i1 = icmp.eq %v288, %v290
-        $t292 = if %v291 {
-          exit 2, $t289
+        $t295 = if %v291 {
+          %v292: i64 = const 1
+          $t294 = store %v21, %v292, $t289 align=8
+          yield $t294
         } else {
           yield $t289
         }
-        %v293: i64, $t294 = load %v17, $t292 align=8
-        %v295: i64 = const 1
-        %v296: i64 = sub %v293, %v295
-        $t298 = store %v17, %v296, $t294 align=8
-        yield $t298
-      } else {
-        yield $t285
+        %v296: i64, $t297 = load %v15, $t295 align=8
+        %v298: i64 = const 2
+        %v299: i1 = icmp.eq %v296, %v298
+        $t303 = if %v299 {
+          %v300: i64 = const 1
+          $t302 = store %v21, %v300, $t297 align=8
+          yield $t302
+        } else {
+          yield $t297
+        }
+        %v304: i64, $t305 = load %v21, $t303 align=8
+        %v306: i64 = const 0
+        %v307: i1 = icmp.ne %v304, %v306
+        $t319 = if %v307 {
+          %v308: i64, $t309 = load %v19, $t305 align=8
+          %v310: i64 = const 0
+          %v311: i1 = icmp.eq %v308, %v310
+          $t312 = if %v311 {
+            exit 2, $t309
+          } else {
+            yield $t309
+          }
+          %v313: i64, $t314 = load %v19, $t312 align=8
+          %v315: i64 = const 1
+          %v316: i64 = sub %v313, %v315
+          $t318 = store %v19, %v316, $t314 align=8
+          yield $t318
+        } else {
+          yield $t305
+        }
+        %v320: i64, $t321 = load %v11, $t319 align=8
+        %v322: i64 = const 1
+        %v323: i64 = add %v320, %v322
+        $t325 = store %v11, %v323, $t321 align=8
+        next $t325
       }
-      %v300: i64, $t301 = load %v11, $t299 align=8
-      %v302: i64 = const 1
-      %v303: i64 = add %v300, %v302
-      $t305 = store %v11, %v303, $t301 align=8
-      next $t305
-    }
-    %v306: ptr = symaddr @lw$G
-    %v307: i64 = const 112
-    %v308: ptr = ptradd %v306, %v307
-    %v309: i64, $t310 = load %v11, $t244 align=8
-    $t312 = store %v308, %v309, $t310 align=8
-    %v313: ptr = symaddr @lw$G
-    %v314: i64 = const 88
-    %v315: ptr = ptradd %v313, %v314
-    %v316: ptr, $t317 = load %v315, $t312 align=8
-    %v318: i64, $t319 = load %v11, $t317 align=8
-    %v320: i64 = const 8
-    %v321: i64 = mul %v318, %v320
-    %v322: ptr = ptradd %v316, %v321
-    %v323: ptr, $t324 = load %v322, $t319 align=8
-    $t326 = store %v13, %v323, $t324 align=8
-    %v327: i64 = const 0
-    $t329 = store %v21, %v327, $t326 align=8
-    %v330: ptr, $t331 = load %v13, $t329 align=8
-    %v332: i64, $t333 = load %v330, $t331 align=8
-    %v334: i64 = const 1
-    %v335: i1 = icmp.eq %v332, %v334
-    $t348 = if %v335 {
-      %v336: ptr, $t337 = load %v13, $t333 align=8
-      %v338: i64 = const 8
-      %v339: ptr = ptradd %v336, %v338
-      %v340: ptr, $t341 = load %v339, $t337 align=8
-      %v342: i64 = const 80
-      %v343: ptr = ptradd %v340, %v342
-      %v344: i64, $t345 = load %v343, $t341 align=8
-      $t347 = store %v21, %v344, $t345 align=8
-      yield $t347
-    } else {
-      yield $t333
-    }
-    %v349: i64, $t350 = load %v21, $t348 align=8
-    %v351: i64 = const 0
-    %v352: i1 = icmp.ne %v349, %v351
-    $t378 = if %v352 {
-      %v353: ptr, $t354 = load %v13, $t350 align=8
-      %v355: i64 = const 3
-      $t357 = store %v353, %v355, $t354 align=8
-      %v358: ptr = symaddr @lw$sbytes
-      %v359: i64, $t360 = load %v358, $t357 align=8
-      $t362 = store %v23, %v359, $t360 align=8
-      %v363: i64 = const 4128768
-      %v364: ptr = symaddr @lw$sbytes
-      $t366 = store %v364, %v363, $t362 align=8
-      $t368 = call @lw$tramp($t366)
+      %v326: ptr = symaddr @lw$G
+      %v327: i64 = const 112
+      %v328: ptr = ptradd %v326, %v327
+      %v329: i64, $t330 = load %v11, $t264 align=8
+      $t332 = store %v328, %v329, $t330 align=8
+      %v333: ptr = symaddr @lw$G
+      %v334: i64 = const 88
+      %v335: ptr = ptradd %v333, %v334
+      %v336: ptr, $t337 = load %v335, $t332 align=8
+      %v338: i64, $t339 = load %v11, $t337 align=8
+      %v340: i64 = const 8
+      %v341: i64 = mul %v338, %v340
+      %v342: ptr = ptradd %v336, %v341
+      %v343: ptr, $t344 = load %v342, $t339 align=8
+      $t346 = store %v13, %v343, $t344 align=8
+      %v347: i64 = const 0
+      $t349 = store %v23, %v347, $t346 align=8
+      %v350: ptr, $t351 = load %v13, $t349 align=8
+      %v352: i64, $t353 = load %v350, $t351 align=8
+      %v354: i64 = const 1
+      %v355: i1 = icmp.eq %v352, %v354
+      $t368 = if %v355 {
+        %v356: ptr, $t357 = load %v13, $t353 align=8
+        %v358: i64 = const 8
+        %v359: ptr = ptradd %v356, %v358
+        %v360: ptr, $t361 = load %v359, $t357 align=8
+        %v362: i64 = const 80
+        %v363: ptr = ptradd %v360, %v362
+        %v364: i64, $t365 = load %v363, $t361 align=8
+        $t367 = store %v23, %v364, $t365 align=8
+        yield $t367
+      } else {
+        yield $t353
+      }
       %v369: i64, $t370 = load %v23, $t368 align=8
-      %v371: ptr = symaddr @lw$sbytes
-      $t373 = store %v371, %v369, $t370 align=8
-      yield $t373
+      %v371: i64 = const 0
+      %v372: i1 = icmp.ne %v369, %v371
+      $t398 = if %v372 {
+        %v373: ptr, $t374 = load %v13, $t370 align=8
+        %v375: i64 = const 3
+        $t377 = store %v373, %v375, $t374 align=8
+        %v378: ptr = symaddr @lw$sbytes
+        %v379: i64, $t380 = load %v378, $t377 align=8
+        $t382 = store %v25, %v379, $t380 align=8
+        %v383: i64 = const 4128768
+        %v384: ptr = symaddr @lw$sbytes
+        $t386 = store %v384, %v383, $t382 align=8
+        $t388 = call @lw$tramp($t386)
+        %v389: i64, $t390 = load %v25, $t388 align=8
+        %v391: ptr = symaddr @lw$sbytes
+        $t393 = store %v391, %v389, $t390 align=8
+        yield $t393
+      } else {
+        %v394: ptr, $t395 = load %v13, $t370 align=8
+        $t397 = call @lw$switch(%v394, $t395)
+        yield $t397
+      }
+      yield $t398
     } else {
-      %v374: ptr, $t375 = load %v13, $t350 align=8
-      $t377 = call @lw$switch(%v374, $t375)
-      yield $t377
+      yield $t243
     }
-    next $t378
+    next $t399
   }
-  %v379: i64, $t380 = load %v3, $t104 align=8
-  $t382 = call @lw$release(%v379, $t380)
-  %v383: ptr = symaddr @lw$G
-  %v384: i64 = const 96
-  %v385: ptr = ptradd %v383, %v384
-  %v386: i64, $t387 = load %v3, $t382 align=8
-  $t389 = store %v385, %v386, $t387 align=8
-  %v390: ptr = symaddr @lw$G
-  %v391: i64 = const 112
-  %v392: ptr = ptradd %v390, %v391
-  %v393: i64 = const 16
-  %v394: ptr = ptradd %v1, %v393
-  %v395: i64, $t396 = load %v394, $t389 align=8
-  $t398 = store %v392, %v395, $t396 align=8
-  %v399: ptr = symaddr @lw$G
-  %v400: i64 = const 120
-  %v401: ptr = ptradd %v399, %v400
-  %v402: i64 = const 24
-  %v403: ptr = ptradd %v1, %v402
-  %v404: i64, $t405 = load %v403, $t398 align=8
-  $t407 = store %v401, %v404, $t405 align=8
-  %v408: ptr = symaddr @lw$G
-  %v409: i64 = const 136
-  %v410: ptr = ptradd %v408, %v409
-  %v411: ptr, $t412 = load %v1, $t407 align=8
-  $t414 = store %v410, %v411, $t412 align=8
-  %v415: ptr = symaddr @lw$G
-  %v416: i64 = const 16
-  %v417: ptr = ptradd %v415, %v416
-  %v418: ptr = symaddr @lw$G
-  %v419: i64 = const 16
-  %v420: ptr = ptradd %v418, %v419
-  %v421: i64, $t422 = load %v420, $t414 align=8
-  %v423: i64 = const 1
-  %v424: i64 = sub %v421, %v423
-  $t426 = store %v417, %v424, $t422 align=8
-  return $t426
+  %v400: i64, $t401 = load %v3, $t106 align=8
+  $t403 = call @lw$release(%v400, $t401)
+  %v404: ptr = symaddr @lw$G
+  %v405: i64 = const 96
+  %v406: ptr = ptradd %v404, %v405
+  %v407: i64, $t408 = load %v3, $t403 align=8
+  $t410 = store %v406, %v407, $t408 align=8
+  %v411: ptr = symaddr @lw$G
+  %v412: i64 = const 112
+  %v413: ptr = ptradd %v411, %v412
+  %v414: i64 = const 16
+  %v415: ptr = ptradd %v1, %v414
+  %v416: i64, $t417 = load %v415, $t410 align=8
+  $t419 = store %v413, %v416, $t417 align=8
+  %v420: ptr = symaddr @lw$G
+  %v421: i64 = const 120
+  %v422: ptr = ptradd %v420, %v421
+  %v423: i64 = const 24
+  %v424: ptr = ptradd %v1, %v423
+  %v425: i64, $t426 = load %v424, $t419 align=8
+  $t428 = store %v422, %v425, $t426 align=8
+  %v429: ptr = symaddr @lw$G
+  %v430: i64 = const 136
+  %v431: ptr = ptradd %v429, %v430
+  %v432: ptr, $t433 = load %v1, $t428 align=8
+  $t435 = store %v431, %v432, $t433 align=8
+  %v436: ptr = symaddr @lw$G
+  %v437: i64 = const 16
+  %v438: ptr = ptradd %v436, %v437
+  %v439: ptr = symaddr @lw$G
+  %v440: i64 = const 16
+  %v441: ptr = ptradd %v439, %v440
+  %v442: i64, $t443 = load %v441, $t435 align=8
+  %v444: i64 = const 1
+  %v445: i64 = sub %v442, %v444
+  $t447 = store %v438, %v445, $t443 align=8
+  return $t447
 }
 
 func @lw$yield($s) -> (st) {
@@ -3777,6 +3753,2280 @@ func @lw$yield($s) -> (st) {
     yield $t5
   }
   return $t15
+}
+==io_off
+func @lw$io_once(%base: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %base, $t2 align=8
+  %v5: i64 = const 0
+  return %v5, $t4
+}
+
+func @lw$io_drop(%g: ptr, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %g, $t2 align=8
+  return $t4
+}
+==io_on needs rio actors c poll malloc calloc free
+func @lw$io_once(%base: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  $t18 = store %v15, %base, $t16 align=8
+  %v19: i64 = const 0
+  $t21 = store %v1, %v19, $t18 align=8
+  %v22: i64, $t23 = load %v15, $t21 align=8
+  $t25 = store %v3, %v22, $t23 align=8
+  $t27 = loop ($t26 = $t25) {
+    %v28: i64, $t29 = load %v3, $t26 align=8
+    %v30: ptr = symaddr @lw$G
+    %v31: i64 = const 96
+    %v32: ptr = ptradd %v30, %v31
+    %v33: i64, $t34 = load %v32, $t29 align=8
+    %v35: i1 = icmp.slt %v28, %v33
+    if %v35 {
+      yield
+    } else {
+      exit 1, $t34
+    }
+    %v36: ptr = symaddr @lw$G
+    %v37: i64 = const 88
+    %v38: ptr = ptradd %v36, %v37
+    %v39: ptr, $t40 = load %v38, $t34 align=8
+    %v41: i64, $t42 = load %v3, $t40 align=8
+    %v43: i64 = const 8
+    %v44: i64 = mul %v41, %v43
+    %v45: ptr = ptradd %v39, %v44
+    %v46: ptr, $t47 = load %v45, $t42 align=8
+    $t49 = store %v5, %v46, $t47 align=8
+    %v50: ptr, $t51 = load %v5, $t49 align=8
+    %v52: i64, $t53 = load %v50, $t51 align=8
+    %v54: i64 = const 7
+    %v55: i1 = icmp.eq %v52, %v54
+    $t62 = if %v55 {
+      %v56: i64, $t57 = load %v1, $t53 align=8
+      %v58: i64 = const 1
+      %v59: i64 = add %v56, %v58
+      $t61 = store %v1, %v59, $t57 align=8
+      yield $t61
+    } else {
+      yield $t53
+    }
+    %v63: i64, $t64 = load %v3, $t62 align=8
+    %v65: i64 = const 1
+    %v66: i64 = add %v63, %v65
+    $t68 = store %v3, %v66, $t64 align=8
+    next $t68
+  }
+  %v69: i64, $t70 = load %v1, $t27 align=8
+  %v71: i64 = const 0
+  %v72: i1 = icmp.eq %v69, %v71
+  $t74 = if %v72 {
+    %v73: i64 = const 0
+    return %v73, $t70
+  } else {
+    yield $t70
+  }
+  %v75: i64, $t76 = load %v1, $t74 align=8
+  %v77: i64 = const 8
+  %v78: i64 = mul %v75, %v77
+  %v79: ptr, $t80 = call @malloc(%v78, $t76)
+  $t82 = store %v7, %v79, $t80 align=8
+  %v83: ptr, $t84 = load %v7, $t82 align=8
+  %v85: ptr = symaddr @lw$nil
+  %v86: ptr, $t87 = load %v85, $t84 align=8
+  %v88: i1 = icmp.eq %v83, %v86
+  $t89 = if %v88 {
+    trap $t87 code=42
+  } else {
+    yield $t87
+  }
+  %v90: i64 = const 0
+  $t92 = store %v9, %v90, $t89 align=8
+  %v93: i64, $t94 = load %v15, $t92 align=8
+  $t96 = store %v3, %v93, $t94 align=8
+  $t98 = loop ($t97 = $t96) {
+    %v99: i64, $t100 = load %v3, $t97 align=8
+    %v101: ptr = symaddr @lw$G
+    %v102: i64 = const 96
+    %v103: ptr = ptradd %v101, %v102
+    %v104: i64, $t105 = load %v103, $t100 align=8
+    %v106: i1 = icmp.slt %v99, %v104
+    if %v106 {
+      yield
+    } else {
+      exit 1, $t105
+    }
+    %v107: ptr = symaddr @lw$G
+    %v108: i64 = const 88
+    %v109: ptr = ptradd %v107, %v108
+    %v110: ptr, $t111 = load %v109, $t105 align=8
+    %v112: i64, $t113 = load %v3, $t111 align=8
+    %v114: i64 = const 8
+    %v115: i64 = mul %v112, %v114
+    %v116: ptr = ptradd %v110, %v115
+    %v117: ptr, $t118 = load %v116, $t113 align=8
+    $t120 = store %v5, %v117, $t118 align=8
+    %v121: ptr, $t122 = load %v5, $t120 align=8
+    %v123: i64, $t124 = load %v121, $t122 align=8
+    %v125: i64 = const 7
+    %v126: i1 = icmp.eq %v123, %v125
+    $t159 = if %v126 {
+      %v127: ptr, $t128 = load %v7, $t124 align=8
+      %v129: i64, $t130 = load %v9, $t128 align=8
+      %v131: i64 = const 8
+      %v132: i64 = mul %v129, %v131
+      %v133: ptr, $t134 = load %v5, $t130 align=8
+      %v135: i64 = const 96
+      %v136: ptr = ptradd %v133, %v135
+      %v137: i64, $t138 = load %v136, $t134 align=8
+      %v139: i64 = const 4294967296
+      %v140: i64 = rem.u.nt %v137, %v139
+      %v141: ptr, $t142 = load %v5, $t138 align=8
+      %v143: i64 = const 104
+      %v144: ptr = ptradd %v141, %v143
+      %v145: i64, $t146 = load %v144, $t142 align=8
+      %v147: i64 = const 4294967296
+      %v148: i64 = mul %v145, %v147
+      %v149: i64 = add %v140, %v148
+      %v150: ptr = ptradd %v127, %v132
+      $t152 = store %v150, %v149, $t146 align=8
+      %v153: i64, $t154 = load %v9, $t152 align=8
+      %v155: i64 = const 1
+      %v156: i64 = add %v153, %v155
+      $t158 = store %v9, %v156, $t154 align=8
+      yield $t158
+    } else {
+      yield $t124
+    }
+    %v160: i64, $t161 = load %v3, $t159 align=8
+    %v162: i64 = const 1
+    %v163: i64 = add %v160, %v162
+    $t165 = store %v3, %v163, $t161 align=8
+    next $t165
+  }
+  %v166: i64 = const 0
+  $t168 = store %v11, %v166, $t98 align=8
+  $t170 = loop ($t169 = $t168) {
+    %v171: ptr, $t172 = load %v7, $t169 align=8
+    %v173: i64, $t174 = load %v1, $t172 align=8
+    %v175: i64 = const -1
+    %v176: i32 = trunc %v175
+    %v177: i32, $t178 = call @poll(%v171, %v173, %v176, $t174)
+    %v179: i64 = sext %v177
+    $t181 = store %v11, %v179, $t178 align=8
+    %v182: i64, $t183 = load %v11, $t181 align=8
+    %v184: i64 = const 0
+    %v185: i1 = icmp.sge %v182, %v184
+    $t186 = if %v185 {
+      exit 1, $t183
+    } else {
+      yield $t183
+    }
+    %v187: i64, $t188 = call @lw$io_errno_($t186)
+    %v189: i64 = const 4
+    %v190: i1 = icmp.ne %v187, %v189
+    $t191 = if %v190 {
+      exit 1, $t188
+    } else {
+      yield $t188
+    }
+    next $t191
+  }
+  %v192: i64 = const 0
+  $t194 = store %v13, %v192, $t170 align=8
+  %v195: i64, $t196 = load %v11, $t194 align=8
+  %v197: i64 = const 0
+  %v198: i1 = icmp.sgt %v195, %v197
+  $t269 = if %v198 {
+    %v199: i64 = const 0
+    $t201 = store %v9, %v199, $t196 align=8
+    %v202: i64, $t203 = load %v15, $t201 align=8
+    $t205 = store %v3, %v202, $t203 align=8
+    $t207 = loop ($t206 = $t205) {
+      %v208: i64, $t209 = load %v3, $t206 align=8
+      %v210: ptr = symaddr @lw$G
+      %v211: i64 = const 96
+      %v212: ptr = ptradd %v210, %v211
+      %v213: i64, $t214 = load %v212, $t209 align=8
+      %v215: i1 = icmp.slt %v208, %v213
+      if %v215 {
+        yield
+      } else {
+        exit 1, $t214
+      }
+      %v216: ptr = symaddr @lw$G
+      %v217: i64 = const 88
+      %v218: ptr = ptradd %v216, %v217
+      %v219: ptr, $t220 = load %v218, $t214 align=8
+      %v221: i64, $t222 = load %v3, $t220 align=8
+      %v223: i64 = const 8
+      %v224: i64 = mul %v221, %v223
+      %v225: ptr = ptradd %v219, %v224
+      %v226: ptr, $t227 = load %v225, $t222 align=8
+      $t229 = store %v5, %v226, $t227 align=8
+      %v230: ptr, $t231 = load %v5, $t229 align=8
+      %v232: i64, $t233 = load %v230, $t231 align=8
+      %v234: i64 = const 7
+      %v235: i1 = icmp.eq %v232, %v234
+      $t262 = if %v235 {
+        %v236: ptr, $t237 = load %v7, $t233 align=8
+        %v238: i64, $t239 = load %v9, $t237 align=8
+        %v240: i64 = const 8
+        %v241: i64 = mul %v238, %v240
+        %v242: ptr = ptradd %v236, %v241
+        %v243: i64, $t244 = load %v242, $t239 align=8
+        %v245: i64 = const 281474976710656
+        %v246: i1 = icmp.sge %v243, %v245
+        $t255 = if %v246 {
+          %v247: ptr, $t248 = load %v5, $t244 align=8
+          %v249: i64 = const 2
+          $t251 = store %v247, %v249, $t248 align=8
+          %v252: i64 = const 1
+          $t254 = store %v13, %v252, $t251 align=8
+          yield $t254
+        } else {
+          yield $t244
+        }
+        %v256: i64, $t257 = load %v9, $t255 align=8
+        %v258: i64 = const 1
+        %v259: i64 = add %v256, %v258
+        $t261 = store %v9, %v259, $t257 align=8
+        yield $t261
+      } else {
+        yield $t233
+      }
+      %v263: i64, $t264 = load %v3, $t262 align=8
+      %v265: i64 = const 1
+      %v266: i64 = add %v263, %v265
+      $t268 = store %v3, %v266, $t264 align=8
+      next $t268
+    }
+    yield $t207
+  } else {
+    yield $t196
+  }
+  %v270: ptr, $t271 = load %v7, $t269 align=8
+  $t273 = call @free(%v270, $t271)
+  %v274: i64, $t275 = load %v13, $t273 align=8
+  return %v274, $t275
+}
+
+func @lw$io_drop(%g: ptr, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %g, $t4 align=8
+  %v7: ptr, $t8 = load %v3, $t6 align=8
+  %v9: i64 = const 88
+  %v10: ptr = ptradd %v7, %v9
+  %v11: i64, $t12 = load %v10, $t8 align=8
+  $t14 = store %v1, %v11, $t12 align=8
+  %v15: i64, $t16 = load %v1, $t14 align=8
+  %v17: i64 = const 0
+  %v18: i1 = icmp.eq %v15, %v17
+  $t19 = if %v18 {
+    return $t16
+  } else {
+    yield $t16
+  }
+  %v20: ptr, $t21 = load %v3, $t19 align=8
+  %v22: i64 = const 88
+  %v23: ptr = ptradd %v20, %v22
+  %v24: i64 = const 0
+  $t26 = store %v23, %v24, $t21 align=8
+  %v27: i64, $t28 = load %v1, $t26 align=8
+  %v29: i64 = const 4096
+  %v30: i1 = icmp.sgt %v27, %v29
+  $t31 = if %v30 {
+    return $t28
+  } else {
+    yield $t28
+  }
+  %v32: ptr = symaddr @lw$G
+  %v33: i64 = const 184
+  %v34: ptr = ptradd %v32, %v33
+  %v35: ptr, $t36 = load %v34, $t31 align=8
+  %v37: ptr = symaddr @lw$nil
+  %v38: ptr, $t39 = load %v37, $t36 align=8
+  %v40: i1 = icmp.eq %v35, %v38
+  $t60 = if %v40 {
+    %v41: ptr = symaddr @lw$G
+    %v42: i64 = const 184
+    %v43: ptr = ptradd %v41, %v42
+    %v44: i64 = const 4096
+    %v45: i64 = const 8
+    %v46: ptr, $t47 = call @calloc(%v44, %v45, $t39)
+    $t49 = store %v43, %v46, $t47 align=8
+    %v50: ptr = symaddr @lw$G
+    %v51: i64 = const 184
+    %v52: ptr = ptradd %v50, %v51
+    %v53: ptr, $t54 = load %v52, $t49 align=8
+    %v55: ptr = symaddr @lw$nil
+    %v56: ptr, $t57 = load %v55, $t54 align=8
+    %v58: i1 = icmp.eq %v53, %v56
+    $t59 = if %v58 {
+      trap $t57 code=42
+    } else {
+      yield $t57
+    }
+    yield $t59
+  } else {
+    yield $t39
+  }
+  %v61: ptr = symaddr @lw$G
+  %v62: i64 = const 184
+  %v63: ptr = ptradd %v61, %v62
+  %v64: ptr, $t65 = load %v63, $t60 align=8
+  %v66: i64, $t67 = load %v1, $t65 align=8
+  %v68: i64 = const 8
+  %v69: i64 = mul %v66, %v68
+  %v70: i64 = const -8
+  %v71: i64 = add %v69, %v70
+  %v72: i64 = const 1
+  %v73: ptr = ptradd %v64, %v71
+  $t75 = store %v73, %v72, $t67 align=8
+  return $t75
+}
+==rio needs actors conc_ctx null c read write poll fcntl __errno_location
+func @lw$io_errno_($s) -> (i64, st) {
+  %v1: ptr, $t2 = call @__errno_location($s)
+  %v3: i32, $t4 = load %v1, $t2 align=4
+  %v5: i64 = sext %v3
+  return %v5, $t4
+}
+
+func @lw$io_nonblock(%fd: i64, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %fd, $t4 align=8
+  %v7: i64, $t8 = load %v3, $t6 align=8
+  %v9: i64 = const 3
+  %v10: i64 = const 0
+  %v11: i32 = trunc %v7
+  %v12: i32 = trunc %v9
+  %v13: i32 = trunc %v10
+  %v14: i32, $t15 = call @fcntl(%v11, %v12, %v13, $t8)
+  %v16: i64 = sext %v14
+  $t18 = store %v1, %v16, $t15 align=8
+  %v19: i64, $t20 = load %v1, $t18 align=8
+  %v21: i64 = const 0
+  %v22: i1 = icmp.sge %v19, %v21
+  $t35 = if %v22 {
+    %v23: i64, $t24 = load %v3, $t20 align=8
+    %v25: i64 = const 4
+    %v26: i64, $t27 = load %v1, $t24 align=8
+    %v28: i64 = const 2048
+    %v29: i64 = or %v26, %v28
+    %v30: i32 = trunc %v23
+    %v31: i32 = trunc %v25
+    %v32: i32 = trunc %v29
+    %v33: i32, $t34 = call @fcntl(%v30, %v31, %v32, $t27)
+    yield $t34
+  } else {
+    yield $t20
+  }
+  return $t35
+}
+
+func @lw$io_wait(%fd: i64, %ev: i64, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  $t10 = store %v5, %fd, $t8 align=8
+  $t12 = store %v7, %ev, $t10 align=8
+  %v13: ptr = symaddr @lw$G
+  %v14: i64 = const 120
+  %v15: ptr = ptradd %v13, %v14
+  %v16: i64, $t17 = load %v15, $t12 align=8
+  %v18: i64 = const 0
+  %v19: i1 = icmp.eq %v16, %v18
+  $t38 = if %v19 {
+    %v20: i64 = const 0
+    %v21: i64, $t22 = load %v5, $t17 align=8
+    %v23: i64 = const 4294967296
+    %v24: i64 = rem.u.nt %v21, %v23
+    %v25: i64, $t26 = load %v7, $t22 align=8
+    %v27: i64 = const 4294967296
+    %v28: i64 = mul %v25, %v27
+    %v29: i64 = add %v24, %v28
+    %v30: ptr = ptradd %v1, %v20
+    $t32 = store %v30, %v29, $t26 align=8
+    %v33: i64 = const 1
+    %v34: i64 = const -1
+    %v35: i32 = trunc %v34
+    %v36: i32, $t37 = call @poll(%v1, %v33, %v35, $t32)
+    return $t37
+  } else {
+    yield $t17
+  }
+  %v39: ptr = symaddr @lw$G
+  %v40: i64 = const 88
+  %v41: ptr = ptradd %v39, %v40
+  %v42: ptr, $t43 = load %v41, $t38 align=8
+  %v44: ptr = symaddr @lw$G
+  %v45: i64 = const 112
+  %v46: ptr = ptradd %v44, %v45
+  %v47: i64, $t48 = load %v46, $t43 align=8
+  %v49: i64 = const 8
+  %v50: i64 = mul %v47, %v49
+  %v51: ptr = ptradd %v42, %v50
+  %v52: ptr, $t53 = load %v51, $t48 align=8
+  $t55 = store %v3, %v52, $t53 align=8
+  %v56: ptr, $t57 = load %v3, $t55 align=8
+  %v58: i64 = const 96
+  %v59: ptr = ptradd %v56, %v58
+  %v60: i64, $t61 = load %v5, $t57 align=8
+  $t63 = store %v59, %v60, $t61 align=8
+  %v64: ptr, $t65 = load %v3, $t63 align=8
+  %v66: i64 = const 104
+  %v67: ptr = ptradd %v64, %v66
+  %v68: i64, $t69 = load %v7, $t65 align=8
+  $t71 = store %v67, %v68, $t69 align=8
+  %v72: i64 = const 7
+  %v73: ptr = symaddr @lw$nil
+  %v74: ptr, $t75 = load %v73, $t71 align=8
+  %v76: i64 = const 0
+  $t78 = call @lw$wait(%v72, %v74, %v76, $t75)
+  return $t78
+}
+
+func @lw$rover(%p: ptr, %n: i64, %q: ptr, %m: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  $t10 = store %v1, %p, $t8 align=8
+  $t12 = store %v3, %n, $t10 align=8
+  $t14 = store %v5, %q, $t12 align=8
+  $t16 = store %v7, %m, $t14 align=8
+  %v17: ptr, $t18 = load %v1, $t16 align=8
+  %v19: ptr, $t20 = load %v5, $t18 align=8
+  %v21: i64, $t22 = load %v7, $t20 align=8
+  %v23: ptr = ptradd %v19, %v21
+  %v24: i1 = icmp.ult %v17, %v23
+  $t35 = if %v24 {
+    %v25: ptr, $t26 = load %v5, $t22 align=8
+    %v27: ptr, $t28 = load %v1, $t26 align=8
+    %v29: i64, $t30 = load %v3, $t28 align=8
+    %v31: ptr = ptradd %v27, %v29
+    %v32: i1 = icmp.ult %v25, %v31
+    $t34 = if %v32 {
+      %v33: i64 = const 1
+      return %v33, $t30
+    } else {
+      yield $t30
+    }
+    yield $t34
+  } else {
+    yield $t22
+  }
+  %v36: i64 = const 0
+  return %v36, $t35
+}
+
+func @lw$io_new(%p: ptr, %len: i64, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  $t8 = store %v1, %p, $t6 align=8
+  $t10 = store %v3, %len, $t8 align=8
+  $t12 = store %v5, %n, $t10 align=8
+  %v13: i64, $t14 = load %v5, $t12 align=8
+  %v15: i64 = const 0
+  %v16: i1 = icmp.sle %v13, %v15
+  $t18 = if %v16 {
+    %v17: i64 = const -1
+    return %v17, $t14
+  } else {
+    yield $t14
+  }
+  %v19: i64, $t20 = load %v5, $t18 align=8
+  %v21: i64 = const 384307168202282325
+  %v22: i1 = icmp.sgt %v19, %v21
+  $t24 = if %v22 {
+    %v23: i64 = const -1
+    return %v23, $t20
+  } else {
+    yield $t20
+  }
+  %v25: i64, $t26 = load %v3, $t24 align=8
+  %v27: i64, $t28 = load %v5, $t26 align=8
+  %v29: i64 = const 24
+  %v30: i64 = mul %v27, %v29
+  %v31: i1 = icmp.slt %v25, %v30
+  $t33 = if %v31 {
+    %v32: i64 = const -1
+    return %v32, $t28
+  } else {
+    yield $t28
+  }
+  %v34: ptr = symaddr @lw$G
+  %v35: i64 = const 168
+  %v36: ptr = ptradd %v34, %v35
+  %v37: ptr, $t38 = load %v1, $t33 align=8
+  $t40 = store %v36, %v37, $t38 align=8
+  %v41: ptr = symaddr @lw$G
+  %v42: i64 = const 176
+  %v43: ptr = ptradd %v41, %v42
+  %v44: i64, $t45 = load %v3, $t40 align=8
+  $t47 = store %v43, %v44, $t45 align=8
+  %v48: i64 = const 1
+  return %v48, $t47
+}
+
+func @lw$io_take(%r: i64, %fd: i64, %p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  $t20 = store %v11, %r, $t18 align=8
+  $t22 = store %v13, %fd, $t20 align=8
+  $t24 = store %v15, %p, $t22 align=8
+  $t26 = store %v17, %n, $t24 align=8
+  %v27: i64, $t28 = load %v11, $t26 align=8
+  %v29: i64 = const 1
+  %v30: i1 = icmp.ne %v27, %v29
+  $t31 = if %v30 {
+    trap $t28 code=58
+  } else {
+    yield $t28
+  }
+  %v32: i64, $t33 = load %v13, $t31 align=8
+  %v34: i64 = const 0
+  %v35: i1 = icmp.slt %v32, %v34
+  $t36 = if %v35 {
+    trap $t33 code=59
+  } else {
+    yield $t33
+  }
+  %v37: ptr = symaddr @lw$G
+  %v38: i64 = const 168
+  %v39: ptr = ptradd %v37, %v38
+  %v40: ptr, $t41 = load %v39, $t36 align=8
+  %v42: ptr = symaddr @lw$nil
+  %v43: ptr, $t44 = load %v42, $t41 align=8
+  %v45: i1 = icmp.ne %v40, %v43
+  $t65 = if %v45 {
+    %v46: ptr, $t47 = load %v15, $t44 align=8
+    %v48: i64, $t49 = load %v17, $t47 align=8
+    %v50: ptr = symaddr @lw$G
+    %v51: i64 = const 168
+    %v52: ptr = ptradd %v50, %v51
+    %v53: ptr, $t54 = load %v52, $t49 align=8
+    %v55: ptr = symaddr @lw$G
+    %v56: i64 = const 176
+    %v57: ptr = ptradd %v55, %v56
+    %v58: i64, $t59 = load %v57, $t54 align=8
+    %v60: i64, $t61 = call @lw$rover(%v46, %v48, %v53, %v58, $t59)
+    %v62: i64 = const 0
+    %v63: i1 = icmp.ne %v60, %v62
+    $t64 = if %v63 {
+      trap $t61 code=60
+    } else {
+      yield $t61
+    }
+    yield $t64
+  } else {
+    yield $t44
+  }
+  %v66: i64, $t67 = load %v13, $t65 align=8
+  %v68: i64 = const 4096
+  %v69: i1 = icmp.slt %v66, %v68
+  $t96 = if %v69 {
+    %v70: ptr = symaddr @lw$G
+    %v71: i64 = const 184
+    %v72: ptr = ptradd %v70, %v71
+    %v73: ptr, $t74 = load %v72, $t67 align=8
+    %v75: ptr = symaddr @lw$nil
+    %v76: ptr, $t77 = load %v75, $t74 align=8
+    %v78: i1 = icmp.ne %v73, %v76
+    $t95 = if %v78 {
+      %v79: ptr = symaddr @lw$G
+      %v80: i64 = const 184
+      %v81: ptr = ptradd %v79, %v80
+      %v82: ptr, $t83 = load %v81, $t77 align=8
+      %v84: i64, $t85 = load %v13, $t83 align=8
+      %v86: i64 = const 8
+      %v87: i64 = mul %v84, %v86
+      %v88: ptr = ptradd %v82, %v87
+      %v89: i64, $t90 = load %v88, $t85 align=8
+      %v91: i64 = const 0
+      %v92: i1 = icmp.ne %v89, %v91
+      $t94 = if %v92 {
+        %v93: i64 = const -1
+        return %v93, $t90
+      } else {
+        yield $t90
+      }
+      yield $t94
+    } else {
+      yield $t77
+    }
+    yield $t95
+  } else {
+    yield $t67
+  }
+  %v97: ptr = symaddr @lw$nil
+  %v98: ptr, $t99 = load %v97, $t96 align=8
+  $t101 = store %v1, %v98, $t99 align=8
+  %v102: ptr = symaddr @lw$G
+  %v103: i64 = const 120
+  %v104: ptr = ptradd %v102, %v103
+  %v105: i64, $t106 = load %v104, $t101 align=8
+  %v107: i64 = const 0
+  %v108: i1 = icmp.ne %v105, %v107
+  $t136 = if %v108 {
+    %v109: ptr = symaddr @lw$G
+    %v110: i64 = const 88
+    %v111: ptr = ptradd %v109, %v110
+    %v112: ptr, $t113 = load %v111, $t106 align=8
+    %v114: ptr = symaddr @lw$G
+    %v115: i64 = const 112
+    %v116: ptr = ptradd %v114, %v115
+    %v117: i64, $t118 = load %v116, $t113 align=8
+    %v119: i64 = const 8
+    %v120: i64 = mul %v117, %v119
+    %v121: ptr = ptradd %v112, %v120
+    %v122: ptr, $t123 = load %v121, $t118 align=8
+    $t125 = store %v1, %v122, $t123 align=8
+    %v126: ptr, $t127 = load %v1, $t125 align=8
+    %v128: i64 = const 88
+    %v129: ptr = ptradd %v126, %v128
+    %v130: i64, $t131 = load %v13, $t127 align=8
+    %v132: i64 = const 1
+    %v133: i64 = add %v130, %v132
+    $t135 = store %v129, %v133, $t131 align=8
+    yield $t135
+  } else {
+    yield $t106
+  }
+  %v137: i64, $t138 = load %v17, $t136 align=8
+  %v139: i64 = const 0
+  %v140: i1 = icmp.sgt %v137, %v139
+  $t145 = if %v140 {
+    %v141: i64, $t142 = load %v13, $t138 align=8
+    $t144 = call @lw$io_nonblock(%v141, $t142)
+    yield $t144
+  } else {
+    yield $t138
+  }
+  %v146: i64 = const 0
+  $t148 = store %v3, %v146, $t145 align=8
+  %v149: i64 = const 0
+  $t151 = store %v5, %v149, $t148 align=8
+  $t153 = loop ($t152 = $t151) {
+    %v154: i64, $t155 = load %v3, $t152 align=8
+    %v156: i64, $t157 = load %v17, $t155 align=8
+    %v158: i1 = icmp.slt %v154, %v156
+    if %v158 {
+      yield
+    } else {
+      exit 1, $t157
+    }
+    %v159: i64, $t160 = load %v13, $t157 align=8
+    %v161: ptr, $t162 = load %v15, $t160 align=8
+    %v163: i64, $t164 = load %v3, $t162 align=8
+    %v165: ptr = ptradd %v161, %v163
+    %v166: i64, $t167 = load %v17, $t164 align=8
+    %v168: i64, $t169 = load %v3, $t167 align=8
+    %v170: i64 = sub %v166, %v168
+    %v171: i32 = trunc %v159
+    %v172: i64, $t173 = call @read(%v171, %v165, %v170, $t169)
+    $t175 = store %v7, %v172, $t173 align=8
+    %v176: i64, $t177 = load %v7, $t175 align=8
+    %v178: i64 = const 0
+    %v179: i1 = icmp.eq %v176, %v178
+    $t180 = if %v179 {
+      exit 1, $t177
+    } else {
+      yield $t177
+    }
+    %v181: i64, $t182 = load %v7, $t180 align=8
+    %v183: i64 = const 0
+    %v184: i1 = icmp.sgt %v181, %v183
+    $t214 = if %v184 {
+      %v185: i64, $t186 = load %v3, $t182 align=8
+      %v187: i64, $t188 = load %v7, $t186 align=8
+      %v189: i64 = add %v185, %v187
+      $t191 = store %v3, %v189, $t188 align=8
+      yield $t191
+    } else {
+      %v192: i64, $t193 = call @lw$io_errno_($t182)
+      $t195 = store %v9, %v192, $t193 align=8
+      %v196: i64, $t197 = load %v9, $t195 align=8
+      %v198: i64 = const 11
+      %v199: i1 = icmp.eq %v196, %v198
+      $t213 = if %v199 {
+        %v200: i64, $t201 = load %v13, $t197 align=8
+        %v202: i64 = const 1
+        $t204 = call @lw$io_wait(%v200, %v202, $t201)
+        yield $t204
+      } else {
+        %v205: i64, $t206 = load %v9, $t197 align=8
+        %v207: i64 = const 4
+        %v208: i1 = icmp.ne %v205, %v207
+        $t212 = if %v208 {
+          %v209: i64 = const 1
+          $t211 = store %v5, %v209, $t206 align=8
+          exit 3, $t211
+        } else {
+          yield $t206
+        }
+        yield $t212
+      }
+      yield $t213
+    }
+    next $t214
+  }
+  %v215: ptr, $t216 = load %v1, $t153 align=8
+  %v217: ptr = symaddr @lw$nil
+  %v218: ptr, $t219 = load %v217, $t216 align=8
+  %v220: i1 = icmp.ne %v215, %v218
+  $t228 = if %v220 {
+    %v221: ptr, $t222 = load %v1, $t219 align=8
+    %v223: i64 = const 88
+    %v224: ptr = ptradd %v221, %v223
+    %v225: i64 = const 0
+    $t227 = store %v224, %v225, $t222 align=8
+    yield $t227
+  } else {
+    yield $t219
+  }
+  %v229: i64, $t230 = load %v5, $t228 align=8
+  %v231: i64 = const 0
+  %v232: i1 = icmp.ne %v229, %v231
+  $t239 = if %v232 {
+    %v233: i64, $t234 = load %v3, $t230 align=8
+    %v235: i64 = const 0
+    %v236: i1 = icmp.eq %v233, %v235
+    $t238 = if %v236 {
+      %v237: i64 = const -1
+      return %v237, $t234
+    } else {
+      yield $t234
+    }
+    yield $t238
+  } else {
+    yield $t230
+  }
+  %v240: i64, $t241 = load %v3, $t239 align=8
+  return %v240, $t241
+}
+
+func @lw$io_give(%r: i64, %fd: i64, %p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  $t18 = store %v9, %r, $t16 align=8
+  $t20 = store %v11, %fd, $t18 align=8
+  $t22 = store %v13, %p, $t20 align=8
+  $t24 = store %v15, %n, $t22 align=8
+  %v25: i64, $t26 = load %v9, $t24 align=8
+  %v27: i64 = const 1
+  %v28: i1 = icmp.ne %v25, %v27
+  $t29 = if %v28 {
+    trap $t26 code=58
+  } else {
+    yield $t26
+  }
+  %v30: i64, $t31 = load %v11, $t29 align=8
+  %v32: i64 = const 0
+  %v33: i1 = icmp.slt %v30, %v32
+  $t34 = if %v33 {
+    trap $t31 code=59
+  } else {
+    yield $t31
+  }
+  %v35: i64, $t36 = load %v11, $t34 align=8
+  $t38 = call @lw$io_nonblock(%v35, $t36)
+  %v39: i64 = const 0
+  $t41 = store %v1, %v39, $t38 align=8
+  %v42: i64 = const 0
+  $t44 = store %v3, %v42, $t41 align=8
+  $t46 = loop ($t45 = $t44) {
+    %v47: i64, $t48 = load %v1, $t45 align=8
+    %v49: i64, $t50 = load %v15, $t48 align=8
+    %v51: i1 = icmp.slt %v47, %v49
+    if %v51 {
+      yield
+    } else {
+      exit 1, $t50
+    }
+    %v52: i64, $t53 = load %v11, $t50 align=8
+    %v54: ptr, $t55 = load %v13, $t53 align=8
+    %v56: i64, $t57 = load %v1, $t55 align=8
+    %v58: ptr = ptradd %v54, %v56
+    %v59: i64, $t60 = load %v15, $t57 align=8
+    %v61: i64, $t62 = load %v1, $t60 align=8
+    %v63: i64 = sub %v59, %v61
+    %v64: i32 = trunc %v52
+    %v65: i64, $t66 = call @write(%v64, %v58, %v63, $t62)
+    $t68 = store %v5, %v65, $t66 align=8
+    %v69: i64, $t70 = load %v5, $t68 align=8
+    %v71: i64 = const 0
+    %v72: i1 = icmp.sgt %v69, %v71
+    $t110 = if %v72 {
+      %v73: i64, $t74 = load %v1, $t70 align=8
+      %v75: i64, $t76 = load %v5, $t74 align=8
+      %v77: i64 = add %v73, %v75
+      $t79 = store %v1, %v77, $t76 align=8
+      yield $t79
+    } else {
+      %v80: i64, $t81 = load %v5, $t70 align=8
+      %v82: i64 = const 0
+      %v83: i1 = icmp.eq %v80, %v82
+      $t87 = if %v83 {
+        %v84: i64 = const 1
+        $t86 = store %v3, %v84, $t81 align=8
+        exit 2, $t86
+      } else {
+        yield $t81
+      }
+      %v88: i64, $t89 = call @lw$io_errno_($t87)
+      $t91 = store %v7, %v88, $t89 align=8
+      %v92: i64, $t93 = load %v7, $t91 align=8
+      %v94: i64 = const 11
+      %v95: i1 = icmp.eq %v92, %v94
+      $t109 = if %v95 {
+        %v96: i64, $t97 = load %v11, $t93 align=8
+        %v98: i64 = const 4
+        $t100 = call @lw$io_wait(%v96, %v98, $t97)
+        yield $t100
+      } else {
+        %v101: i64, $t102 = load %v7, $t93 align=8
+        %v103: i64 = const 4
+        %v104: i1 = icmp.ne %v101, %v103
+        $t108 = if %v104 {
+          %v105: i64 = const 1
+          $t107 = store %v3, %v105, $t102 align=8
+          exit 3, $t107
+        } else {
+          yield $t102
+        }
+        yield $t108
+      }
+      yield $t109
+    }
+    next $t110
+  }
+  %v111: i64, $t112 = load %v3, $t46 align=8
+  %v113: i64 = const 0
+  %v114: i1 = icmp.ne %v111, %v113
+  $t121 = if %v114 {
+    %v115: i64, $t116 = load %v1, $t112 align=8
+    %v117: i64 = const 0
+    %v118: i1 = icmp.eq %v115, %v117
+    $t120 = if %v118 {
+      %v119: i64 = const -1
+      return %v119, $t116
+    } else {
+      yield $t116
+    }
+    yield $t120
+  } else {
+    yield $t112
+  }
+  %v122: i64, $t123 = load %v1, $t121 align=8
+  return %v122, $t123
+}
+==par needs actors null c calloc getenv atoi sysconf pthread_create pthread_detach pthread_mutex_lock pthread_mutex_unlock pthread_mutex_trylock pthread_cond_wait pthread_cond_signal
+func @lw$workers($s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=16 align=16
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr = symaddr @lw$G
+  %v10: i64 = const 200
+  %v11: ptr = ptradd %v9, %v10
+  %v12: i64, $t13 = load %v11, $t8 align=8
+  %v14: i64 = const 0
+  %v15: i1 = icmp.ne %v12, %v14
+  $t21 = if %v15 {
+    %v16: ptr = symaddr @lw$G
+    %v17: i64 = const 200
+    %v18: ptr = ptradd %v16, %v17
+    %v19: i64, $t20 = load %v18, $t13 align=8
+    return %v19, $t20
+  } else {
+    yield $t13
+  }
+  %v22: i64 = const 84
+  %v23: i32 = trunc %v22
+  %v24: i64, $t25 = call @sysconf(%v23, $t21)
+  $t27 = store %v1, %v24, $t25 align=8
+  %v28: i64 = const 0
+  %v29: i64 = const 6295843499234774860
+  %v30: ptr = ptradd %v3, %v28
+  $t32 = store %v30, %v29, $t27 align=8
+  %v33: i64 = const 8
+  %v34: i64 = const 91612814987855
+  %v35: ptr = ptradd %v3, %v33
+  $t37 = store %v35, %v34, $t32 align=8
+  %v38: ptr, $t39 = call @getenv(%v3, $t37)
+  $t41 = store %v5, %v38, $t39 align=8
+  %v42: ptr, $t43 = load %v5, $t41 align=8
+  %v44: ptr = symaddr @lw$nil
+  %v45: ptr, $t46 = load %v44, $t43 align=8
+  %v47: i1 = icmp.ne %v42, %v45
+  $t64 = if %v47 {
+    %v48: ptr, $t49 = load %v5, $t46 align=8
+    %v50: i32, $t51 = call @atoi(%v48, $t49)
+    %v52: i64 = sext %v50
+    $t54 = store %v7, %v52, $t51 align=8
+    %v55: i64, $t56 = load %v7, $t54 align=8
+    %v57: i64 = const 1
+    %v58: i1 = icmp.sge %v55, %v57
+    $t63 = if %v58 {
+      %v59: i64, $t60 = load %v7, $t56 align=8
+      $t62 = store %v1, %v59, $t60 align=8
+      yield $t62
+    } else {
+      yield $t56
+    }
+    yield $t63
+  } else {
+    yield $t46
+  }
+  %v65: i64, $t66 = load %v1, $t64 align=8
+  %v67: i64 = const 1
+  %v68: i1 = icmp.slt %v65, %v67
+  $t72 = if %v68 {
+    %v69: i64 = const 1
+    $t71 = store %v1, %v69, $t66 align=8
+    yield $t71
+  } else {
+    yield $t66
+  }
+  %v73: i64, $t74 = load %v1, $t72 align=8
+  %v75: i64 = const 64
+  %v76: i1 = icmp.sgt %v73, %v75
+  $t80 = if %v76 {
+    %v77: i64 = const 64
+    $t79 = store %v1, %v77, $t74 align=8
+    yield $t79
+  } else {
+    yield $t74
+  }
+  %v81: ptr = symaddr @lw$G
+  %v82: i64 = const 200
+  %v83: ptr = ptradd %v81, %v82
+  %v84: i64, $t85 = load %v1, $t80 align=8
+  $t87 = store %v83, %v84, $t85 align=8
+  %v88: i64, $t89 = load %v1, $t87 align=8
+  return %v88, $t89
+}
+
+func @lw$pp_take(%p: ptr, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %p, $t4 align=8
+  %v7: ptr, $t8 = load %v3, $t6 align=8
+  %v9: i64 = const 288
+  %v10: ptr = ptradd %v7, %v9
+  %v11: ptr, $t12 = load %v10, $t8 align=8
+  %v13: ptr, $t14 = load %v3, $t12 align=8
+  %v15: i64 = const 264
+  %v16: ptr = ptradd %v13, %v15
+  %v17: i64, $t18 = load %v16, $t14 align=8
+  %v19: i64 = const 24
+  %v20: i64 = mul %v17, %v19
+  %v21: ptr = ptradd %v11, %v20
+  $t23 = store %v1, %v21, $t18 align=8
+  %v24: ptr, $t25 = load %v3, $t23 align=8
+  %v26: i64 = const 264
+  %v27: ptr = ptradd %v24, %v26
+  %v28: ptr, $t29 = load %v3, $t25 align=8
+  %v30: i64 = const 264
+  %v31: ptr = ptradd %v28, %v30
+  %v32: i64, $t33 = load %v31, $t29 align=8
+  %v34: i64 = const 1
+  %v35: i64 = add %v32, %v34
+  $t37 = store %v27, %v35, $t33 align=8
+  %v38: ptr, $t39 = load %v3, $t37 align=8
+  %v40: i32, $t41 = call @pthread_mutex_unlock(%v38, $t39)
+  %v42: ptr, $t43 = load %v1, $t41 align=8
+  %v44: ptr, $t45 = load %v42, $t43 align=8
+  %v46: ptr, $t47 = load %v1, $t45 align=8
+  %v48: i64 = const 8
+  %v49: ptr = ptradd %v46, %v48
+  %v50: ptr, $t51 = load %v49, $t47 align=8
+  %v52: ptr, $t53 = load %v1, $t51 align=8
+  %v54: i64 = const 16
+  %v55: ptr = ptradd %v52, %v54
+  %v56: ptr, $t57 = load %v55, $t53 align=8
+  %v58: i64, $t59 = calli %v44(%v50, %v56, $t57)
+  %v60: ptr, $t61 = load %v3, $t59 align=8
+  %v62: i32, $t63 = call @pthread_mutex_lock(%v60, $t61)
+  %v64: ptr, $t65 = load %v3, $t63 align=8
+  %v66: i64 = const 280
+  %v67: ptr = ptradd %v64, %v66
+  %v68: ptr, $t69 = load %v3, $t65 align=8
+  %v70: i64 = const 280
+  %v71: ptr = ptradd %v68, %v70
+  %v72: i64, $t73 = load %v71, $t69 align=8
+  %v74: i64 = const 1
+  %v75: i64 = sub %v72, %v74
+  $t77 = store %v67, %v75, $t73 align=8
+  %v78: ptr, $t79 = load %v3, $t77 align=8
+  %v80: i64 = const 280
+  %v81: ptr = ptradd %v78, %v80
+  %v82: i64, $t83 = load %v81, $t79 align=8
+  %v84: i64 = const 0
+  %v85: i1 = icmp.eq %v82, %v84
+  $t92 = if %v85 {
+    %v86: ptr, $t87 = load %v3, $t83 align=8
+    %v88: i64 = const 192
+    %v89: ptr = ptradd %v86, %v88
+    %v90: i32, $t91 = call @pthread_cond_signal(%v89, $t87)
+    yield $t91
+  } else {
+    yield $t83
+  }
+  return $t92
+}
+
+func @lw$pp_main(%p: ptr, $s) -> (ptr, st) cabi {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %p, $t2 align=8
+  %v5: ptr, $t6 = load %v1, $t4 align=8
+  %v7: i32, $t8 = call @pthread_mutex_lock(%v5, $t6)
+  loop ($t9 = $t8) {
+    $t12 = loop ($t11 = $t9) {
+      %v13: ptr, $t14 = load %v1, $t11 align=8
+      %v15: i64 = const 264
+      %v16: ptr = ptradd %v13, %v15
+      %v17: i64, $t18 = load %v16, $t14 align=8
+      %v19: ptr, $t20 = load %v1, $t18 align=8
+      %v21: i64 = const 272
+      %v22: ptr = ptradd %v19, %v21
+      %v23: i64, $t24 = load %v22, $t20 align=8
+      %v25: i1 = icmp.sge %v17, %v23
+      if %v25 {
+        yield
+      } else {
+        exit 1, $t24
+      }
+      %v26: ptr, $t27 = load %v1, $t24 align=8
+      %v28: i64 = const 128
+      %v29: ptr = ptradd %v26, %v28
+      %v30: ptr, $t31 = load %v1, $t27 align=8
+      %v32: i32, $t33 = call @pthread_cond_wait(%v29, %v30, $t31)
+      next $t33
+    }
+    %v34: ptr, $t35 = load %v1, $t12 align=8
+    $t37 = call @lw$pp_take(%v34, $t35)
+    next $t37
+  }
+  trap $t8 code=2
+}
+
+func @lw$par(%jobs: ptr, %n: i64, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=16
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  $t18 = store %v13, %jobs, $t16 align=8
+  $t20 = store %v15, %n, $t18 align=8
+  %v21: i64, $t22 = call @lw$workers($t20)
+  $t24 = store %v1, %v21, $t22 align=8
+  %v25: i64, $t26 = load %v1, $t24 align=8
+  %v27: i64, $t28 = load %v15, $t26 align=8
+  %v29: i1 = icmp.sgt %v25, %v27
+  $t34 = if %v29 {
+    %v30: i64, $t31 = load %v15, $t28 align=8
+    $t33 = store %v1, %v30, $t31 align=8
+    yield $t33
+  } else {
+    yield $t28
+  }
+  %v35: i64 = const 0
+  $t37 = store %v3, %v35, $t34 align=8
+  %v38: i64, $t39 = load %v1, $t37 align=8
+  %v40: i64 = const 2
+  %v41: i1 = icmp.slt %v38, %v40
+  $t93 = if %v41 {
+    %v42: i64 = const 1
+    $t44 = store %v3, %v42, $t39 align=8
+    yield $t44
+  } else {
+    %v45: ptr = symaddr @lw$G
+    %v46: i64 = const 192
+    %v47: ptr = ptradd %v45, %v46
+    %v48: ptr, $t49 = load %v47, $t39 align=8
+    %v50: ptr = symaddr @lw$nil
+    %v51: ptr, $t52 = load %v50, $t49 align=8
+    %v53: i1 = icmp.eq %v48, %v51
+    $t63 = if %v53 {
+      %v54: ptr = symaddr @lw$G
+      %v55: i64 = const 192
+      %v56: ptr = ptradd %v54, %v55
+      %v57: i64 = const 1
+      %v58: i64 = const 320
+      %v59: ptr, $t60 = call @calloc(%v57, %v58, $t52)
+      $t62 = store %v56, %v59, $t60 align=8
+      yield $t62
+    } else {
+      yield $t52
+    }
+    %v64: ptr = symaddr @lw$G
+    %v65: i64 = const 192
+    %v66: ptr = ptradd %v64, %v65
+    %v67: ptr, $t68 = load %v66, $t63 align=8
+    %v69: ptr = symaddr @lw$nil
+    %v70: ptr, $t71 = load %v69, $t68 align=8
+    %v72: i1 = icmp.eq %v67, %v70
+    $t92 = if %v72 {
+      %v73: i64 = const 1
+      $t75 = store %v3, %v73, $t71 align=8
+      yield $t75
+    } else {
+      %v76: ptr = symaddr @lw$G
+      %v77: i64 = const 192
+      %v78: ptr = ptradd %v76, %v77
+      %v79: ptr, $t80 = load %v78, $t71 align=8
+      %v81: i64 = const 64
+      %v82: ptr = ptradd %v79, %v81
+      %v83: i32, $t84 = call @pthread_mutex_trylock(%v82, $t80)
+      %v85: i64 = sext %v83
+      %v86: i64 = const 0
+      %v87: i1 = icmp.ne %v85, %v86
+      $t91 = if %v87 {
+        %v88: i64 = const 1
+        $t90 = store %v3, %v88, $t84 align=8
+        yield $t90
+      } else {
+        yield $t84
+      }
+      yield $t91
+    }
+    yield $t92
+  }
+  %v94: i64 = const 0
+  $t96 = store %v5, %v94, $t93 align=8
+  %v97: i64, $t98 = load %v3, $t96 align=8
+  %v99: i64 = const 0
+  %v100: i1 = icmp.ne %v97, %v99
+  $t141 = if %v100 {
+    $t102 = loop ($t101 = $t98) {
+      %v103: i64, $t104 = load %v5, $t101 align=8
+      %v105: i64, $t106 = load %v15, $t104 align=8
+      %v107: i1 = icmp.slt %v103, %v105
+      if %v107 {
+        yield
+      } else {
+        exit 1, $t106
+      }
+      %v108: ptr, $t109 = load %v13, $t106 align=8
+      %v110: i64, $t111 = load %v5, $t109 align=8
+      %v112: i64 = const 24
+      %v113: i64 = mul %v110, %v112
+      %v114: ptr = ptradd %v108, %v113
+      $t116 = store %v7, %v114, $t111 align=8
+      %v117: ptr, $t118 = load %v7, $t116 align=8
+      %v119: ptr, $t120 = load %v117, $t118 align=8
+      %v121: ptr, $t122 = load %v7, $t120 align=8
+      %v123: i64 = const 8
+      %v124: ptr = ptradd %v121, %v123
+      %v125: ptr, $t126 = load %v124, $t122 align=8
+      %v127: ptr, $t128 = load %v7, $t126 align=8
+      %v129: i64 = const 16
+      %v130: ptr = ptradd %v127, %v129
+      %v131: ptr, $t132 = load %v130, $t128 align=8
+      %v133: i64, $t134 = calli %v119(%v125, %v131, $t132)
+      %v135: i64, $t136 = load %v5, $t134 align=8
+      %v137: i64 = const 1
+      %v138: i64 = add %v135, %v137
+      $t140 = store %v5, %v138, $t136 align=8
+      next $t140
+    }
+    return $t102
+  } else {
+    yield $t98
+  }
+  %v142: ptr = symaddr @lw$G
+  %v143: i64 = const 192
+  %v144: ptr = ptradd %v142, %v143
+  %v145: ptr, $t146 = load %v144, $t141 align=8
+  $t148 = store %v9, %v145, $t146 align=8
+  %v149: ptr, $t150 = load %v9, $t148 align=8
+  %v151: i32, $t152 = call @pthread_mutex_lock(%v149, $t150)
+  %v153: ptr, $t154 = load %v9, $t152 align=8
+  %v155: i64 = const 288
+  %v156: ptr = ptradd %v153, %v155
+  %v157: ptr, $t158 = load %v13, $t154 align=8
+  $t160 = store %v156, %v157, $t158 align=8
+  %v161: ptr, $t162 = load %v9, $t160 align=8
+  %v163: i64 = const 272
+  %v164: ptr = ptradd %v161, %v163
+  %v165: i64, $t166 = load %v15, $t162 align=8
+  $t168 = store %v164, %v165, $t166 align=8
+  %v169: ptr, $t170 = load %v9, $t168 align=8
+  %v171: i64 = const 280
+  %v172: ptr = ptradd %v169, %v171
+  %v173: i64, $t174 = load %v15, $t170 align=8
+  $t176 = store %v172, %v173, $t174 align=8
+  %v177: ptr, $t178 = load %v9, $t176 align=8
+  %v179: i64 = const 264
+  %v180: ptr = ptradd %v177, %v179
+  %v181: i64 = const 0
+  $t183 = store %v180, %v181, $t178 align=8
+  $t185 = loop ($t184 = $t183) {
+    %v186: ptr, $t187 = load %v9, $t184 align=8
+    %v188: i64 = const 256
+    %v189: ptr = ptradd %v186, %v188
+    %v190: i64, $t191 = load %v189, $t187 align=8
+    %v192: i64, $t193 = load %v1, $t191 align=8
+    %v194: i64 = const 1
+    %v195: i64 = sub %v192, %v194
+    %v196: i1 = icmp.slt %v190, %v195
+    if %v196 {
+      yield
+    } else {
+      exit 1, $t193
+    }
+    %v197: ptr = symaddr @lw$nil
+    %v198: ptr, $t199 = load %v197, $t193 align=8
+    %v200: ptr = symaddr @lw$pp_main
+    %v201: ptr, $t202 = load %v9, $t199 align=8
+    %v203: i32, $t204 = call @pthread_create(%v11, %v198, %v200, %v201, $t202)
+    %v205: i64 = sext %v203
+    %v206: i64 = const 0
+    %v207: i1 = icmp.ne %v205, %v206
+    $t208 = if %v207 {
+      exit 1, $t204
+    } else {
+      yield $t204
+    }
+    %v209: i64 = const 0
+    %v210: ptr = ptradd %v11, %v209
+    %v211: i64, $t212 = load %v210, $t208 align=8
+    %v213: i32, $t214 = call @pthread_detach(%v211, $t212)
+    %v215: ptr, $t216 = load %v9, $t214 align=8
+    %v217: i64 = const 256
+    %v218: ptr = ptradd %v215, %v217
+    %v219: ptr, $t220 = load %v9, $t216 align=8
+    %v221: i64 = const 256
+    %v222: ptr = ptradd %v219, %v221
+    %v223: i64, $t224 = load %v222, $t220 align=8
+    %v225: i64 = const 1
+    %v226: i64 = add %v223, %v225
+    $t228 = store %v218, %v226, $t224 align=8
+    next $t228
+  }
+  %v229: i64 = const 1
+  $t231 = store %v5, %v229, $t185 align=8
+  $t233 = loop ($t232 = $t231) {
+    %v234: i64, $t235 = load %v5, $t232 align=8
+    %v236: i64, $t237 = load %v1, $t235 align=8
+    %v238: i1 = icmp.slt %v234, %v236
+    if %v238 {
+      yield
+    } else {
+      exit 1, $t237
+    }
+    %v239: ptr, $t240 = load %v9, $t237 align=8
+    %v241: i64 = const 128
+    %v242: ptr = ptradd %v239, %v241
+    %v243: i32, $t244 = call @pthread_cond_signal(%v242, $t240)
+    %v245: i64, $t246 = load %v5, $t244 align=8
+    %v247: i64 = const 1
+    %v248: i64 = add %v245, %v247
+    $t250 = store %v5, %v248, $t246 align=8
+    next $t250
+  }
+  $t252 = loop ($t251 = $t233) {
+    %v253: ptr, $t254 = load %v9, $t251 align=8
+    %v255: i64 = const 264
+    %v256: ptr = ptradd %v253, %v255
+    %v257: i64, $t258 = load %v256, $t254 align=8
+    %v259: ptr, $t260 = load %v9, $t258 align=8
+    %v261: i64 = const 272
+    %v262: ptr = ptradd %v259, %v261
+    %v263: i64, $t264 = load %v262, $t260 align=8
+    %v265: i1 = icmp.slt %v257, %v263
+    if %v265 {
+      yield
+    } else {
+      exit 1, $t264
+    }
+    %v266: ptr, $t267 = load %v9, $t264 align=8
+    $t269 = call @lw$pp_take(%v266, $t267)
+    next $t269
+  }
+  $t271 = loop ($t270 = $t252) {
+    %v272: ptr, $t273 = load %v9, $t270 align=8
+    %v274: i64 = const 280
+    %v275: ptr = ptradd %v272, %v274
+    %v276: i64, $t277 = load %v275, $t273 align=8
+    %v278: i64 = const 0
+    %v279: i1 = icmp.sgt %v276, %v278
+    if %v279 {
+      yield
+    } else {
+      exit 1, $t277
+    }
+    %v280: ptr, $t281 = load %v9, $t277 align=8
+    %v282: i64 = const 192
+    %v283: ptr = ptradd %v280, %v282
+    %v284: ptr, $t285 = load %v9, $t281 align=8
+    %v286: i32, $t287 = call @pthread_cond_wait(%v283, %v284, $t285)
+    next $t287
+  }
+  %v288: ptr, $t289 = load %v9, $t271 align=8
+  %v290: i32, $t291 = call @pthread_mutex_unlock(%v288, $t289)
+  %v292: ptr, $t293 = load %v9, $t291 align=8
+  %v294: i64 = const 64
+  %v295: ptr = ptradd %v292, %v294
+  %v296: i32, $t297 = call @pthread_mutex_unlock(%v295, $t293)
+  return $t297
+}
+==split needs par null c malloc free
+func @lw$fold(%x: i64, %y: i64, %op: i64, %lim: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  $t12 = store %v3, %x, $t10 align=8
+  $t14 = store %v5, %y, $t12 align=8
+  $t16 = store %v7, %op, $t14 align=8
+  $t18 = store %v9, %lim, $t16 align=8
+  %v19: i64, $t20 = load %v7, $t18 align=8
+  %v21: i64 = const 3
+  %v22: i1 = icmp.eq %v19, %v21
+  $t33 = if %v22 {
+    %v23: i64, $t24 = load %v5, $t20 align=8
+    %v25: i64, $t26 = load %v3, $t24 align=8
+    %v27: i1 = icmp.ult %v23, %v25
+    $t30 = if %v27 {
+      %v28: i64, $t29 = load %v5, $t26 align=8
+      return %v28, $t29
+    } else {
+      yield $t26
+    }
+    %v31: i64, $t32 = load %v3, $t30 align=8
+    return %v31, $t32
+  } else {
+    yield $t20
+  }
+  %v34: i64, $t35 = load %v7, $t33 align=8
+  %v36: i64 = const 4
+  %v37: i1 = icmp.eq %v34, %v36
+  $t48 = if %v37 {
+    %v38: i64, $t39 = load %v3, $t35 align=8
+    %v40: i64, $t41 = load %v5, $t39 align=8
+    %v42: i1 = icmp.ult %v38, %v40
+    $t45 = if %v42 {
+      %v43: i64, $t44 = load %v5, $t41 align=8
+      return %v43, $t44
+    } else {
+      yield $t41
+    }
+    %v46: i64, $t47 = load %v3, $t45 align=8
+    return %v46, $t47
+  } else {
+    yield $t35
+  }
+  %v49: i64, $t50 = load %v7, $t48 align=8
+  %v51: i64 = const 13
+  %v52: i1 = icmp.eq %v49, %v51
+  $t63 = if %v52 {
+    %v53: i64, $t54 = load %v5, $t50 align=8
+    %v55: i64, $t56 = load %v3, $t54 align=8
+    %v57: i1 = icmp.slt %v53, %v55
+    $t60 = if %v57 {
+      %v58: i64, $t59 = load %v5, $t56 align=8
+      return %v58, $t59
+    } else {
+      yield $t56
+    }
+    %v61: i64, $t62 = load %v3, $t60 align=8
+    return %v61, $t62
+  } else {
+    yield $t50
+  }
+  %v64: i64, $t65 = load %v7, $t63 align=8
+  %v66: i64 = const 14
+  %v67: i1 = icmp.eq %v64, %v66
+  $t78 = if %v67 {
+    %v68: i64, $t69 = load %v3, $t65 align=8
+    %v70: i64, $t71 = load %v5, $t69 align=8
+    %v72: i1 = icmp.slt %v68, %v70
+    $t75 = if %v72 {
+      %v73: i64, $t74 = load %v5, $t71 align=8
+      return %v73, $t74
+    } else {
+      yield $t71
+    }
+    %v76: i64, $t77 = load %v3, $t75 align=8
+    return %v76, $t77
+  } else {
+    yield $t65
+  }
+  %v79: i64, $t80 = load %v7, $t78 align=8
+  %v81: i64 = const 5
+  %v82: i1 = icmp.eq %v79, %v81
+  $t88 = if %v82 {
+    %v83: i64, $t84 = load %v3, $t80 align=8
+    %v85: i64, $t86 = load %v5, $t84 align=8
+    %v87: i64 = and %v83, %v85
+    return %v87, $t86
+  } else {
+    yield $t80
+  }
+  %v89: i64, $t90 = load %v7, $t88 align=8
+  %v91: i64 = const 6
+  %v92: i1 = icmp.eq %v89, %v91
+  $t98 = if %v92 {
+    %v93: i64, $t94 = load %v3, $t90 align=8
+    %v95: i64, $t96 = load %v5, $t94 align=8
+    %v97: i64 = or %v93, %v95
+    return %v97, $t96
+  } else {
+    yield $t90
+  }
+  %v99: i64, $t100 = load %v7, $t98 align=8
+  %v101: i64 = const 7
+  %v102: i1 = icmp.eq %v99, %v101
+  $t108 = if %v102 {
+    %v103: i64, $t104 = load %v3, $t100 align=8
+    %v105: i64, $t106 = load %v5, $t104 align=8
+    %v107: i64 = xor %v103, %v105
+    return %v107, $t106
+  } else {
+    yield $t100
+  }
+  %v109: i64, $t110 = load %v3, $t108 align=8
+  %v111: i64, $t112 = load %v5, $t110 align=8
+  %v113: i64 = add %v109, %v111
+  $t115 = store %v1, %v113, $t112 align=8
+  %v116: i64, $t117 = load %v7, $t115 align=8
+  %v118: i64 = const 0
+  %v119: i1 = icmp.eq %v116, %v118
+  $t122 = if %v119 {
+    %v120: i64, $t121 = load %v1, $t117 align=8
+    return %v120, $t121
+  } else {
+    yield $t117
+  }
+  %v123: i64, $t124 = load %v7, $t122 align=8
+  %v125: i64 = const 1
+  %v126: i1 = icmp.eq %v123, %v125
+  $t148 = if %v126 {
+    %v127: i64, $t128 = load %v1, $t124 align=8
+    %v129: i64, $t130 = load %v3, $t128 align=8
+    %v131: i1 = icmp.ult %v127, %v129
+    $t132 = if %v131 {
+      trap $t130 code=1
+    } else {
+      yield $t130
+    }
+    %v133: i64, $t134 = load %v9, $t132 align=8
+    %v135: i64 = const 0
+    %v136: i1 = icmp.ne %v133, %v135
+    $t145 = if %v136 {
+      %v137: i64, $t138 = load %v1, $t134 align=8
+      %v139: i64, $t140 = load %v9, $t138 align=8
+      %v141: i1 = icmp.ult %v137, %v139
+      $t144 = if %v141 {
+        %v142: i64, $t143 = load %v1, $t140 align=8
+        return %v142, $t143
+      } else {
+        yield $t140
+      }
+      trap $t144 code=1
+    } else {
+      yield $t134
+    }
+    %v146: i64, $t147 = load %v1, $t145 align=8
+    return %v146, $t147
+  } else {
+    yield $t124
+  }
+  %v149: i64, $t150 = load %v7, $t148 align=8
+  %v151: i64 = const 10
+  %v152: i64 = rem.u.nt %v149, %v151
+  %v153: i64 = const 9
+  %v154: i1 = icmp.eq %v152, %v153
+  $t162 = if %v154 {
+    %v155: i64, $t156 = load %v3, $t150 align=8
+    %v157: i64, $t158 = load %v5, $t156 align=8
+    %v159: i64 = mul %v155, %v157
+    $t161 = store %v1, %v159, $t158 align=8
+    yield $t161
+  } else {
+    yield $t150
+  }
+  %v163: i64, $t164 = load %v9, $t162 align=8
+  %v165: i64 = const 0
+  %v166: i1 = icmp.eq %v163, %v165
+  $t169 = if %v166 {
+    %v167: i64, $t168 = load %v1, $t164 align=8
+    return %v167, $t168
+  } else {
+    yield $t164
+  }
+  %v170: i64, $t171 = load %v1, $t169 align=8
+  %v172: i64, $t173 = load %v9, $t171 align=8
+  %v174: i64 = rem.u.nt %v170, %v172
+  $t176 = store %v1, %v174, $t173 align=8
+  %v177: i64, $t178 = load %v7, $t176 align=8
+  %v179: i64 = const 10
+  %v180: i1 = icmp.sgt %v177, %v179
+  $t196 = if %v180 {
+    %v181: i64, $t182 = load %v1, $t178 align=8
+    %v183: i64, $t184 = load %v9, $t182 align=8
+    %v185: i64 = const 2
+    %v186: i64 = div.u.nt %v183, %v185
+    %v187: i1 = icmp.ult %v181, %v186
+    $t190 = if %v187 {
+      %v188: i64, $t189 = load %v1, $t184 align=8
+      return %v188, $t189
+    } else {
+      yield $t184
+    }
+    %v191: i64, $t192 = load %v1, $t190 align=8
+    %v193: i64, $t194 = load %v9, $t192 align=8
+    %v195: i64 = sub %v191, %v193
+    return %v195, $t194
+  } else {
+    yield $t178
+  }
+  %v197: i64, $t198 = load %v1, $t196 align=8
+  return %v197, $t198
+}
+
+func @lw$ways(%n: i64, %mn: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  $t8 = store %v3, %n, $t6 align=8
+  $t10 = store %v5, %mn, $t8 align=8
+  %v11: i64, $t12 = load %v3, $t10 align=8
+  %v13: i64 = const 2
+  %v14: i1 = icmp.slt %v11, %v13
+  $t16 = if %v14 {
+    %v15: i64 = const 1
+    return %v15, $t12
+  } else {
+    yield $t12
+  }
+  %v17: i64, $t18 = call @lw$workers($t16)
+  $t20 = store %v1, %v17, $t18 align=8
+  %v21: i64, $t22 = load %v1, $t20 align=8
+  %v23: i64, $t24 = load %v3, $t22 align=8
+  %v25: i1 = icmp.sgt %v21, %v23
+  $t30 = if %v25 {
+    %v26: i64, $t27 = load %v3, $t24 align=8
+    $t29 = store %v1, %v26, $t27 align=8
+    yield $t29
+  } else {
+    yield $t24
+  }
+  %v31: i64, $t32 = load %v5, $t30 align=8
+  %v33: i64 = const 0
+  %v34: i1 = icmp.sgt %v31, %v33
+  $t51 = if %v34 {
+    %v35: i64, $t36 = load %v3, $t32 align=8
+    %v37: i64, $t38 = load %v5, $t36 align=8
+    %v39: i64 = div.u.nt %v35, %v37
+    %v40: i64, $t41 = load %v1, $t38 align=8
+    %v42: i1 = icmp.slt %v39, %v40
+    $t50 = if %v42 {
+      %v43: i64, $t44 = load %v3, $t41 align=8
+      %v45: i64, $t46 = load %v5, $t44 align=8
+      %v47: i64 = div.u.nt %v43, %v45
+      $t49 = store %v1, %v47, $t46 align=8
+      yield $t49
+    } else {
+      yield $t41
+    }
+    yield $t50
+  } else {
+    yield $t32
+  }
+  %v52: i64, $t53 = load %v1, $t51 align=8
+  %v54: i64 = const 1
+  %v55: i1 = icmp.slt %v52, %v54
+  $t57 = if %v55 {
+    %v56: i64 = const 1
+    return %v56, $t53
+  } else {
+    yield $t53
+  }
+  %v58: i64, $t59 = load %v1, $t57 align=8
+  return %v58, $t59
+}
+
+func @lw$cut(%n: i64, %k: i64, %c: i64, %al: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  $t12 = store %v3, %n, $t10 align=8
+  $t14 = store %v5, %k, $t12 align=8
+  $t16 = store %v7, %c, $t14 align=8
+  $t18 = store %v9, %al, $t16 align=8
+  %v19: i64, $t20 = load %v7, $t18 align=8
+  %v21: i64, $t22 = load %v5, $t20 align=8
+  %v23: i1 = icmp.sge %v19, %v21
+  $t26 = if %v23 {
+    %v24: i64, $t25 = load %v3, $t22 align=8
+    return %v24, $t25
+  } else {
+    yield $t22
+  }
+  %v27: i64, $t28 = load %v3, $t26 align=8
+  %v29: i64, $t30 = load %v5, $t28 align=8
+  %v31: i64 = div.u.nt %v27, %v29
+  %v32: i64, $t33 = load %v7, $t30 align=8
+  %v34: i64 = mul %v31, %v32
+  %v35: i64, $t36 = load %v3, $t33 align=8
+  %v37: i64, $t38 = load %v5, $t36 align=8
+  %v39: i64 = rem.u.nt %v35, %v37
+  %v40: i64, $t41 = load %v7, $t38 align=8
+  %v42: i64 = mul %v39, %v40
+  %v43: i64, $t44 = load %v5, $t41 align=8
+  %v45: i64 = div.u.nt %v42, %v43
+  %v46: i64 = add %v34, %v45
+  $t48 = store %v1, %v46, $t44 align=8
+  %v49: i64, $t50 = load %v3, $t48 align=8
+  %v51: i64, $t52 = load %v5, $t50 align=8
+  %v53: i64 = div.u.nt %v49, %v51
+  %v54: i64, $t55 = load %v9, $t52 align=8
+  %v56: i64 = const 2
+  %v57: i64 = mul %v54, %v56
+  %v58: i1 = icmp.sge %v53, %v57
+  $t69 = if %v58 {
+    %v59: i64, $t60 = load %v1, $t55 align=8
+    %v61: i64, $t62 = load %v1, $t60 align=8
+    %v63: i64, $t64 = load %v9, $t62 align=8
+    %v65: i64 = rem.u.nt %v61, %v63
+    %v66: i64 = sub %v59, %v65
+    $t68 = store %v1, %v66, $t64 align=8
+    yield $t68
+  } else {
+    yield $t55
+  }
+  %v70: i64, $t71 = load %v1, $t69 align=8
+  return %v70, $t71
+}
+
+func @lw$copies(%fn: ptr, %pay: ptr, %paid: i64, %res: i64, %k: i64, $s) -> (ptr, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  $t20 = store %v9, %fn, $t18 align=8
+  $t22 = store %v11, %pay, $t20 align=8
+  $t24 = store %v13, %paid, $t22 align=8
+  $t26 = store %v15, %res, $t24 align=8
+  $t28 = store %v17, %k, $t26 align=8
+  %v29: i64 = const 1536
+  %v30: i64, $t31 = load %v17, $t28 align=8
+  %v32: i64, $t33 = load %v13, $t31 align=8
+  %v34: i64 = mul %v30, %v32
+  %v35: i64 = add %v29, %v34
+  %v36: ptr, $t37 = call @malloc(%v35, $t33)
+  $t39 = store %v1, %v36, $t37 align=8
+  %v40: ptr, $t41 = load %v1, $t39 align=8
+  %v42: ptr = symaddr @lw$nil
+  %v43: ptr, $t44 = load %v42, $t41 align=8
+  %v45: i1 = icmp.eq %v40, %v43
+  $t46 = if %v45 {
+    trap $t44 code=42
+  } else {
+    yield $t44
+  }
+  %v47: i64 = const 0
+  $t49 = store %v3, %v47, $t46 align=8
+  $t51 = loop ($t50 = $t49) {
+    %v52: i64, $t53 = load %v3, $t50 align=8
+    %v54: i64, $t55 = load %v17, $t53 align=8
+    %v56: i1 = icmp.slt %v52, %v54
+    if %v56 {
+      yield
+    } else {
+      exit 1, $t55
+    }
+    %v57: ptr, $t58 = load %v1, $t55 align=8
+    %v59: i64, $t60 = load %v3, $t58 align=8
+    %v61: i64 = const 24
+    %v62: i64 = mul %v59, %v61
+    %v63: ptr = ptradd %v57, %v62
+    $t65 = store %v5, %v63, $t60 align=8
+    %v66: ptr, $t67 = load %v1, $t65 align=8
+    %v68: i64 = const 1536
+    %v69: ptr = ptradd %v66, %v68
+    %v70: i64, $t71 = load %v3, $t67 align=8
+    %v72: i64, $t73 = load %v13, $t71 align=8
+    %v74: i64 = mul %v70, %v72
+    %v75: ptr = ptradd %v69, %v74
+    $t77 = store %v7, %v75, $t73 align=8
+    %v78: ptr, $t79 = load %v7, $t77 align=8
+    %v80: ptr, $t81 = load %v11, $t79 align=8
+    %v82: i64, $t83 = load %v13, $t81 align=8
+    $t85 = memcpy %v78, %v80, %v82, $t83
+    %v86: ptr, $t87 = load %v5, $t85 align=8
+    %v88: ptr, $t89 = load %v9, $t87 align=8
+    $t91 = store %v86, %v88, $t89 align=8
+    %v92: ptr, $t93 = load %v5, $t91 align=8
+    %v94: i64 = const 8
+    %v95: ptr = ptradd %v92, %v94
+    %v96: ptr, $t97 = load %v7, $t93 align=8
+    $t99 = store %v95, %v96, $t97 align=8
+    %v100: ptr, $t101 = load %v5, $t99 align=8
+    %v102: i64 = const 16
+    %v103: ptr = ptradd %v100, %v102
+    %v104: ptr, $t105 = load %v7, $t101 align=8
+    %v106: i64, $t107 = load %v15, $t105 align=8
+    %v108: ptr = ptradd %v104, %v106
+    $t110 = store %v103, %v108, $t107 align=8
+    %v111: i64, $t112 = load %v3, $t110 align=8
+    %v113: i64 = const 1
+    %v114: i64 = add %v111, %v113
+    $t116 = store %v3, %v114, $t112 align=8
+    next $t116
+  }
+  %v117: ptr, $t118 = load %v1, $t51 align=8
+  return %v117, $t118
+}
+
+func @lw$folded(%v: ptr, %k: i64, %op: i64, %lim: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  $t16 = store %v7, %v, $t14 align=8
+  $t18 = store %v9, %k, $t16 align=8
+  $t20 = store %v11, %op, $t18 align=8
+  $t22 = store %v13, %lim, $t20 align=8
+  %v23: ptr, $t24 = load %v7, $t22 align=8
+  %v25: i64 = const 16
+  %v26: ptr = ptradd %v23, %v25
+  %v27: ptr, $t28 = load %v26, $t24 align=8
+  %v29: i64 = const 0
+  %v30: ptr = ptradd %v27, %v29
+  %v31: i64, $t32 = load %v30, $t28 align=8
+  $t34 = store %v1, %v31, $t32 align=8
+  %v35: i64 = const 1
+  $t37 = store %v3, %v35, $t34 align=8
+  $t39 = loop ($t38 = $t37) {
+    %v40: i64, $t41 = load %v3, $t38 align=8
+    %v42: i64, $t43 = load %v9, $t41 align=8
+    %v44: i1 = icmp.slt %v40, %v42
+    if %v44 {
+      yield
+    } else {
+      exit 1, $t43
+    }
+    %v45: ptr, $t46 = load %v7, $t43 align=8
+    %v47: i64, $t48 = load %v3, $t46 align=8
+    %v49: i64 = const 24
+    %v50: i64 = mul %v47, %v49
+    %v51: ptr = ptradd %v45, %v50
+    $t53 = store %v5, %v51, $t48 align=8
+    %v54: i64, $t55 = load %v1, $t53 align=8
+    %v56: ptr, $t57 = load %v5, $t55 align=8
+    %v58: i64 = const 16
+    %v59: ptr = ptradd %v56, %v58
+    %v60: ptr, $t61 = load %v59, $t57 align=8
+    %v62: i64 = const 0
+    %v63: ptr = ptradd %v60, %v62
+    %v64: i64, $t65 = load %v63, $t61 align=8
+    %v66: i64, $t67 = load %v11, $t65 align=8
+    %v68: i64, $t69 = load %v13, $t67 align=8
+    %v70: i64, $t71 = call @lw$fold(%v54, %v64, %v66, %v68, $t69)
+    $t73 = store %v1, %v70, $t71 align=8
+    %v74: i64, $t75 = load %v3, $t73 align=8
+    %v76: i64 = const 1
+    %v77: i64 = add %v74, %v76
+    $t79 = store %v3, %v77, $t75 align=8
+    next $t79
+  }
+  %v80: i64, $t81 = load %v1, $t39 align=8
+  return %v80, $t81
+}
+
+func @lw$psplit(%fn: ptr, %pay: ptr, %paid: i64, %res: i64, %s: i64, %step: i64, %mn: i64, %op: i64, %lim: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=24 align=16
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  %v19: ptr, $t20 = slot $t18 size=8 align=8
+  %v21: ptr, $t22 = slot $t20 size=8 align=8
+  %v23: ptr, $t24 = slot $t22 size=8 align=8
+  %v25: ptr, $t26 = slot $t24 size=8 align=8
+  %v27: ptr, $t28 = slot $t26 size=8 align=8
+  %v29: ptr, $t30 = slot $t28 size=8 align=8
+  %v31: ptr, $t32 = slot $t30 size=8 align=8
+  %v33: ptr, $t34 = slot $t32 size=8 align=8
+  $t36 = store %v17, %fn, $t34 align=8
+  $t38 = store %v19, %pay, $t36 align=8
+  $t40 = store %v21, %paid, $t38 align=8
+  $t42 = store %v23, %res, $t40 align=8
+  $t44 = store %v25, %s, $t42 align=8
+  $t46 = store %v27, %step, $t44 align=8
+  $t48 = store %v29, %mn, $t46 align=8
+  $t50 = store %v31, %op, $t48 align=8
+  $t52 = store %v33, %lim, $t50 align=8
+  %v53: ptr, $t54 = load %v19, $t52 align=8
+  %v55: i64, $t56 = load %v25, $t54 align=8
+  %v57: ptr = ptradd %v53, %v55
+  %v58: i64, $t59 = load %v57, $t56 align=8
+  $t61 = store %v1, %v58, $t59 align=8
+  %v62: i64, $t63 = load %v1, $t61 align=8
+  %v64: i64, $t65 = load %v29, $t63 align=8
+  %v66: i64, $t67 = call @lw$ways(%v62, %v64, $t65)
+  $t69 = store %v3, %v66, $t67 align=8
+  %v70: i64, $t71 = load %v3, $t69 align=8
+  %v72: i64 = const 2
+  %v73: i1 = icmp.slt %v70, %v72
+  $t96 = if %v73 {
+    %v74: ptr, $t75 = load %v17, $t71 align=8
+    $t77 = store %v5, %v74, $t75 align=8
+    %v78: ptr, $t79 = load %v5, $t77 align=8
+    %v80: ptr, $t81 = load %v19, $t79 align=8
+    %v82: ptr, $t83 = load %v19, $t81 align=8
+    %v84: i64, $t85 = load %v23, $t83 align=8
+    %v86: ptr = ptradd %v82, %v84
+    %v87: i64, $t88 = calli %v78(%v80, %v86, $t85)
+    %v89: ptr, $t90 = load %v19, $t88 align=8
+    %v91: i64, $t92 = load %v23, $t90 align=8
+    %v93: ptr = ptradd %v89, %v91
+    %v94: i64, $t95 = load %v93, $t92 align=8
+    return %v94, $t95
+  } else {
+    yield $t71
+  }
+  %v97: ptr, $t98 = load %v17, $t96 align=8
+  %v99: ptr, $t100 = load %v19, $t98 align=8
+  %v101: i64, $t102 = load %v21, $t100 align=8
+  %v103: i64, $t104 = load %v23, $t102 align=8
+  %v105: i64, $t106 = load %v3, $t104 align=8
+  %v107: ptr, $t108 = call @lw$copies(%v97, %v99, %v101, %v103, %v105, $t106)
+  $t110 = store %v7, %v107, $t108 align=8
+  %v111: i64 = const 0
+  $t113 = store %v9, %v111, $t110 align=8
+  $t115 = loop ($t114 = $t113) {
+    %v116: i64, $t117 = load %v9, $t114 align=8
+    %v118: i64, $t119 = load %v3, $t117 align=8
+    %v120: i1 = icmp.slt %v116, %v118
+    if %v120 {
+      yield
+    } else {
+      exit 1, $t119
+    }
+    %v121: ptr, $t122 = load %v7, $t119 align=8
+    %v123: i64, $t124 = load %v9, $t122 align=8
+    %v125: i64 = const 24
+    %v126: i64 = mul %v123, %v125
+    %v127: ptr = ptradd %v121, %v126
+    $t129 = store %v11, %v127, $t124 align=8
+    %v130: i64, $t131 = load %v1, $t129 align=8
+    %v132: i64, $t133 = load %v3, $t131 align=8
+    %v134: i64, $t135 = load %v9, $t133 align=8
+    %v136: i64 = const 64
+    %v137: i64, $t138 = call @lw$cut(%v130, %v132, %v134, %v136, $t135)
+    $t140 = store %v13, %v137, $t138 align=8
+    %v141: ptr, $t142 = load %v11, $t140 align=8
+    %v143: i64 = const 8
+    %v144: ptr = ptradd %v141, %v143
+    %v145: ptr, $t146 = load %v144, $t142 align=8
+    %v147: i64, $t148 = load %v25, $t146 align=8
+    %v149: i64, $t150 = load %v1, $t148 align=8
+    %v151: i64, $t152 = load %v3, $t150 align=8
+    %v153: i64, $t154 = load %v9, $t152 align=8
+    %v155: i64 = const 1
+    %v156: i64 = add %v153, %v155
+    %v157: i64 = const 64
+    %v158: i64, $t159 = call @lw$cut(%v149, %v151, %v156, %v157, $t154)
+    %v160: i64, $t161 = load %v13, $t159 align=8
+    %v162: i64 = sub %v158, %v160
+    %v163: ptr = ptradd %v145, %v147
+    $t165 = store %v163, %v162, $t161 align=8
+    %v166: ptr, $t167 = load %v11, $t165 align=8
+    %v168: i64 = const 8
+    %v169: ptr = ptradd %v166, %v168
+    %v170: ptr, $t171 = load %v169, $t167 align=8
+    %v172: i64, $t173 = load %v25, $t171 align=8
+    %v174: i64 = const 8
+    %v175: i64 = add %v172, %v174
+    %v176: ptr, $t177 = load %v19, $t173 align=8
+    %v178: i64, $t179 = load %v25, $t177 align=8
+    %v180: i64 = const 8
+    %v181: i64 = add %v178, %v180
+    %v182: ptr = ptradd %v176, %v181
+    %v183: ptr, $t184 = load %v182, $t179 align=8
+    %v185: i64, $t186 = load %v13, $t184 align=8
+    %v187: i64, $t188 = load %v27, $t186 align=8
+    %v189: i64 = mul %v185, %v187
+    %v190: ptr = ptradd %v183, %v189
+    %v191: ptr = ptradd %v170, %v175
+    $t193 = store %v191, %v190, $t188 align=8
+    %v194: i64, $t195 = load %v9, $t193 align=8
+    %v196: i64 = const 1
+    %v197: i64 = add %v194, %v196
+    $t199 = store %v9, %v197, $t195 align=8
+    next $t199
+  }
+  %v200: ptr, $t201 = load %v7, $t115 align=8
+  %v202: i64, $t203 = load %v3, $t201 align=8
+  $t205 = call @lw$par(%v200, %v202, $t203)
+  %v206: ptr, $t207 = load %v7, $t205 align=8
+  %v208: i64, $t209 = load %v3, $t207 align=8
+  %v210: i64, $t211 = load %v31, $t209 align=8
+  %v212: i64, $t213 = load %v33, $t211 align=8
+  %v214: i64, $t215 = call @lw$folded(%v206, %v208, %v210, %v212, $t213)
+  $t217 = store %v15, %v214, $t215 align=8
+  %v218: ptr, $t219 = load %v7, $t217 align=8
+  $t221 = call @free(%v218, $t219)
+  %v222: i64, $t223 = load %v15, $t221 align=8
+  return %v222, $t223
+}
+
+func @lw$pbulk(%fn: ptr, %pay: ptr, %paid: i64, %res: i64, %at: i64, %dst: i64, %term: i64, %mn: i64, %op: i64, %lim: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=24 align=16
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  %v19: ptr, $t20 = slot $t18 size=8 align=8
+  %v21: ptr, $t22 = slot $t20 size=8 align=8
+  %v23: ptr, $t24 = slot $t22 size=8 align=8
+  %v25: ptr, $t26 = slot $t24 size=8 align=8
+  %v27: ptr, $t28 = slot $t26 size=8 align=8
+  %v29: ptr, $t30 = slot $t28 size=8 align=8
+  %v31: ptr, $t32 = slot $t30 size=8 align=8
+  %v33: ptr, $t34 = slot $t32 size=8 align=8
+  %v35: ptr, $t36 = slot $t34 size=8 align=8
+  %v37: ptr, $t38 = slot $t36 size=8 align=8
+  %v39: ptr, $t40 = slot $t38 size=8 align=8
+  %v41: ptr, $t42 = slot $t40 size=8 align=8
+  %v43: ptr, $t44 = slot $t42 size=8 align=8
+  $t46 = store %v25, %fn, $t44 align=8
+  $t48 = store %v27, %pay, $t46 align=8
+  $t50 = store %v29, %paid, $t48 align=8
+  $t52 = store %v31, %res, $t50 align=8
+  $t54 = store %v33, %at, $t52 align=8
+  $t56 = store %v35, %dst, $t54 align=8
+  $t58 = store %v37, %term, $t56 align=8
+  $t60 = store %v39, %mn, $t58 align=8
+  $t62 = store %v41, %op, $t60 align=8
+  $t64 = store %v43, %lim, $t62 align=8
+  %v65: ptr, $t66 = load %v27, $t64 align=8
+  %v67: i64, $t68 = load %v33, $t66 align=8
+  %v69: ptr = ptradd %v65, %v67
+  %v70: i64, $t71 = load %v69, $t68 align=8
+  $t73 = store %v1, %v70, $t71 align=8
+  %v74: ptr, $t75 = load %v27, $t73 align=8
+  %v76: i64, $t77 = load %v33, $t75 align=8
+  %v78: i64 = const 8
+  %v79: i64 = add %v76, %v78
+  %v80: ptr = ptradd %v74, %v79
+  %v81: i64, $t82 = load %v80, $t77 align=8
+  $t84 = store %v3, %v81, $t82 align=8
+  %v85: i64 = const 0
+  $t87 = store %v5, %v85, $t84 align=8
+  %v88: i64, $t89 = load %v1, $t87 align=8
+  %v90: i64, $t91 = load %v3, $t89 align=8
+  %v92: i1 = icmp.ult %v88, %v90
+  $t100 = if %v92 {
+    %v93: i64, $t94 = load %v3, $t91 align=8
+    %v95: i64, $t96 = load %v1, $t94 align=8
+    %v97: i64 = sub %v93, %v95
+    $t99 = store %v5, %v97, $t96 align=8
+    yield $t99
+  } else {
+    yield $t91
+  }
+  %v101: i64, $t102 = load %v5, $t100 align=8
+  %v103: i64, $t104 = load %v39, $t102 align=8
+  %v105: i64, $t106 = call @lw$ways(%v101, %v103, $t104)
+  $t108 = store %v7, %v105, $t106 align=8
+  %v109: i64, $t110 = load %v7, $t108 align=8
+  %v111: i64 = const 2
+  %v112: i1 = icmp.slt %v109, %v111
+  $t135 = if %v112 {
+    %v113: ptr, $t114 = load %v25, $t110 align=8
+    $t116 = store %v9, %v113, $t114 align=8
+    %v117: ptr, $t118 = load %v9, $t116 align=8
+    %v119: ptr, $t120 = load %v27, $t118 align=8
+    %v121: ptr, $t122 = load %v27, $t120 align=8
+    %v123: i64, $t124 = load %v31, $t122 align=8
+    %v125: ptr = ptradd %v121, %v123
+    %v126: i64, $t127 = calli %v117(%v119, %v125, $t124)
+    %v128: ptr, $t129 = load %v27, $t127 align=8
+    %v130: i64, $t131 = load %v31, $t129 align=8
+    %v132: ptr = ptradd %v128, %v130
+    %v133: i64, $t134 = load %v132, $t131 align=8
+    return %v133, $t134
+  } else {
+    yield $t110
+  }
+  %v136: i64 = const 0
+  $t138 = store %v11, %v136, $t135 align=8
+  %v139: i64, $t140 = load %v37, $t138 align=8
+  %v141: i64 = const 1
+  %v142: i1 = icmp.eq %v139, %v141
+  $t157 = if %v142 {
+    %v143: i64 = const 1
+    $t145 = store %v11, %v143, $t140 align=8
+    %v146: ptr, $t147 = load %v27, $t145 align=8
+    %v148: i64, $t149 = load %v35, $t147 align=8
+    %v150: ptr = ptradd %v146, %v148
+    %v151: i64, $t152 = load %v150, $t149 align=8
+    %v153: i64, $t154 = load %v5, $t152 align=8
+    %v155: i1 = icmp.ult %v151, %v153
+    $t156 = if %v155 {
+      trap $t154 code=38
+    } else {
+      yield $t154
+    }
+    yield $t156
+  } else {
+    yield $t140
+  }
+  %v158: i64, $t159 = load %v37, $t157 align=8
+  %v160: i64 = const 2
+  %v161: i1 = icmp.eq %v158, %v160
+  $t165 = if %v161 {
+    %v162: i64 = const 1
+    $t164 = store %v11, %v162, $t159 align=8
+    yield $t164
+  } else {
+    yield $t159
+  }
+  %v166: ptr, $t167 = load %v25, $t165 align=8
+  %v168: ptr, $t169 = load %v27, $t167 align=8
+  %v170: i64, $t171 = load %v29, $t169 align=8
+  %v172: i64, $t173 = load %v31, $t171 align=8
+  %v174: i64, $t175 = load %v7, $t173 align=8
+  %v176: ptr, $t177 = call @lw$copies(%v166, %v168, %v170, %v172, %v174, $t175)
+  $t179 = store %v13, %v176, $t177 align=8
+  %v180: i64 = const 0
+  $t182 = store %v15, %v180, $t179 align=8
+  $t184 = loop ($t183 = $t182) {
+    %v185: i64, $t186 = load %v15, $t183 align=8
+    %v187: i64, $t188 = load %v7, $t186 align=8
+    %v189: i1 = icmp.slt %v185, %v187
+    if %v189 {
+      yield
+    } else {
+      exit 1, $t188
+    }
+    %v190: ptr, $t191 = load %v13, $t188 align=8
+    %v192: i64, $t193 = load %v15, $t191 align=8
+    %v194: i64 = const 24
+    %v195: i64 = mul %v192, %v194
+    %v196: ptr = ptradd %v190, %v195
+    $t198 = store %v17, %v196, $t193 align=8
+    %v199: i64, $t200 = load %v5, $t198 align=8
+    %v201: i64, $t202 = load %v7, $t200 align=8
+    %v203: i64, $t204 = load %v15, $t202 align=8
+    %v205: i64 = const 64
+    %v206: i64, $t207 = call @lw$cut(%v199, %v201, %v203, %v205, $t204)
+    $t209 = store %v19, %v206, $t207 align=8
+    %v210: ptr, $t211 = load %v17, $t209 align=8
+    %v212: i64 = const 8
+    %v213: ptr = ptradd %v210, %v212
+    %v214: ptr, $t215 = load %v213, $t211 align=8
+    %v216: i64, $t217 = load %v33, $t215 align=8
+    %v218: i64, $t219 = load %v1, $t217 align=8
+    %v220: i64, $t221 = load %v19, $t219 align=8
+    %v222: i64 = add %v218, %v220
+    %v223: ptr = ptradd %v214, %v216
+    $t225 = store %v223, %v222, $t221 align=8
+    %v226: ptr, $t227 = load %v17, $t225 align=8
+    %v228: i64 = const 8
+    %v229: ptr = ptradd %v226, %v228
+    %v230: ptr, $t231 = load %v229, $t227 align=8
+    %v232: i64, $t233 = load %v33, $t231 align=8
+    %v234: i64 = const 8
+    %v235: i64 = add %v232, %v234
+    %v236: i64, $t237 = load %v1, $t233 align=8
+    %v238: i64, $t239 = load %v5, $t237 align=8
+    %v240: i64, $t241 = load %v7, $t239 align=8
+    %v242: i64, $t243 = load %v15, $t241 align=8
+    %v244: i64 = const 1
+    %v245: i64 = add %v242, %v244
+    %v246: i64 = const 64
+    %v247: i64, $t248 = call @lw$cut(%v238, %v240, %v245, %v246, $t243)
+    %v249: i64 = add %v236, %v247
+    %v250: ptr = ptradd %v230, %v235
+    $t252 = store %v250, %v249, $t248 align=8
+    %v253: ptr, $t254 = load %v17, $t252 align=8
+    %v255: i64 = const 8
+    %v256: ptr = ptradd %v253, %v255
+    %v257: ptr, $t258 = load %v256, $t254 align=8
+    %v259: i64, $t260 = load %v33, $t258 align=8
+    %v261: i64 = const 16
+    %v262: i64 = add %v259, %v261
+    %v263: i64, $t264 = load %v11, $t260 align=8
+    %v265: ptr = ptradd %v257, %v262
+    $t267 = store %v265, %v263, $t264 align=8
+    %v268: i64, $t269 = load %v37, $t267 align=8
+    %v270: i64 = const 1
+    %v271: i1 = icmp.eq %v268, %v270
+    $t287 = if %v271 {
+      %v272: ptr, $t273 = load %v17, $t269 align=8
+      %v274: i64 = const 8
+      %v275: ptr = ptradd %v272, %v274
+      %v276: ptr, $t277 = load %v275, $t273 align=8
+      %v278: i64, $t279 = load %v33, $t277 align=8
+      %v280: i64 = const 24
+      %v281: i64 = add %v278, %v280
+      %v282: i64, $t283 = load %v19, $t279 align=8
+      %v284: ptr = ptradd %v276, %v281
+      $t286 = store %v284, %v282, $t283 align=8
+      yield $t286
+    } else {
+      yield $t269
+    }
+    %v288: i64, $t289 = load %v15, $t287 align=8
+    %v290: i64 = const 1
+    %v291: i64 = add %v288, %v290
+    $t293 = store %v15, %v291, $t289 align=8
+    next $t293
+  }
+  %v294: ptr, $t295 = load %v13, $t184 align=8
+  %v296: i64, $t297 = load %v7, $t295 align=8
+  $t299 = call @lw$par(%v294, %v296, $t297)
+  %v300: i64, $t301 = load %v5, $t299 align=8
+  $t303 = store %v21, %v300, $t301 align=8
+  %v304: i64, $t305 = load %v37, $t303 align=8
+  %v306: i64 = const 1
+  %v307: i1 = icmp.ne %v304, %v306
+  $t320 = if %v307 {
+    %v308: ptr, $t309 = load %v13, $t305 align=8
+    %v310: i64, $t311 = load %v7, $t309 align=8
+    %v312: i64, $t313 = load %v41, $t311 align=8
+    %v314: i64, $t315 = load %v43, $t313 align=8
+    %v316: i64, $t317 = call @lw$folded(%v308, %v310, %v312, %v314, $t315)
+    $t319 = store %v21, %v316, $t317 align=8
+    yield $t319
+  } else {
+    yield $t305
+  }
+  %v321: i64, $t322 = load %v37, $t320 align=8
+  %v323: i64 = const 2
+  %v324: i1 = icmp.eq %v321, %v323
+  $t414 = if %v324 {
+    %v325: ptr, $t326 = load %v27, $t322 align=8
+    %v327: i64, $t328 = load %v35, $t326 align=8
+    %v329: ptr = ptradd %v325, %v327
+    %v330: i64, $t331 = load %v329, $t328 align=8
+    %v332: i64, $t333 = load %v21, $t331 align=8
+    %v334: i1 = icmp.ult %v330, %v332
+    $t335 = if %v334 {
+      trap $t333 code=38
+    } else {
+      yield $t333
+    }
+    %v336: i64 = const 0
+    $t338 = store %v23, %v336, $t335 align=8
+    %v339: i64 = const 0
+    $t341 = store %v15, %v339, $t338 align=8
+    $t343 = loop ($t342 = $t341) {
+      %v344: i64, $t345 = load %v15, $t342 align=8
+      %v346: i64, $t347 = load %v7, $t345 align=8
+      %v348: i1 = icmp.slt %v344, %v346
+      if %v348 {
+        yield
+      } else {
+        exit 1, $t347
+      }
+      %v349: ptr, $t350 = load %v13, $t347 align=8
+      %v351: i64, $t352 = load %v15, $t350 align=8
+      %v353: i64 = const 24
+      %v354: i64 = mul %v351, %v353
+      %v355: ptr = ptradd %v349, %v354
+      $t357 = store %v17, %v355, $t352 align=8
+      %v358: ptr, $t359 = load %v17, $t357 align=8
+      %v360: i64 = const 8
+      %v361: ptr = ptradd %v358, %v360
+      %v362: ptr, $t363 = load %v361, $t359 align=8
+      %v364: i64, $t365 = load %v33, $t363 align=8
+      %v366: i64 = const 16
+      %v367: i64 = add %v364, %v366
+      %v368: i64 = const 2
+      %v369: ptr = ptradd %v362, %v367
+      $t371 = store %v369, %v368, $t365 align=8
+      %v372: ptr, $t373 = load %v17, $t371 align=8
+      %v374: i64 = const 8
+      %v375: ptr = ptradd %v372, %v374
+      %v376: ptr, $t377 = load %v375, $t373 align=8
+      %v378: i64, $t379 = load %v33, $t377 align=8
+      %v380: i64 = const 24
+      %v381: i64 = add %v378, %v380
+      %v382: i64, $t383 = load %v23, $t379 align=8
+      %v384: ptr = ptradd %v376, %v381
+      $t386 = store %v384, %v382, $t383 align=8
+      %v387: i64, $t388 = load %v23, $t386 align=8
+      %v389: ptr, $t390 = load %v17, $t388 align=8
+      %v391: i64 = const 16
+      %v392: ptr = ptradd %v389, %v391
+      %v393: ptr, $t394 = load %v392, $t390 align=8
+      %v395: i64 = const 0
+      %v396: ptr = ptradd %v393, %v395
+      %v397: i64, $t398 = load %v396, $t394 align=8
+      %v399: i64 = add %v387, %v397
+      $t401 = store %v23, %v399, $t398 align=8
+      %v402: i64, $t403 = load %v15, $t401 align=8
+      %v404: i64 = const 1
+      %v405: i64 = add %v402, %v404
+      $t407 = store %v15, %v405, $t403 align=8
+      next $t407
+    }
+    %v408: ptr, $t409 = load %v13, $t343 align=8
+    %v410: i64, $t411 = load %v7, $t409 align=8
+    $t413 = call @lw$par(%v408, %v410, $t411)
+    yield $t413
+  } else {
+    yield $t322
+  }
+  %v415: ptr, $t416 = load %v13, $t414 align=8
+  $t418 = call @free(%v415, $t416)
+  %v419: i64, $t420 = load %v21, $t418 align=8
+  return %v419, $t420
 }
 ==tasks needs sched queue c calloc
 func @lw$job(%bytes: i64, %form: i64, $s) -> (ptr, st) {

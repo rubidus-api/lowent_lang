@@ -45,6 +45,9 @@ typedef enum {
     G_SIG_FENCE,    /* () -> () */
     G_SIG_TRAPIF,   /* (i1) -> (); trap code in aux */
     G_SIG_FACT,     /* (iN) -> (), no token; index of the bounds in aux */
+    G_SIG_READABLE, /* (ptr, i64) -> (), no token */
+    G_SIG_NEWCTX,   /* (ptr place, ptr stack, len, ptr fn, ptr arg) -> () */
+    G_SIG_SWAPCTX,  /* (ptr from, ptr to) -> () */
     G_SIG_LICMP,    /* (v, v) -> mask; lanes of integers */
     G_SIG_LFCMP,    /* (v, v) -> mask; lanes of floats */
     G_SIG_VSEL,     /* (mask, v, v) -> v */
@@ -129,6 +132,8 @@ typedef struct {
 
 [[nodiscard]] g_shape g_op_shape(g_op op, bool nt);
 [[nodiscard]] bool g_op_is_pure(g_op op, bool nt);
+/* Whether it only states something: no code, no result, and it holds from its place on. */
+static inline bool g_op_is_said(g_op op) { return op == G_FACT || op == G_READABLE; }
 
 /* ---- what `sub` holds ------------------------------------------------------------------ */
 

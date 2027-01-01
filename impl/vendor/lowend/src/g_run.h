@@ -13,7 +13,8 @@
  * the object must be live, the bytes inside it and the address aligned; a break of the
  * memory precondition ends the run with G_RUN_MEMORY and says which in `why`. A slot dies
  * when its function returns or tail calls, and when the same slot node runs again in the
- * same call. Bytes of a slot not yet written read as zero, and each such read is counted
+ * same call. newctx and swapctx run, each place with stacks of its own; the bytes a stack is made
+ * of are not used. Bytes of a slot not yet written read as zero, and each such read is counted
  * (g_run_zero_reads): a pass that drops the zero fill must not drop it there.
  *
  * The interpreter keeps its own stacks for calls, regions, values and memory, so neither
@@ -52,7 +53,11 @@ typedef struct {
     X(ALIGN,     "the address is not aligned as the operation says")                         \
     X(OVERLAP,   "memcpy between overlapping bytes")                                         \
     X(CLASS,     "its class is stated disjoint from one that has touched these bytes")           \
-    X(CALLEE,    "calli to an address that is not a function of that type")
+    X(CALLEE,    "calli to an address that is not a function of that type")                  \
+    X(PLACE,     "no place is kept there, or it was gone on from already")                    \
+    X(STACK,     "the stack of a place is too small, in use, or gone")                        \
+    X(START,     "a place starts at an address that is not a cabi function (ptr, st) -> (st)") \
+    X(ENDED,     "the function a place started has returned")
 
 #define G_ENUM_RUN_(id, s) G_RUN_##id,
 typedef enum { G_RUN_ENDS(G_ENUM_RUN_) G_RUN_END_COUNT } g_run_end;
@@ -106,6 +111,7 @@ typedef struct {
     uint64_t at;
     uint32_t node;  /* slot: the slot node; data, function, extern: the symbol; else G_NONE */
     uint32_t call;  /* slot: the depth of the call that made it */
+    uint32_t ctx;   /* slot: whose call, by g_runner.ctxs */
     uint8_t kind;   /* g_run_objkind */
 } g_run_obj;
 
@@ -118,6 +124,20 @@ typedef struct {
     uint64_t bytes; /* unwritten bytes read, over all its runs */
     uint64_t times; /* runs that read at least one */
 } g_run_zero;
+
+/* What runs on one stack, number 0 on the one the run began with. The one that runs now has its
+ * stacks in g_runner, the others here. */
+typedef struct {
+    void *vals, *frames;
+    uint32_t *ctl;
+    uint32_t vcap, fcap, ccap, nf, nctl, vtop;
+    uint64_t stack, lo, hi;  /* the object its stack lies in, and from where to where */
+    uint64_t place, at;      /* the number of the place it goes on from (0: none), kept at this address */
+    uint64_t arg, arg_obj;
+    uint32_t node;           /* the swapctx to go on after; G_NONE: starts with fn(arg) */
+    uint32_t fn;
+    bool live;
+} g_run_ctx;
 
 typedef struct {
     const g_mod *m;
@@ -145,6 +165,9 @@ typedef struct {
     uint8_t clsix[256];    /* class -> 1 + its bit, 0 for a class no statement names */
     unsigned char *clsfoe; /* per bit: the set of the classes stated disjoint from it */
     uint64_t next_id, next_addr, live_bytes;
+    g_run_ctx *ctxs;
+    uint32_t nctx, xcap, cur; /* nctx is 0 until a run makes a place */
+    uint64_t next_place;
     g_run_zero *zero;
     uint32_t nzero, zcap;
 } g_runner;

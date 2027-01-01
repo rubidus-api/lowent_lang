@@ -1928,7 +1928,8 @@ static bool lower_wide(L *x, uint32_t n, const g_nodeinfo *ni) {
     }
     case G_ITOF_S:
     case G_ITOF_U: bind(x, res, lower_itof128(x, al, ah, (unsigned)bytes_of(t), op == G_ITOF_S)); return !failed(x);
-    case G_FACT: return true; /* nothing to run */
+    case G_FACT:
+    case G_READABLE: return true; /* nothing to run */
     default: return refuse(x, n, "the lowering has no case for an i128 operation it says it lowers (a bug)");
     }
 }
@@ -2160,6 +2161,7 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
     case G_CALL:
     case G_CALLI:
     case G_FACT:
+    case G_READABLE:
     case G_ICMP:
     case G_SELECT:
     case G_TRAPIF:
@@ -2261,7 +2263,8 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
     case G_ZEXT: bind(x, res, as_type(x, a, t)); return true; /* already zero-extended */
     case G_TRUNC: bind(x, res, t == G_TY_I32 ? one(x, T_A64_MOV, 4, a, 4) : narrow(x, a, t)); return true;
     case G_SEXT: bind(x, res, narrow(x, sx(x, a, ty_of(x, g_mod_arg(x->g, ni, 0)), w), t)); return true;
-    case G_FACT: return true; /* nothing to run */
+    case G_FACT:
+    case G_READABLE: return true; /* nothing to run */
     case G_TRAPIF: {
         uint32_t fl;
         unsigned cc = cond(x, g_mod_arg(x->g, ni, 0), n, &fl);
@@ -2312,6 +2315,13 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
         call_c3(x, op == G_MEMCPY ? x->memcpy_sym : x->memset_sym, (const uint32_t[]){a, b, len});
         return true;
     }
+    case G_NEWCTX: {
+        const uint32_t size = arg(x, ni, 2, n), fn = arg(x, ni, 3, n), to = arg(x, ni, 4, n);
+        call_c3(x, x->ctx_sym, (const uint32_t[]){a, b, size});
+        call_c3(x, x->ctx_sym + 1, (const uint32_t[]){a, fn, to});
+        return true;
+    }
+    case G_SWAPCTX: E(x, BL, 0, 0, m_symop(x->ctx_sym + 2), m_fixed(U(a), A_X0), m_fixed(U(b), A_X0 + 1)); return true;
     case G_CALL:
     case G_CALLI: {
         const g_syminfo *cs = op == G_CALL ? g_mod_sym(x->g, (g_sym){ni->aux}) : nullptr;

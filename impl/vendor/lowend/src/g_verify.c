@@ -894,6 +894,13 @@ static void check_node(verifier *v, uint32_t n, uint32_t r) {
         if (!want_ty(v, G_VR_TY_MEM, n, 1, a1, G_TY_I8)) break;
         (void)want_ty(v, G_VR_TY_MEM, n, 2, a2, pint);
         break;
+    case G_SIG_NEWCTX:
+        for (uint32_t k = 0; k < 5; k++)
+            if (!want_ty(v, G_VR_TY_MEM, n, k, g_mod_arg(m, ni, k), k == 2 ? pint : G_TY_PTR)) break;
+        break;
+    case G_SIG_SWAPCTX:
+        if (want_ty(v, G_VR_TY_MEM, n, 0, a0, G_TY_PTR)) (void)want_ty(v, G_VR_TY_MEM, n, 1, a1, G_TY_PTR);
+        break;
     case G_SIG_SLOT: {
         if (!want_res(v, G_VR_TY_MEM, n, 0, G_TY_PTR)) break;
         if (ni->aux >= m->consts.len) {
@@ -946,6 +953,9 @@ static void check_node(verifier *v, uint32_t n, uint32_t r) {
         if (w < 64 && (f->lo >> w || f->hi >> w)) bad(v, G_VR_FACT, n, "its bounds do not fit %t", (int)t0);
         break;
     }
+    case G_SIG_READABLE:
+        if (want_ty(v, G_VR_TY_MEM, n, 0, a0, G_TY_PTR)) (void)want_ty(v, G_VR_TY_MEM, n, 1, a1, G_TY_I64);
+        break;
     case G_SIG_IF:
         (void)want_ty(v, G_VR_TY_COND, n, 0, a0, G_TY_I1);
         break;

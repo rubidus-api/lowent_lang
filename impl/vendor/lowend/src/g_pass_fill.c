@@ -138,7 +138,7 @@ static bool walk(fi *x, uint32_t r) {
             }
         } else if (op == G_STORE) {
             if (!stores(x, ni)) return false;
-        } else if (op != G_FACT && (ni->nsub || !(g_op_flags(op) & G_OPF_PURE))) {
+        } else if (!g_op_is_said(op) && (ni->nsub || !(g_op_flags(op) & G_OPF_PURE))) {
             return false;
         }
     }

@@ -37,7 +37,7 @@ typedef struct { uint64_t old; uint32_t a, b; uint8_t kind; } undo;
 typedef struct { uint32_t a, b; } pair;
 typedef enum { STAYS, GOES, LEFT_SAME, LEFT_BUT_END } fate; /* of a check; of x rem.u n: x < n, x <= n */
 
-typedef struct {
+typedef struct g_orders {
     const g_mod *m;
     g_arena a;
     uint32_t *out, *in;   /* by value: the edges from it, and to it */
@@ -55,6 +55,9 @@ typedef struct {
     g_vec edges, all, sumv, log, cmps, gone; /* edge, guess, sum, undo, pair, pair of node and fate */
     uint32_t question;
     bool changed;         /* a guess fell in this walk */
+    g_orders_visit visit;  /* of another pass, or null */
+    void *ctx;
+    bool telling;         /* the guesses hold: the visitor is told in this walk */
 } od;
 
 static const g_nodeinfo *node(const g_mod *m, uint32_t n) { return g_mod_node(m, (g_node){n}); }
@@ -240,6 +243,16 @@ static bool unsigned_here(od *x, const g_nodeinfo *ni, g_icmp *pred) {
     return highest(x, a) <= top / 2 && highest(x, b) <= top / 2;
 }
 
+/* d is k from here on, a number: if it is a - b and that did not go round, a and b are k apart. */
+static g_err apart_by(od *x, uint32_t d, uint32_t k) {
+    const g_nodeinfo *ni = made_by(x, d);
+    uint64_t by;
+    if (!ni || (ni->op != G_SUB && ni->op != G_SUBO_U) || !x->exact[d] || !number(x, k, &by) || by > INT64_MAX) return G_OK;
+    const uint32_t a = g_mod_arg(x->m, ni, 0), b = g_mod_arg(x->m, ni, 1);
+    const g_err e = below(x, b, a, -(int64_t)by);
+    return e == G_OK ? below(x, a, b, (int64_t)by) : e;
+}
+
 /* The i1 c is `is` from here on. */
 static g_err learn(od *x, uint32_t c, bool is, unsigned depth) {
     const g_nodeinfo *ni = made_by(x, c);
@@ -255,8 +268,8 @@ static g_err learn(od *x, uint32_t c, bool is, unsigned depth) {
     g_icmp p;
     if (ni->op != G_ICMP || !unsigned_here(x, ni, &p)) return G_OK;
     if (p == (is ? G_ICMP_EQ : G_ICMP_NE)) {
-        e = below(x, a, b, 0);
-        return e == G_OK ? below(x, b, a, 0) : e;
+        if ((e = below(x, a, b, 0)) != G_OK || (e = below(x, b, a, 0)) != G_OK) return e;
+        return (e = apart_by(x, a, b)) == G_OK ? apart_by(x, b, a) : e;
     }
     if (p == G_ICMP_EQ || p == G_ICMP_NE) { /* another one, and on one side of it: past it */
         if (known(x, a, b, 0)) return below(x, a, b, -1);
@@ -434,6 +447,7 @@ static g_err walk(od *x, uint32_t r, uint32_t from, uint32_t to) {
     for (uint32_t n = g_mod_rgn(x->m, (g_region){r})->first; n != G_NONE && e == G_OK; n = node(x->m, n)->next) {
         const g_nodeinfo *ni = node(x->m, n);
         const uint32_t given = g_pass_given_to(x->m, n);
+        if (x->telling) x->visit(x->ctx, x, n);
         if (ni->op == G_EXIT || ni->op == G_NEXT) {
             for (uint32_t k = 0; given != G_NONE && k < ni->nargs; k++) ask(x, given + k, g_mod_arg(x->m, ni, k));
             continue;
@@ -506,14 +520,16 @@ static g_err find(od *x, uint32_t sym) {
     uint32_t checks = 0;
     x->cmps.len = x->all.len = x->gone.len = 0;
     g_err e = compare(x, body, &checks);
-    if (e != G_OK || checks == 0) return e;
+    if (e != G_OK || (checks == 0 && !x->visit)) return e;
+    x->telling = false;
     for (uint32_t round = 1;; round++) {
         x->changed = false;
         x->gone.len = 0;
         for (uint32_t k = 0; k < top->nparams && e == G_OK; k++) e = appear(x, top->params + k);
         if (e == G_OK) e = walk(x, body, 0, x->cmps.len);
         back_to(x, 0);
-        if (e != G_OK || !x->changed) return e;
+        if (e != G_OK || (!x->changed && (!x->visit || x->telling))) return e;
+        if (!x->changed) x->telling = true;
         if (round == ROUNDS)
             for (uint32_t i = 0; i < x->all.len; i++) ((guess *)g_vec_at(&x->all, i))->dead = true;
     }
@@ -552,32 +568,55 @@ static g_err order_func(od *x, g_mod *dst, uint32_t sym, bool *any) {
     return e == G_OK ? g_pass_rewrite_func(x->m, dst, sym, x->gone.len ? drop_cb : nullptr, x) : e;
 }
 
-g_err g_pass_order(g_mod *m, bool *changed) {
-    if (!m || !changed) return G_ERR_INVALID_ARG;
-    *changed = false;
-    od x = {.m = m};
-    g_arena_init(&x.a, 0);
-    g_vec_init(&x.edges, sizeof(edge), alignof(edge));
-    g_vec_init(&x.all, sizeof(guess), alignof(guess));
-    g_vec_init(&x.sumv, sizeof(sum), alignof(sum));
-    g_vec_init(&x.log, sizeof(undo), alignof(undo));
-    g_vec_init(&x.cmps, sizeof(pair), alignof(pair));
-    g_vec_init(&x.gone, sizeof(pair), alignof(pair));
+static g_err start(od *x, const g_mod *m) {
+    *x = (od){.m = m};
+    g_arena_init(&x->a, 0);
+    g_vec_init(&x->edges, sizeof(edge), alignof(edge));
+    g_vec_init(&x->all, sizeof(guess), alignof(guess));
+    g_vec_init(&x->sumv, sizeof(sum), alignof(sum));
+    g_vec_init(&x->log, sizeof(undo), alignof(undo));
+    g_vec_init(&x->cmps, sizeof(pair), alignof(pair));
+    g_vec_init(&x->gone, sizeof(pair), alignof(pair));
     const size_t nv = (size_t)m->vals.len + 1, nn = (size_t)m->nodes.len + 1;
     const struct { void *to; size_t n, size; int fill; } of[] = {
-        {&x.out, nv, sizeof(uint32_t), 0xff}, {&x.in, nv, sizeof(uint32_t), 0xff}, {&x.sums, nv, sizeof(uint32_t), 0xff},
-        {&x.guesses, nv, sizeof(uint32_t), 0xff}, {&x.mark, nv, sizeof(uint32_t), 0}, {&x.lo, nv, sizeof(uint64_t), 0},
-        {&x.hi, nv, sizeof(uint64_t), 0xff}, {&x.far, nv, sizeof(int64_t), 0}, {&x.seen, nv, sizeof(bool), 0},
-        {&x.exact, nv, sizeof(bool), 0}, {&x.asked, nv, sizeof(bool), 0}, {&x.first_cmp, nn, sizeof(uint32_t), 0},
-        {&x.last_cmp, nn, sizeof(uint32_t), 0}, {&x.drop, nn, sizeof(bool), 0},
+        {&x->out, nv, sizeof(uint32_t), 0xff}, {&x->in, nv, sizeof(uint32_t), 0xff}, {&x->sums, nv, sizeof(uint32_t), 0xff},
+        {&x->guesses, nv, sizeof(uint32_t), 0xff}, {&x->mark, nv, sizeof(uint32_t), 0}, {&x->lo, nv, sizeof(uint64_t), 0},
+        {&x->hi, nv, sizeof(uint64_t), 0xff}, {&x->far, nv, sizeof(int64_t), 0}, {&x->seen, nv, sizeof(bool), 0},
+        {&x->exact, nv, sizeof(bool), 0}, {&x->asked, nv, sizeof(bool), 0}, {&x->first_cmp, nn, sizeof(uint32_t), 0},
+        {&x->last_cmp, nn, sizeof(uint32_t), 0}, {&x->drop, nn, sizeof(bool), 0},
     };
     g_err e = G_OK;
     for (size_t i = 0; i < sizeof of / sizeof of[0] && e == G_OK; i++) {
         void *p;
-        if ((e = g_arena_alloc(&x.a, of[i].n * of[i].size, alignof(uint64_t), &p)) != G_OK) break;
+        if ((e = g_arena_alloc(&x->a, of[i].n * of[i].size, alignof(uint64_t), &p)) != G_OK) break;
         memset(p, of[i].fill, of[i].n * of[i].size);
         memcpy(of[i].to, &p, sizeof p);
     }
+    return e;
+}
+
+bool g_orders_known(g_orders *x, uint32_t a, uint32_t b, int64_t w) {
+    return x->seen[a] && x->seen[b] && most(x, a) && most(x, b) && known(x, a, b, w);
+}
+
+uint64_t g_orders_least(g_orders *x, uint32_t v) { return x->seen[v] && most(x, v) ? lowest(x, v) : 0; }
+
+g_err g_orders_tell(const g_mod *m, const bool *which, g_orders_visit visit, void *ctx) {
+    od x;
+    g_err e = start(&x, m);
+    x.visit = visit;
+    x.ctx = ctx;
+    for (uint32_t s = 0; s < m->syms.len && e == G_OK; s++)
+        if (which[s]) e = find(&x, s);
+    g_arena_free(&x.a);
+    return e;
+}
+
+g_err g_pass_order(g_mod *m, bool *changed) {
+    if (!m || !changed) return G_ERR_INVALID_ARG;
+    *changed = false;
+    od x;
+    g_err e = start(&x, m);
     g_mod dst;
     if (e != G_OK || (e = g_pass_clone_decls(m, &dst)) != G_OK) goto out;
     bool any = false;

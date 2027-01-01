@@ -109,6 +109,27 @@ enum : uint32_t { G_PASS_UNASKED = G_NONE - 1 };
 /* Writes the checks the passes left out, one line each: `drop: @f trapif code=1 at a.c:3: WHY`. */
 void g_pass_put_drops(const g_mod *m, g_sink *s);
 
+/* What g_pass_order knows of the order of values, for another pass. g_orders_tell walks the functions `which` marks and
+ * calls visit before each node; there visit may ask of values made before it. */
+typedef struct g_orders g_orders;
+typedef void (*g_orders_visit)(void *ctx, g_orders *o, uint32_t n);
+[[nodiscard]] g_err g_orders_tell(const g_mod *m, const bool *which, g_orders_visit visit, void *ctx);
+bool g_orders_known(g_orders *o, uint32_t a, uint32_t b, int64_t w); /* a <= b + w, as unsigned numbers that do not go round */
+uint64_t g_orders_least(g_orders *o, uint32_t v); /* v is at least this */
+
+/* An address taken apart: base + by + at, by G_NONE for none. */
+typedef struct { uint32_t base, by; uint64_t at; } g_place;
+g_place g_place_of(const g_mod *m, uint32_t p);
+
+/* What `readable` says. g_reads_tell calls visit at each node marked in `asked` (by node) where some statement holds;
+ * there visit may ask. */
+typedef struct g_reads g_reads;
+typedef g_err (*g_reads_visit)(void *ctx, const g_reads *r, uint32_t n);
+bool g_reads_any(const g_mod *m); /* whether to ask at all */
+[[nodiscard]] g_err g_reads_tell(const g_mod *m, const bool *asked, g_reads_visit visit, void *ctx);
+bool g_reads_bytes(const g_reads *r, uint32_t p, uint32_t len);          /* the len bytes at p may be read */
+bool g_reads_row(const g_reads *r, uint32_t p, uint64_t at, uint32_t n); /* the bytes p + at + i for every i < n may be */
+
 /* Built-in passes. */
 [[nodiscard]] g_err g_pass_merge(g_mod *m, bool *changed); /* parameters and results of one value */
 [[nodiscard]] g_err g_pass_aegraph(g_mod *m, bool *changed);
@@ -124,7 +145,9 @@ void g_pass_put_drops(const g_mod *m, g_sink *s);
 [[nodiscard]] g_err g_pass_div(g_mod *m, bool *changed); /* division by a constant */
 [[nodiscard]] g_err g_pass_fill(g_mod *m, bool *changed); /* a loop that writes one byte over and over: memset */
 [[nodiscard]] g_err g_pass_lanes(g_mod *m, bool *changed); /* what a loop does to rows of numbers, 16 bytes at a time */
+[[nodiscard]] g_err g_pass_seek(g_mod *m, bool *changed); /* a byte looked for 16 at a time, within `readable` */
 [[nodiscard]] g_err g_pass_literal(g_mod *m, bool *changed); /* bytes nobody writes, and short loops over them */
+[[nodiscard]] g_err g_pass_words(g_mod *m, bool *changed); /* bytes compared one by one: by words, within `readable` */
 [[nodiscard]] g_err g_pass_count(g_mod *m, bool *changed); /* x + 1 if c, x otherwise: x + zext c */
 [[nodiscard]] g_err g_pass_strength(g_mod *m, bool *changed); /* n * counter as a sum carried round the loop */
 [[nodiscard]] g_err g_pass_walk(g_mod *m, bool *changed); /* an address made of a sum each round: a pointer that walks */

@@ -235,6 +235,9 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 proven_u8 *p = (proven_u8 *)(void *)(sv.p + (proven_size_t)iv.i * (proven_size_t)esz);
                 proven_u64 old = 0;
                 for (proven_i32 k = esz; k-- > 0; ) old = (old << 8) | p[k];
+                // ★ 2027-01-01 (W-20270101-0948) — 부호 있는 좁은 원소는 부호를 늘려 읽는다(정본 §7.5 (1a): 결과는 그 칸의 원소 타입이다). 전에는 `slice i8` 의
+                //   -1 이 255 로 나왔고, 음수를 기대하는 `atomic_cas` 는 늘 실패했다. docs/known-defects/atomic-signed-element.md
+                if (esz < 8 && (sv.i & IR_SGN_BIT)) old = (proven_u64)ity_wrap((proven_i64)old, (proven_u8)(esz * 8), true);
                 proven_i64 res, nv = 0; bool write = true;
                 switch (in->w) {
                     case IRW_ALOAD:  res = (proven_i64)old; write = false; break;

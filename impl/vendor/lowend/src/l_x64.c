@@ -2955,7 +2955,8 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
         }
         return true;
     }
-    case G_FACT: return true; /* nothing to run */
+    case G_FACT:
+    case G_READABLE: return true; /* nothing to run */
     case G_TRAPIF: {
         uint32_t fl;
         unsigned cc = cond(x, g_mod_arg(x->g, ni, 0), n, &fl);
@@ -3046,6 +3047,19 @@ static bool lower_plain(L *x, uint32_t n, const g_nodeinfo *ni) {
         for (uint32_t k = 0; k < 3; k++) a3[k] = arg(x, ni, k, n); /* in order: arg may make a vreg */
         if (failed(x)) return false;
         call_c(x, op == G_MEMCPY ? x->memcpy_sym : x->memset_sym, a3, 3);
+        return true;
+    }
+    case G_NEWCTX:
+    case G_SWAPCTX: {
+        uint32_t v[5];
+        for (uint32_t k = 0; k + 1 < ni->nargs; k++) v[k] = arg(x, ni, k, n);
+        if (failed(x)) return false;
+        if (op == G_SWAPCTX) {
+            call_c(x, x->ctx_sym + 2, v, 2);
+            return true;
+        }
+        call_c(x, x->ctx_sym, v, 3);
+        call_c(x, x->ctx_sym + 1, (const uint32_t[]){v[0], v[3], v[4]}, 3);
         return true;
     }
     case G_CALL:

@@ -46,7 +46,6 @@ static uint32_t first_of(const g_mod *m, uint32_t rg) { return g_mod_rgn(m, (g_r
 
 /* Costs nothing and says nothing where it is copied to. */
 static bool is_free(g_op op) { return op == G_CONST || op == G_SYMADDR; }
-static bool is_said(g_op op) { return op == G_FACT; }
 
 /* Whether the operation gives the same when it is done again at once. */
 static bool again(const g_nodeinfo *ni, bool checks) {
@@ -60,7 +59,7 @@ static uint32_t end_of(const g_mod *m, uint32_t rg) {
     uint32_t cost = 0, n = first_of(m, rg);
     for (; node(m, n)->next != G_NONE; n = node(m, n)->next) {
         const g_nodeinfo *ni = node(m, n);
-        if (is_free((g_op)ni->op) || is_said((g_op)ni->op)) continue;
+        if (is_free((g_op)ni->op) || g_op_is_said((g_op)ni->op)) continue;
         if (!again(ni, false) || ++cost > LEAVING) return G_NONE;
     }
     return n;
@@ -72,7 +71,7 @@ static void question(asked *x, const g_mod *m) {
     uint32_t cost = 0, n = first_of(m, g_mod_sym(m, (g_sym){x->sym})->body);
     for (; n != G_NONE && node(m, n)->op != G_IF; n = node(m, n)->next) {
         const g_nodeinfo *ni = node(m, n);
-        if (is_free((g_op)ni->op) || is_said((g_op)ni->op)) continue;
+        if (is_free((g_op)ni->op) || g_op_is_said((g_op)ni->op)) continue;
         if (!again(ni, true) || ++cost > BEFORE) return;
     }
     if (n == G_NONE) return;
@@ -106,7 +105,7 @@ static bool was_asked(const g_mod *m, uint32_t n) {
     const uint32_t rg = node(m, n)->rgn;
     uint32_t last = G_NONE;
     for (uint32_t k = first_of(m, rg); k != n; k = node(m, k)->next)
-        if (!is_free((g_op)node(m, k)->op) && !is_said((g_op)node(m, k)->op)) last = k;
+        if (!is_free((g_op)node(m, k)->op) && !g_op_is_said((g_op)node(m, k)->op)) last = k;
     if (last != G_NONE) return node(m, last)->op == G_IF;
     const uint32_t up = g_mod_rgn(m, (g_region){rg})->parent;
     return up != G_NONE && node(m, up)->op == G_IF;
@@ -116,7 +115,7 @@ static bool was_asked(const g_mod *m, uint32_t n) {
 static g_err copy(asked *x, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, uint32_t to) {
     for (; n != to; n = node(src, n)->next) {
         const g_nodeinfo *ni = node(src, n);
-        if (is_said((g_op)ni->op)) continue;
+        if (g_op_is_said((g_op)ni->op)) continue;
         void *p;
         g_err e = g_arena_alloc(&x->a, ((size_t)ni->nargs + 1) * sizeof(g_val), alignof(g_val), &p);
         if (e != G_OK) return e;

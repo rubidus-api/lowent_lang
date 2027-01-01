@@ -273,7 +273,7 @@ static bool region(sets *w, uint32_t rg, set at, uint32_t depth, uint32_t *asked
     for (uint32_t n = g_mod_rgn(m, (g_region){rg})->first; n != G_NONE; n = node(m, n)->next) {
         const g_nodeinfo *ni = node(m, n);
         if (w->left-- == 0) return false;
-        if (ni->op == G_FACT) continue;
+        if (g_op_is_said((g_op)ni->op)) continue;
         if (ni->op == G_EXIT) return ni->aux < depth && give(w, ni, &w->up[depth - 1 - ni->aux], &at);
         if (ni->nsub) {
             if (!through(w, n, &at, depth, asked)) return false;
@@ -383,7 +383,7 @@ static bool idle(sets *w, uint32_t n, uint32_t depth) {
                 info *r = &w->of[f->res];
                 if (r->is == IS_STATE && r->x != st) return false;
                 *r = (info){.is = IS_STATE, .x = st};
-            } else if (ci->nsub ? !idle(w, c, depth + 1) : ci->op != G_FACT && !(g_op_flags((g_op)ci->op) & G_OPF_PURE)) {
+            } else if (ci->nsub ? !idle(w, c, depth + 1) : !g_op_is_said((g_op)ci->op) && !(g_op_flags((g_op)ci->op) & G_OPF_PURE)) {
                 return false;
             }
         }

@@ -225,11 +225,11 @@ static g_err checks_func(const g_mod *m, g_mod *dst, uint32_t sym, bool *hit) {
     return e;
 }
 
-/* ---- facts: once every pass has had its use of them, they only keep values alive ---------- */
+/* ---- facts, and `readable`: once every pass has had its use of them, they only keep values alive ---------- */
 
 static g_err fact_cb(void *ctx, const g_mod *src, g_mod *dst, g_b *b, uint32_t n, g_val *vmap, bool *handled) {
     (void)ctx, (void)dst, (void)b, (void)vmap;
-    *handled = g_mod_node(src, (g_node){n})->op == G_FACT;
+    *handled = g_op_is_said((g_op)g_mod_node(src, (g_node){n})->op);
     return G_OK;
 }
 
@@ -255,7 +255,9 @@ static g_err each_func(g_mod *m, bool *changed, g_err (*f)(const g_mod *, g_mod 
 g_err g_pass_checks(g_mod *m, bool *changed) { return each_func(m, changed, checks_func); }
 
 g_err g_pass_facts(g_mod *m, bool *changed) {
-    if (m && changed && m->facts.len == 0) {
+    bool any = m && m->facts.len;
+    for (uint32_t n = 0; m && n < m->nodes.len && !any; n++) any = g_mod_node(m, (g_node){n})->op == G_READABLE;
+    if (m && changed && !any) {
         *changed = false;
         return G_OK;
     }

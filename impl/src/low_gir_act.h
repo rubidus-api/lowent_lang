@@ -27,10 +27,77 @@ static long long gir_mailbox(const gir_unit *u, proven_size_t c) {      /* `mail
 /* 이 부름이 받는 쪽을 쥐는가 — 다른 흐름이 있을 수 있거나 우편함의 끝이 있을 때만 */
 static bool gir_holds(const gir_unit *u, proven_size_t c) { return u->ir->defs[c].is_actor && (u->conc || gir_mailbox(u, c)); }
 enum { GIR_HOLD = 48 };
+/* ── `parallel do`(RFC-0171) — 갈래의 부름을 미뤘다가 끝 갈래에서 일꾼들에게 나눈다. 갈래는 무트랩 `fn` 이고 쓰는 곳은 제 답 칸뿐이라 차례가 답을 바꾸지 않는다.
+ *   나누지 않는 것: 답이 수가 아닌 op, 틀 안 나열이나 값 구조체를 쓰는 op(그 바이트를 세는 `lw$sbytes` 는 프로세스에 하나다). 그런 블록은 적힌 차례대로 돈다. */
+static bool gir_pd_alone(const gir_unit *u, proven_size_t c, unsigned up) {      /* 함께 돌 수 없는가 */
+    const low_ir_def_t *d = &u->ir->defs[c];
+    if (up > 64 || d->lbuf_size || d->wbytes || d->is_extern || d->is_actor) return true;
+    for (proven_size_t k = 0; k < d->ncode; k++) if (d->code[k].w == IRW_CALL && gir_pd_alone(u, IR_CALL_IDX(d->code[k].a), up + 1)) return true;
+    return false;
+}
+/* 이 갈래가 든 블록의 첫 갈래, 나눌 수 없는 블록이면 GIR_UNDEF. *n = 갈래의 수 */
+static uint32_t gir_pd_open(const gir_unit *u, proven_size_t di, uint32_t pc, unsigned *n) {
+    const low_ir_def_t *d = &u->ir->defs[di];
+    uint32_t k = pc;
+    while (!(d->code[k].w == IRW_CALL && (d->code[k].a & IR_CALL_PDOPEN))) if (!k--) return GIR_UNDEF;
+    const uint32_t open = k;
+    for (unsigned m = 0; k < d->ncode; k++) {
+        const low_ir_ins_t *in = &d->code[k];
+        if (in->w == IRW_BR || in->w == IRW_BRZ || in->w == IRW_SWITCH || in->w == IRW_RET || in->w == IRW_PANIC) return GIR_UNDEF;
+        if (in->w != IRW_CALL) continue;
+        const proven_size_t c = IR_CALL_IDX(in->a);
+        if (!(in->a & IR_CALL_PD) || k + 1 >= d->ncode || d->code[k + 1].w != IRW_STORE || (u->op[c].rk != 0 && u->op[c].rk != GIR_FLT) || u->op[c].pmut || gir_pd_alone(u, c, 0))
+            return GIR_UNDEF;
+        m++;
+        if (!(in->a & IR_CALL_PDCLOSE)) continue;
+        if (n) *n = m;
+        return m > 1 && m <= 64 ? open : GIR_UNDEF;
+    }
+    return GIR_UNDEF;
+}
+
+/* ── `parallel <op>`(RFC-0163)의 감싸개 안의 부름과 `parallel bulk`(RFC-0165)의 조각 op — 원소의 나열을 갈라 일꾼들에게 준다. 가를 수 없으면 그냥 부른다(답은 같다). ── */
+typedef struct { unsigned at, dst; long long step, min, op, lim; int term; } gir_cut;     /* term < 0 = `parallel <op>` */
+static bool gir_split(const gir_unit *u, proven_size_t di, const low_ir_ins_t *in, gir_cut *out) {
+    if (in->w != IRW_CALL || (in->a & (IR_CALL_TRY | IR_CALL_PD))) return false;
+    const proven_size_t c = IR_CALL_IDX(in->a);
+    const low_ir_def_t *d = &u->ir->defs[c];
+    const bool bulk = d->bulk_id >= 0;
+    if (!bulk && !(u->ir->defs[di].par_wrap && d->is_par && !d->par_bulk && d->par_param < d->nparams && gir_is_slice((int)u->op[c].pk[d->par_param]))) return false;
+    if (d->is_actor || u->op[c].rk != 0 || u->op[c].pmut || (d->effects & ~(unsigned)(IR_EFF_ATOMIC | IR_EFF_CONCURRENT)) || gir_pd_alone(u, c, 0)) return false;
+    gir_cut k = { .term = -1 };
+    unsigned red = d->red_op, bits = 64;
+    bool sgn = false;
+    if (bulk) {
+        const low_ir_bulk_t *b = &u->ir->bulks[d->bulk_id];
+        k.term = b->term_kind; k.min = (long long)b->min_chunk;
+        k.at = gir_pay(u, c, b->lo_param); k.dst = b->has_dst ? gir_pay(u, c, b->dst_param) : 0;
+        red = k.term == 3 ? b->red_op : k.term == 4 ? 6 : k.term == 5 ? 5 : 0;
+        if (k.term == 3) { bits = b->out_esz ? b->out_esz * 8u : 64; sgn = b->out_sign; }
+    } else {
+        const proven_u8str_view_t t = d->out_tyname;
+        k.at = gir_pay(u, c, d->par_param); k.step = gir_esz(u->ir, (int)u->op[c].pk[d->par_param]); k.min = (long long)d->par_min;
+        sgn = t.size && t.ptr[0] == (proven_byte_t)'i';
+        bits = t.size == 2 ? 8 : t.size == 3 && t.ptr[1] == (proven_byte_t)'1' ? 16 : t.size == 3 && t.ptr[1] == (proven_byte_t)'3' ? 32 : 64;
+    }
+    if (red == 1 && sgn) return false;       /* 부호 있는 덧셈의 멈춤은 묶는 차례를 탄다 — 검사도 거절한다 */
+    k.op = red + (sgn && (red == 3 || red == 4 || red == 8 || red == 9) ? 10 : 0);
+    k.lim = bits < 64 ? 1ll << bits : 0;
+    if (out) *out = k;
+    return true;
+}
+static unsigned gir_split_paid(const gir_unit *u, proven_size_t c) { return (gir_paid(u, c) + 63u) & ~63u; }
+
 /* 이 명령이 틀에 바라는 바이트 — 쥔 표식 · 지켜보는 부름의 짐 · 통로를 오가는 값 */
 static unsigned gir_scratch(const gir_unit *u, proven_size_t di, uint32_t pc) {
     const low_ir_ins_t *in = &u->ir->defs[di].code[pc];
     if (in->w == IRW_CHSEND || in->w == IRW_CHRECV) return gir_ksize(u->ir, u->op[di].wk[pc]);
+    if (in->w == IRW_CALL && (in->a & IR_CALL_PD)) {      /* 첫 갈래의 자리에 갈래의 표(24 바이트씩)도 둔다 */
+        unsigned n = 0;
+        const uint32_t open = gir_pd_open(u, di, pc, &n);
+        return open == GIR_UNDEF ? 0 : gir_paid(u, IR_CALL_IDX(in->a)) + (open == pc ? 24 * n : 0);
+    }
+    if (gir_split(u, di, in, NULL)) return gir_split_paid(u, IR_CALL_IDX(in->a));
     if (in->w != IRW_CALL || !u->ir->defs[IR_CALL_IDX(in->a)].is_actor) return 0;
     const proven_size_t c = IR_CALL_IDX(in->a);
     return (gir_holds(u, c) ? GIR_HOLD : 0) + (gir_supervised(u, c) ? gir_paid(u, c) : 0);
@@ -129,6 +196,43 @@ static void gir_load_pay(gir_w *w, proven_size_t c, uint32_t pay, const uint32_t
         if (keep && q && gir_is_act(k)) (void)GIR_CALL(w, "actors", "act_pin", "", v[q]);
         gir_put(w, gir_at_off(w, pay, gir_pay(w->u, c, q)), k, v[q], v2[q]);
     }
+}
+
+/* `parallel do` 의 갈래 하나를 표에 적는다. 끝 갈래면 모두 돌리고 앞 갈래들의 답을 제 칸에 옮긴다 — *a 는 끝 갈래의 답 */
+static void gir_pd_call(gir_w *w, uint32_t pc, proven_size_t c, const uint32_t *v, const uint32_t *v2, uint32_t *a) {
+    const gir_unit *u = w->u;
+    unsigned n = 0, j = 0;
+    const uint32_t open = gir_pd_open(u, w->di, pc, &n);
+    for (uint32_t k = open; k < pc; k++) j += w->d->code[k].w == IRW_CALL;
+    const uint32_t pay = gir_at_off(w, w->buf[pc], open == pc ? 24 * n : 0), e = gir_at_off(w, w->buf[open], 24 * j);
+    gir_load_pay(w, c, pay, v, v2, false);
+    gir_storep(w, e, gir_shell(w, c));
+    gir_storep(w, gir_at_off(w, e, 8), pay);
+    gir_storep(w, gir_at_off(w, e, 16), gir_at_off(w, pay, gir_pay(u, c, u->ir->defs[c].nparams)));
+    *a = u->op[c].rk == GIR_FLT ? gir_fconst(w, 0) : w->zero;
+    if (j + 1 < n) return;
+    const uint32_t old = gir_nest_in(w);
+    (void)GIR_CALL(w, "par", "par", "", w->buf[open], gir_const(w, n));
+    gir_nest_out(w, old);
+    for (uint32_t k = open; k <= pc; k++) {
+        if (w->d->code[k].w != IRW_CALL) continue;
+        const proven_size_t t = IR_CALL_IDX(w->d->code[k].a);
+        uint32_t r = 0, r2 = 0;
+        gir_get(w, gir_at_off(w, w->buf[k], (k == open ? 24 * n : 0) + gir_pay(u, t, u->ir->defs[t].nparams)), u->op[t].rk, &r, &r2);
+        if (k == pc) *a = r; else w->val[w->d->code[k + 1].a] = r;
+    }
+}
+
+static uint32_t gir_split_call(gir_w *w, uint32_t pc, proven_size_t c, const gir_cut *k, const uint32_t *v, const uint32_t *v2) {
+    const gir_unit *u = w->u;
+    const uint32_t pay = w->buf[pc];
+    gir_load_pay(w, c, pay, v, v2, false);
+    const uint32_t fn = gir_shell(w, c), paid = gir_const(w, gir_split_paid(u, c)), res = gir_const(w, gir_pay(u, c, u->ir->defs[c].nparams));
+    const uint32_t at = gir_const(w, k->at), mn = gir_const(w, k->min), op = gir_const(w, k->op), lim = gir_const(w, k->lim), old = gir_nest_in(w);
+    const uint32_t r = k->term < 0 ? GIR_CALL(w, "split", "psplit", "i64", fn, pay, paid, res, at, gir_const(w, k->step), mn, op, lim)
+                                   : GIR_CALL(w, "split", "pbulk", "i64", fn, pay, paid, res, at, gir_const(w, k->dst), gir_const(w, k->term), mn, op, lim);
+    gir_nest_out(w, old);
+    return r;
 }
 
 /* 기다리는 `send` · `try send` — 받는 쪽은 v[0]. 답은 *a · *b, `try` 면 `result` 로 감싼 것 */

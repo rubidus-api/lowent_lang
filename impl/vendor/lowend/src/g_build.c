@@ -251,6 +251,25 @@ g_err g_b_trapif(g_b *b, g_val cond, g_trap t, g_val st, g_val *st_out) {
     return one(b, G_TRAPIF, 0, 0, a, 2, &r, 1, t.i, st_out);
 }
 
+g_err g_b_newctx(g_b *b, g_val place, g_val stack, g_val size, g_val fn, g_val arg, g_val st, g_val *st_out) {
+    const g_val a[6] = {place, stack, size, fn, arg, st};
+    const g_ty r = G_TY_ST;
+    return one(b, G_NEWCTX, 0, 0, a, 6, &r, 1, 0, st_out);
+}
+
+g_err g_b_swapctx(g_b *b, g_val from, g_val to, g_val st, g_val *st_out) {
+    const g_val a[3] = {from, to, st};
+    const g_ty r = G_TY_ST;
+    return one(b, G_SWAPCTX, 0, 0, a, 3, &r, 1, 0, st_out);
+}
+
+g_err g_b_readable(g_b *b, g_val p, g_val n) {
+    if (b == nullptr || !region_open(b->m, b->at)) return G_ERR_INVALID_ARG;
+    const g_val a[2] = {p, n};
+    g_node at;
+    return g_b_op(b, G_READABLE, 0, 0, a, 2, nullptr, 0, 0, &at);
+}
+
 g_err g_b_fact(g_b *b, g_val v, uint64_t lo, uint64_t hi, uint32_t cert) {
     if (b == nullptr || !region_open(b->m, b->at)) return G_ERR_INVALID_ARG;
     g_factinfo f = {lo, hi, cert};

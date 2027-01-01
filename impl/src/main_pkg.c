@@ -8,16 +8,16 @@
 /* lowend 도구를 찾는다: `LOWENTC_LOWEND` → lowentc 옆의 `lowend/lowend`(`make -C impl lowend` 의 자리) → 옆의 `lowend` → PATH. */
 static void lowend_tool(const char *self, char out[600]) {
     const char *env = getenv("LOWENTC_LOWEND");
-    if (env && env[0]) { low_bfmt(out, 600, "{}", proven_arg_cstr(env)); return; }
+    if (env && env[0]) { low_put(out, 600, "{}", proven_arg_cstr(env)); return; }
     const char *sl = strrchr(self, '/');
     const int dn = sl ? (int)(sl - self) : 0;
     static const char *const rel[] = { "lowend/lowend", "lowend" };
     for (size_t i = 0; sl && i < 2; i++) {
-        low_bfmt(out, 600, "{}/{}", low_sv(self, dn), proven_arg_cstr(rel[i]));
+        low_put(out, 600, "{}/{}", low_sv(self, dn), proven_arg_cstr(rel[i]));
         struct stat st;
         if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) return;
     }
-    low_bfmt(out, 600, "lowend");
+    low_put(out, 600, "lowend");
 }
 
 /* 그 글이 C 함수를 부르는가 — `fflush` 는 그때만 쓴다(low_gir.c 의 `cffi`) */
@@ -31,63 +31,79 @@ static bool gir_wants_c(const char *path) {
     return yes;
 }
 
+/* `lowentc build` 한 번의 일 — 단계마다 함수 하나다. */
+typedef struct {
+    const char *arg;             // 명령줄의 시작 파일
+    low_argv_t  pass;            // 컴파일러에게 그대로 넘길 손잡이
+    bool pad, dev, use_lowend;   // `--pad-branches` · `--dev` · `--backend lowend`
+    low_pkg_t   pkg;
+    char self[PATH_MAX], entry[600], outdir[600], bin[736];
+    char nb[128]; const char *name;
+} build_t;
+
+/* self <손잡이> <방식> <시작 파일> */
+static low_argv_t build_self(const build_t *b, const char *mode) {
+    low_argv_t a = { 0 };
+    low_argv_add(&a, b->self); low_argv_join(&a, &b->pass);
+    low_argv_add(&a, mode); low_argv_add(&a, b->entry);
+    return a;
+}
+static int build_self_to(const build_t *b, const char *mode, const char *out) {
+    low_argv_t a = build_self(b, mode);
+    const int rc = low_run(&a, out, 0);
+    low_argv_free(&a);
+    return rc;
+}
+
 /* G-IR 로 내고 lowend 가 어셈블러와 링커만으로 짓는다. C 뒤끝이 받는 것 가운데 일부만 내려간다 — 못 내리면 까닭을 말하고 짓지 않는다. */
-static int build_lowend(const char *self, const char *pass, bool pad, const char *entry,
-                        const char *outdir, const char *name, const char *bin) {
+static int build_lowend(build_t *b) {
     /* 기계의 이름: Lowent 의 것 → lowend 의 것 */
     static const struct { const char *low, *end; } MACH[] = { { "x86_64", "x86-64" }, { "arm64", "aarch64" }, { "win64", "x86-64-windows" } };
-    const char *mach = MACH[0].end, *at = NULL;
-    for (const char *q = pass; (q = strstr(q, "--target ")) != NULL; q += 9) at = q + 9;      /* 여럿이면 마지막 것 — `--check` 와 같다 */
-    if (at) {
-        const size_t n = strcspn(at, " ");
-        mach = NULL;
-        for (size_t i = 0; i < sizeof MACH / sizeof MACH[0]; i++) if (strlen(MACH[i].low) == n && !memcmp(MACH[i].low, at, n)) mach = MACH[i].end;
-    }
-    if (pad || !mach) {
+    const char *at = low_argv_opt(&b->pass, "--target"), *mach = at ? NULL : MACH[0].end;
+    for (size_t i = 0; at && i < sizeof MACH / sizeof MACH[0]; i++) if (!strcmp(MACH[i].low, at)) mach = MACH[i].end;
+    if (b->pad || !mach) {
         low_fpf(low_stderr(), "lowentc build: `--backend lowend` builds for `x86_64`, `arm64` (both Linux) and `win64`, and does not take `--pad-branches`\n");
         return 2;
     }
     const bool win = strcmp(mach, "x86-64-windows") == 0;
-    char gir[736], tool[600], cmd[4096];
-    lowend_tool(self, tool);
-    low_bfmt(gir, sizeof gir, "{}/.{}.gir", proven_arg_cstr(outdir), proven_arg_cstr(name));
-    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-gir-program \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(gir));
-    if (low_system(cmd) != 0) { remove(gir); low_fpf(low_stderr(), "lowentc build: nothing built — use the C backend (the default) for {}\n", proven_arg_cstr(entry)); return 1; }
+    low_put(b->bin, sizeof b->bin, "{}/{}{}", proven_arg_cstr(b->outdir), proven_arg_cstr(b->name), proven_arg_cstr(win ? ".exe" : ""));
+    char gir[736], tool[600];
+    lowend_tool(b->self, tool);
+    low_put(gir, sizeof gir, "{}/.{}.gir", proven_arg_cstr(b->outdir), proven_arg_cstr(b->name));
+    if (build_self_to(b, "--emit-gir-program", gir) != 0) { remove(gir); low_fpf(low_stderr(), "lowentc build: nothing built — use the C backend (the default) for {}\n", proven_arg_cstr(b->entry)); return 1; }
+    low_argv_t a = { 0 };
+    low_argv_addv(&a, LOW_ARGV(tool, "build"));
+    if (at) low_argv_addv(&a, LOW_ARGV("--target", mach));
     /* Windows: C 함수를 부르지 않는 프로그램은 `kernel32.dll` 만 쓴다 — 표준 입출력이 바이트 그대로이고 인자가 UTF-8 로 온다 */
-    low_bfmt(cmd, sizeof cmd, "\"{}\" build{}{}{} \"{}\" -o \"{}\"", proven_arg_cstr(tool), proven_arg_cstr(at ? " --target " : ""), proven_arg_cstr(at ? mach : ""),
-             proven_arg_cstr(win && !gir_wants_c(gir) ? " --libc none" : ""), proven_arg_cstr(gir), proven_arg_cstr(bin));
-    const int rc = low_system(cmd);
+    if (win && !gir_wants_c(gir)) low_argv_addv(&a, LOW_ARGV("--libc", "none"));
+    low_argv_addv(&a, LOW_ARGV(gir, "-o", b->bin));
+    const int rc = low_run(&a, NULL, 0);
+    low_argv_free(&a);
     if (rc != 0) {
         low_fpf(low_stderr(), "lowentc build: `{} build` failed (the G-IR is kept at {}). The tool is found through LOWENTC_LOWEND, "
                               "next to lowentc (`make -C impl lowend`), or on PATH\n", proven_arg_cstr(tool), proven_arg_cstr(gir));
         return 1;
     }
     remove(gir);
-    low_pf("built {} (lowend)\n", proven_arg_cstr(bin));
+    low_pf("built {} (lowend)\n", proven_arg_cstr(b->bin));
     return 0;
 }
 
-int cmd_build(int nargs, char **args) {
+static int build_options(build_t *b, int nargs, char **args) {
     // ★ 크로스빌드 손잡이(RFC-0031)는 **컴파일러에게 그대로 넘긴다** — 도구가 두 번째로
     //   해석하면 그것이 곧 갈라지는 두 번째 표현이다. build 는 잇기만 한다.
-    const char *arg = NULL;
-    char pass[1024] = { 0 };
-    bool pad = false;   // ★ RFC-0150 §8-45 ⓑ (소유자 2026-11-19) — `--pad-branches`: cc 에 분기 경계 완화를 준다(켜야 켜진다)
-    bool dev = false;          // `--dev` — 모듈마다 따로 짓고 바뀐 것만 다시(main_dev.c · RFC-0194 §4 D)
-    bool use_lowend = false;   // `--backend lowend` — C 컴파일러 없이 lowend(G-IR 뒤끝)로 짓는다. 기본은 `c`.
     for (int i = 0; i < nargs; i++) {
-        if (strcmp(args[i], "--pad-branches") == 0) { pad = true; continue; }
-        if (strcmp(args[i], "--dev") == 0) { dev = true; continue; }
+        if (strcmp(args[i], "--pad-branches") == 0) { b->pad = true; continue; }   // RFC-0150 §8-45 ⓑ — cc 에 분기 경계 완화를 준다(켜야 켜진다)
+        if (strcmp(args[i], "--dev") == 0) { b->dev = true; continue; }            // 모듈마다 따로 짓고 바뀐 것만 다시(main_dev.c · RFC-0194 §4 D)
         if (strcmp(args[i], "--backend") == 0) {
-            const char *b = i + 1 < nargs ? args[++i] : "";
-            if (strcmp(b, "lowend") == 0) use_lowend = true;
-            else if (strcmp(b, "c") == 0) use_lowend = false;
+            const char *v = i + 1 < nargs ? args[++i] : "";
+            if (strcmp(v, "lowend") == 0) b->use_lowend = true;   // C 컴파일러 없이 lowend(G-IR 뒤끝)로 짓는다. 기본은 `c`.
+            else if (strcmp(v, "c") == 0) b->use_lowend = false;
             else { low_fpf(low_stderr(), "lowentc build: `--backend` takes `c` or `lowend`\n"); return 2; }
             continue;
         }
         if ((strcmp(args[i], "--target") == 0 || strcmp(args[i], "--config") == 0 || strcmp(args[i], "--limb-bits") == 0) && i + 1 < nargs) {
-            size_t n = strlen(pass);
-            low_bfmt(pass + n, sizeof pass - n, " {} {}", proven_arg_cstr(args[i]), proven_arg_cstr(args[i + 1]));
+            low_argv_add(&b->pass, args[i]); low_argv_add(&b->pass, args[i + 1]);
             i++;
         } else if (strcmp(args[i], "--profile") == 0 && i + 1 < nargs) {
             // ★ profile 은 **소스가 선언한다**(`build profile <이름> .`) — CLI 플래그가 아니다.
@@ -97,162 +113,173 @@ int cmd_build(int nargs, char **args) {
                             "in the source (`build profile {} .`) or in pkg.low, so that what you build "
                             "is written down, not passed on a command line (RFC-0031)\n", proven_arg_cstr(args[i + 1]));
             return 2;
-        } else if (strncmp(args[i], "--", 2) == 0) {
-            size_t n = strlen(pass);
-            low_bfmt(pass + n, sizeof pass - n, " {}", proven_arg_cstr(args[i]));
-        } else if (!arg) arg = args[i];
-    }
-    if (dev && (pad || use_lowend || strstr(pass, "--target"))) {
-        low_fpf(low_stderr(), "lowentc build: `--dev` builds for this machine with its C compiler — it does not go with `--target`, `--backend lowend` or `--pad-branches`\n");
-        return 2;
-    }
-    low_pkg_t pkg = { 0 };
-    char entry[600], err[256];
-    if (!resolve_entry(arg, &pkg, entry, err)) { low_fpf(low_stderr(), "lowentc build: {}\n", proven_arg_cstr(err)); return 2; }
-    // 매니페스트의 target 은 CLI 가 없을 때만 쓴다(설정 우선순위 그대로).
-    // (profile 은 소스 선언이라 여기서 넘기지 않는다 — 위 참조.)
-    if (pkg.found && !strstr(pass, "--target") && pkg.target[0]) {
-        size_t n = strlen(pass);
-        low_bfmt(pass + n, sizeof pass - n, " --target {}", proven_arg_cstr(pkg.target));
-    }
-    // ★ RFC-0152 §8-12 — 조각 폭도 같은 차례다: 명령줄이 있으면 명령줄, 없으면 최상위 매니페스트.
-    if (pkg.found && !strstr(pass, "--limb-bits") && pkg.limb_bits[0]) {
-        size_t n = strlen(pass);
-        low_bfmt(pass + n, sizeof pass - n, " --limb-bits {}", proven_arg_cstr(pkg.limb_bits));
-    }
-    // ★ RFC-0015 §6.2 — 번역 때 도는 `fn` 의 걸음 예산도 같은 차례다.
-    if (pkg.found && !strstr(pass, "--comptime-steps") && pkg.comptime_steps[0]) {
-        size_t n = strlen(pass);
-        low_bfmt(pass + n, sizeof pass - n, " --comptime-steps {}", proven_arg_cstr(pkg.comptime_steps));
-    }
-    char self[512] = { 0 };
-    ssize_t r = readlink("/proc/self/exe", self, sizeof self - 1);
-    if (r <= 0) low_bfmt(self, sizeof self, "lowentc");
-    const char *name = pkg.found && pkg.name[0] ? pkg.name : NULL;
-    char nb[128];
-    if (!name) {
-        const char *sl = strrchr(entry, '/');
-        low_bfmt(nb, sizeof nb, "{}", proven_arg_cstr(sl ? sl + 1 : entry));
-        char *dot = strrchr(nb, '.');
-        if (dot) *dot = 0;
-        name = nb;
-    }
-    char outdir[600];
-    if (pkg.found) { low_bfmt(outdir, sizeof outdir, "{}/out", proven_arg_cstr(pkg.dir)); mkdir(outdir, 0755); }
-    else low_bfmt(outdir, sizeof outdir, ".");
-    char cfile[736], bin[736], cmd[4096], ld[512] = { 0 };
-    // ★★★ **거절할 프로그램을 `build` 가 짓고 있었다** (X-0069, 2026-09-26).
-    //   `--run`·`--test` 는 결함 노트 #86 에서 `--check` 와 같은 검사를 먼저 돌게 됐는데, `build` 는
-    //   `--emit-c` 만 불러서 `return true .`(u8 자리) 같은 프로그램도 실행 파일이 되어 돌았다(실측).
-    //   ⇒ 짓기 전에 **같은 손잡이로** `--check` 를 부르고, 거절하면 그 진단을 보이고 짓지 않는다.
-    //   ☞ `--emit-c` 자체는 그대로 둔다 — 오라클이 거절 픽스처의 실행을 재는 데 쓴다.
-    char dfile[736]; pid_t dpid = 0;
-    if (dev && strstr(pass, "--target")) { low_pf("   (`--dev` is for this machine; the manifest names a target, so this is a whole build)\n"); dev = false; }
-    if (dev) { low_bfmt(dfile, sizeof dfile, "{}/.{}.{}.parts", proven_arg_cstr(outdir), proven_arg_cstr(name), PROVEN_ARG((int)getpid())); dpid = dev_emit(self, pass, entry, dfile); }
-    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --check \"{}\" 2>&1", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry));
-    FILE *cp = low_popen(cmd, "r");
-    if (!cp) { low_fpf(low_stderr(), "lowentc build: could not run the checks for {}\n", proven_arg_cstr(entry)); return 1; }
-    char *clog = NULL; size_t clen = 0, ccap = 0;
-    for (char chunk[1024]; ; ) {
-        size_t k = fread(chunk, 1, sizeof chunk, cp);
-        if (!k) break;
-        if (clen + k + 1 > ccap) {
-            size_t occ_ = ccap; ccap = (clen + k + 1) * 2;
-            char *g = (char *)low_realloc(clog, occ_, ccap);   // ★ W-20261112-0207 — proven 힙(옛 크기를 넘긴다)
-            if (!g) { low_free(clog); pclose(cp); low_fpf(low_stderr(), "lowentc build: out of memory\n"); return 1; }
-            clog = g;
-        }
-        memcpy(clog + clen, chunk, k); clen += k;
-    }
-    int crc = pclose(cp);
-    if (crc != 0) {
-        if (clog) { clog[clen] = 0; low_puts(low_stdout(), clog); }
-        low_free(clog);
-        if (dpid > 0) { (void)waitpid(dpid, NULL, 0); remove(dfile); }
-        low_pf("   ^ `build` REFUSED this unit: it does not pass the same checks as `--check`. "
-               "A program the language rejects must not be built — that is the whole of the promise.\n");
-        return 2;
-    }
-    low_free(clog);
-    if (use_lowend) {
-        const char *last = NULL;
-        for (const char *q = pass; (q = strstr(q, "--target ")) != NULL; q += 9) last = q + 9;
-        low_bfmt(bin, sizeof bin, "{}/{}{}", proven_arg_cstr(outdir), proven_arg_cstr(name), proven_arg_cstr(last && !strncmp(last, "win64", 5) ? ".exe" : ""));
-        return build_lowend(self, pass, pad, entry, outdir, name, bin);
-    }
-    low_bfmt(cfile, sizeof cfile, "{}/.{}.c", proven_arg_cstr(outdir), proven_arg_cstr(name));
-    low_bfmt(bin, sizeof bin, "{}/{}", proven_arg_cstr(outdir), proven_arg_cstr(name));
-    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-ld \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry));
-    FILE *lp = low_popen(cmd, "r");
-    if (lp) { if (!fgets(ld, sizeof ld, lp)) ld[0] = 0; pclose(lp); }
-    char *nl = strchr(ld, '\n'); if (nl) *nl = 0;
-    if (dev) {
-        if (build_dev(dpid, dfile, bin, ld) == 0) return 0;
-        low_pf("   (`--dev` could not build this unit in parts, so it is built whole)\n");
-    }
-    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-c \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(cfile));
-    if (low_system(cmd) != 0) { low_fpf(low_stderr(), "lowentc build: emit failed for {}\n", proven_arg_cstr(entry)); return 1; }
-    // ★★★ **증분은 내용주소다** (RFC-0031 · RFC-0012). 타임스탬프가 아니라 **방출된 C 의
-    //   해시**(+링크 플래그)가 열쇠다: 소스가 바뀌어도 C 가 같으면(주석·순서만 달라졌으면)
-    //   같은 산물이고, 시계가 거꾸로 가도 틀리지 않는다. make 의 mtime 이 못 하는 두 가지다.
-    proven_byte_t *cb = NULL; proven_size_t cn = 0;
-    char key[65] = { 0 };
-    if (read_file(cfile, &cb, &cn)) {
-        // 링크 플래그도 정체의 일부다 — 같은 C 를 다른 라이브러리로 링크하면 다른 산물이다.
-        proven_byte_t *mix = (proven_byte_t *)low_alloc(cn + sizeof ld + 1);
-        if (mix) {
-            memcpy(mix, cb, cn);
-            memcpy(mix + cn, ld, sizeof ld);
-            mix[cn + sizeof ld] = pad ? 'P' : 'p';   // ★ `--pad-branches` 도 산물의 정체다 — 같은 C 를 다른 옵션으로 지으면 다른 산물이다
-            hash_hex(mix, cn + sizeof ld + 1, key);
-            low_free(mix);
-        }
-        low_free(cb);
-    }
-    const char *home = getenv("HOME");
-    char cache[736] = { 0 };
-    if (key[0] && home) {
-        char base[600];
-        low_bfmt(base, sizeof base, "{}/.lowent", proven_arg_cstr(home)); mkdir(base, 0755);
-        low_bfmt(base, sizeof base, "{}/.lowent/cache", proven_arg_cstr(home)); mkdir(base, 0755);
-        low_bfmt(base, sizeof base, "{}/.lowent/cache/build", proven_arg_cstr(home)); mkdir(base, 0755);
-        low_bfmt(cache, sizeof cache, "{}/.lowent/cache/build/{}", proven_arg_cstr(home), proven_arg_cstr(key));
-        if (file_exists(cache)) {
-            low_bfmt(cmd, sizeof cmd, "cp \"{}\" \"{}\" && chmod +x \"{}\"", proven_arg_cstr(cache), proven_arg_cstr(bin), proven_arg_cstr(bin));
-            if (low_system(cmd) == 0) {
-                remove(cfile);
-                low_pf("built {} (cache hit {:.12}…)\n", proven_arg_cstr(bin), proven_arg_cstr(key));
-                return 0;
-            }
-        }
-    }
-    // ★★ RFC-0150 §8-45 ⓑ — `--pad-branches`: Skylake 계열 Intel(2015–2020)의 마이크로코드는 32 바이트 경계에 걸친 분기를 해독 캐시에
-    //   두지 않는다(JCC 정오표). 뜨거운 고리의 분기가 거기 걸리면 같은 코드가 20–35 % 느리다(RFC-0150 §4.14). 어셈블러가 분기를 비켜 놓게 한다 —
-    //   코드는 3–7 % 커지고, 그 결함이 없는 CPU 에서의 값은 아직 재지 않아서 **켜야 켜진다**. cc 가 받지 않으면 말없이 넘어가지 않고 거절한다.
-    const char *padf = "";
-    if (pad) {
-        static const char *const cand[] = { "-Wa,-mbranches-within-32B-boundaries", "-mbranches-within-32B-boundaries" };   // gcc(as) · clang
-        for (size_t q = 0; q < sizeof cand / sizeof cand[0] && !padf[0]; q++) {
-            char probe[256];
-            low_bfmt(probe, sizeof probe, "printf 'int main(void){{return 0;}}\\n' | cc {} -Werror -x c - -o /dev/null >/dev/null 2>&1", proven_arg_cstr(cand[q]));
-            if (low_system(probe) == 0) padf = cand[q];
-        }
-        if (!padf[0]) {
-            low_fpf(low_stderr(), "lowentc build: `--pad-branches` — this C compiler takes neither `-Wa,-mbranches-within-32B-boundaries` (gcc) "
-                                  "nor `-mbranches-within-32B-boundaries` (clang). The padding exists only for x86 (RFC-0150 §8-45); build without it\n");
-            remove(cfile);
+        } else if (strncmp(args[i], "--", 2) == 0) low_argv_add(&b->pass, args[i]);
+        else if (!b->arg && args[i][0] != '-') b->arg = args[i];
+        else {
+            low_fpf(low_stderr(), "lowentc build: `{}` is not understood — `build` takes one source file; the program goes to `out/<package name>` "
+                                  "(or next to you, named after the file, without a pkg.low)\n", proven_arg_cstr(args[i]));
             return 2;
         }
     }
-    low_bfmt(cmd, sizeof cmd, "cc -O2 -w -ffp-contract=off {} \"{}\" -o \"{}\" {} -lm", proven_arg_cstr(padf), proven_arg_cstr(cfile), proven_arg_cstr(bin), proven_arg_cstr(ld));   // 정본 §6.2.4 (2a) — 생성 C 머리의 지시와 같은 뜻
-    if (low_system(cmd) != 0) { low_fpf(low_stderr(), "lowentc build: cc failed ({})\n", proven_arg_cstr(cfile)); return 1; }
-    remove(cfile);
-    if (cache[0]) {
-        low_bfmt(cmd, sizeof cmd, "cp \"{}\" \"{}\"", proven_arg_cstr(bin), proven_arg_cstr(cache));
-        (void)low_system(cmd);
+    if (b->dev && (b->pad || b->use_lowend || low_argv_has(&b->pass, "--target"))) {
+        low_fpf(low_stderr(), "lowentc build: `--dev` builds for this machine with its C compiler — it does not go with `--target`, `--backend lowend` or `--pad-branches`\n");
+        return 2;
     }
-    low_pf("built {}\n", proven_arg_cstr(bin));
     return 0;
+}
+
+/* 시작 파일 · 이름 · 산출 폴더. 매니페스트의 값은 명령줄에 없을 때만 쓴다(설정 우선순위 그대로). */
+static int build_place(build_t *b) {
+    char err[256];
+    if (!resolve_entry(b->arg, &b->pkg, b->entry, err)) { low_fpf(low_stderr(), "lowentc build: {}\n", proven_arg_cstr(err)); return 2; }
+    const struct { const char *opt, *val; } from[] = {
+        { "--target", b->pkg.target },
+        { "--limb-bits", b->pkg.limb_bits },             // RFC-0152 §8-12 — 조각 폭
+        { "--comptime-steps", b->pkg.comptime_steps },   // RFC-0015 §6.2 — 번역 때 도는 `fn` 의 걸음 예산
+    };
+    for (size_t i = 0; b->pkg.found && i < sizeof from / sizeof from[0]; i++)
+        if (from[i].val[0] && !low_argv_has(&b->pass, from[i].opt)) { low_argv_add(&b->pass, from[i].opt); low_argv_add(&b->pass, from[i].val); }
+    ssize_t r = readlink("/proc/self/exe", b->self, sizeof b->self - 1);
+    if (r <= 0) low_put(b->self, sizeof b->self, "lowentc");
+    b->name = b->pkg.found && b->pkg.name[0] ? b->pkg.name : NULL;
+    if (!b->name) {
+        const char *sl = strrchr(b->entry, '/');
+        low_put(b->nb, sizeof b->nb, "{}", proven_arg_cstr(sl ? sl + 1 : b->entry));
+        char *dot = strrchr(b->nb, '.');
+        if (dot) *dot = 0;
+        b->name = b->nb;
+    }
+    if (b->pkg.found) { low_put(b->outdir, sizeof b->outdir, "{}/out", proven_arg_cstr(b->pkg.dir)); mkdir(b->outdir, 0755); }
+    else low_put(b->outdir, sizeof b->outdir, ".");
+    low_put(b->bin, sizeof b->bin, "{}/{}", proven_arg_cstr(b->outdir), proven_arg_cstr(b->name));
+    return 0;
+}
+
+/* ★★★ **거절할 프로그램을 `build` 가 짓고 있었다** (X-0069, 2026-09-26).
+ *   `--run`·`--test` 는 결함 노트 #86 에서 `--check` 와 같은 검사를 먼저 돌게 됐는데, `build` 는
+ *   `--emit-c` 만 불러서 `return true .`(u8 자리) 같은 프로그램도 실행 파일이 되어 돌았다(실측).
+ *   ⇒ 짓기 전에 **같은 손잡이로** `--check` 를 부르고, 거절하면 그 진단을 보이고 짓지 않는다.
+ *   ☞ `--emit-c` 자체는 그대로 둔다 — 오라클이 거절 픽스처의 실행을 재는 데 쓴다. */
+static bool build_checked(const build_t *b) {
+    low_argv_t a = build_self(b, "--check");
+    char *log = NULL;
+    const int rc = low_run_read(&a, LOW_RUN_MERGE, &log);
+    low_argv_free(&a);
+    if (rc < 0) low_fpf(low_stderr(), "lowentc build: could not run the checks for {}\n", proven_arg_cstr(b->entry));
+    if (rc != 0) {
+        if (log) low_puts(low_stdout(), log);
+        low_pf("   ^ `build` REFUSED this unit: it does not pass the same checks as `--check`. "
+               "A program the language rejects must not be built — that is the whole of the promise.\n");
+    }
+    low_free(log);
+    return rc == 0;
+}
+
+/* ★★ RFC-0150 §8-45 ⓑ — `--pad-branches`: Skylake 계열 Intel(2015–2020)의 마이크로코드는 32 바이트 경계에 걸친 분기를 해독 캐시에
+ *   두지 않는다(JCC 정오표). 뜨거운 고리의 분기가 거기 걸리면 같은 코드가 20–35 % 느리다(RFC-0150 §4.14). 어셈블러가 분기를 비켜 놓게 한다 —
+ *   코드는 3–7 % 커지고, 그 결함이 없는 CPU 에서의 값은 아직 재지 않아서 **켜야 켜진다**. cc 가 받지 않으면 말없이 넘어가지 않고 거절한다. */
+static const char *pad_flag(const char *outdir) {
+    static const char *const cand[] = { "-Wa,-mbranches-within-32B-boundaries", "-mbranches-within-32B-boundaries" };   // gcc(as) · clang
+    char src[736]; const char *got = NULL;
+    low_put(src, sizeof src, "{}/.pad.{}.c", proven_arg_cstr(outdir), PROVEN_ARG((int)getpid()));
+    static const char prog[] = "int main(void){return 0;}\n";
+    if (!low_write_whole(src, prog, sizeof prog - 1, 0644)) return NULL;
+    for (size_t q = 0; q < sizeof cand / sizeof cand[0] && !got; q++) {
+        low_argv_t a = { 0 };
+        low_argv_addv(&a, LOW_ARGV("cc", cand[q], "-Werror", src, "-o", "/dev/null"));
+        if (low_run(&a, NULL, LOW_RUN_QUIET) == 0) got = cand[q];
+        low_argv_free(&a);
+    }
+    remove(src);
+    return got;
+}
+
+/* ★★★ **증분은 내용주소다** (RFC-0031 · RFC-0012). 타임스탬프가 아니라 **방출된 C 의
+ *   해시**(+링크 플래그)가 열쇠다: 소스가 바뀌어도 C 가 같으면(주석·순서만 달라졌으면)
+ *   같은 산물이고, 시계가 거꾸로 가도 틀리지 않는다. make 의 mtime 이 못 하는 두 가지다.
+ *   링크 플래그와 `--pad-branches` 도 산물의 정체다 — 같은 C 를 다른 옵션으로 지으면 다른 산물이다. */
+static bool build_key(const char *cfile, const low_argv_t *ld, bool pad, char key[65]) {
+    proven_byte_t *cb = NULL; proven_size_t cn = 0, mn = 0, mc = 0;
+    if (!read_file(cfile, &cb, &cn)) return false;
+    char *mix = NULL;
+    LOW_FIT(mix, mc, cn + 1);
+    memcpy(mix, cb, cn); mn = cn; mix[mn++] = pad ? 'P' : 'p';
+    low_free(cb);
+    for (size_t i = 0; i < ld->n; i++) {
+        const size_t k = strlen(ld->v[i]) + 1;
+        LOW_FIT(mix, mc, mn + k);
+        memcpy(mix + mn, ld->v[i], k); mn += k;
+    }
+    hash_hex((const proven_byte_t *)mix, mn, key);
+    low_free(mix);
+    return true;
+}
+
+static int build_c(const build_t *b, const low_argv_t *ld) {
+    char cfile[736], key[65] = { 0 }, base[600], cache[736] = { 0 };
+    low_put(cfile, sizeof cfile, "{}/.{}.c", proven_arg_cstr(b->outdir), proven_arg_cstr(b->name));
+    if (build_self_to(b, "--emit-c", cfile) != 0) { low_fpf(low_stderr(), "lowentc build: emit failed for {}\n", proven_arg_cstr(b->entry)); return 1; }
+    if (build_key(cfile, ld, b->pad, key) && low_cache_dir("build", base, sizeof base)) {
+        low_put(cache, sizeof cache, "{}/{}", proven_arg_cstr(base), proven_arg_cstr(key));
+        if (file_exists(cache) && low_copy_file(cache, b->bin, 0755)) {
+            remove(cfile);
+            low_pf("built {} (cache hit {:.12}…)\n", proven_arg_cstr(b->bin), proven_arg_cstr(key));
+            return 0;
+        }
+    }
+    low_argv_t a = { 0 };
+    low_argv_addv(&a, LOW_ARGV("cc", "-O2", "-w", "-ffp-contract=off"));   // 정본 §6.2.4 (2a) — 생성 C 머리의 지시와 같은 뜻
+    if (b->pad) {
+        const char *padf = pad_flag(b->outdir);
+        if (!padf) {
+            low_fpf(low_stderr(), "lowentc build: `--pad-branches` — this C compiler takes neither `-Wa,-mbranches-within-32B-boundaries` (gcc) "
+                                  "nor `-mbranches-within-32B-boundaries` (clang). The padding exists only for x86 (RFC-0150 §8-45); build without it\n");
+            remove(cfile); low_argv_free(&a);
+            return 2;
+        }
+        low_argv_add(&a, padf);
+    }
+    low_argv_addv(&a, LOW_ARGV(cfile, "-o", b->bin));
+    low_argv_join(&a, ld);
+    low_argv_add(&a, "-lm");
+    const int rc = low_run(&a, NULL, 0);
+    low_argv_free(&a);
+    if (rc != 0) { low_fpf(low_stderr(), "lowentc build: cc failed ({})\n", proven_arg_cstr(cfile)); return 1; }
+    remove(cfile);
+    if (cache[0]) (void)low_copy_file(b->bin, cache, 0755);   // 곁에 쓰고 이름을 바꾼다 — 나란한 빌드가 반쪽을 집지 않는다
+    low_pf("built {}\n", proven_arg_cstr(b->bin));
+    return 0;
+}
+
+static int build_run(build_t *b, int nargs, char **args) {
+    int rc = build_options(b, nargs, args);
+    if (!rc) rc = build_place(b);
+    if (rc) return rc;
+    char dfile[768]; pid_t dpid = 0;
+    if (b->dev && low_argv_has(&b->pass, "--target")) { low_pf("   (`--dev` is for this machine; the manifest names a target, so this is a whole build)\n"); b->dev = false; }
+    if (b->dev) { low_put(dfile, sizeof dfile, "{}/.{}.{}.parts", proven_arg_cstr(b->outdir), proven_arg_cstr(b->name), PROVEN_ARG((int)getpid())); dpid = dev_emit(b->self, &b->pass, b->entry, dfile); }
+    if (!build_checked(b)) {
+        if (b->dev) { (void)low_run_wait(dpid); remove(dfile); }
+        return 2;
+    }
+    if (b->use_lowend) return build_lowend(b);
+    low_argv_t q = build_self(b, "--emit-ld"), ld = { 0 };
+    char *line = NULL;
+    if (low_run_read(&q, 0, &line) == 0 && line) low_argv_words(&ld, line);
+    low_free(line); low_argv_free(&q);
+    if (b->dev && build_dev(dpid, dfile, b->bin, &ld) == 0) rc = 0;
+    else {
+        if (b->dev) low_pf("   (`--dev` could not build this unit in parts, so it is built whole)\n");
+        rc = build_c(b, &ld);
+    }
+    low_argv_free(&ld);
+    return rc;
+}
+int cmd_build(int nargs, char **args) {
+    build_t b = { 0 };
+    const int rc = build_run(&b, nargs, args);
+    low_argv_free(&b.pass);
+    return rc;
 }
 
 // ── **설정** (RFC-0033 D3 · 2D) — 우선순위: CLI > 프로젝트(./lowpm.local) > 사용자(~/.lowent/config)
@@ -267,8 +294,8 @@ static void cfg_read(const char *p) {
         char k[32], v[400];
         if (ln[0] == '#' || ln[0] == '\n') continue;
         if (sscanf(ln, "%31s %399s", k, v) != 2) continue;
-        if (strcmp(k, "mirror") == 0 && g_cli_cfg.nmirror < 8) low_bfmt(g_cli_cfg.mirror[g_cli_cfg.nmirror++], 256, "{}", proven_arg_cstr(v));
-        else if (strcmp(k, "policy") == 0) low_bfmt(g_cli_cfg.policy, sizeof g_cli_cfg.policy, "{}", proven_arg_cstr(v));
+        if (strcmp(k, "mirror") == 0 && g_cli_cfg.nmirror < 8) low_put(g_cli_cfg.mirror[g_cli_cfg.nmirror++], 256, "{}", proven_arg_cstr(v));
+        else if (strcmp(k, "policy") == 0) low_put(g_cli_cfg.policy, sizeof g_cli_cfg.policy, "{}", proven_arg_cstr(v));
     }
     low_free(fb_);
 }
@@ -278,33 +305,37 @@ void cfg_load(void) {
     ssize_t r = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (r > 0) {
         char *sl = strrchr(exe, '/');
-        if (sl) { *sl = 0; char p[600]; low_bfmt(p, sizeof p, "{}/../config", proven_arg_cstr(exe)); cfg_read(p); }
+        if (sl) { *sl = 0; char p[600]; low_put(p, sizeof p, "{}/../config", proven_arg_cstr(exe)); cfg_read(p); }
     }
     const char *home = getenv("HOME");
-    if (home) { char p[600]; low_bfmt(p, sizeof p, "{}/.lowent/config", proven_arg_cstr(home)); cfg_read(p); }
+    if (home) { char p[600]; low_put(p, sizeof p, "{}/.lowent/config", proven_arg_cstr(home)); cfg_read(p); }
     cfg_read("./lowpm.local");
-    if (!g_cli_cfg.policy[0]) low_bfmt(g_cli_cfg.policy, sizeof g_cli_cfg.policy, "any");
+    if (!g_cli_cfg.policy[0]) low_put(g_cli_cfg.policy, sizeof g_cli_cfg.policy, "any");
 }
 
 // ── **서명 = 진본** (RFC-0032 D7 · 2C ②층) — 해시(③ 무결)와 **다른 질문**이다:
 //    해시는 "바이트가 그대로인가", 서명은 "**그 발행자가 낸 것**인가"를 답한다.
 //    프리미티브는 ed25519, 실행은 openssl(시스템 도구 폴백 — cc·curl 과 같은 패턴). 없으면 없다고 말한다.
-static bool have_openssl(void) { return low_system("openssl version >/dev/null 2>&1") == 0; }
+static bool openssl(const char *const *args, unsigned how) {
+    low_argv_t a = { 0 };
+    low_argv_add(&a, "openssl"); low_argv_addv(&a, args);
+    const bool ok = low_run(&a, NULL, how) == 0;
+    low_argv_free(&a);
+    return ok;
+}
+static bool have_openssl(void) { return openssl(LOW_ARGV("version"), LOW_RUN_QUIET); }
 static bool sig_verify_with(const char *pub, const char *file, const char *sig) {
-    char cmd[2048];
-    low_bfmt(cmd, sizeof cmd, "openssl pkeyutl -verify -pubin -inkey \"{}\" -rawin -in \"{}\" -sigfile \"{}\" >/dev/null 2>&1",
-             proven_arg_cstr(pub), proven_arg_cstr(file), proven_arg_cstr(sig));
-    return low_system(cmd) == 0;
+    return openssl(LOW_ARGV("pkeyutl", "-verify", "-pubin", "-inkey", pub, "-rawin", "-in", file, "-sigfile", sig), LOW_RUN_QUIET);
 }
 // 신뢰 키(공식 루트) = **폴더의 공개키 파일들** (RFC-0033 D7): ~/.lowent/keys/official/*.pub + <install>/keys/official/*.pub.
 // 어느 키가 검증했는지 keyname 에 담는다. 못 하면 false.
 static bool sig_verify_trusted(const char *file, const char *sig, char keyname[128]) {
     char dirs[2][600]; int nd = 0;
     const char *home = getenv("HOME");
-    if (home) low_bfmt(dirs[nd++], 600, "{}/.lowent/keys/official", proven_arg_cstr(home));
+    if (home) low_put(dirs[nd++], 600, "{}/.lowent/keys/official", proven_arg_cstr(home));
     char exe[512] = { 0 };
     ssize_t r = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (r > 0) { char *sl = strrchr(exe, '/'); if (sl) { *sl = 0; low_bfmt(dirs[nd++], 600, "{}/../keys/official", proven_arg_cstr(exe)); } }
+    if (r > 0) { char *sl = strrchr(exe, '/'); if (sl) { *sl = 0; low_put(dirs[nd++], 600, "{}/../keys/official", proven_arg_cstr(exe)); } }
     for (int i = 0; i < nd; i++) {
         low_dir_t d;   // ★ W-20261113-1122 — proven 의 디렉터리 읽기
         if (!low_dir_open(&d, dirs[i])) continue;
@@ -312,9 +343,9 @@ static bool sig_verify_trusted(const char *file, const char *sig, char keyname[1
         while (low_dir_next(&d, dn_, sizeof dn_)) {
             size_t ln = strlen(dn_);
             if (ln < 5 || strcmp(dn_ + ln - 4, ".pub") != 0) continue;
-            char pp[736]; low_bfmt(pp, sizeof pp, "{}/{}", proven_arg_cstr(dirs[i]), proven_arg_cstr(dn_));
+            char pp[736]; low_put(pp, sizeof pp, "{}/{}", proven_arg_cstr(dirs[i]), proven_arg_cstr(dn_));
             if (sig_verify_with(pp, file, sig)) {
-                low_bfmt(keyname, 128, "{}", low_sv(dn_, (int)(ln - 4)));
+                low_put(keyname, 128, "{}", low_sv(dn_, (int)(ln - 4)));
                 low_dir_close(&d);
                 return true;
             }
@@ -332,18 +363,21 @@ int cmd_key(int n, char **a) {
     const char *home = getenv("HOME");
     if (!home) { low_fpf(low_stderr(), "lowentc key: no HOME\n"); return 2; }
     char kd[600], pd[600], od[600];
-    low_bfmt(kd, sizeof kd, "{}/.lowent", proven_arg_cstr(home)); mkdir(kd, 0755);
-    low_bfmt(kd, sizeof kd, "{}/.lowent/keys", proven_arg_cstr(home)); mkdir(kd, 0755);
-    low_bfmt(pd, sizeof pd, "{}/private", proven_arg_cstr(kd)); mkdir(pd, 0700);
-    low_bfmt(od, sizeof od, "{}/official", proven_arg_cstr(kd)); mkdir(od, 0755);
+    low_put(kd, sizeof kd, "{}/.lowent", proven_arg_cstr(home)); mkdir(kd, 0755);
+    low_put(kd, sizeof kd, "{}/.lowent/keys", proven_arg_cstr(home)); mkdir(kd, 0755);
+    low_put(pd, sizeof pd, "{}/private", proven_arg_cstr(kd)); mkdir(pd, 0700);
+    low_put(od, sizeof od, "{}/official", proven_arg_cstr(kd)); mkdir(od, 0755);
     if (n >= 2 && strcmp(a[0], "new") == 0) {
         if (!have_openssl()) { low_fpf(low_stderr(), "lowentc key: openssl not found — the signature layer needs it (same fallback pattern as cc/curl)\n"); return 1; }
-        char priv[736], pub[736], cmd[2048];
-        low_bfmt(priv, sizeof priv, "{}/{}.pem", proven_arg_cstr(pd), proven_arg_cstr(a[1]));
-        low_bfmt(pub, sizeof pub, "{}/{}.pub", proven_arg_cstr(od), proven_arg_cstr(a[1]));
+        char priv[736], pub[736];
+        low_put(priv, sizeof priv, "{}/{}.pem", proven_arg_cstr(pd), proven_arg_cstr(a[1]));
+        low_put(pub, sizeof pub, "{}/{}.pub", proven_arg_cstr(od), proven_arg_cstr(a[1]));
         if (file_exists(priv)) { low_fpf(low_stderr(), "lowentc key: {} already exists — a silently replaced key would orphan every signature it made\n", proven_arg_cstr(priv)); return 1; }
-        low_bfmt(cmd, sizeof cmd, "openssl genpkey -algorithm ed25519 -out \"{}\" >/dev/null 2>&1 && chmod 600 \"{}\" && openssl pkey -in \"{}\" -pubout -out \"{}\" >/dev/null 2>&1", proven_arg_cstr(priv), proven_arg_cstr(priv), proven_arg_cstr(priv), proven_arg_cstr(pub));
-        if (low_system(cmd) != 0) { low_fpf(low_stderr(), "lowentc key: openssl keygen failed\n"); return 1; }
+        // 비밀키는 만들어질 때부터 나만 읽는다 — 전엔 만든 뒤에 chmod 했다(그 사이에는 남이 읽을 수 있었다)
+        const mode_t um = umask(077);
+        const bool made = openssl(LOW_ARGV("genpkey", "-algorithm", "ed25519", "-out", priv), LOW_RUN_QUIET);
+        umask(um);
+        if (!made || !openssl(LOW_ARGV("pkey", "-in", priv, "-pubout", "-out", pub), LOW_RUN_QUIET)) { low_fpf(low_stderr(), "lowentc key: openssl keygen failed\n"); return 1; }
         low_pf("key {}:\n  private  {}  (0600 — never leaves this machine)\n  public   {}  (your own trust root; give THIS file to people who should trust your signatures)\n", proven_arg_cstr(a[1]), proven_arg_cstr(priv), proven_arg_cstr(pub));
         return 0;
     }
@@ -375,12 +409,11 @@ int cmd_sign(int n, char **a) {
     const char *home = getenv("HOME");
     if (!home) { low_fpf(low_stderr(), "lowentc sign: no HOME\n"); return 2; }
     if (!have_openssl()) { low_fpf(low_stderr(), "lowentc sign: openssl not found\n"); return 1; }
-    char priv[736], sig[736], cmd[3072];
-    low_bfmt(priv, sizeof priv, "{}/.lowent/keys/private/{}.pem", proven_arg_cstr(home), proven_arg_cstr(key));
+    char priv[736], sig[736];
+    low_put(priv, sizeof priv, "{}/.lowent/keys/private/{}.pem", proven_arg_cstr(home), proven_arg_cstr(key));
     if (!file_exists(priv)) { low_fpf(low_stderr(), "lowentc sign: no key {} — make one: lowentc key new {}\n", proven_arg_cstr(priv), proven_arg_cstr(key)); return 1; }
-    low_bfmt(sig, sizeof sig, "{}.sig", proven_arg_cstr(file));
-    low_bfmt(cmd, sizeof cmd, "openssl pkeyutl -sign -inkey \"{}\" -rawin -in \"{}\" -out \"{}\" 2>/dev/null", proven_arg_cstr(priv), proven_arg_cstr(file), proven_arg_cstr(sig));
-    if (low_system(cmd) != 0) { low_fpf(low_stderr(), "lowentc sign: signing failed (readable file? valid key?)\n"); return 1; }
+    low_put(sig, sizeof sig, "{}.sig", proven_arg_cstr(file));
+    if (!openssl(LOW_ARGV("pkeyutl", "-sign", "-inkey", priv, "-rawin", "-in", file, "-out", sig), LOW_RUN_NOERR)) { low_fpf(low_stderr(), "lowentc sign: signing failed (readable file? valid key?)\n"); return 1; }
     low_pf("signed {} → {} (key {})\n", proven_arg_cstr(file), proven_arg_cstr(sig), proven_arg_cstr(key));
     return 0;
 }
@@ -409,7 +442,7 @@ int cmd_verify(int n, char **a) {
                     low_pf("                    = manifest pin `{}` ({})\n", proven_arg_cstr(pkg.deps[i].name), proven_arg_cstr(pkg.path));
                     pinned = true;
                 }
-            char lp[700]; low_bfmt(lp, sizeof lp, "{}/pkg.lock", proven_arg_cstr(pkg.dir));
+            char lp[700]; low_put(lp, sizeof lp, "{}/pkg.lock", proven_arg_cstr(pkg.dir));
             proven_byte_t *lb_ = NULL; proven_size_t ln_ = 0;   // ★ W-20261113-1122 — proven 의 파일 읽기
             if (low_read_file(lp, 0, &lb_, &ln_, NULL) == 0) {
                 char l2[256], nm[64], hx[80]; low_lines_t L_ = { lb_, ln_, 0 };
@@ -425,7 +458,7 @@ int cmd_verify(int n, char **a) {
     if (!pinned) low_pf("                    (no manifest pin / lock entry matches this content)\n");
     // ② 진본 — 분리 서명
     char sig[736];
-    low_bfmt(sig, sizeof sig, "{}.sig", proven_arg_cstr(file));
+    low_put(sig, sizeof sig, "{}.sig", proven_arg_cstr(file));
     if (file_exists(sig)) {
         if (!have_openssl()) { low_pf("  [2 authenticity]  {} exists but openssl is missing — CANNOT CHECK (that is an answer, not a pass)\n", proven_arg_cstr(sig)); rc = 1; }
         else {
@@ -453,45 +486,28 @@ bool is_url(const char *s) {
 }
 // ★ RFC-0160 §6 URL 추가 (2026-11-27) — 주소는 다운로드 도구의 **인자 하나**로 넘긴다. 전엔 셸 명령 문자열 안의 큰따옴표에 넣었다 —
 //   `$` · 백틱 · `"` 가 든 주소는 셸이 먼저 읽었다. 주소가 매니페스트에서만 오던 때에도 그랬고, `add <URL>` 은 그것을 명령 줄에서 받는다.
-#include <spawn.h>
-extern char **environ;
-static int run_argv_quiet(char *const argv[]) {
-    low_flush_std();
-    posix_spawn_file_actions_t fa;
-    if (posix_spawn_file_actions_init(&fa) != 0) return -1;
-    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    pid_t pid;
-    int rc = posix_spawnp(&pid, argv[0], &fa, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&fa);
-    if (rc != 0) return -1;
-    int st;
-    while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) return -1;
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-}
 static bool fetch_url(const char *url, const char *to) {
-    char *c1[] = { "curl", "-fsSL", "-o", (char *)to, "--", (char *)url, NULL };
-    if (run_argv_quiet(c1) == 0) return true;
-    char *c2[] = { "wget", "-qO", (char *)to, "--", (char *)url, NULL };
-    return run_argv_quiet(c2) == 0;
+    low_argv_t c = { 0 }, w = { 0 };
+    low_argv_addv(&c, LOW_ARGV("curl", "-fsSL", "-o", to, "--", url));
+    low_argv_addv(&w, LOW_ARGV("wget", "-qO", to, "--", url));
+    const bool ok = low_run(&c, NULL, LOW_RUN_QUIET) == 0 || low_run(&w, NULL, LOW_RUN_QUIET) == 0;
+    low_argv_free(&c); low_argv_free(&w);
+    return ok;
 }
 // 핀된 URL 을 캐시에서 얻거나(없으면) 받아 검증해 넣는다. 성공 시 out 에 캐시 경로.
 bool cache_fetch(const char *name, const char *url, const char *pin, char out[600]) {
-    const char *home = getenv("HOME");
-    if (!home) { low_fpf(low_stderr(), "E-PKG-FETCH: no HOME — nowhere to keep the content cache\n"); return false; }
-    char base[600], cdir[600];
-    low_bfmt(base, sizeof base, "{}/.lowent", proven_arg_cstr(home)); mkdir(base, 0755);
-    low_bfmt(cdir, sizeof cdir, "{}/.lowent/cache", proven_arg_cstr(home)); mkdir(cdir, 0755);
-    low_bfmt(out, 600, "{}/{}.low", proven_arg_cstr(cdir), proven_arg_cstr(pin));
+    char cdir[500];
+    if (!low_cache_dir("", cdir, sizeof cdir)) { low_fpf(low_stderr(), "E-PKG-FETCH: no HOME — nowhere to keep the content cache\n"); return false; }
+    low_put(out, 600, "{}/{}.low", proven_arg_cstr(cdir), proven_arg_cstr(pin));
     if (file_exists(out)) return true;   // 내용 주소 — 이름이 곧 검증된 정체다
     char tmp[700];
-    low_bfmt(tmp, sizeof tmp, "{}.fetch.{}", proven_arg_cstr(out), PROVEN_ARG((int)((int)getpid())));
+    low_put(tmp, sizeof tmp, "{}.fetch.{}", proven_arg_cstr(out), PROVEN_ARG((int)((int)getpid())));
     // ★ 미러 먼저 (RFC-0033 D5) — 미러는 **내용 주소 저장소**다: <base>/<hash>.low.
     //   해시는 어차피 아래에서 대조하므로 미러는 **신뢰가 필요 없다**(trustless).
     bool got = false;
     for (int m = 0; m < g_cli_cfg.nmirror && !got; m++) {
         char mu[900];
-        low_bfmt(mu, sizeof mu, "{}/{}.low", proven_arg_cstr(g_cli_cfg.mirror[m]), proven_arg_cstr(pin));
+        low_put(mu, sizeof mu, "{}/{}.low", proven_arg_cstr(g_cli_cfg.mirror[m]), proven_arg_cstr(pin));
         got = fetch_url(mu, tmp);
     }
     if (!got && !fetch_url(url, tmp)) {
@@ -524,8 +540,8 @@ bool cache_fetch(const char *name, const char *url, const char *pin, char out[60
 bool policy_sig_ok(const char *name, const char *url, const char *cp) {
     if (strcmp(g_cli_cfg.policy, "official-only") != 0) return true;
     char su[900], st[736], kn[128];
-    low_bfmt(su, sizeof su, "{}.sig", proven_arg_cstr(url));
-    low_bfmt(st, sizeof st, "{}.sig", proven_arg_cstr(cp));
+    low_put(su, sizeof su, "{}.sig", proven_arg_cstr(url));
+    low_put(st, sizeof st, "{}.sig", proven_arg_cstr(cp));
     if (!file_exists(st) && !fetch_url(su, st)) remove(st);
     if (!file_exists(st) || !sig_verify_trusted(cp, st, kn)) {
         low_fpf(low_stderr(), "E-POLICY-UNSIGNED: policy is official-only, and `{}` "
@@ -557,9 +573,9 @@ int cmd_fetch(void) {
             if (cache_fetch(d->name, d->source, d->hash, cp)) low_pf("fetched {} → {}\n", proven_arg_cstr(d->name), proven_arg_cstr(cp));
             else bad++;
         } else {
-            char tmp[700];
-            const char *home = getenv("HOME");
-            low_bfmt(tmp, sizeof tmp, "{}/.lowent-fetch.{}", proven_arg_cstr(home ? home : "/tmp"), PROVEN_ARG((int)((int)getpid())));
+            char tmp[700], base[600];
+            if (!low_cache_dir("", base, sizeof base)) { low_fpf(low_stderr(), "E-PKG-FETCH: no HOME — nowhere to keep the download\n"); return 1; }
+            low_put(tmp, sizeof tmp, "{}/.fetch.{}", proven_arg_cstr(base), PROVEN_ARG((int)getpid()));
             if (!fetch_url(d->source, tmp)) { remove(tmp); low_fpf(low_stderr(), "lowentc fetch: cannot download {} ({})\n", proven_arg_cstr(d->name), proven_arg_cstr(d->source)); bad++; continue; }
             proven_byte_t *b = NULL; proven_size_t n = 0;
             if (read_file(tmp, &b, &n)) {
@@ -623,8 +639,8 @@ static void inst_chain(int at, const char *decl) {
 static bool inst_join(const char *declrel, const char *p, char out[512]) {
     char tmp[1100];
     const char *sl = strrchr(declrel, '/');
-    if (sl) low_bfmt(tmp, sizeof tmp, "{}/{}", low_sv(declrel, (int)(sl - declrel)), proven_arg_cstr(p));
-    else low_bfmt(tmp, sizeof tmp, "{}", proven_arg_cstr(p));
+    if (sl) low_put(tmp, sizeof tmp, "{}/{}", low_sv(declrel, (int)(sl - declrel)), proven_arg_cstr(p));
+    else low_put(tmp, sizeof tmp, "{}", proven_arg_cstr(p));
     char *seg[128]; int ns = 0; char *save = NULL;
     for (char *t = strtok_r(tmp, "/", &save); t; t = strtok_r(NULL, "/", &save)) {
         if (strcmp(t, ".") == 0) continue;
@@ -690,9 +706,9 @@ static int inst_add(const char *rootreal, const char *rel, const char *path, int
     }
     inst_item_t *it = &g_inst[g_ninst];
     memset(it, 0, sizeof *it);
-    low_bfmt(it->rel, sizeof it->rel, "{}", proven_arg_cstr(rel));
-    low_bfmt(it->src, sizeof it->src, "{}", proven_arg_cstr(real));
-    low_bfmt(it->hex, sizeof it->hex, "{}", proven_arg_cstr(hex));
+    low_put(it->rel, sizeof it->rel, "{}", proven_arg_cstr(rel));
+    low_put(it->src, sizeof it->src, "{}", proven_arg_cstr(real));
+    low_put(it->hex, sizeof it->hex, "{}", proven_arg_cstr(hex));
     low_bfmt(it->decl, sizeof it->decl, "{}", proven_arg_cstr(decl));
     it->buf = b; it->len = n; it->parent = parent; it->text = text;
     if (!text && mod_name_of(b, n, it->mod, sizeof it->mod)) {
@@ -716,7 +732,7 @@ static void inst_free(void) { for (int i = 0; i < g_ninst; i++) { low_free(g_ins
 static bool inst_put(const char *target, const proven_byte_t *b, proven_size_t n) {
     char tmp[1400];
     const char *sl = strrchr(target, '/');
-    low_bfmt(tmp, sizeof tmp, "{}.{}.install-{}", low_sv(target, (int)(sl - target + 1)), proven_arg_cstr(sl + 1), PROVEN_ARG((int)getpid()));
+    low_put(tmp, sizeof tmp, "{}.{}.install-{}", low_sv(target, (int)(sl - target + 1)), proven_arg_cstr(sl + 1), PROVEN_ARG((int)getpid()));
     int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0644);
     if (fd < 0) return false;
     proven_size_t off = 0;
@@ -742,7 +758,6 @@ static bool inst_same(const char *path, const char *hex) {
 static char g_made[INST_MADE][1100];   // 이번 호출이 새로 놓은 파일 · 폴더(되돌릴 때 이것만 치운다)
 static bool g_made_dir[INST_MADE];
 static int  g_nmade;
-static bool inst_put(const char *target, const proven_byte_t *b, proven_size_t n);
 static void inst_rollback(void) {
     for (int i = g_nmade - 1; i >= 0; i--) { if (g_made_dir[i]) rmdir(g_made[i]); else remove(g_made[i]); }
     g_nmade = 0;
@@ -762,7 +777,7 @@ static inst_rec_t g_rec[INST_REC_MAX];
 static int g_nrec;
 static bool g_rec_found;   // 기록 파일이 있었다
 static void inst_rec_path(char *out, size_t cap, const char *droot, const char *mod) {
-    low_bfmt(out, cap, "{}/.lowent-install/{}.list", proven_arg_cstr(droot), proven_arg_cstr(mod));
+    low_put(out, cap, "{}/.lowent-install/{}.list", proven_arg_cstr(droot), proven_arg_cstr(mod));
 }
 static void inst_rec_read(const char *droot, const char *mod) {
     g_nrec = 0; g_rec_found = false;
@@ -781,9 +796,9 @@ static void inst_rec_read(const char *droot, const char *mod) {
             if (t1 && t2 && t1 - line == 64) {
                 *t1 = 0; *t2 = 0;
                 inst_rec_t *r = &g_rec[g_nrec++];
-                low_bfmt(r->hex, sizeof r->hex, "{}", proven_arg_cstr(line));
+                low_put(r->hex, sizeof r->hex, "{}", proven_arg_cstr(line));
                 r->owned = strcmp(t1 + 1, "owned") == 0;
-                low_bfmt(r->rel, sizeof r->rel, "{}", proven_arg_cstr(t2 + 1));
+                low_put(r->rel, sizeof r->rel, "{}", proven_arg_cstr(t2 + 1));
             }
         }
         i = e + 1;
@@ -802,13 +817,13 @@ static bool inst_in_plan(const char *rel) {
 static void inst_unreplace(const char *droot) {
     for (int i = 0; i < g_ninst; i++) {
         if (!g_inst[i].replace || !g_inst[i].old) continue;
-        char t[1100]; low_bfmt(t, sizeof t, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_inst[i].rel));
+        char t[1100]; low_put(t, sizeof t, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_inst[i].rel));
         (void)inst_put(t, g_inst[i].old, g_inst[i].oldlen);
     }
 }
 // 새 기록을 쓴다 — 실패해도 설치는 이미 끝났다(경고만: 다음 `--replace` 가 그 사실을 다시 말한다)
 static void inst_rec_write(const char *droot, const char *mod) {
-    char dir[1100]; low_bfmt(dir, sizeof dir, "{}/.lowent-install", proven_arg_cstr(droot));
+    char dir[1100]; low_put(dir, sizeof dir, "{}/.lowent-install", proven_arg_cstr(droot));
     mkdir(dir, 0755);
     static char o[INST_MAX * 720 + 256];
     size_t on = 0;
@@ -847,7 +862,7 @@ int cmd_install(int nargs, char **args) {
     // ── ① 계획 (원본 쪽) ──
     char sreal[PATH_MAX], root[PATH_MAX];
     if (!realpath(src, sreal)) { low_fpf(low_stderr(), "lowentc install: cannot read {}\n", proven_arg_cstr(src)); return 1; }
-    low_bfmt(root, sizeof root, "{}", proven_arg_cstr(sreal));
+    low_put(root, sizeof root, "{}", proven_arg_cstr(sreal));
     { char *sl = strrchr(root, '/'); if (sl == root) root[1] = 0; else if (sl) *sl = 0; }
     low_pkg_t pkg = { 0 };   // 작성자의 매니페스트 — 그것이 푸는 의존은 소비자가 못 읽는다(아래에서 거절)
     proven_allocator_t heap = lw_heap();
@@ -855,7 +870,7 @@ int cmd_install(int nargs, char **args) {
         char perr[512];
         if (!low_pkg_load(heap, &pkg, perr)) { low_fpf(low_stderr(), "{}\n", proven_arg_cstr(perr)); return 1; }
     }
-    char mainrel[512]; low_bfmt(mainrel, sizeof mainrel, "{}.low", proven_arg_cstr(mod));
+    char mainrel[512]; low_put(mainrel, sizeof mainrel, "{}.low", proven_arg_cstr(mod));
     g_ninst = 0;
     if (inst_add(root, mainrel, sreal, -1, "", false) < 0) return 1;
     static char dn[MAX_DEPS_PER_FILE][64], dpp[MAX_DEPS_PER_FILE][256];
@@ -887,8 +902,8 @@ int cmd_install(int nargs, char **args) {
                 inst_chain(i, decl); inst_free(); return 1;
             }
             char p[300];
-            if (uk == USE_SIBLING) low_bfmt(p, sizeof p, "{}.low", proven_arg_cstr(dn[d]));
-            else low_bfmt(p, sizeof p, "{}", proven_arg_cstr(dpp[d]));
+            if (uk == USE_SIBLING) low_put(p, sizeof p, "{}.low", proven_arg_cstr(dn[d]));
+            else low_put(p, sizeof p, "{}", proven_arg_cstr(dpp[d]));
             if (!inst_join(g_inst[i].rel, p, rel)) {
                 low_fpf(low_stderr(), "lowentc install: E-INSTALL-ESCAPE: `{}` in {} climbs above the package folder {}\n",
                         proven_arg_cstr(decl), proven_arg_cstr(g_inst[i].rel), proven_arg_cstr(root));
@@ -903,7 +918,7 @@ int cmd_install(int nargs, char **args) {
         for (proven_size_t q = 0; q + 1 < ix.tokens.len && iok; q++) {
             if (t[q].kind != LOW_TOK_IDENT || !proven_u8str_view_eq(t[q].lex, PROVEN_LIT("include_text")) || t[q + 1].kind != LOW_TOK_STRING) continue;
             char p[402], real[4096], why[400], decl[440], rel[512];
-            low_bfmt(p, sizeof p, "{}", low_sv((const char *)t[q + 1].lex.ptr, (int)t[q + 1].lex.size));
+            low_put(p, sizeof p, "{}", low_sv((const char *)t[q + 1].lex.ptr, (int)t[q + 1].lex.size));
             low_bfmt(decl, sizeof decl, "include_text \"{}\"", proven_arg_cstr(p));
             if (!inc_resolve(g_inst[i].src, p, real, why, sizeof why)) {
                 low_fpf(low_stderr(), "lowentc install: E-DEP-MISSING: {}\n", proven_arg_cstr(why));
@@ -920,19 +935,19 @@ int cmd_install(int nargs, char **args) {
 
     // ── 목적지 ──
     char dest[600];
-    if (prefix) low_bfmt(dest, sizeof dest, "{}", proven_arg_cstr(prefix));
+    if (prefix) low_put(dest, sizeof dest, "{}", proven_arg_cstr(prefix));
     else if (sys) {
         char self[512] = { 0 };
         ssize_t r = readlink("/proc/self/exe", self, sizeof self - 1);
-        if (r <= 0) low_bfmt(self, sizeof self, ".");
+        if (r <= 0) low_put(self, sizeof self, ".");
         char *sl = strrchr(self, '/'); if (sl) *sl = 0;
-        low_bfmt(dest, sizeof dest, "{}/../std", proven_arg_cstr(self));
+        low_put(dest, sizeof dest, "{}/../std", proven_arg_cstr(self));
     } else {
         const char *home = getenv("HOME");
         if (!home) { inst_free(); low_fpf(low_stderr(), "lowentc install: no HOME — use --prefix <dir>\n"); return 1; }
         char base[600];
-        low_bfmt(base, sizeof base, "{}/.lowent", proven_arg_cstr(home)); mkdir(base, 0755);
-        low_bfmt(dest, sizeof dest, "{}/.lowent/lib", proven_arg_cstr(home));
+        low_put(base, sizeof base, "{}/.lowent", proven_arg_cstr(home)); mkdir(base, 0755);
+        low_put(dest, sizeof dest, "{}/.lowent/lib", proven_arg_cstr(home));
     }
     mkdir(dest, 0755);
     char droot[PATH_MAX];
@@ -961,16 +976,16 @@ int cmd_install(int nargs, char **args) {
     for (int i = 0; i < g_ninst; i++) {
         inst_item_t *it = &g_inst[i];
         char target[1100], cur[1100];
-        low_bfmt(target, sizeof target, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(it->rel));
+        low_put(target, sizeof target, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(it->rel));
         // 이미 있는 윗 폴더는 폴더여야 하고, 링크로 목적지 밖을 가리키면 안 된다
-        low_bfmt(cur, sizeof cur, "{}", proven_arg_cstr(droot));
-        char relcp[512]; low_bfmt(relcp, sizeof relcp, "{}", proven_arg_cstr(it->rel));
+        low_put(cur, sizeof cur, "{}", proven_arg_cstr(droot));
+        char relcp[512]; low_put(relcp, sizeof relcp, "{}", proven_arg_cstr(it->rel));
         char *save = NULL, *seg = strtok_r(relcp, "/", &save);
         while (seg) {
             char *next = strtok_r(NULL, "/", &save);
             if (!next) break;   // 마지막 조각은 파일
             size_t cl = strlen(cur);
-            low_bfmt(cur + cl, sizeof cur - cl, "/{}", proven_arg_cstr(seg));
+            low_put(cur + cl, sizeof cur - cl, "/{}", proven_arg_cstr(seg));
             struct stat st;
             if (stat(cur, &st) != 0) break;   // 없다 — 쓸 때 만든다(그 아래도 없다)
             char cr[PATH_MAX];
@@ -1033,7 +1048,7 @@ int cmd_install(int nargs, char **args) {
                 while (!clash && low_dir_next(&dd, nm, sizeof nm)) {
                     size_t ln = strlen(nm);
                     if (ln < 5 || strcmp(nm + ln - 4, ".low") != 0 || strcmp(nm, it->rel) == 0 || nm[0] == '.') continue;
-                    char fp[1400]; low_bfmt(fp, sizeof fp, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(nm));
+                    char fp[1400]; low_put(fp, sizeof fp, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(nm));
                     {   const inst_rec_t *or_ = inst_rec_find(nm);   // ★ §8-3 ⓐ — 이 꾸러미의 옛 파일이고 새 판에 없으면 아래에서 치운다
                         if (replace && or_ && or_->owned && !inst_in_plan(nm) && inst_same(fp, or_->hex)) continue; }
                     proven_byte_t *ob = NULL; proven_size_t on = 0; char om[64];
@@ -1058,11 +1073,11 @@ int cmd_install(int nargs, char **args) {
         int i = k == g_ninst ? 0 : k;
         inst_item_t *it = &g_inst[i];
         char target[1100];
-        low_bfmt(target, sizeof target, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(it->rel));
+        low_put(target, sizeof target, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(it->rel));
         if (i == 0) {
             // ★ 본체를 공개하기 직전에 의존을 다시 맞춘다 — 본체가 보이는 순간 의존은 이미 그 내용이어야 한다
             for (int j = 1; j < g_ninst; j++) {
-                char dt[1100]; low_bfmt(dt, sizeof dt, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_inst[j].rel));
+                char dt[1100]; low_put(dt, sizeof dt, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_inst[j].rel));
                 if (!inst_same(dt, g_inst[j].hex)) {
                     low_fpf(low_stderr(), "lowentc install: E-INSTALL-WRITE: {} does not hold the content just written — the main file was not "
                             "published; this call's files were removed\n", proven_arg_cstr(dt));
@@ -1073,17 +1088,17 @@ int cmd_install(int nargs, char **args) {
         if (it->shared) continue;
         errno = 0;
         // 윗 폴더를 만든다(만든 것은 되돌릴 목록에)
-        char cur[1100]; low_bfmt(cur, sizeof cur, "{}", proven_arg_cstr(droot));
-        char relcp[512]; low_bfmt(relcp, sizeof relcp, "{}", proven_arg_cstr(it->rel));
+        char cur[1100]; low_put(cur, sizeof cur, "{}", proven_arg_cstr(droot));
+        char relcp[512]; low_put(relcp, sizeof relcp, "{}", proven_arg_cstr(it->rel));
         char *save = NULL, *seg = strtok_r(relcp, "/", &save);
         bool ok = true;
         while (seg && ok) {
             char *next = strtok_r(NULL, "/", &save);
             if (!next) break;
             size_t cl = strlen(cur);
-            low_bfmt(cur + cl, sizeof cur - cl, "/{}", proven_arg_cstr(seg));
+            low_put(cur + cl, sizeof cur - cl, "/{}", proven_arg_cstr(seg));
             if (mkdir(cur, 0755) == 0) {
-                if (g_nmade < INST_MADE) { low_bfmt(g_made[g_nmade], sizeof g_made[0], "{}", proven_arg_cstr(cur)); g_made_dir[g_nmade++] = true; }
+                if (g_nmade < INST_MADE) { low_put(g_made[g_nmade], sizeof g_made[0], "{}", proven_arg_cstr(cur)); g_made_dir[g_nmade++] = true; }
             } else if (errno != EEXIST) ok = false;
             else { struct stat st; if (stat(cur, &st) != 0 || !S_ISDIR(st.st_mode)) ok = false; }
             seg = next;
@@ -1093,7 +1108,7 @@ int cmd_install(int nargs, char **args) {
         else if (ok && lstat(target, &ts) == 0) ok = inst_same(target, it->hex);   // 잠근 뒤 나타난 파일 — 같은 내용만 받는다
         else if (ok) {
             ok = inst_put(target, it->buf, it->len);
-            if (ok && g_nmade < INST_MADE) { low_bfmt(g_made[g_nmade], sizeof g_made[0], "{}", proven_arg_cstr(target)); g_made_dir[g_nmade++] = false; }
+            if (ok && g_nmade < INST_MADE) { low_put(g_made[g_nmade], sizeof g_made[0], "{}", proven_arg_cstr(target)); g_made_dir[g_nmade++] = false; }
         }
         if (!ok) {
             low_fpf(low_stderr(), "lowentc install: E-INSTALL-WRITE: cannot write {} ({}) — this call's files were removed; files that were "
@@ -1106,7 +1121,7 @@ int cmd_install(int nargs, char **args) {
     if (replace)
         for (int r = 0; r < g_nrec; r++) {
             if (!g_rec[r].owned || inst_in_plan(g_rec[r].rel)) continue;
-            char sp_[1100]; low_bfmt(sp_, sizeof sp_, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_rec[r].rel));
+            char sp_[1100]; low_put(sp_, sizeof sp_, "{}/{}", proven_arg_cstr(droot), proven_arg_cstr(g_rec[r].rel));
             struct stat ss_;
             if (lstat(sp_, &ss_) != 0) continue;
             if (!S_ISLNK(ss_.st_mode) && inst_same(sp_, g_rec[r].hex) && remove(sp_) == 0) { nstale++; low_pf("removed old {} (not in this version)\n", proven_arg_cstr(sp_)); }
@@ -1193,8 +1208,8 @@ static int add_write(const char *pkgpath, const char *pkgdir, const char *name, 
     tmp[0] = 0; perr[0] = 0;
     // 잠근 뒤 **다시 읽는다** — 그 사이 다른 `add` 가 적은 줄을 잃지 않는다
     low_pkg_t cur = { 0 };
-    low_bfmt(cur.path, sizeof cur.path, "{}", proven_arg_cstr(pkgpath));
-    low_bfmt(cur.dir, sizeof cur.dir, "{}", proven_arg_cstr(pkgdir));
+    low_put(cur.path, sizeof cur.path, "{}", proven_arg_cstr(pkgpath));
+    low_put(cur.dir, sizeof cur.dir, "{}", proven_arg_cstr(pkgdir));
     cur.found = true;
     proven_byte_t *ob = NULL; proven_size_t on = 0;
     struct stat pst;
@@ -1217,7 +1232,7 @@ static int add_write(const char *pkgpath, const char *pkgdir, const char *name, 
                 proven_arg_cstr(pkgpath), PROVEN_ARG((int)cur.ndeps));
         goto out;
     }
-    low_bfmt(tmp, sizeof tmp, "{}/.pkg.low.add-{}", proven_arg_cstr(pkgdir), PROVEN_ARG((int)getpid()));
+    low_put(tmp, sizeof tmp, "{}/.pkg.low.add-{}", proven_arg_cstr(pkgdir), PROVEN_ARG((int)getpid()));
     {
         int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, pst.st_mode & 07777);
         if (fd < 0) { low_fpf(low_stderr(), "lowentc add: cannot write {} — nothing was changed\n", proven_arg_cstr(tmp)); tmp[0] = 0; goto out; }
@@ -1235,8 +1250,8 @@ static int add_write(const char *pkgpath, const char *pkgdir, const char *name, 
     }
     {   // 기존 파서로 읽어 본다 — 그 줄이 그 뜻으로 읽혀야 바꿔 놓는다
         low_pkg_t chk = { 0 };
-        low_bfmt(chk.path, sizeof chk.path, "{}", proven_arg_cstr(tmp));
-        low_bfmt(chk.dir, sizeof chk.dir, "{}", proven_arg_cstr(pkgdir));
+        low_put(chk.path, sizeof chk.path, "{}", proven_arg_cstr(tmp));
+        low_put(chk.dir, sizeof chk.dir, "{}", proven_arg_cstr(pkgdir));
         chk.found = true;
         const low_pkg_dep_t *nd = NULL;
         perr[0] = 0;
@@ -1264,7 +1279,7 @@ int cmd_add(int nargs, char **args) {
     for (int i = 0; i < nargs; i++) {
         if (strcmp(args[i], "--hash") == 0) {
             if (i + 1 >= nargs) { add_usage(); return 2; }
-            low_bfmt(hexarg, sizeof hexarg, "{}", proven_arg_cstr(args[++i]));
+            low_put(hexarg, sizeof hexarg, "{}", proven_arg_cstr(args[++i]));
         }
         else if (!name) name = args[i];
         else if (!source) source = args[i];
@@ -1299,8 +1314,8 @@ int cmd_add(int nargs, char **args) {
     char hex[65] = { 0 };
     if (!url) {
         char sp[600];
-        if (source[0] == '/') low_bfmt(sp, sizeof sp, "{}", proven_arg_cstr(source));
-        else low_bfmt(sp, sizeof sp, "{}/{}", proven_arg_cstr(pkg.dir), proven_arg_cstr(source));
+        if (source[0] == '/') low_put(sp, sizeof sp, "{}", proven_arg_cstr(source));
+        else low_put(sp, sizeof sp, "{}/{}", proven_arg_cstr(pkg.dir), proven_arg_cstr(source));
         proven_byte_t *db = NULL; proven_size_t dl = 0;
         if (!read_file(sp, &db, &dl)) {
             low_fpf(low_stderr(), "lowentc add: cannot read {} — a dependency the tool cannot see is a "
@@ -1342,14 +1357,11 @@ int cmd_add(int nargs, char **args) {
         char cp[600];
         if (hexarg[0]) {
             if (!cache_fetch(name, source, hexarg, cp)) return 1;   // 미러 · 원본 · 해시 대조 — 맞는 바이트만 캐시에 든다
-            low_bfmt(hex, sizeof hex, "{}", proven_arg_cstr(hexarg));
+            low_put(hex, sizeof hex, "{}", proven_arg_cstr(hexarg));
         } else {
-            const char *home = getenv("HOME");
-            if (!home) { low_fpf(low_stderr(), "E-PKG-FETCH: no HOME — nowhere to keep the content cache\n"); return 1; }
-            char base[600], tmp[700];
-            low_bfmt(base, sizeof base, "{}/.lowent", proven_arg_cstr(home)); mkdir(base, 0755);
-            low_bfmt(base, sizeof base, "{}/.lowent/cache", proven_arg_cstr(home)); mkdir(base, 0755);
-            low_bfmt(tmp, sizeof tmp, "{}/.add.{}", proven_arg_cstr(base), PROVEN_ARG((int)getpid()));
+            char base[500], tmp[700];
+            if (!low_cache_dir("", base, sizeof base)) { low_fpf(low_stderr(), "E-PKG-FETCH: no HOME — nowhere to keep the content cache\n"); return 1; }
+            low_put(tmp, sizeof tmp, "{}/.add.{}", proven_arg_cstr(base), PROVEN_ARG((int)getpid()));
             if (!fetch_url(source, tmp)) {
                 remove(tmp);
                 low_fpf(low_stderr(), "E-PKG-FETCH: cannot download `{}` from {} (curl/wget failed) — nothing was changed\n", proven_arg_cstr(name), proven_arg_cstr(source));
@@ -1379,7 +1391,7 @@ int cmd_add(int nargs, char **args) {
                 low_fpf(low_stderr(), "\nlowentc add: not recorded — {} and the lock file are unchanged\n", proven_arg_cstr(pkg.path));
                 return 1;
             }
-            low_bfmt(cp, sizeof cp, "{}/{}.low", proven_arg_cstr(base), proven_arg_cstr(hex));
+            low_put(cp, sizeof cp, "{}/{}.low", proven_arg_cstr(base), proven_arg_cstr(hex));
             if (file_exists(cp)) remove(tmp);   // 내용 주소 — 같은 이름이면 같은 바이트다
             else if (rename(tmp, cp) != 0) { remove(tmp); low_fpf(low_stderr(), "E-PKG-FETCH: cannot place {} into the cache\n", proven_arg_cstr(name)); return 1; }
         }

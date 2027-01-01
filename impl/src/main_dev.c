@@ -8,33 +8,52 @@
 
 #define DEV_FLAGS "-O1 -w -ffp-contract=off"
 
-static pid_t dev_start(const char *cmd) {
-    const pid_t p = fork();
-    if (p == 0) _exit(low_system(cmd) == 0 ? 0 : 1);
+// 검사(`--check`)와 나란히 조각을 낸다 — 검사가 거절하면 부르는 쪽이 버린다.
+pid_t dev_emit(const char *self, const low_argv_t *pass, const char *entry, const char *file) {
+    low_argv_t a = { 0 };
+    low_argv_add(&a, self); low_argv_join(&a, pass);
+    low_argv_addv(&a, LOW_ARGV("--emit-c-parts", entry));
+    const pid_t p = low_run_start(&a, file, LOW_RUN_NOERR);
+    low_argv_free(&a);
     return p;
 }
-// 검사(`--check`)와 나란히 조각을 낸다 — 검사가 거절하면 부르는 쪽이 버린다.
-pid_t dev_emit(const char *self, const char *pass, const char *entry, const char *file) {
-    char cmd[4096];
-    low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-c-parts \"{}\" > \"{}\" 2>/dev/null", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(file));
-    return dev_start(cmd);
+/* 나란히 도는 번역 하나 — 끝나면 목적 파일을 제자리로 옮긴다(함께 도는 다른 빌드가 반쪽 파일을 잇지 않게) */
+typedef struct { pid_t pid; char c[760], tmp[768], obj[736]; } dev_job_t;
+#define DEV_JOBS 16
+static bool dev_reap(dev_job_t *j) {
+    bool ok = low_run_wait(j->pid) == 0;
+    if (ok) ok = rename(j->tmp, j->obj) == 0;
+    remove(j->c);
+    if (!ok) remove(j->tmp);
+    return ok;
 }
-static bool dev_ok(pid_t p) { int st = 0; return p > 0 && waitpid(p, &st, 0) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0; }
-
-int build_dev(pid_t emit, const char *file, const char *bin, const char *ld) {
-    const char *home = getenv("HOME");
+static bool dev_compile(dev_job_t *j, const proven_byte_t *text, size_t n) {
+    low_put(j->tmp, sizeof j->tmp, "{}.o", proven_arg_cstr(j->c));
+    if (!low_write_whole(j->c, text, n, 0644)) return false;
+    low_argv_t a = { 0 };
+    low_argv_add(&a, "cc"); low_argv_words(&a, DEV_FLAGS);
+    low_argv_addv(&a, LOW_ARGV("-c", j->c, "-o", j->tmp));
+    j->pid = low_run_start(&a, NULL, 0);
+    low_argv_free(&a);
+    if (j->pid <= 0) remove(j->c);
+    return j->pid > 0;
+}
+int build_dev(pid_t emit, const char *file, const char *bin, const low_argv_t *ld) {
     proven_byte_t *b = NULL; proven_size_t n = 0;
-    if (!dev_ok(emit) || !home || !home[0] || strlen(home) > 400 || !read_file(file, &b, &n)) { remove(file); return 1; }
+    char base[600];
+    if (low_run_wait(emit) != 0 || !low_cache_dir("build", base, sizeof base) || !read_file(file, &b, &n)) { remove(file); return 1; }
     remove(file);
-    char base[600], ver[256] = { 0 };
-    static const char *const sub[] = { "/.lowent", "/.lowent/cache", "/.lowent/cache/build" };
-    for (int i = 0; i < 3; i++) { low_bfmt(base, sizeof base, "{}{}", proven_arg_cstr(home), proven_arg_cstr(sub[i])); mkdir(base, 0755); }
-    FILE *vp = low_popen("cc --version 2>/dev/null", "r");
-    if (vp) { if (!fgets(ver, sizeof ver, vp)) ver[0] = 0; pclose(vp); }
+    char *ver = NULL;
+    low_argv_t va = { 0 };
+    low_argv_addv(&va, LOW_ARGV("cc", "--version"));
+    (void)low_run_read(&va, LOW_RUN_NOERR, &ver); low_argv_free(&va);
+    if (!ver) { low_free(b); return 1; }
+    ver[strcspn(ver, "\n")] = 0;   // 첫 줄
     const proven_size_t vn = strlen(ver), tl = strlen(LOW_CBE_PART);
-    long ncpu = sysconf(_SC_NPROCESSORS_ONLN); if (ncpu < 1) ncpu = 1; if (ncpu > 16) ncpu = 16;
-    proven_size_t np = 0, built = 0, on = 0, ocap = 0; char *objs = NULL; bool ok = n > tl && memcmp(b, LOW_CBE_PART, tl) == 0;
-    long run = 0;
+    long ncpu = sysconf(_SC_NPROCESSORS_ONLN); if (ncpu < 1) ncpu = 1; if (ncpu > DEV_JOBS) ncpu = DEV_JOBS;
+    proven_size_t np = 0, built = 0; low_argv_t link = { 0 }; low_argv_add(&link, "cc"); bool ok = n > tl && memcmp(b, LOW_CBE_PART, tl) == 0;
+    dev_job_t *jobs = (dev_job_t *)low_zalloc(DEV_JOBS, sizeof *jobs); proven_size_t head = 0, tail = 0;   // 차례대로 거둔다
+    if (!jobs) ok = false;
     for (proven_size_t i = 0; ok && i < n; np++) {
         proven_size_t j = i + tl;   // 다음 조각의 첫 줄까지
         while (j < n && !(b[j] == '\n' && j + 1 + tl <= n && memcmp(b + j + 1, LOW_CBE_PART, tl) == 0)) j++;
@@ -42,33 +61,27 @@ int build_dev(pid_t emit, const char *file, const char *bin, const char *ld) {
         proven_byte_t *mix = (proven_byte_t *)low_alloc(j - i + vn + sizeof DEV_FLAGS);
         if (!mix) { ok = false; break; }
         memcpy(mix, b + i, j - i); memcpy(mix + (j - i), ver, vn); memcpy(mix + (j - i) + vn, DEV_FLAGS, sizeof DEV_FLAGS);
-        char key[65] = { 0 }, obj[736], cfile[760], cmd[4096];
+        char key[65] = { 0 }, obj[736];
         hash_hex(mix, j - i + vn + sizeof DEV_FLAGS, key); low_free(mix);
-        low_bfmt(obj, sizeof obj, "{}/o-{}.o", proven_arg_cstr(base), proven_arg_cstr(key));
-        LOW_FIT(objs, ocap, on + strlen(obj) + 8);
-        on += (proven_size_t)low_bfmt(objs + on, ocap - on, " \"{}\"", proven_arg_cstr(obj));
+        low_put(obj, sizeof obj, "{}/o-{}.o", proven_arg_cstr(base), proven_arg_cstr(key));
+        low_argv_add(&link, obj);
         if (!file_exists(obj)) {
-            low_bfmt(cfile, sizeof cfile, "{}/o-{}.{}.c", proven_arg_cstr(base), proven_arg_cstr(key), PROVEN_ARG((int)getpid()));
-            const int fd = open(cfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            proven_size_t w = i; while (fd >= 0 && w < j) { const ssize_t k = write(fd, b + w, j - w); if (k <= 0) break; w += (proven_size_t)k; }
-            if (fd >= 0) close(fd);
-            if (w < j) { remove(cfile); ok = false; break; }
-            // 다 지은 뒤에 제자리로 옮긴다 — 함께 도는 다른 빌드가 반쪽 파일을 잇지 않게
-            low_bfmt(cmd, sizeof cmd, "cc " DEV_FLAGS " -c \"{}\" -o \"{}.o\" && mv -f \"{}.o\" \"{}\"; r=$?; rm -f \"{}\" \"{}.o\"; exit $r", proven_arg_cstr(cfile), proven_arg_cstr(cfile),
-                     proven_arg_cstr(cfile), proven_arg_cstr(obj), proven_arg_cstr(cfile), proven_arg_cstr(cfile));
-            if (run >= ncpu) { int st = 0; if (wait(&st) > 0) { run--; ok = ok && WIFEXITED(st) && WEXITSTATUS(st) == 0; } }
-            if (dev_start(cmd) > 0) { run++; built++; } else ok = false;
+            if (tail - head >= (proven_size_t)ncpu) ok = dev_reap(&jobs[head++ % DEV_JOBS]) && ok;
+            dev_job_t *jb = &jobs[tail % DEV_JOBS];
+            low_put(jb->obj, sizeof jb->obj, "{}", proven_arg_cstr(obj));
+            low_put(jb->c, sizeof jb->c, "{}/o-{}.{}.c", proven_arg_cstr(base), proven_arg_cstr(key), PROVEN_ARG((int)getpid()));
+            if (ok && dev_compile(jb, b + i, j - i)) { tail++; built++; } else ok = false;
         }
         i = j;
     }
-    for (int st = 0; run > 0 && wait(&st) > 0; run--) ok = ok && WIFEXITED(st) && WEXITSTATUS(st) == 0;
-    low_free(b);
+    while (head < tail) ok = dev_reap(&jobs[head++ % DEV_JOBS]) && ok;
+    low_free(jobs); low_free(b); low_free(ver);
     if (ok) {
-        const proven_size_t cap = on + strlen(bin) + strlen(ld) + 64; char *cmd = (char *)low_alloc(cap);
-        ok = cmd != NULL;
-        if (ok) { low_bfmt(cmd, cap, "cc{} -o \"{}\" {} -lm", proven_arg_cstr(objs), proven_arg_cstr(bin), proven_arg_cstr(ld)); ok = low_system(cmd) == 0; low_free(cmd); }
+        low_argv_addv(&link, LOW_ARGV("-o", bin));
+        low_argv_join(&link, ld); low_argv_add(&link, "-lm");
+        ok = low_run(&link, NULL, 0) == 0;
     }
-    low_free(objs);
+    low_argv_free(&link);
     if (!ok) return 1;
     low_pf("built {} (dev: {} of {} parts compiled)\n", proven_arg_cstr(bin), PROVEN_ARG((size_t)built), PROVEN_ARG((size_t)np));
     return 0;

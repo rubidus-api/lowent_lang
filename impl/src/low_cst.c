@@ -2597,6 +2597,14 @@ void low_nest(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
 //
 //   ★ 그래서 이 깊은 창은 **borrow 스캐너 전용**이다. `low_flat_kids` 는 그대로 둔다:
 //     저자의 괄호를 지우는 것이 옳지 않은 소비자(서식·정규형 해시)가 있기 때문이다.
+proven_size_t low_flat_bound(const low_cst_t *f) {
+    proven_size_t n = 0;
+    for (proven_size_t i = 0; f && i < f->nkids; i++) {
+        const low_cst_t *k = f->kids[i];
+        n += k->kind == LOW_CST_GROUP && k->nkids == 1 && k->kids[0]->kind == LOW_CST_FORM ? low_flat_bound(k->kids[0]) : 1;
+    }
+    return n;
+}
 proven_size_t low_flat_kids_deep(const low_cst_t *f, const low_cst_t **out, proven_size_t max) {
     proven_size_t n = 0;
     if (!f) return 0;

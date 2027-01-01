@@ -68,7 +68,11 @@ typedef struct {
 } ck_rgctx_t;
 typedef struct { proven_u8str_view_t n; long long len; } cl_ent_t;
 typedef struct { proven_u8str_view_t name; bool is_mut_place, ro_bytes; } ck_bind_t;   // ro_bytes = 다시 묶을 수는 있지만 칸은 못 쓴다(아래)
-typedef struct { proven_u8str_view_t n[64]; proven_size_t nn; } ck_mutset_t;
+typedef struct { proven_u8str_view_t *n; proven_size_t nn, cap; } ck_mutset_t;
+static inline void ck_mutset_free(ck_mutset_t *ms) { low_free(ms->n); ms->n = NULL; ms->nn = ms->cap = 0; }
+#define CK_MUTSET(name) __attribute__((cleanup(ck_mutset_free))) ck_mutset_t name = { 0 }
+/* 이 단위가 최상위와 그 몸(액터 · 구조체 · 열거형)에 적은 이름의 수를 넘지 않는 상한 */
+proven_size_t ck_unit_names(const low_parse_result_t *pr);
 typedef struct { proven_u8str_view_t name, actor; proven_u32 line; } ck_lent_t;
 
 static inline bool veq(proven_u8str_view_t v, const char *s) {
@@ -77,6 +81,7 @@ static inline bool veq(proven_u8str_view_t v, const char *s) {
 
 /* Shared globals */
 extern const low_parse_result_t *g_ck_pr;      /* low_check.c */
+void ck_completion_reset(void);                 /* low_check_own.c — 단위마다 */
 extern const low_cst_t *ck_cur_form;           /* low_check.c */
 extern proven_size_t ck_ft_n;                  /* low_check_own.c */
 extern bool ck_ft_full;                        /* low_check_own.c */
@@ -240,7 +245,7 @@ void ck_parallel(low_check_result_t *out, const low_cst_t *f, const low_cst_t *c
 void ck_regions(low_check_result_t *out, const low_cst_t *f, const low_cst_t *nd);
 void ck_stack_bound(low_check_result_t *out);
 bool ck_struct_exists(proven_u8str_view_t ty);
-void ck_cl_walk(low_check_result_t *out, const low_cst_t *nd, cl_ent_t *t, proven_size_t *nt);
+void ck_cl_walk(low_check_result_t *out, const low_cst_t *nd);
 void ck_fh_walk(low_check_result_t *out, const low_cst_t *nd);
 const low_cst_t *ck_lc_list(const low_cst_t *nd);
 

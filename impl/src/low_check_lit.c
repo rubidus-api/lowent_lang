@@ -224,8 +224,8 @@ void ck_parallel(low_check_result_t *out, const low_cst_t *f, const low_cst_t *c
 
     // 본문에서 `while lt <i> (len <s>) . do … end` 를 찾는다. 그 밖의 지역은 '바깥' 이다.
     // ★ `reduce <acc> <op> .` 절 — 리덕션 선언. DET-3 가 여기에 걸린다.
-    ck_red_t reds[8]; proven_size_t nreds = 0;
-    for (proven_size_t i = 2; i + 2 < f->nkids && nreds < 8; i++) {
+    LOW_TABLE(ck_red_t, reds, f->nkids); proven_size_t nreds = 0;
+    for (proven_size_t i = 2; i + 2 < f->nkids; i++) {
         if (f->kids[i]->kind != LOW_CST_ATOM || !veq(f->kids[i]->tok.lex, "reduce")) continue;
         if (f->kids[i + 1]->kind != LOW_CST_ATOM || f->kids[i + 2]->kind != LOW_CST_ATOM) continue;
         reds[nreds].acc = f->kids[i + 1]->tok.lex;
@@ -1374,7 +1374,8 @@ static const char *const CK_C_RESERVED[] = {
 void ck_link_names(low_check_result_t *out, const low_parse_result_t *pr) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
-        if (!f || f->kind != LOW_CST_FORM || !f->is_export || f->is_extern || f->nkids < 3) continue;
+        if (!f || f->kind != LOW_CST_FORM || !(f->is_export || f->is_extern) || f->nkids < 3) continue;
+        const bool ours = f->is_export;   // 우리가 내는 이름 — C 의 예약 이름도 피한다. `extern` 은 남의 이름이라(`__errno_location`) 글자만 본다.
         for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
             const low_cst_t *a = f->kids[j];
             if (a->kind != LOW_CST_ATOM || !veq(a->tok.lex, "link") || f->kids[j + 1]->kind != LOW_CST_ATOM) continue;
@@ -1389,19 +1390,29 @@ void ck_link_names(low_check_result_t *out, const low_parse_result_t *pr) {
             else {
                 for (proven_size_t k = 0; CK_C_RESERVED[k] && !why; k++)
                     if (veq(n, CK_C_RESERVED[k])) why = "that is a C or C++ keyword — the header is meant for both";
-                if (!why && n.size >= 3 && n.ptr[0] == 'l' && n.ptr[1] == 'w' && n.ptr[2] == '_')
+                if (!why && ours && n.size >= 3 && n.ptr[0] == 'l' && n.ptr[1] == 'w' && n.ptr[2] == '_')
                     why = "`lw_` names belong to Lowent itself — the default C names (`lw_<length><name>…`) and the runtime";
-                if (!why && n.size >= 2 && n.ptr[0] == '_' && (n.ptr[1] == '_' || (n.ptr[1] >= 'A' && n.ptr[1] <= 'Z')))
+                if (!why && ours && n.size >= 2 && n.ptr[0] == '_' && (n.ptr[1] == '_' || (n.ptr[1] >= 'A' && n.ptr[1] <= 'Z')))
                     why = "C keeps names beginning with `__` or `_` + a capital letter for the implementation";
             }
             if (why) {
                 static char lbuf[8][400]; static int li = 0;
                 char *b = lbuf[li++ & 7];
-                low_bfmt(b, sizeof lbuf[0], "`link \"{}\"` cannot be a C name: {}. Without `link` the export gets the "
-                         "default name `lw_<length><module>_<length><name>` (RFC-0134), which never collides",
-                         low_sv((const char *)n.ptr, (int)n.size), proven_arg_cstr(why));
+                low_bfmt(b, sizeof lbuf[0], "`link \"{}\"` cannot be a C name: {}.{}",
+                         low_sv((const char *)n.ptr, (int)n.size), proven_arg_cstr(why),
+                         proven_arg_cstr(ours ? " Without `link` the export gets the default name `lw_<length><module>_<length><name>` (RFC-0134), which never collides" : ""));
                 emit(out, "E-LINK-NAME", b, a->tok.line);
             }
+            // ★ RFC-0197 P2-2 — 라이브러리의 이름은 링커의 낱말(`-l<이름>`)이 된다
+            const low_cst_t *lib = j + 3 < f->nkids && ck_atom(f->kids[j + 2]) && veq(f->kids[j + 2]->tok.lex, "from") && ck_atom(f->kids[j + 3]) ? f->kids[j + 3] : NULL;
+            bool lok = !lib || (lib->tok.lex.size > 0 && lib->tok.lex.ptr[0] != '-');
+            for (proven_size_t q = 0; lib && lok && q < lib->tok.lex.size; q++) {
+                const proven_u8 c = lib->tok.lex.ptr[q];
+                lok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+' || c == '.';
+            }
+            if (!lok)
+                emit(out, "E-LINK-NAME", "a library in `link <name> from <library>` is the word the linker takes (`m`, `ssl`, `stdc++`) — ASCII letters, "
+                     "digits and `_` `-` `+` `.`, not starting with `-`", a->tok.line);
             break;
         }
     }
@@ -1931,14 +1942,15 @@ static void lc_count(lc_t *x, const low_cst_t *nd, bool forced) {
 }
 // 이 몸에서 부르는 op 을 따라가 `target` 에 닿는가(재귀 고리) — 한 번 본 op 은 다시 안 본다.
 static bool lc_reaches(const low_cst_t *nd, const low_cst_t *target, unsigned char *seen, int depth) {
-    if (!nd || depth > 64) return false;
+    if (!nd) return false;
+    if (depth > 4000) return true;                            // 이만큼 깊은 부름 사슬은 다 못 본다 — 놓치느니 «되돌아올 수 있다» 쪽
     if (nd->kind == LOW_CST_ATOM) {
         if (nd->tok.kind != LOW_TOK_IDENT || nd->tok.kw != LOW_KW_NONE || !ck_r1_tab) return false;
         const low_opinfo_t *op = ck_find_callee_at(ck_r1_tab, ck_r1_nt, nd);
         if (!op || !op->form) return false;
         if (op->form == target) return true;
         proven_size_t oi = (proven_size_t)(op - ck_r1_tab);
-        if (oi >= 4096 || seen[oi]) return false;
+        if (seen[oi]) return false;
         seen[oi] = 1;
         return lc_reaches(op->body, target, seen, depth + 1);
     }
@@ -2141,12 +2153,14 @@ void ck_fh_walk(low_check_result_t *out, const low_cst_t *nd) {
 }
 // ★ RFC-0132 P3 — `copy` 의 두 길이가 번역 시점에 알려져 있으면(둘 다 이 op 의 `lit array T N` 이름) 같아야 한다(E-COPY-LEN).
 
-void ck_cl_walk(low_check_result_t *out, const low_cst_t *nd, cl_ent_t *t, proven_size_t *nt) {
+static void cl_walk(low_check_result_t *out, const low_cst_t *nd, cl_ent_t **tp, proven_size_t *cap, proven_size_t *nt) {
+    cl_ent_t *t = *tp;
     if (!nd || nd->kind == LOW_CST_ATOM) return;
     if (nd->kind == LOW_CST_FORM && nd->nkids >= 4 && ck_atom(nd->kids[0]) && (nd->kids[0]->tok.kw == LOW_KW_VAR || nd->kids[0]->tok.kw == LOW_KW_LET) &&
         ck_atom(nd->kids[1])) {
         const low_cst_t *l = ck_lc_list(nd->kids[nd->nkids - 1]);
-        if (l && veq(l->kids[1]->tok.lex, "array") && l->nkids > 3 && ck_atom(l->kids[3]) && l->kids[3]->tok.kind == LOW_TOK_NUMBER && *nt < 64) {
+        if (l && veq(l->kids[1]->tok.lex, "array") && l->nkids > 3 && ck_atom(l->kids[3]) && l->kids[3]->tok.kind == LOW_TOK_NUMBER) {
+            LOW_FIT(*tp, *cap, *nt + 1); t = *tp;
             t[*nt].n = nd->kids[1]->tok.lex; t[*nt].len = strtoll((const char *)l->kids[3]->tok.lex.ptr, NULL, 0); (*nt)++;
         }
     }
@@ -2161,7 +2175,12 @@ void ck_cl_walk(low_check_result_t *out, const low_cst_t *nd, cl_ent_t *t, prove
             emit(out, "E-COPY-LEN", "`copy` needs the two slices to have the same length — these two lists are declared with "
                  "different lengths, so the copy could never succeed (RFC-0132 §6)", nd->kids[0]->tok.line);
     }
-    for (proven_size_t i = 0; i < nd->nkids; i++) ck_cl_walk(out, nd->kids[i], t, nt);
+    for (proven_size_t i = 0; i < nd->nkids; i++) cl_walk(out, nd->kids[i], tp, cap, nt);
+}
+void ck_cl_walk(low_check_result_t *out, const low_cst_t *nd) {
+    cl_ent_t *t = NULL; proven_size_t cap = 0, nt = 0;
+    cl_walk(out, nd, &t, &cap, &nt);
+    low_free(t);
 }
 void ck_lit_frames(low_check_result_t *out, const low_cst_t *f) {
     static lc_t x;
@@ -2192,8 +2211,7 @@ void ck_lit_frames(low_check_result_t *out, const low_cst_t *f) {
     } else if (x.bytes && ck_r1_tab) {
         // ★★ RFC-0135 S3 (D7) — 재귀는 깊이만큼 틀을 곱하고, 그 깊이는 번역 시점에 모른다. 그러면 스택이 넘치지 않음을
         //   빌드가 보일 수 없다 — 알림이 아니라 **거절**이다(전엔 W-FRAME-RECURSIVE; X-0084 가 실제로 넘쳤다).
-        static unsigned char seen[4096];
-        memset(seen, 0, sizeof seen);
+        LOW_TABLE(unsigned char, seen, ck_r1_nt);
         const low_cst_t *body = f->kids[f->nkids - 1];
         if (body && body->kind == LOW_CST_BLOCK && lc_reaches(body, f, seen, 0)) {
             static char wb[360];
@@ -2231,10 +2249,10 @@ static void sb_callees(const low_cst_t *nd, proven_size_t *out, proven_size_t *n
 }
 static unsigned long long sb_path(proven_size_t oi, unsigned long long *memo, unsigned char *state, const proven_size_t *own, int depth) {
     if (state[oi] == 2) return memo[oi];
-    if (state[oi] == 1 || depth > 256) return 0;               // 순환 — 재귀하는 op 은 틀 안 나열이 없다(E-FRAME-RECURSIVE)
+    if (state[oi] == 1 || depth > 4000) return 0;               // 순환 — 재귀하는 op 은 틀 안 나열이 없다(E-FRAME-RECURSIVE)
     state[oi] = 1;
-    proven_size_t local[256]; proven_size_t nl = 0;
-    sb_callees(ck_r1_tab[oi].body, local, &nl, 256);
+    LOW_TABLE(proven_size_t, local, ck_r1_nt); proven_size_t nl = 0;
+    sb_callees(ck_r1_tab[oi].body, local, &nl, local_cap);
     unsigned long long best = 0;
     for (proven_size_t i = 0; i < nl; i++) { unsigned long long p = sb_path(local[i], memo, state, own, depth + 1); if (p > best) best = p; }
     memo[oi] = own[oi] + best; state[oi] = 2;
@@ -2276,8 +2294,8 @@ void ck_stack_bound(low_check_result_t *out) {
     if (any || g_stack_report) {
         for (proven_size_t i = 0; i < n; i++) sb_spawned(ck_r1_tab[i].body, gt);
         for (proven_size_t i = 0; i < n; i++) {
-            proven_size_t local[256]; proven_size_t nl = 0;
-            sb_callees(ck_r1_tab[i].body, local, &nl, 256);
+            LOW_TABLE(proven_size_t, local, ck_r1_nt); proven_size_t nl = 0;
+            sb_callees(ck_r1_tab[i].body, local, &nl, local_cap);
             for (proven_size_t k = 0; k < nl; k++) if (local[k] != i) called[local[k]] = 1;
         }
         long budget = low_ir_target()->no_heap ? LOW_SBUDGET_FREE : LOW_SBUDGET_HOST;

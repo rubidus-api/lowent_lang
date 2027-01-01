@@ -144,7 +144,9 @@ static bool ck_mutset_has(const ck_mutset_t *ms, proven_u8str_view_t v) {
     return false;
 }
 void ck_mutset_add(ck_mutset_t *ms, proven_u8str_view_t v) {
-    if (ms->nn < 64 && v.size && !ck_mutset_has(ms, v)) ms->n[ms->nn++] = v;
+    if (!v.size || ck_mutset_has(ms, v)) return;
+    LOW_FIT(ms->n, ms->cap, ms->nn + 1);
+    ms->n[ms->nn++] = v;
 }
 static bool ck_cond_reads_state(const low_cst_t *nd, const low_cst_t *actor_blk,
                                 const ck_mutset_t *ms) {
@@ -158,7 +160,8 @@ static bool ck_cond_reads_state(const low_cst_t *nd, const low_cst_t *actor_blk,
 }
 void ck_errors_on_state(low_check_result_t *out, const low_cst_t *f,
                                const low_cst_t *actor_blk, const ck_mutset_t *modvars) {
-    ck_mutset_t ms = modvars ? *modvars : (ck_mutset_t){ 0 };
+    CK_MUTSET(ms);
+    if (modvars) for (proven_size_t i = 0; i < modvars->nn; i++) ck_mutset_add(&ms, modvars->n[i]);
     {   // ★ `mut` 파라미터도 바뀔 수 있다 — 머리가 이미 그것을 밝히고 있다.
         low_op_header_t h = low_op_header(f);
         for (proven_size_t q = 0; q < h.np; q++) if (h.p[q].is_mut) ck_mutset_add(&ms, h.p[q].name);
@@ -1438,10 +1441,10 @@ static bool o4_stmt_writes(const low_cst_t *st, proven_u8str_view_t x, const low
     }
     return false;
 }
-static void o4_collect(const low_cst_t *nd, const low_cst_t **sts, proven_size_t *ns, proven_size_t cap) {
+static void o4_collect(const low_cst_t *nd, const low_cst_t ***sts, proven_size_t *ns, proven_size_t *cap) {
     if (!nd) return;
     if (nd->kind == LOW_CST_BLOCK)
-        for (proven_size_t i = 0; i < nd->nkids; i++) if (*ns < cap) sts[(*ns)++] = nd->kids[i];
+        for (proven_size_t i = 0; i < nd->nkids; i++) { LOW_FIT(*sts, *cap, *ns + 1); (*sts)[(*ns)++] = nd->kids[i]; }
     for (proven_size_t i = 0; i < nd->nkids; i++) o4_collect(nd->kids[i], sts, ns, cap);
 }
 void ck_narrower_decls(low_check_result_t *out, const low_parse_result_t *pr, const low_opinfo_t *tab, proven_size_t nt) {
@@ -1461,9 +1464,8 @@ void ck_narrower_decls(low_check_result_t *out, const low_parse_result_t *pr, co
                 if (ck_atom(f->kids[i]) && veq(f->kids[i]->tok.lex, "comptime")) { generic = true; break; }
             if (generic) continue;
         }
-        static const low_cst_t *sts[4096]; proven_size_t ns = 0;
-        o4_collect(body, sts, &ns, 4096);
-        if (ns >= 4096) continue;
+        __attribute__((cleanup(low_free_at))) const low_cst_t **sts = NULL; proven_size_t ns = 0, scap = 0;
+        o4_collect(body, &sts, &ns, &scap);
         // O4
         for (proven_size_t s = 0; s < ns; s++) {
             const low_cst_t *d = sts[s];

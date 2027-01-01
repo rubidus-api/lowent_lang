@@ -1289,5 +1289,7 @@ bool low_order_lower(low_parse_result_t *pr, proven_allocator_t node_alloc, prov
     }
     o.skipvec = skip; o.nskip = ns;
     for (proven_size_t i = 0; i < pr->nforms && !c->failed; i++) or_node(&o, pr->forms[i]);
-    return !c->failed;
+    const bool ok = !c->failed;
+    work.free_fn(work.ctx, c);
+    return ok;
 }

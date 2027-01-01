@@ -18,8 +18,6 @@ static unsigned eff_close(unsigned e) {
     return e;
 }
 
-
-
 // ★★★ **인자 자리라고 다 이동이 아니다 — 파라미터의 타입이 정한다** (2026-07-19).
 //   SPEC-004 §4.8: *"copy/move 는 타입+access 로 자동 분류: `ref`·read slice·원시값=copy,
 //   `owned`·`mut_ref`·mut slice=move-only."* 그런데 검사기는 **인자 자리이기만 하면 이동**이라
@@ -55,8 +53,6 @@ bool ck_param_moves(const low_opinfo_t *tab, proven_size_t nt,
     }
     return true;                                    // 표에 없으면 보수적으로
 }
-
-
 
 // ★ 지금 검사하는 단위 — `via <타입>` 이 그 타입의 op 들을 찾고, actor 의 권한 칸을 찾는 데 쓴다.
 const low_parse_result_t *g_ck_pr;
@@ -342,7 +338,6 @@ proven_size_t ck_group_members(const low_cst_t *nd) {
     return k;
 }
 
-
 // ★★★ **파라미터 이름은 호출이 아니다** (X-0008 · 2026-08-15).
 //
 //   아래 워크는 *"op 표에 있는 이름의 ATOM 을 보면 그 op 의 효과를 합친다"* 로 도는데,
@@ -386,7 +381,7 @@ void low_check_set_absorb_allow(const char *const *names, int n) {
 //   빌트인 연산은 표준 라이브러리를 짓는 데 쓰는 것이다(§5). 라이브러리 폴더 밖의 글이 `call_builtin` 을 적으면
 //   한 자리에 한 줄 알린다 — 거절하지 않는다. 몇 자리가 감싸개가 없어서인지를 이 경고로 센 뒤 규칙(ⓒ · ⓓ)을 정한다.
 void ck_warn_at(low_check_result_t *out, const char *code, const char *msg, const low_cst_t *nd);
-// 표를 베끼지 않는다 — 부르는 쪽(main.c)의 배열은 단위의 파일 수만큼이고 검사가 끝날 때까지 산다. 자르는 표가 없다.
+// 표를 베끼지 않는다 — 부르는 쪽(main_load.c)의 배열은 단위의 파일 수만큼이고 검사가 끝날 때까지 산다. 자르는 표가 없다.
 static const char *const *ck_lib_files;
 static int ck_nlib_files;
 void low_check_set_library_files(const char *const *paths, int n) {
@@ -844,7 +839,6 @@ unsigned ck_walk_effects(const low_cst_t *nd, const low_opinfo_t *tab, proven_si
     return walk_effects_in(nd, tab, n, none, NULL);   // 문맥이 없는 자리 — 전과 같이 첫 일치
 }
 
-
 // ★★★ **핸들러가 자기 actor 의 상태 필드를 쓰는가** (EFF_STATE 판별용). actor 의 BLOCK 에서 상태
 //   필드 이름들을 모으고, body 에 `set <그 이름> …` 또는 `set (index <그 이름> …) …` 가 있으면 참.
 bool ck_name_is_state_field(const low_cst_t *actor_blk, proven_u8str_view_t nm) {
@@ -1019,7 +1013,6 @@ void ck_plain_name(low_check_result_t *out, proven_u8str_view_t nm, const char *
     (void)what;
 }
 
-
 typedef struct { const char *name; const char *const *eff; proven_size_t n; } ck_tier_t;
 /* ★ 등급표는 위 `LOW_EFFECT_WORDS` 에서 **골라 만든다** — 손으로 두 번 적지 않는다.
  *   각 표는 「그 등급 이하가 감당하는 낱말」이다(누적). 낱말 하나를 늘리면 이 넷이
@@ -1050,7 +1043,6 @@ static const ck_tier_t CK_TIERS[] = {
     { "t2", CK_T2, sizeof CK_T2 / sizeof *CK_T2 },
     { "t3", CK_T3, sizeof CK_T3 / sizeof *CK_T3 },
 };
-
 
 static void ck_tier(low_check_result_t *out, const low_parse_result_t *pr) {
     const ck_tier_t *t = NULL;
@@ -1135,8 +1127,8 @@ low_op_summary_t low_op_summary(const low_parse_result_t *pr, const low_cst_t *f
     const low_cst_t *body = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK)
                               ? f->kids[f->nkids - 1] : NULL;
     if (pr && body) {
-        low_opinfo_t tab[256]; proven_size_t n = 0;
-        for (proven_size_t i = 0; i < pr->nforms && n < 256; i++) {
+        LOW_TABLE(low_opinfo_t, tab, pr->nforms); proven_size_t n = 0;
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
             const low_cst_t *g = pr->forms[i];
             if (g->kind != LOW_CST_FORM || g->nkids < 2 || g->kids[0]->kind != LOW_CST_ATOM) continue;
             low_kw_t k2 = g->kids[0]->tok.kw;
@@ -1298,65 +1290,8 @@ static void ck_removed_words(low_check_result_t *out, const low_parse_result_t *
     for (proven_size_t i = 0; i < pr->nforms; i++) ck_removed_walk(out, pr->forms[i]);
 }
 
-
-low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *pr) {
-    g_ck_pr = pr;   // ★ RFC-0112 D6·D7 — `via` 와 권한 칸이 단위를 찾는다
-    // ★ 2026-10-01 — 지난 실행의 폼을 가리킨 채 남아 있으면 `emit()` 이 풀린 노드를 따라간다(단위 시험의 퍼저가 아레나를 비운 뒤
-    //   이 낱말 검사가 맨 앞 폼보다 먼저 말해 터졌다). 실행마다 비운다.
-    ck_cur_form = NULL;
-    low_check_result_t out = { .ok = true };
-    proven_result_array_t da = PROVEN_ARRAY_INIT(work, low_diag_t, 8);
-    proven_result_array_t oa = PROVEN_ARRAY_INIT(work, low_opinfo_t, 16);
-    if (da.err != PROVEN_OK || oa.err != PROVEN_OK) { out.ok = false; return out; }
-    out.diags = da.value;
-    proven_array_t ops = oa.value;
-
-    // ★★ **없앤 낱말** — 조용히 IDENT 로 재해석되게 두면 안 된다.
-    //   `type h is u8 .` 의 `is` 가 타입 이름으로 읽히면 **조용히 틀린 답**이 된다.
-    //   그래서 **거절하고, 무엇으로 바꿔 쓰라고 말한다.** (어휘 축소의 값은 여기서 결정된다:
-    //   낱말을 빼면서 그 자리를 침묵으로 채우면, 줄인 게 아니라 **숨긴 것**이다.)
-    ck_removed_words(&out, pr);
-    // ★★★ 가시성·no-shadow 는 **narrow 전에** 돈다 — 한정(`M.x`)과 bare 를 **구별해야** 강제할
-    //   수 있다(RFC-0011 §6.3 qualified-by-default). narrow 가 먼저 벗기면 그 구별이 사라진다.
-    ck_visibility(&out, pr);      // ★★★ **가시성** — export 도 bare 로는 못 넘는다(한정 강제)
-    ck_import_noshadow(&out, pr); // ★★★ **import 는 이름을 덮어쓰지 않는다** (E-NAME-COLLISION)
-    ck_use_aliased(&out, pr);   // ★ 별칭을 적었으면 원래 이름은 서지 않는다 (#24)
-    ck_narrow_qual(pr);   // ★ `M.member` → bare (뒤 검증기·IR 이 bare 로 본다, RFC-0011). additive.
-    ck_package(&out, pr);
-    ck_toplevel(&out, pr);
-    ck_struct_fields(&out, pr);
-    // ★ region 탈출 검사는 op 표가 선 **뒤로** 옮겼다(후속 ③ R1 — 부름의 요약을 읽는다). 아래 «op 표» 다음.
-    ck_immutable(&out, pr);       // ★ `let` 은 **불변**이다 — 아니면 `var` 의 동의어일 뿐이다
-    ck_guard_diverges(&out, pr);  // ★ `guard` 의 else 는 **발산**해야 한다 — 아니면 `if not` 이다
-
-    // pass 1: collect fn/proc declarations.
-    // ★★★ **actor 핸들러도 모은다**(2026-07-23). 전엔 top-level `pr->forms` 만 봐서 actor 폼 안에
-    //   중첩된 핸들러가 **테이블에 안 들어갔고**, 그래서 pass2 효과 초과 검사도, 순수성 검사도
-    //   통째로 건너뛰었다 — `fn 핸들러 effects none` 이 다른 actor 에 **변이 메시지를 send**
-    //   해도 통과했다(효과 세탁). ⇒ actor 의 BLOCK 을 열어 그 안의 fn/proc 도 같은 op 으로 본다.
-    //   ★ atomic_* 같은 **이름 기반** 효과는 CST 검사가 이미 잡았지만 send(호출) 는 안 잡혔다.
-    const low_cst_t *op_forms[512]; const low_cst_t *op_actor[512]; proven_size_t nop_forms = 0;
-    proven_u8str_view_t op_mod[512]; proven_u8str_view_t curmod = { 0 };
-    for (proven_size_t i = 0; i < pr->nforms && nop_forms < 512; i++) {
-        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-        if (f->kind != LOW_CST_FORM || f->nkids < 1 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-        low_kw_t k0 = f->kids[0]->tok.kw;
-        // ★ 선언 모듈을 따라간다 — 한정된 호출이 **어느 표 항목**을 뜻했는지 가리려면 필요하다.
-        if (k0 == LOW_KW_MODULE && f->nkids >= 2 && f->kids[1]->kind == LOW_CST_ATOM) {
-            curmod = f->kids[1]->tok.lex; continue;
-        }
-        if (k0 == LOW_KW_FN || k0 == LOW_KW_PROC) { op_actor[nop_forms] = NULL; op_mod[nop_forms] = curmod; op_forms[nop_forms++] = f; }
-        else if (k0 == LOW_KW_ACTOR) {
-            const low_cst_t *blk = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) ? f->kids[f->nkids - 1] : NULL;
-            if (blk)
-                for (proven_size_t q = 0; q < blk->nkids && nop_forms < 512; q++) {
-                    const low_cst_t *h = blk->kids[q];
-                    if (h->kind == LOW_CST_FORM && h->nkids >= 2 && h->kids[0]->kind == LOW_CST_ATOM &&
-                        (h->kids[0]->tok.kw == LOW_KW_FN || h->kids[0]->tok.kw == LOW_KW_PROC))
-                        { op_actor[nop_forms] = blk; op_mod[nop_forms] = curmod; op_forms[nop_forms++] = h; }
-                }
-        }
-    }
+// pass 1: op 표 — 이름 · 효과 · 절을 한 줄씩. 뒤의 검사는 모두 이 표를 읽는다.
+static void ck_op_table(low_check_result_t *out, proven_array_t *ops, const low_cst_t *const *op_forms, const low_cst_t *const *op_actor, const proven_u8str_view_t *op_mod, proven_size_t nop_forms) {
     for (proven_size_t fi = 0; fi < nop_forms; fi++) {
         const low_cst_t *f = op_forms[fi];
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -1373,7 +1308,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   그런데 `fn c . effects io .` 가 조용히 통과했다. 그러면 fn/proc 의
         //   **1비트가 아무것도 뜻하지 않는다** — 순수/절차를 항상 명시하라는 규칙이 장식이 된다.
         if (is_calc && found && de != EFF_NONE)
-            emit_r(&out, "E-EFFECT-CALC",
+            emit_r(out, "E-EFFECT-CALC",
                  "a fn is an ENFORCED purity contract — it cannot declare an "
                  "effect. `fn + effects io` is structurally rejected (§33): the pure/procedural "
                  "bit is what callers depend on. Declare it a `proc` instead",
@@ -1393,7 +1328,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   ⇒ 지금은 **하나만 옳다**: `fn` 헤더에 `effects` 절은 없다. `effects` 는 `proc` 전용이다.
         //   ☞ 수리는 여전히 명확하다(절을 지운다) — 그래서 repair id `R-DROP-EFFECT` 를 그대로 나른다.
         if (is_calc && found && de == EFF_NONE) {
-            emit_r(&out, "E-EFFECT-REDUNDANT",
+            emit_r(out, "E-EFFECT-REDUNDANT",
                  "a `fn` is pure by contract, so `effects none .` says nothing that the `fn` "
                  "did not already say — DROP the clause. One meaning must have one spelling "
                  "(one way to say a thing). (Keep writing `effects` on `proc`: there it NARROWS, and "
@@ -1424,7 +1359,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                             p++;
                         }
                         if (p < bound && *p == '.') {
-                            ck_last_set_edit(&out, LOW_EDIT_CERTAIN, et.line, et.col, tl, tc + 1, "");
+                            ck_last_set_edit(out, LOW_EDIT_CERTAIN, et.line, et.col, tl, tc + 1, "");
                         }
                     }
                 }
@@ -1435,7 +1370,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   달랐다: `--doc` 은 «다섯 효과 전부», 이 검사기는 아래 기본값(io·alloc·state — panic 은 빠진다), 정본 §7.1 (7) 은
         //   «좁히지 않은 것». 한 뜻에 세 해석이면 반드시 갈린다(교훈 7). 수리는 몸에서 추론한 집합을 넣는 것이다(`--doc` 의 inferred).
         if (!is_calc && !found)
-            emit_r(&out, "E-EFFECT-MISSING",
+            emit_r(out, "E-EFFECT-MISSING",
                  "a `proc` states its effects — add `effects <atoms> .` (or `effects none .`) to the head. Omitting it "
                  "used to mean three different things (the checker, `--doc` and the spec disagreed). `lowentc --doc` "
                  "prints the effects the body actually performs (`inferred:`) — that is the clause to write (RFC-0113 R1)",
@@ -1451,42 +1386,16 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   드러나고(vm_restart 의 restart 패턴), state 권리와 한 묶음이다(RFC-0007 핸들러 규율).
         info.self_declared = declared;
         if (op_actor[fi] && (declared & EFF_STATE)) info.self_declared |= EFF_PANIC;   // 자기검사만
-        (void)PROVEN_ARRAY_PUSH(&ops, low_opinfo_t, info);
+        (void)PROVEN_ARRAY_PUSH(ops, low_opinfo_t, info);
     }
+}
 
-    // ★ region 탈출 검사 — op 본문마다. (op 표를 읽는다 — 후속 ③ R1 요약)
-    ck_r1_tab = (const low_opinfo_t *)ops.data; ck_r1_nt = ops.len;
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-        if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
-        low_kw_t k0 = f->kids[0]->tok.kw;
-        if (k0 != LOW_KW_FN && k0 != LOW_KW_PROC) continue;
-        ck_rgctx_t rc = { .nrgn = 0, .opform = f };
-        proven_u8str_view_t inn[CK_RG_NAMES], tnt[CK_RG_NAMES]; proven_size_t nin = 0, ntn = 0;
-        ck_ft_n = 0; ck_ft_full = false;
-        ck_region_walk(&out, f, &rc, inn, &nin, tnt, &ntn, false);
-        ck_lit_frames(&out, f);   // ★ RFC-0132 T2b-2 — 틀 안 나열 자리의 수명 · 한도
-        ck_ar_walk(&out, f, NULL, 0);   // ★ RFC-0135 S2 — 블록 끝 돌려주기의 이른 `drop`
-        ck_fh_walk(&out, f);            // ★ RFC-0132 P1 — `for` 머리가 읽은 것은 얼린다
-        { static cl_ent_t clt[64]; proven_size_t cln = 0; ck_cl_walk(&out, f, clt, &cln); }   // ★ RFC-0132 P3 — copy 길이
-        ck_lit_identity(&out, f); // ★ RFC-0132 T2b-3 — ⓑ 둘의 «같은 자리인가» 물음 거절(§13.3)
-        ck_record_writes(&out, f); // ★ X-0082 — 쓸 수 없는 레코드의 칸·배열 칸에 쓰기 거절
-        if (ck_ft_full)
-            emit(&out, "E-IR-LIMIT", "this op holds more field-level taints than the region checker's table — refused "
-                 "rather than checked partly (RFC-0116 R1)", f->line);
-        ck_ft_n = 0;
-        proven_u8str_view_t z = { 0 };
-        ck_borrow_walk(&out, f, z, z, false, false);
-    }
-    ck_stack_bound(&out);   // ★ RFC-0135 S3 — 진입 op 마다 스택의 틀 안 나열 최대
-    ck_narrower_decls(&out, pr, (const low_opinfo_t *)ops.data, ops.len);   // ★ RFC-0113 O3 · O4 — 더 좁게 적을 수 있다
-    ck_r1_tab = NULL; ck_r1_nt = 0;
-
-    // ★ 액터 상태 칸에 빌림을 두는 것 (§8.4.1 · 결함 노트 #74) · 상태를 읽는 오류 조건 (#62)
-    // ★★★ **모듈 수준 `var` 를 먼저 모은다** (결함 노트 #62 의 넓힘, 2026-09-17).
-    //   `errors` 조건은 **들어올 때 값**으로 읽는다(정본 §6.4.2). 그러므로 조건에 설 수 있는
-    //   이름은 들어올 때와 나갈 때가 **같은 것**뿐이다 — 모듈 `var` 는 몸통이 바꿀 수 있다.
-    ck_mutset_t ck_modvars = { 0 };
+// ★ 액터 상태 칸에 빌림을 두는 것 (§8.4.1 · 결함 노트 #74) · 상태를 읽는 오류 조건 (#62)
+// ★★★ **모듈 수준 `var` 를 먼저 모은다** (결함 노트 #62 의 넓힘, 2026-09-17).
+//   `errors` 조건은 **들어올 때 값**으로 읽는다(정본 §6.4.2). 그러므로 조건에 설 수 있는
+//   이름은 들어올 때와 나갈 때가 **같은 것**뿐이다 — 모듈 `var` 는 몸통이 바꿀 수 있다.
+static void ck_entry_values(low_check_result_t *out, const low_parse_result_t *pr) {
+    CK_MUTSET(ck_modvars);
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *mf = pr->forms[i];
         if (mf && mf->kind == LOW_CST_FORM && mf->nkids >= 2 && ck_atom(mf->kids[0]) &&
@@ -1498,13 +1407,13 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         const low_cst_t *tf = pr->forms[i];
         if (tf && tf->kind == LOW_CST_FORM && tf->nkids >= 2 && ck_atom(tf->kids[0]) &&
             (tf->kids[0]->tok.kw == LOW_KW_FN || tf->kids[0]->tok.kw == LOW_KW_PROC))
-            ck_errors_on_state(&out, tf, NULL, &ck_modvars);
+            ck_errors_on_state(out, tf, NULL, &ck_modvars);
     }
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *af = pr->forms[i];
         if (!(af->kind == LOW_CST_FORM && af->nkids >= 2 && ck_atom(af->kids[0]) &&
               af->kids[0]->tok.kw == LOW_KW_ACTOR)) continue;
-        ck_actor_state_refs(&out, af);
+        ck_actor_state_refs(out, af);
         for (proven_size_t b = 0; b < af->nkids; b++) {
             const low_cst_t *blk = af->kids[b];
             if (!blk || blk->kind != LOW_CST_BLOCK) continue;
@@ -1512,176 +1421,179 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 const low_cst_t *hop = blk->kids[q];
                 if (hop && hop->kind == LOW_CST_FORM && hop->nkids >= 2 && ck_atom(hop->kids[0]) &&
                     (hop->kids[0]->tok.kw == LOW_KW_FN || hop->kids[0]->tok.kw == LOW_KW_PROC))
-                    ck_errors_on_state(&out, hop, blk, &ck_modvars);
+                    ck_errors_on_state(out, hop, blk, &ck_modvars);
             }
         }
     }
+}
 
-    // ★★ **중복 이름** — 이름공간이 **평면**이다(가림도, 한정 경로도 없다).
-    //   그러면 같은 이름을 두 번 선언하는 것은 **오류다.** 구분할 방법이 없기 때문이다.
-    //   모듈 링크가 이것을 드러냈다: 모듈 b 의 `g` 가 자기 모듈의 `f` 가 아니라
-    //   **모듈 a 의 `f` 를 불렀다.** 조용히 틀린 이름을 골랐다 — 오류보다 나쁘다.
-    //   (한정 경로(`a.f`)가 생기면 그때 이 규칙을 풀면 된다. 지금은 못 푼다.)
-    {
-        struct { proven_u8str_view_t name; const char *what; proven_u8str_view_t mod;
-                 const low_cst_t *at;
-                 proven_u8str_view_t tpl; } decls[512];   // ★ at = 그 선언의 자리(진단이 짚는다) · tpl = 제네릭 열거형 인스턴스의 틀 이름(D7)
-        proven_size_t nd = 0;
-        proven_u8str_view_t dcur = { 0 };     // ★ 지금 훑고 있는 모듈 (슬라이스 ③)
-        for (proven_size_t i = 0; i < pr->nforms && nd < 512; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            if (kw == LOW_KW_MODULE && f->kids[1]->kind == LOW_CST_ATOM) dcur = f->kids[1]->tok.lex;
-            const char *what = NULL;
-            if (kw == LOW_KW_FN || kw == LOW_KW_PROC) what = "op";
-            // ★★★ **모듈 이름과 타입 이름은 같은 이름공간을 써야 한다** (사용자 지적, RFC-0062).
-            //
-            //   `aaa` 모듈의 `bbb` 구조체는 자격 있는 이름 `aaa.bbb` 를 만든다.
-            //   그런데 `aaa.bbb` 라는 **모듈**이 따로 있으면 — **같은 글자가 두 뜻**이 된다.
-            //   그리고 이 언어는 그런 것을 견디지 않는다(교훈 7).
-            //
-            //   ⇒ 모듈 · 타입 · struct · enum · op 이 **한 통**에서 유일해야 한다.
-            //     그래야 자격 있는 경로 `a.b.c` 의 각 마디가 **전역적으로 유일**하다.
-            else if (kw == LOW_KW_MODULE) what = "module";
-            else if (kw == LOW_KW_TYPE)   what = "type";
-            else if (kw == LOW_KW_NEWTYPE) what = "newtype";
-            else if (kw == LOW_KW_STRUCT) what = "struct";
-            else if (kw == LOW_KW_ENUM)   what = "enum";
-            // ★ X-0072 ②(소유자 «추천대로», 2026-09-27) — 시험 이름도 **같은 한 통**에 든다. 이름 공간이 하나이고 가리기가
-            //   없는 언어에서 `fn a` 와 `test a` 가 함께 서면, `--run a` 가 어느 것을 부르는지 이름만으로는 말할 수 없다.
-            else if (kw == LOW_KW_TEST)   what = "test";
-            // ★★ X-0079 (2026-09-29, 소유자 «추천대로») — actor · trait · 모듈 `let`/`var` 도 **같은 한 통**이다.
-            //   빠져 있었다: actor 둘이 같은 이름 · `actor pt` 와 `struct pt` · `trait pt` 와 `fn pt` 가 초록이었고,
-            //   모듈 `let pt` 가 둘이면 **둘째가 조용히 버려졌고**, `let pt` 와 `fn pt` 가 함께면 `pt` 가 **함수 호출로
-            //   읽혔다**(조용히 틀린 답). 정본은 처음부터 «여러 겹의 이름 공간은 없다» 였다 — 구현이 따라간다.
-            //   C 쪽 이름(RFC-0134)도 «모듈 안 이름은 하나뿐» 에 기댄다.
-            else if (kw == LOW_KW_ACTOR)  what = "actor";
-            else if (kw == LOW_KW_TRAIT)  what = "trait";
-            else if (kw == LOW_KW_LET || kw == LOW_KW_VAR) what = "module binding";
-            else continue;
-            if (f->kids[1]->kind != LOW_CST_ATOM) continue;
-            {   // ★★★ **이름은 맨 식별자다** — 유일한 예외가 op 의 `Type.op` 이다.
-                proven_u8str_view_t nm = f->kids[1]->tok.lex;
-                proven_u32 ln = f->kids[1]->tok.line;
-                // ★ mono 인스턴스(`op#T`, RFC-0021)는 **생성된 이름**이다 — 사용자 선언이 아니고, 타입부에 모듈
-                //   한정 점(`op#mod.Type`)이 있을 수 있다. 이름 규칙 검증에서 제외한다(원본 op·타입은 각자 검사됨).
-                bool is_inst = false;
-                for (proven_size_t z = 0; z < nm.size; z++) if (nm.ptr[z] == (proven_u8)'#') { is_inst = true; break; }
-                bool isop = (kw == LOW_KW_FN || kw == LOW_KW_PROC);
-                if (isop && !is_inst) ck_ident_rules(&out, nm, ln);   // ★ op 이름도 _/__ 규칙(비-op 은 ck_plain_name 안에서)
-                if (is_inst) {
-                    /* 생성 인스턴스 — 건너뜀 */
-                } else if (!isop) {
-                    ck_plain_name(&out, nm, what, ln);
-                } else if (ck_has_dot(nm)) {
-                    if (ck_ndots(nm) != 1) {
-                        emit(&out, "E-NAME-DOTTED",
-                             "a type-associated op is `<Type>.<name>` — **exactly one** dot. "
-                             "There are no multi-level namespaces (RFC-0062)", ln);
-                    } else if (!ck_is_type_name(pr, ck_before_dot(nm))) {
-                        emit(&out, "E-NAME-QUALIFIER",
-                             "the part before the dot must be a DECLARED TYPE (struct/enum/type) — "
-                             "`<Type>.<op>` puts the op in that type's namespace. It is not a module "
-                             "path: this language has no multi-level namespaces (RFC-0062)", ln);
-                    }
-                }
-            }
-            // ★★ **빌트인과 같은 이름**은 그 선언을 **도달 불가능**하게 만든다.
-            //   해석기가 언제나 빌트인을 고르기 때문이다. 선언했는데 **존재하지 않는다.**
-            //   (수식자가 op 을 통째로 삼키던 것과 같은 병 — 다만 이번엔 이름이 삼킨다.)
-            // ★★★ **제네릭은 이 검사를 통째로 빠져나가고 있었다** (2026-07-26, RFC-0084 §10 이 발견).
-            //   틀은 단형화가 **검사 전에** 지우고, 남는 것은 `add#u32` 라 목록에 안 걸린다 ⇒
-            //   `export proc add …` 가 제네릭이기만 하면 **조용히 통과**했다. 비제네릭 `proc add` 는
-            //   정확히 걸리는데. **제네릭이라는 이유만으로 검사가 사라지는 것**은 검사가 아니다.
-            //   ⇒ `#` 앞머리로 본다. 인스턴스 이름이 곧 틀의 이름이므로 진단은 여전히 정확하다.
-            proven_u8str_view_t dn = f->kids[1]->tok.lex;
-            for (proven_size_t q = 0; q < dn.size; q++)
-                if (dn.ptr[q] == (proven_u8)'#') { dn.size = q; break; }
-            if (low_ir_is_builtin_name(dn))
-                emit(&out, "E-NAME-BUILTIN",
-                     "this name is a CORE OP — the resolver always picks the core op, so your "
-                     "declaration can never be called: it exists and does not exist. The namespace "
-                     "is FLAT (no shadowing). Rename it",
-                     f->kids[1]->tok.line);
-            // ★ X-0087 (2026-10-01) — **낱말도 선언 이름이 될 수 없다**(정본 §6.1.2 (1)). 지역·매개변수만 보고 있어서
-            //   `fn lit …` · `fn def …` · `fn guard …` 가 초록이었다 — 부르는 자리마다 그 낱말의 문법이 먼저 잡힌다.
-            if (f->kids[1]->tok.kw != LOW_KW_NONE)
-                emit(&out, "E-NAME-KEYWORD",
-                     "a KEYWORD is used as a declaration name — the reserved words (annex A.1) are not identifiers, "
-                     "so every call would be read as that word's own grammar first. Rename it",
-                     f->kids[1]->tok.line);
-            decls[nd].name = f->kids[1]->tok.lex; decls[nd].what = what; decls[nd].mod = dcur;
-            decls[nd].at = f->kids[1]; decls[nd].tpl = (proven_u8str_view_t){ 0 }; nd++;
-            // enum 변형도 이름이다 — 두 enum 이 같은 변형 이름을 쓰면 값이 뒤섞인다.
-            if (kw == LOW_KW_ENUM) {
-                const low_cst_t *b2 = f->kids[f->nkids - 1];
-                if (b2->kind != LOW_CST_BLOCK) continue;
-                for (proven_size_t v = 0; v < b2->nkids && nd < 512; v++) {
-                    const low_cst_t *vn = b2->kids[v];
-                    proven_u8str_view_t nm = (vn->kind == LOW_CST_ATOM) ? vn->tok.lex
-                        : (vn->kind == LOW_CST_FORM && vn->nkids && vn->kids[0]->kind == LOW_CST_ATOM)
-                            ? vn->kids[0]->tok.lex : (proven_u8str_view_t){ 0 };
-                    if (!nm.size) continue;
-                    decls[nd].name = nm; decls[nd].what = "enum variant"; decls[nd].mod = dcur;
-                    decls[nd].at = f;
-                    // ★ W-20261115-0229 D7 — 같은 제네릭 열거형의 인스턴스(`pick#u64` · `pick#u8`)는 갈래 이름을 함께 쓴다: 사람이 적은 것은 틀 하나다.
-                    decls[nd].tpl = (proven_u8str_view_t){ 0 };
-                    for (proven_size_t q = 0; q < f->kids[1]->tok.lex.size; q++)
-                        if (f->kids[1]->tok.lex.ptr[q] == (proven_u8)'#') { decls[nd].tpl = (proven_u8str_view_t){ .ptr = f->kids[1]->tok.lex.ptr, .size = q }; break; }
-                    nd++;
+// ★★ **중복 이름** — 이름공간이 **평면**이다(가림도, 한정 경로도 없다).
+//   그러면 같은 이름을 두 번 선언하는 것은 **오류다.** 구분할 방법이 없기 때문이다.
+//   모듈 링크가 이것을 드러냈다: 모듈 b 의 `g` 가 자기 모듈의 `f` 가 아니라
+//   **모듈 a 의 `f` 를 불렀다.** 조용히 틀린 이름을 골랐다 — 오류보다 나쁘다.
+//   (한정 경로(`a.f`)가 생기면 그때 이 규칙을 풀면 된다. 지금은 못 푼다.)
+static void ck_duplicate_names(low_check_result_t *out, const low_parse_result_t *pr, proven_size_t unit_n) {
+    typedef struct { proven_u8str_view_t name; const char *what; proven_u8str_view_t mod;
+             const low_cst_t *at;
+             proven_u8str_view_t tpl; } decl_t;
+    LOW_TABLE(decl_t, decls, unit_n);   // ★ at = 그 선언의 자리(진단이 짚는다) · tpl = 제네릭 열거형 인스턴스의 틀 이름(D7)
+    proven_size_t nd = 0;
+    proven_u8str_view_t dcur = { 0 };     // ★ 지금 훑고 있는 모듈 (슬라이스 ③)
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw == LOW_KW_MODULE && f->kids[1]->kind == LOW_CST_ATOM) dcur = f->kids[1]->tok.lex;
+        const char *what = NULL;
+        if (kw == LOW_KW_FN || kw == LOW_KW_PROC) what = "op";
+        // ★★★ **모듈 이름과 타입 이름은 같은 이름공간을 써야 한다** (사용자 지적, RFC-0062).
+        //
+        //   `aaa` 모듈의 `bbb` 구조체는 자격 있는 이름 `aaa.bbb` 를 만든다.
+        //   그런데 `aaa.bbb` 라는 **모듈**이 따로 있으면 — **같은 글자가 두 뜻**이 된다.
+        //   그리고 이 언어는 그런 것을 견디지 않는다(교훈 7).
+        //
+        //   ⇒ 모듈 · 타입 · struct · enum · op 이 **한 통**에서 유일해야 한다.
+        //     그래야 자격 있는 경로 `a.b.c` 의 각 마디가 **전역적으로 유일**하다.
+        else if (kw == LOW_KW_MODULE) what = "module";
+        else if (kw == LOW_KW_TYPE)   what = "type";
+        else if (kw == LOW_KW_NEWTYPE) what = "newtype";
+        else if (kw == LOW_KW_STRUCT) what = "struct";
+        else if (kw == LOW_KW_ENUM)   what = "enum";
+        // ★ X-0072 ②(소유자 «추천대로», 2026-09-27) — 시험 이름도 **같은 한 통**에 든다. 이름 공간이 하나이고 가리기가
+        //   없는 언어에서 `fn a` 와 `test a` 가 함께 서면, `--run a` 가 어느 것을 부르는지 이름만으로는 말할 수 없다.
+        else if (kw == LOW_KW_TEST)   what = "test";
+        // ★★ X-0079 (2026-09-29, 소유자 «추천대로») — actor · trait · 모듈 `let`/`var` 도 **같은 한 통**이다.
+        //   빠져 있었다: actor 둘이 같은 이름 · `actor pt` 와 `struct pt` · `trait pt` 와 `fn pt` 가 초록이었고,
+        //   모듈 `let pt` 가 둘이면 **둘째가 조용히 버려졌고**, `let pt` 와 `fn pt` 가 함께면 `pt` 가 **함수 호출로
+        //   읽혔다**(조용히 틀린 답). 정본은 처음부터 «여러 겹의 이름 공간은 없다» 였다 — 구현이 따라간다.
+        //   C 쪽 이름(RFC-0134)도 «모듈 안 이름은 하나뿐» 에 기댄다.
+        else if (kw == LOW_KW_ACTOR)  what = "actor";
+        else if (kw == LOW_KW_TRAIT)  what = "trait";
+        else if (kw == LOW_KW_LET || kw == LOW_KW_VAR) what = "module binding";
+        else continue;
+        if (f->kids[1]->kind != LOW_CST_ATOM) continue;
+        {   // ★★★ **이름은 맨 식별자다** — 유일한 예외가 op 의 `Type.op` 이다.
+            proven_u8str_view_t nm = f->kids[1]->tok.lex;
+            proven_u32 ln = f->kids[1]->tok.line;
+            // ★ mono 인스턴스(`op#T`, RFC-0021)는 **생성된 이름**이다 — 사용자 선언이 아니고, 타입부에 모듈
+            //   한정 점(`op#mod.Type`)이 있을 수 있다. 이름 규칙 검증에서 제외한다(원본 op·타입은 각자 검사됨).
+            bool is_inst = false;
+            for (proven_size_t z = 0; z < nm.size; z++) if (nm.ptr[z] == (proven_u8)'#') { is_inst = true; break; }
+            bool isop = (kw == LOW_KW_FN || kw == LOW_KW_PROC);
+            if (isop && !is_inst) ck_ident_rules(out, nm, ln);   // ★ op 이름도 _/__ 규칙(비-op 은 ck_plain_name 안에서)
+            if (is_inst) {
+                /* 생성 인스턴스 — 건너뜀 */
+            } else if (!isop) {
+                ck_plain_name(out, nm, what, ln);
+            } else if (ck_has_dot(nm)) {
+                if (ck_ndots(nm) != 1) {
+                    emit(out, "E-NAME-DOTTED",
+                         "a type-associated op is `<Type>.<name>` — **exactly one** dot. "
+                         "There are no multi-level namespaces (RFC-0062)", ln);
+                } else if (!ck_is_type_name(pr, ck_before_dot(nm))) {
+                    emit(out, "E-NAME-QUALIFIER",
+                         "the part before the dot must be a DECLARED TYPE (struct/enum/type) — "
+                         "`<Type>.<op>` puts the op in that type's namespace. It is not a module "
+                         "path: this language has no multi-level namespaces (RFC-0062)", ln);
                 }
             }
         }
-        // ★★★ **이 규칙을 푼다 — 위 주석이 예고한 그 조건이 왔다** (RFC-0060 재개 · 단계 U ③).
-        //   *"(한정 경로(`a.f`)가 생기면 그때 이 규칙을 풀면 된다. 지금은 못 푼다.)"*
-        //   슬라이스 ②가 한정자를 **쓰이게** 했으므로, 다른 모듈의 같은 이름은 더 이상
-        //   "구분할 방법이 없는" 것이 아니다. ⇒ 규칙이 둘로 갈린다:
-        //     ① **같은 모듈** 안의 중복 = 여전히 E-NAME-DUP(한정자로도 못 가른다)
-        //     ② **다른 모듈** 사이 = 허용. 단 **맨이름으로 부르면** E-NAME-AMBIG.
-        // ★ 여기 `ambig[128]` 이 있었다 — **채워지기만 하고 아무도 안 읽었다**(RFC-0077 P1-5
-        //   감사, 2026-08-14). 죽은 수집은 고정 표의 가장 조용한 형태다: 자르든 안 자르든
-        //   아무 일도 안 일어나므로 **한계가 있다는 사실조차 뜻이 없다.** 지운다.
-        for (proven_size_t i = 0; i < nd; i++)
-            for (proven_size_t j = i + 1; j < nd; j++)
-                if (proven_u8str_view_eq(decls[i].name, decls[j].name)) {
-                    if (decls[i].tpl.size && proven_u8str_view_eq(decls[i].tpl, decls[j].tpl)) continue;   // 한 틀의 두 인스턴스
-                    if (proven_u8str_view_eq(decls[i].mod, decls[j].mod)) {
-                        // ★★★ **이름을 대고, 그 자리를 짚는다** (2026-08-07).
-                        //   전엔 이름을 안 대고 **언제나 `1:0`**(첫 form)을 가리켰다. 그래서
-                        //   두 라이브러리를 함께 쓰다 이 오류를 만나면 *"무엇이 겹쳤는지"* 를
-                        //   손으로 찾아야 했다 — 실제로 이 조사가 거기서 멈췄다.
-                        //   ☞ 진단은 **무엇이 틀렸는지**뿐 아니라 **어디인지**도 말해야 한다.
-                        //   ★ `detail[96]` 에 **복사**한다 — `msg` 는 포인터로 보관되므로
-                        //     스택 버퍼를 넘기면 매달린다(low_ir 에서 이미 한 번 밟은 함정).
-                        emit_at(&out, "E-NAME-DUP",
-                             "this name is declared twice in the SAME module — a qualifier cannot "
-                             "tell them apart (both are `<module>.<name>`), so the second "
-                             "declaration does not hide the first: it silently makes one of the "
-                             "two unreachable",
-                             decls[j].at ? decls[j].at : pr->forms[0]);
-                        {
-                            // ★ 쓰는 자리라 가변 매크로를 쓴다(`PROVEN_ARRAY_GET` 은 const 를 준다).
-                            low_diag_t *last = PROVEN_ARRAY_GET_MUT(&out.diags, low_diag_t,
-                                                                    out.diags.len - 1);
-                            low_bfmt(last->detail, sizeof last->detail,
-                                     "`{}` ({}) is declared twice in module `{}` — a qualifier "
-                                     "cannot tell the two apart (both are `<module>.<name>`), so "
-                                     "the second does not hide the first: it silently makes one of "
-                                     "them unreachable",
-                                     low_sv((const char *)decls[j].name.ptr, (int)decls[j].name.size),
-                                     proven_arg_cstr(decls[j].what ? decls[j].what : "declaration"),
-                                     low_sv((const char *)decls[j].mod.ptr, (int)decls[j].mod.size));
-                            last->msg = NULL;   // ★ 렌더러는 low_diag_text 로 detail 을 읽는다
-                        }
-                    }
-                    j = nd;   // 이 이름은 한 번만 보고한다
-                }
+        // ★★ **빌트인과 같은 이름**은 그 선언을 **도달 불가능**하게 만든다.
+        //   해석기가 언제나 빌트인을 고르기 때문이다. 선언했는데 **존재하지 않는다.**
+        //   (수식자가 op 을 통째로 삼키던 것과 같은 병 — 다만 이번엔 이름이 삼킨다.)
+        // ★★★ **제네릭은 이 검사를 통째로 빠져나가고 있었다** (2026-07-26, RFC-0084 §10 이 발견).
+        //   틀은 단형화가 **검사 전에** 지우고, 남는 것은 `add#u32` 라 목록에 안 걸린다 ⇒
+        //   `export proc add …` 가 제네릭이기만 하면 **조용히 통과**했다. 비제네릭 `proc add` 는
+        //   정확히 걸리는데. **제네릭이라는 이유만으로 검사가 사라지는 것**은 검사가 아니다.
+        //   ⇒ `#` 앞머리로 본다. 인스턴스 이름이 곧 틀의 이름이므로 진단은 여전히 정확하다.
+        proven_u8str_view_t dn = f->kids[1]->tok.lex;
+        for (proven_size_t q = 0; q < dn.size; q++)
+            if (dn.ptr[q] == (proven_u8)'#') { dn.size = q; break; }
+        if (low_ir_is_builtin_name(dn))
+            emit(out, "E-NAME-BUILTIN",
+                 "this name is a CORE OP — the resolver always picks the core op, so your "
+                 "declaration can never be called: it exists and does not exist. The namespace "
+                 "is FLAT (no shadowing). Rename it",
+                 f->kids[1]->tok.line);
+        // ★ X-0087 (2026-10-01) — **낱말도 선언 이름이 될 수 없다**(정본 §6.1.2 (1)). 지역·매개변수만 보고 있어서
+        //   `fn lit …` · `fn def …` · `fn guard …` 가 초록이었다 — 부르는 자리마다 그 낱말의 문법이 먼저 잡힌다.
+        if (f->kids[1]->tok.kw != LOW_KW_NONE)
+            emit(out, "E-NAME-KEYWORD",
+                 "a KEYWORD is used as a declaration name — the reserved words (annex A.1) are not identifiers, "
+                 "so every call would be read as that word's own grammar first. Rename it",
+                 f->kids[1]->tok.line);
+        decls[nd].name = f->kids[1]->tok.lex; decls[nd].what = what; decls[nd].mod = dcur;
+        decls[nd].at = f->kids[1]; decls[nd].tpl = (proven_u8str_view_t){ 0 }; nd++;
+        // enum 변형도 이름이다 — 두 enum 이 같은 변형 이름을 쓰면 값이 뒤섞인다.
+        if (kw == LOW_KW_ENUM) {
+            const low_cst_t *b2 = f->kids[f->nkids - 1];
+            if (b2->kind != LOW_CST_BLOCK) continue;
+            for (proven_size_t v = 0; v < b2->nkids; v++) {
+                const low_cst_t *vn = b2->kids[v];
+                proven_u8str_view_t nm = (vn->kind == LOW_CST_ATOM) ? vn->tok.lex
+                    : (vn->kind == LOW_CST_FORM && vn->nkids && vn->kids[0]->kind == LOW_CST_ATOM)
+                        ? vn->kids[0]->tok.lex : (proven_u8str_view_t){ 0 };
+                if (!nm.size) continue;
+                decls[nd].name = nm; decls[nd].what = "enum variant"; decls[nd].mod = dcur;
+                decls[nd].at = f;
+                // ★ W-20261115-0229 D7 — 같은 제네릭 열거형의 인스턴스(`pick#u64` · `pick#u8`)는 갈래 이름을 함께 쓴다: 사람이 적은 것은 틀 하나다.
+                decls[nd].tpl = (proven_u8str_view_t){ 0 };
+                for (proven_size_t q = 0; q < f->kids[1]->tok.lex.size; q++)
+                    if (f->kids[1]->tok.lex.ptr[q] == (proven_u8)'#') { decls[nd].tpl = (proven_u8str_view_t){ .ptr = f->kids[1]->tok.lex.ptr, .size = q }; break; }
+                nd++;
+            }
+        }
     }
+    // ★★★ **이 규칙을 푼다 — 위 주석이 예고한 그 조건이 왔다** (RFC-0060 재개 · 단계 U ③).
+    //   *"(한정 경로(`a.f`)가 생기면 그때 이 규칙을 풀면 된다. 지금은 못 푼다.)"*
+    //   슬라이스 ②가 한정자를 **쓰이게** 했으므로, 다른 모듈의 같은 이름은 더 이상
+    //   "구분할 방법이 없는" 것이 아니다. ⇒ 규칙이 둘로 갈린다:
+    //     ① **같은 모듈** 안의 중복 = 여전히 E-NAME-DUP(한정자로도 못 가른다)
+    //     ② **다른 모듈** 사이 = 허용. 단 **맨이름으로 부르면** E-NAME-AMBIG.
+    // ★ 여기 `ambig[128]` 이 있었다 — **채워지기만 하고 아무도 안 읽었다**(RFC-0077 P1-5
+    //   감사, 2026-08-14). 죽은 수집은 고정 표의 가장 조용한 형태다: 자르든 안 자르든
+    //   아무 일도 안 일어나므로 **한계가 있다는 사실조차 뜻이 없다.** 지운다.
+    for (proven_size_t i = 0; i < nd; i++)
+        for (proven_size_t j = i + 1; j < nd; j++)
+            if (proven_u8str_view_eq(decls[i].name, decls[j].name)) {
+                if (decls[i].tpl.size && proven_u8str_view_eq(decls[i].tpl, decls[j].tpl)) continue;   // 한 틀의 두 인스턴스
+                if (proven_u8str_view_eq(decls[i].mod, decls[j].mod)) {
+                    // ★★★ **이름을 대고, 그 자리를 짚는다** (2026-08-07).
+                    //   전엔 이름을 안 대고 **언제나 `1:0`**(첫 form)을 가리켰다. 그래서
+                    //   두 라이브러리를 함께 쓰다 이 오류를 만나면 *"무엇이 겹쳤는지"* 를
+                    //   손으로 찾아야 했다 — 실제로 이 조사가 거기서 멈췄다.
+                    //   ☞ 진단은 **무엇이 틀렸는지**뿐 아니라 **어디인지**도 말해야 한다.
+                    //   ★ `detail[96]` 에 **복사**한다 — `msg` 는 포인터로 보관되므로
+                    //     스택 버퍼를 넘기면 매달린다(low_ir 에서 이미 한 번 밟은 함정).
+                    emit_at(out, "E-NAME-DUP",
+                         "this name is declared twice in the SAME module — a qualifier cannot "
+                         "tell them apart (both are `<module>.<name>`), so the second "
+                         "declaration does not hide the first: it silently makes one of the "
+                         "two unreachable",
+                         decls[j].at ? decls[j].at : pr->forms[0]);
+                    {
+                        // ★ 쓰는 자리라 가변 매크로를 쓴다(`PROVEN_ARRAY_GET` 은 const 를 준다).
+                        low_diag_t *last = PROVEN_ARRAY_GET_MUT(&out->diags, low_diag_t,
+                                                                out->diags.len - 1);
+                        low_bfmt(last->detail, sizeof last->detail,
+                                 "`{}` ({}) is declared twice in module `{}` — a qualifier "
+                                 "cannot tell the two apart (both are `<module>.<name>`), so "
+                                 "the second does not hide the first: it silently makes one of "
+                                 "them unreachable",
+                                 low_sv((const char *)decls[j].name.ptr, (int)decls[j].name.size),
+                                 proven_arg_cstr(decls[j].what ? decls[j].what : "declaration"),
+                                 low_sv((const char *)decls[j].mod.ptr, (int)decls[j].mod.size));
+                        last->msg = NULL;   // ★ 렌더러는 low_diag_text 로 detail 을 읽는다
+                    }
+                }
+                j = nd;   // 이 이름은 한 번만 보고한다
+            }
+}
 
-    // ★★ `use <module>` — **이제 실제로 해석된다.** (모듈 링크: 여러 .low 가 하나의 단위)
-    //   지금까지는 아무것과도 대조되지 않았고 W-NOT-YET 가 그렇게 말했다. 이제 말하지 않는다 —
-    //   **검사하기 때문이다.** 선언된 모듈이 없으면 그 이름은 아무것도 가리키지 않는다.
+// ★★ `use <module>` — **이제 실제로 해석된다.** (모듈 링크: 여러 .low 가 하나의 단위)
+//   지금까지는 아무것과도 대조되지 않았고 W-NOT-YET 가 그렇게 말했다. 이제 말하지 않는다 —
+//   **검사하기 때문이다.** 선언된 모듈이 없으면 그 이름은 아무것도 가리키지 않는다.
+static void ck_unknown_modules(low_check_result_t *out, const low_parse_result_t *pr) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -1701,218 +1613,216 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         //   오류라고 부르면 거짓말이고(외부 모듈일 수 있다), 조용히 넘기면 그것도 거짓말이다.
         //   **확인할 수 없다는 사실을 말한다.** 그것이 정직한 세 번째 답이다.
         if (!found)
-            warn(&out, "W-USE-EXTERNAL",
+            warn(out, "W-USE-EXTERNAL",
                  "this module is not in the compilation unit — there is no module search path, so "
                  "nothing here can confirm it exists. Pass the file that declares it and it WILL "
                  "be checked (several .low files link into one unit)", f->line);
     }
+}
 
-    // pass 1b: ★ 계약 절의 이름은 무언가를 가리켜야 한다 (PRINCIPLES.md §0 — 검사되지 않는 중복 금지)
-    {
-        const low_opinfo_t *tab0 = (const low_opinfo_t *)ops.data;
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-            ck_clause_names(&out, f, tab0, ops.len, ck_module_name(pr));
-            ck_mref_slice(&out, f);        // ★ D0(c) — 서술자 갈아끼우기 창을 닫는다
-            ck_parallel(&out, f, op_forms, nop_forms);          // ★ RFC-0009 DET-1 — Bernstein 조건
-            {                              // ★ match 의 완전성 · region 이름
-                const low_cst_t *bd = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK)
-                                        ? f->kids[f->nkids - 1] : NULL;
-                ck_match(&out, pr, bd, f);
-                ck_regions(&out, f, bd);
-            }
+// pass 1b: ★ 계약 절의 이름은 무언가를 가리켜야 한다 (PRINCIPLES.md §0 — 검사되지 않는 중복 금지)
+static void ck_clause_targets(low_check_result_t *out, const low_parse_result_t *pr, proven_array_t *ops, const low_cst_t *const *op_forms, proven_size_t nop_forms) {
+    const low_opinfo_t *tab0 = (const low_opinfo_t *)ops->data;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
+        ck_clause_names(out, f, tab0, ops->len, ck_module_name(pr));
+        ck_mref_slice(out, f);        // ★ D0(c) — 서술자 갈아끼우기 창을 닫는다
+        ck_parallel(out, f, op_forms, nop_forms);          // ★ RFC-0009 DET-1 — Bernstein 조건
+        {                              // ★ match 의 완전성 · region 이름
+            const low_cst_t *bd = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK)
+                                    ? f->kids[f->nkids - 1] : NULL;
+            ck_match(out, pr, bd, f);
+            ck_regions(out, f, bd);
         }
     }
+}
 
-    for (proven_size_t i = 0; i < pr->nforms; i++) (void)ck_array_walk(&out, pr->forms[i]);
-    for (proven_size_t i = 0; i < pr->nforms; i++) ck_lit_walk(&out, pr->forms[i]);   // RFC-0132 T2b-1
-    ck_link_names(&out, pr);   // RFC-0134 N3
-
-    // ★★ **지역이 최상위 이름을 가릴 수 없다** — 이름공간이 **평면**이기 때문이다.
-    //
-    //   E-NAME-DUP 는 최상위끼리만 봤다. 그런데 지역 변수가 op 이름을 가지면 VM 은 **조용히
-    //   지역을 고른다** — 모듈 링크에서 `g` 가 남의 `f` 를 부른 것과 정확히 같은 죄다:
-    //   **조용히 다른 이름을 고른다.** SPEC 은 가림이 없다고 말한다. 그러면 이것은 오류다.
-    //
-    //   (그리고 이것이 효과 전파를 성립시킨다: 원자가 op 이름이면 **그것은 그 op 다.**
-    //    가림이 가능하면 그 추론이 깨진다 — 그래서 두 규칙은 한 몸이다.)
+// ★★ **지역이 최상위 이름을 가릴 수 없다** — 이름공간이 **평면**이기 때문이다.
+//
+//   E-NAME-DUP 는 최상위끼리만 봤다. 그런데 지역 변수가 op 이름을 가지면 VM 은 **조용히
+//   지역을 고른다** — 모듈 링크에서 `g` 가 남의 `f` 를 부른 것과 정확히 같은 죄다:
+//   **조용히 다른 이름을 고른다.** SPEC 은 가림이 없다고 말한다. 그러면 이것은 오류다.
+//
+//   (그리고 이것이 효과 전파를 성립시킨다: 원자가 op 이름이면 **그것은 그 op 다.**
+//    가림이 가능하면 그 추론이 깨진다 — 그래서 두 규칙은 한 몸이다.)
+static void ck_local_shadows(low_check_result_t *out, const low_parse_result_t *pr, proven_allocator_t work) {
+    // ★★★★ **여기 한계가 있었다** (RFC-0077 P1-5 감사, 2026-08-14). 최상위 이름을 512 개까지만
+    //   모으고 **넘치면 조용히 그만뒀다** — 그러면 그 뒤의 이름들은 가림(shadow) 검사를
+    //   **안 받는다**. 검사가 줄어드는데 아무 소리도 안 난다.
+    //   ⇒ 표를 **동적으로** 잡는다(이 함수는 `work` 얼로케이터를 이미 쓴다 — `ops`).
+    //     한계를 없앨 수 있으면 없앤다: 닿을 수 없는 한계는 거짓말이고, 닿는 한계는 결함이다.
+    proven_array_t topa = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 64).value;
+    proven_array_t topma = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 64).value;
+    // ★★★★★ **가림 통에 남의 모듈 이름까지 담고 있었다** (RFC-0093 후속, 2026-08-11).
+    //   `top[]` 은 **단위 전체**에서 모인다 — 그리고 단위에는 `use` 로 끌어온 모듈들이
+    //   함께 산다. 그래서 남의 모듈이 `slot` 을 선언하기만 하면 **내 지역 `var slot` 이
+    //   E-NAME-SHADOW** 였다: 내 이름의 합법성이 **남이 무엇을 선언했는가**에 달렸다.
+    //   ⇒ 라이브러리가 **평범한 지역 이름을 쓸 수 없었고**, 조합 게이트의 아픈 쌍
+    //     상당수가 이것이다(`hashmap` 의 `var slot`, `growvec`+`strbuf` …).
+    //   ★ 규칙 자체는 옳다(평평한 이름공간, 가림 금지). **범위가 틀렸다**: 남의 모듈
+    //     이름은 **언제나 한정으로만** 부른다(`m.slot` — RFC-0011 qualified-by-default,
+    //     글롭 import 없음). 한정으로만 닿는 이름은 맨이름 지역이 **가릴 수가 없다** —
+    //     가릴 수 없는 것을 가린다고 고발하면 그것은 규칙이 아니라 사고다.
+    //   ⇒ **제 모듈의 최상위 이름만** 센다. 이것은 위 `ck_vis_walk` 의 *"자기 모듈 먼저"*
+    //     와 같은 교정이다 — 같은 실수가 **이웃 자리에서 한 번 더** 있었다.
+    proven_u8str_view_t tcur = { 0 };
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw == LOW_KW_MODULE && ck_atom(f->kids[1])) { tcur = f->kids[1]->tok.lex; continue; }
+        // ★ **모듈 `let` = 이름 붙은 상수**도 최상위 이름이다. 이걸 안 넣어서 지역이
+        //   모듈 상수를 **조용히 가렸다** — 그리고 상수를 가리는 것은 op 을 가리는 것보다
+        //   더 위험하다: **같은 이름이 두 값을 갖는데 아무도 말하지 않는다.**
+        // ★★★ **N2(타입)는 N1(값)과 다른 이름공간이다** (RFC-0060 §5 R1·R2).
+        //   타입 이름(type·struct·enum)은 **타입 자리**에만 산다. 파라미터·지역은 **값 자리**다.
+        //   자리가 겹칠 수 없으므로 뜻이 유일하다 — 그래서 `input path path .` 은 통과해야 한다
+        //   (파라미터 `path` : 타입 `path`). RFC-0060 이 든 예: `var point` 이 `struct point` 과 공존.
+        //   ⇒ 이 가림 통에는 **N1 값**만 넣는다: op(calc/proc)·모듈 상수(let). 타입은 빼자.
+        //   (E-NAME-DUP 의 최상위 통은 여전히 module·type·op 를 한 데 묶어 `Type.op` 경로를
+        //    유일하게 지킨다 — RFC-0062. 그건 최상위 선언 유일성이고, 함수-지역 값 슬롯과 무관하다.)
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC && kw != LOW_KW_LET) continue;
+        if (f->kids[1]->kind != LOW_CST_ATOM) continue;
+        (void)PROVEN_ARRAY_PUSH(&topma, proven_u8str_view_t, tcur);
+        (void)PROVEN_ARRAY_PUSH(&topa, proven_u8str_view_t, f->kids[1]->tok.lex);
+    }
+    // ★ W-20261209-1712 — 최상위 이름 → 번호들(아래 매개변수 가림 검사). 빈 이름은 색인에 없으므로 그때는 훑는다.
+    low_nidx_t topix = { 0 }; bool topix_ok = true;
+    for (proven_size_t t = 0; t < topa.len && topix_ok; t++)
+        if (!((proven_u8str_view_t *)topa.data)[t].size || !low_nidx_add(&topix, ((proven_u8str_view_t *)topa.data)[t], (uint32_t)t)) topix_ok = false;
+    // ★ **op 을 폼에서 직접 훑는다** — 그러면 그 op 의 모듈을 바로 알 수 있다.
+    //   처음엔 `ops` 표를 돌며 폼을 되찾으려 했는데 `body` 는 블록이라 폼과 안 맞았고,
+    //   그 결과 **모듈 목록이 비어** 같은 모듈 안 가림까지 통과했다(실측). 규칙을
+    //   좁히려다 **꺼 버릴 뻔했다** — 좁힐 때는 *"원래 물던 것이 아직 무는가"* 를 반드시 쟀다.
     {
-        // ★★★★ **여기 한계가 있었다** (RFC-0077 P1-5 감사, 2026-08-14). 최상위 이름을 512 개까지만
-        //   모으고 **넘치면 조용히 그만뒀다** — 그러면 그 뒤의 이름들은 가림(shadow) 검사를
-        //   **안 받는다**. 검사가 줄어드는데 아무 소리도 안 난다.
-        //   ⇒ 표를 **동적으로** 잡는다(이 함수는 `work` 얼로케이터를 이미 쓴다 — `ops`).
-        //     한계를 없앨 수 있으면 없앤다: 닿을 수 없는 한계는 거짓말이고, 닿는 한계는 결함이다.
-        proven_array_t topa = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 64).value;
-        proven_array_t topma = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 64).value;
-        // ★★★★★ **가림 통에 남의 모듈 이름까지 담고 있었다** (RFC-0093 후속, 2026-08-11).
-        //   `top[]` 은 **단위 전체**에서 모인다 — 그리고 단위에는 `use` 로 끌어온 모듈들이
-        //   함께 산다. 그래서 남의 모듈이 `slot` 을 선언하기만 하면 **내 지역 `var slot` 이
-        //   E-NAME-SHADOW** 였다: 내 이름의 합법성이 **남이 무엇을 선언했는가**에 달렸다.
-        //   ⇒ 라이브러리가 **평범한 지역 이름을 쓸 수 없었고**, 조합 게이트의 아픈 쌍
-        //     상당수가 이것이다(`hashmap` 의 `var slot`, `growvec`+`strbuf` …).
-        //   ★ 규칙 자체는 옳다(평평한 이름공간, 가림 금지). **범위가 틀렸다**: 남의 모듈
-        //     이름은 **언제나 한정으로만** 부른다(`m.slot` — RFC-0011 qualified-by-default,
-        //     글롭 import 없음). 한정으로만 닿는 이름은 맨이름 지역이 **가릴 수가 없다** —
-        //     가릴 수 없는 것을 가린다고 고발하면 그것은 규칙이 아니라 사고다.
-        //   ⇒ **제 모듈의 최상위 이름만** 센다. 이것은 위 `ck_vis_walk` 의 *"자기 모듈 먼저"*
-        //     와 같은 교정이다 — 같은 실수가 **이웃 자리에서 한 번 더** 있었다.
-        proven_u8str_view_t tcur = { 0 };
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            if (kw == LOW_KW_MODULE && ck_atom(f->kids[1])) { tcur = f->kids[1]->tok.lex; continue; }
-            // ★ **모듈 `let` = 이름 붙은 상수**도 최상위 이름이다. 이걸 안 넣어서 지역이
-            //   모듈 상수를 **조용히 가렸다** — 그리고 상수를 가리는 것은 op 을 가리는 것보다
-            //   더 위험하다: **같은 이름이 두 값을 갖는데 아무도 말하지 않는다.**
-            // ★★★ **N2(타입)는 N1(값)과 다른 이름공간이다** (RFC-0060 §5 R1·R2).
-            //   타입 이름(type·struct·enum)은 **타입 자리**에만 산다. 파라미터·지역은 **값 자리**다.
-            //   자리가 겹칠 수 없으므로 뜻이 유일하다 — 그래서 `input path path .` 은 통과해야 한다
-            //   (파라미터 `path` : 타입 `path`). RFC-0060 이 든 예: `var point` 이 `struct point` 과 공존.
-            //   ⇒ 이 가림 통에는 **N1 값**만 넣는다: op(calc/proc)·모듈 상수(let). 타입은 빼자.
-            //   (E-NAME-DUP 의 최상위 통은 여전히 module·type·op 를 한 데 묶어 `Type.op` 경로를
-            //    유일하게 지킨다 — RFC-0062. 그건 최상위 선언 유일성이고, 함수-지역 값 슬롯과 무관하다.)
-            if (kw != LOW_KW_FN && kw != LOW_KW_PROC && kw != LOW_KW_LET) continue;
-            if (f->kids[1]->kind != LOW_CST_ATOM) continue;
-            (void)PROVEN_ARRAY_PUSH(&topma, proven_u8str_view_t, tcur);
-            (void)PROVEN_ARRAY_PUSH(&topa, proven_u8str_view_t, f->kids[1]->tok.lex);
-        }
-        // ★ W-20261209-1712 — 최상위 이름 → 번호들(아래 매개변수 가림 검사). 빈 이름은 색인에 없으므로 그때는 훑는다.
-        low_nidx_t topix = { 0 }; bool topix_ok = true;
-        for (proven_size_t t = 0; t < topa.len && topix_ok; t++)
-            if (!((proven_u8str_view_t *)topa.data)[t].size || !low_nidx_add(&topix, ((proven_u8str_view_t *)topa.data)[t], (uint32_t)t)) topix_ok = false;
-        // ★ **op 을 폼에서 직접 훑는다** — 그러면 그 op 의 모듈을 바로 알 수 있다.
-        //   처음엔 `ops` 표를 돌며 폼을 되찾으려 했는데 `body` 는 블록이라 폼과 안 맞았고,
-        //   그 결과 **모듈 목록이 비어** 같은 모듈 안 가림까지 통과했다(실측). 규칙을
-        //   좁히려다 **꺼 버릴 뻔했다** — 좁힐 때는 *"원래 물던 것이 아직 무는가"* 를 반드시 쟀다.
-        {
-            proven_u8str_view_t scan = { 0 };
-            proven_array_t minea = { 0 }; proven_u8str_view_t mine_mod = { 0 }; bool mine_ok = false;   // ★ W-20261209-1712 — 모듈 몫의 이름(아래)
-            // ★★★★★ **버려진 제네릭 틀까지 훑는다** (2026-08-25).
-            //   단형화는 *"틀 자신은 빠진다"* 로 폼 목록을 다시 쓴다. 인스턴스가
-            //   하나라도 있으면 그 자리에 인스턴스가 들어가지만, **아무도 부르지
-            //   않은 제네릭**은 아무것도 안 들어가 폼이 사라졌다 — 그리고 사라진
-            //   폼은 **검사도 안 받았다**: 같은 몸이 호출되면 `E-FIELD-GLUED` 를
-            //   물고 안 부르면 `check: ok` 였다(실측). ★ 안 보는 자리는 통과하는
-            //   자리와 구별되지 않는다 — 같은 실수가 **다른 층에서 한 번 더**.
-            //   ⇒ 이름·접근 검사(타입을 몰라도 되는 것)만 `gforms` 도 돈다.
-            for (proven_size_t q = 0; q < pr->nforms + pr->ngforms; q++) {
-                const low_cst_t *f = q < pr->nforms ? pr->forms[q]
-                                                    : pr->gforms[q - pr->nforms];
-                if (f->kind != LOW_CST_FORM || !f->nkids || f->kids[0]->kind != LOW_CST_ATOM) continue;
-                low_kw_t fk = f->kids[0]->tok.kw;
-                if (fk == LOW_KW_MODULE && f->nkids >= 2 && ck_atom(f->kids[1]))
-                    { scan = f->kids[1]->tok.lex; continue; }
-                if (fk != LOW_KW_FN && fk != LOW_KW_PROC &&
-                    fk != LOW_KW_ACTOR && fk != LOW_KW_TRAIT) continue;   // ★ 액터 안까지 본다
-                // ★ 같은 이유로 여기도 한계를 없앤다 — 위 표에서 이 모듈 몫만 추린다.
-                // ★ W-20261209-1712 — 전엔 op 마다 다시 추렸다(op N 개면 N² · 작업 아레나에 N 벌이 쌓였다 —
-                //   4000 op 에서 250 MB). 모듈이 바뀔 때만 다시 추린다(`topa` · `topma` 는 여기서 안 바뀐다).
-                if (!mine_ok || !proven_u8str_view_eq(mine_mod, scan)) {
-                    if (mine_ok) proven_array_destroy(&minea);
-                    minea = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 32).value;
-                    for (proven_size_t t = 0; t < topa.len; t++)
-                        if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], scan))
-                            (void)PROVEN_ARRAY_PUSH(&minea, proven_u8str_view_t,
-                                                    ((proven_u8str_view_t *)topa.data)[t]);
-                    mine_mod = scan; mine_ok = true;
-                }
-                ck_op_names_deep(&out, f, (const proven_u8str_view_t *)minea.data, minea.len);
-            }
-            if (mine_ok) proven_array_destroy(&minea);
-        }
-        ck_trait_satisfy(&out, pr);   // ★★★ trait 의 **구조적 충족을 실제로 검사한다**
-        ck_trait_bound(&out, pr);     // ★★★ 제네릭의 **경계**를 강제한다 (RFC-0021 §6.3)
-        // (가시성·no-shadow 는 narrow 전에 이미 돌았다 — 위 ck_removed_words 직후.)
-        ck_entry(&out, pr);           // ★★★ **엔트리 포인트** — 출력이 곧 종료 상태 (RFC-0030)
-        ck_unsafe(&out, pr);          // ★★★ **`unsafe` 규율** — 수식자가 장식이었다
-        ck_comptime(&out, pr);        // ★★★ **comptime 값 인자는 컴파일타임 상수여야 한다**
-        ck_tier(&out, pr);            // ★★★ **계층 × 효과 게이팅** (RFC-0039 D4)
-        ck_alloc_cap(&out, pr);       // ★★★ **할당 = 명시 권한** (RFC-0043 D1)
-        ck_atomic_cap(&out, pr);      // ★ 2026-09-15 — atomic 도 권한 효과다
-        ck_io_cap(&out, pr);          // ★★★ **io 도 권한이다** (RFC-0007 §6.7 LINK — cap-effect)
-        ck_cap_carry(&out, pr);       // ★★★ RFC-0147 §5.3 — 권한은 지역에 담지도, op 이 내놓지도 않는다
-        ck_float_target(&out, pr);    // ★★★ **no_float 타깃엔 float 이 없다** (RFC-0038 D5)
-        ck_int128(&out, pr);          // ★★ RFC-0151 — 128 비트 정수는 될 수 있는 대상 · 자리에만
-        ck_vec_value(&out, pr);       // ★★★ **벡터/마스크엔 소유·빌림 수식자가 못 붙는다** (RFC-0040)
-        ck_target_intrin(&out, pr);   // ★★★ **unsafe target <iset> — intrinsic 격리 게이트** (RFC-0040 D5)
-        ck_profile(&out, pr);         // ★★★ **profile 이 동시성 상한을 게이팅한다** (RFC-0009 §105)
-        ck_mmio(&out, pr);            // ★★★ **MMIO 도 권한이다** (RFC-0042 D2/D7)
-        ck_builtin_app(&out, pr);     // ★★ 응용은 라이브러리를 쓴다 (RFC-0140 §8-1 ⓑ)
-        ck_reserve(&out, pr);         // ★★★ **예약된 정적 블록도 권한이다** (RFC-0039 §9-2)
-        ck_asm(&out, pr);             // ★★★ **인라인 asm = 검증 불가한 탈출구 ⇒ 격리** (RFC-0041)
-        ck_option(&out, pr);          // ★★★ **아무도 안 읽는 손잡이는 거짓말이다** (RFC-0036 D5)
-        ck_ffi(&out, pr);             // ★★★ **C ABI/FFI — 계약이 경계를 지킨다** (RFC-0063)
-        ck_requires_unsat(&out, pr);  // ★ 함께 참일 수 없는 전제 (#47)
-        ck_export_surface(&out, pr);  // ★ 내보낸 서명에 감춘 타입 (#55)
-        ck_typeargs(&out, pr);        // ★ 제네릭 op 의 앞자리 타입 인자 (#57)
-        ck_col0(&out, pr);            // ★★★ **안전지대 앵커 — 최상위는 열 0** (RFC-0065)
-        ck_isr(&out, pr);             // ★★★ **ISR — 하드웨어가 부르는 진입** (RFC-0042 D5)
-
-        // ★ **파라미터도 이름이다** — 그리고 같은 구멍이었다.
-        //   `fn f input len u8 .` 이 통과했다. 그 op 안에서 `len` 은 이제 두 뜻이고,
-        //   어느 쪽이냐가 **문장이 어떻게 괄호 쳐지는지**를 정한다(RFC-0046 P1).
-        proven_u8str_view_t pcur = { 0 };
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        proven_u8str_view_t scan = { 0 };
+        proven_array_t minea = { 0 }; proven_u8str_view_t mine_mod = { 0 }; bool mine_ok = false;   // ★ W-20261209-1712 — 모듈 몫의 이름(아래)
+        // ★★★★★ **버려진 제네릭 틀까지 훑는다** (2026-08-25).
+        //   단형화는 *"틀 자신은 빠진다"* 로 폼 목록을 다시 쓴다. 인스턴스가
+        //   하나라도 있으면 그 자리에 인스턴스가 들어가지만, **아무도 부르지
+        //   않은 제네릭**은 아무것도 안 들어가 폼이 사라졌다 — 그리고 사라진
+        //   폼은 **검사도 안 받았다**: 같은 몸이 호출되면 `E-FIELD-GLUED` 를
+        //   물고 안 부르면 `check: ok` 였다(실측). ★ 안 보는 자리는 통과하는
+        //   자리와 구별되지 않는다 — 같은 실수가 **다른 층에서 한 번 더**.
+        //   ⇒ 이름·접근 검사(타입을 몰라도 되는 것)만 `gforms` 도 돈다.
+        for (proven_size_t q = 0; q < pr->nforms + pr->ngforms; q++) {
+            const low_cst_t *f = q < pr->nforms ? pr->forms[q]
+                                                : pr->gforms[q - pr->nforms];
             if (f->kind != LOW_CST_FORM || !f->nkids || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            // ★★★ **여기도 같은 자리였다** — 지역(`ck_no_shadow`)은 모듈로 좁혔는데
-            //   **매개변수**는 여전히 단위 전체 이름을 보고 있었다. 오늘 세 번째다:
-            //   한 자리를 고치면 **이웃을 물어라**(RFC-0093 §1).
-            if (kw == LOW_KW_MODULE && f->nkids >= 2 && ck_atom(f->kids[1]))
-                { pcur = f->kids[1]->tok.lex; continue; }
-            if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-            low_op_header_t h = low_op_header(f);
-            for (proven_size_t q = 0; q < h.np; q++) {
-                ck_plain_name(&out, h.p[q].name, "parameter", f->line);   // ★ 파라미터도 맨 이름
-                if (low_ir_is_builtin_name(h.p[q].name) || ck_effect_word(h.p[q].name))
-                    emit(&out, "E-NAME-BUILTIN",
-                         "a PARAMETER takes the name of a core op — inside this op the name now "
-                         "means two things, and which one it means decides how the sentence is "
-                         "bracketed (RFC-0046 P1). Rename the parameter", f->line);
-                // ★ W-20261209-1712 — 이름이 같은 최상위 이름만 차례로 본다(전엔 매개변수마다 `topa` 를 다 훑었다 — N²).
-                //   색인을 못 지었으면(모자람) 전처럼 훑는다. 진단의 수와 차례는 같다(같은 이름의 항목을 넣은 차례로 본다).
-                for (int64_t t = topix_ok ? low_nidx_first(&topix, h.p[q].name) : 0;
-                     topix_ok ? t >= 0 : (proven_size_t)t < topa.len; t = topix_ok ? low_nidx_next(&topix, t) : t + 1)
-                    if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], pcur) &&
-                        proven_u8str_view_eq(((proven_u8str_view_t *)topa.data)[t], h.p[q].name))
-                        emit(&out, "E-NAME-SHADOW",
-                             "a PARAMETER takes the name of a top-level declaration — the namespace "
-                             "is FLAT (no shadowing). Rename the parameter", f->line);
+            low_kw_t fk = f->kids[0]->tok.kw;
+            if (fk == LOW_KW_MODULE && f->nkids >= 2 && ck_atom(f->kids[1]))
+                { scan = f->kids[1]->tok.lex; continue; }
+            if (fk != LOW_KW_FN && fk != LOW_KW_PROC &&
+                fk != LOW_KW_ACTOR && fk != LOW_KW_TRAIT) continue;   // ★ 액터 안까지 본다
+            // ★ 같은 이유로 여기도 한계를 없앤다 — 위 표에서 이 모듈 몫만 추린다.
+            // ★ W-20261209-1712 — 전엔 op 마다 다시 추렸다(op N 개면 N² · 작업 아레나에 N 벌이 쌓였다 —
+            //   4000 op 에서 250 MB). 모듈이 바뀔 때만 다시 추린다(`topa` · `topma` 는 여기서 안 바뀐다).
+            if (!mine_ok || !proven_u8str_view_eq(mine_mod, scan)) {
+                if (mine_ok) proven_array_destroy(&minea);
+                minea = PROVEN_ARRAY_INIT(work, proven_u8str_view_t, 32).value;
+                for (proven_size_t t = 0; t < topa.len; t++)
+                    if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], scan))
+                        (void)PROVEN_ARRAY_PUSH(&minea, proven_u8str_view_t,
+                                                ((proven_u8str_view_t *)topa.data)[t]);
+                mine_mod = scan; mine_ok = true;
             }
+            ck_op_names_deep(out, f, (const proven_u8str_view_t *)minea.data, minea.len);
         }
-        low_nidx_free(&topix);
-        proven_array_destroy(&topa);
-        proven_array_destroy(&topma);
+        if (mine_ok) proven_array_destroy(&minea);
     }
+    ck_trait_satisfy(out, pr);   // ★★★ trait 의 **구조적 충족을 실제로 검사한다**
+    ck_trait_bound(out, pr);     // ★★★ 제네릭의 **경계**를 강제한다 (RFC-0021 §6.3)
+    // (가시성·no-shadow 는 narrow 전에 이미 돌았다 — 위 ck_removed_words 직후.)
+    ck_entry(out, pr);           // ★★★ **엔트리 포인트** — 출력이 곧 종료 상태 (RFC-0030)
+    ck_unsafe(out, pr);          // ★★★ **`unsafe` 규율** — 수식자가 장식이었다
+    ck_comptime(out, pr);        // ★★★ **comptime 값 인자는 컴파일타임 상수여야 한다**
+    ck_tier(out, pr);            // ★★★ **계층 × 효과 게이팅** (RFC-0039 D4)
+    ck_alloc_cap(out, pr);       // ★★★ **할당 = 명시 권한** (RFC-0043 D1)
+    ck_atomic_cap(out, pr);      // ★ 2026-09-15 — atomic 도 권한 효과다
+    ck_io_cap(out, pr);          // ★★★ **io 도 권한이다** (RFC-0007 §6.7 LINK — cap-effect)
+    ck_cap_carry(out, pr);       // ★★★ RFC-0147 §5.3 — 권한은 지역에 담지도, op 이 내놓지도 않는다
+    ck_float_target(out, pr);    // ★★★ **no_float 타깃엔 float 이 없다** (RFC-0038 D5)
+    ck_int128(out, pr);          // ★★ RFC-0151 — 128 비트 정수는 될 수 있는 대상 · 자리에만
+    ck_vec_value(out, pr);       // ★★★ **벡터/마스크엔 소유·빌림 수식자가 못 붙는다** (RFC-0040)
+    ck_target_intrin(out, pr);   // ★★★ **unsafe target <iset> — intrinsic 격리 게이트** (RFC-0040 D5)
+    ck_profile(out, pr);         // ★★★ **profile 이 동시성 상한을 게이팅한다** (RFC-0009 §105)
+    ck_mmio(out, pr);            // ★★★ **MMIO 도 권한이다** (RFC-0042 D2/D7)
+    ck_builtin_app(out, pr);     // ★★ 응용은 라이브러리를 쓴다 (RFC-0140 §8-1 ⓑ)
+    ck_reserve(out, pr);         // ★★★ **예약된 정적 블록도 권한이다** (RFC-0039 §9-2)
+    ck_asm(out, pr);             // ★★★ **인라인 asm = 검증 불가한 탈출구 ⇒ 격리** (RFC-0041)
+    ck_option(out, pr);          // ★★★ **아무도 안 읽는 손잡이는 거짓말이다** (RFC-0036 D5)
+    ck_ffi(out, pr);             // ★★★ **C ABI/FFI — 계약이 경계를 지킨다** (RFC-0063)
+    ck_requires_unsat(out, pr);  // ★ 함께 참일 수 없는 전제 (#47)
+    ck_export_surface(out, pr);  // ★ 내보낸 서명에 감춘 타입 (#55)
+    ck_typeargs(out, pr);        // ★ 제네릭 op 의 앞자리 타입 인자 (#57)
+    ck_col0(out, pr);            // ★★★ **안전지대 앵커 — 최상위는 열 0** (RFC-0065)
+    ck_isr(out, pr);             // ★★★ **ISR — 하드웨어가 부르는 진입** (RFC-0042 D5)
 
-    // ★★ **말없이 무시되던 최상위 선언들** — `test` · `actor` · `contract`.
-    //
-    //   셋 다 문법에 있다(SPEC-002 §215 · §266). 셋 다 **조용히 통과했다.**
-    //   그리고 셋 다 **아무 일도 하지 않는다**:
-    //     · `test N do … end` — **한 번도 실행되지 않는다.** 테스트를 썼는데 안 돌아간다.
-    //       그것이 가장 나쁜 거짓말이다: 초록불이 **검사됐다는 뜻이 아니다.**
-    //     · `actor N do … end` — 안에 든 op 들이 **IR 에서 통째로 사라진다**(0 defs).
-    //       수식자 버그와 같은 계열이다. level-2 액터는 아직 없다.
-    //     · `contract N do … end` — 명명 계약. 아무 op 에도 걸리지 않는다.
-    //
-    //   구현이 없으면 **없다고 말한다.** 조용히 통과시키는 것이 죄다(PRINCIPLES.md §0 교훈 2:
-    //   "미구현은 오류가 아니라 **고지**여야 한다 — 그러나 **조용히 무시하면 안 된다**").
+    // ★ **파라미터도 이름이다** — 그리고 같은 구멍이었다.
+    //   `fn f input len u8 .` 이 통과했다. 그 op 안에서 `len` 은 이제 두 뜻이고,
+    //   어느 쪽이냐가 **문장이 어떻게 괄호 쳐지는지**를 정한다(RFC-0046 P1).
+    proven_u8str_view_t pcur = { 0 };
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || !f->nkids || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        // ★★★ **여기도 같은 자리였다** — 지역(`ck_no_shadow`)은 모듈로 좁혔는데
+        //   **매개변수**는 여전히 단위 전체 이름을 보고 있었다. 오늘 세 번째다:
+        //   한 자리를 고치면 **이웃을 물어라**(RFC-0093 §1).
+        if (kw == LOW_KW_MODULE && f->nkids >= 2 && ck_atom(f->kids[1]))
+            { pcur = f->kids[1]->tok.lex; continue; }
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
+        low_op_header_t h = low_op_header(f);
+        for (proven_size_t q = 0; q < h.np; q++) {
+            ck_plain_name(out, h.p[q].name, "parameter", f->line);   // ★ 파라미터도 맨 이름
+            if (low_ir_is_builtin_name(h.p[q].name) || ck_effect_word(h.p[q].name))
+                emit(out, "E-NAME-BUILTIN",
+                     "a PARAMETER takes the name of a core op — inside this op the name now "
+                     "means two things, and which one it means decides how the sentence is "
+                     "bracketed (RFC-0046 P1). Rename the parameter", f->line);
+            // ★ W-20261209-1712 — 이름이 같은 최상위 이름만 차례로 본다(전엔 매개변수마다 `topa` 를 다 훑었다 — N²).
+            //   색인을 못 지었으면(모자람) 전처럼 훑는다. 진단의 수와 차례는 같다(같은 이름의 항목을 넣은 차례로 본다).
+            for (int64_t t = topix_ok ? low_nidx_first(&topix, h.p[q].name) : 0;
+                 topix_ok ? t >= 0 : (proven_size_t)t < topa.len; t = topix_ok ? low_nidx_next(&topix, t) : t + 1)
+                if (proven_u8str_view_eq(((proven_u8str_view_t *)topma.data)[t], pcur) &&
+                    proven_u8str_view_eq(((proven_u8str_view_t *)topa.data)[t], h.p[q].name))
+                    emit(out, "E-NAME-SHADOW",
+                         "a PARAMETER takes the name of a top-level declaration — the namespace "
+                         "is FLAT (no shadowing). Rename the parameter", f->line);
+        }
+    }
+    low_nidx_free(&topix);
+    proven_array_destroy(&topa);
+    proven_array_destroy(&topma);
+}
+
+// ★★ **말없이 무시되던 최상위 선언들** — `test` · `actor` · `contract`.
+//
+//   셋 다 문법에 있다(SPEC-002 §215 · §266). 셋 다 **조용히 통과했다.**
+//   그리고 셋 다 **아무 일도 하지 않는다**:
+//     · `test N do … end` — **한 번도 실행되지 않는다.** 테스트를 썼는데 안 돌아간다.
+//       그것이 가장 나쁜 거짓말이다: 초록불이 **검사됐다는 뜻이 아니다.**
+//     · `actor N do … end` — 안에 든 op 들이 **IR 에서 통째로 사라진다**(0 defs).
+//       수식자 버그와 같은 계열이다. level-2 액터는 아직 없다.
+//     · `contract N do … end` — 명명 계약. 아무 op 에도 걸리지 않는다.
+//
+//   구현이 없으면 **없다고 말한다.** 조용히 통과시키는 것이 죄다(PRINCIPLES.md §0 교훈 2:
+//   "미구현은 오류가 아니라 **고지**여야 한다 — 그러나 **조용히 무시하면 안 된다**").
+static void ck_unbuilt_forms(low_check_result_t *out, const low_parse_result_t *pr) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 1 || f->kids[0]->kind != LOW_CST_ATOM) continue;
         proven_u8str_view_t h = f->kids[0]->tok.lex;
-        if (!veq(h, "test")) ck_expect_place_walk(&out, f);   // ★ X-0072 ① — 시험 밖의 expect
+        if (!veq(h, "test")) ck_expect_place_walk(out, f);   // ★ X-0072 ① — 시험 밖의 expect
         // ★ `test` 는 이제 **실행된다**(`--test`). 그래서 W-NOT-YET 를 걷었다 —
         //   미구현이 아니게 되면 **고지도 걷어야 한다.** 남겨 두면 그것도 거짓말이다.
         //   다만 `--check` 는 테스트를 **돌리지 않는다.** 그 사실은 말해 준다:
         //   초록불이 "테스트가 통과했다" 는 뜻이 아니다.
         if (veq(h, "test")) {
-            ck_warn_at(&out, "W-TEST-NOT-RUN",
+            ck_warn_at(out, "W-TEST-NOT-RUN",
                  "this unit has `test` blocks, and `--check` does NOT run them — a green check "
                  "means the code type-checks, NOT that the tests pass. Run `--test`",
                  f->kids[0]);
@@ -1946,7 +1856,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                             if (cl->kids[q2]->kind == LOW_CST_ATOM && veq(cl->kids[q2]->tok.lex, "within"))
                                 has_within = true;
                         if (has_within)
-                            warn(&out, "W-NOT-YET",
+                            warn(out, "W-NOT-YET",
                                  "the actor's `failure restart` policy IS now enforced (a handler `panic` "
                                  "reinitializes the instance's state and retries, up to `max N`, then "
                                  "escalates — RFC-0019 §6.5). But the `within <D>` WINDOW is only recorded, "
@@ -1991,7 +1901,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                   veq(f->kids[1]->tok.lex, "release_safe") ||
                   veq(f->kids[1]->tok.lex, "release_fast") ||
                   veq(f->kids[1]->tok.lex, "audit")))
-                emit(&out, "E-BUILD-MODE",
+                emit(out, "E-BUILD-MODE",
                      "the build mode is a CLOSED set: debug · test · release_safe · release_fast · "
                      "audit (RFC-0008 §6.5). The mode chooses WHICH CONTRACT CHECKS SURVIVE at "
                      "runtime — an unknown mode would silently mean `debug`, and you would believe "
@@ -2015,24 +1925,26 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                         bound = true;
             }
             if (!bound)
-                warn(&out, "W-UNBOUND",
+                warn(out, "W-UNBOUND",
                      "this named `contract` is declared but NO op says `satisfies` it — it "
                      "constrains nothing. (A contract that IS satisfied is enforced: its "
                      "`requires` become that op's entry checks.)",
                      f->kids[0]->tok.line);
         }
     }
+}
 
-    // ★★★ RFC-0054(`machine.*` 타깃 조건부 컴파일)는 **보류**다(DECISION-0008).
-    //   사유(2026-07-13): §8 미해결 5건 중 **`comptime` 자체가 미구현**(RFC-0015)이고, 본 RFC 는 그 위에 선다.
-    //   ☞ 2026-10-26 — 그 사유는 2026-08-01 에 풀렸다(접기가 선다 · RFC-0054 §8-4). 지금 보류인 까닭은 D1~D7 이 채택되지 않았고
-    //     D3~D6(망라 · 폴백 · ISA 게이트 · 고른 가지의 보고)과 `--all-configs` 가 지어지지 않은 것이다. 정본이 이미 말하는 속성은
-    //     `ck_machine_sanctioned` 가 빼 준다.
-    //
-    //   ★ 그런데 **구현은 이미 있다.** 그러면 도구가 **명세에 없는 것을 주는 셈**이다 —
-    //     그리고 이 프로젝트가 금지하는 것이 바로 그것이다(PRINCIPLES.md §0: 도구는 검사한 것만
-    //     주장해야 한다). **말없이 주면 그것도 거짓말이다.**
-    //   ⇒ 쓸 수는 있다. 그러나 **명세가 보증하지 않는다는 것을 말한다.**
+// ★★★ RFC-0054(`machine.*` 타깃 조건부 컴파일)는 **보류**다(DECISION-0008).
+//   사유(2026-07-13): §8 미해결 5건 중 **`comptime` 자체가 미구현**(RFC-0015)이고, 본 RFC 는 그 위에 선다.
+//   ☞ 2026-10-26 — 그 사유는 2026-08-01 에 풀렸다(접기가 선다 · RFC-0054 §8-4). 지금 보류인 까닭은 D1~D7 이 채택되지 않았고
+//     D3~D6(망라 · 폴백 · ISA 게이트 · 고른 가지의 보고)과 `--all-configs` 가 지어지지 않은 것이다. 정본이 이미 말하는 속성은
+//     `ck_machine_sanctioned` 가 빼 준다.
+//
+//   ★ 그런데 **구현은 이미 있다.** 그러면 도구가 **명세에 없는 것을 주는 셈**이다 —
+//     그리고 이 프로젝트가 금지하는 것이 바로 그것이다(PRINCIPLES.md §0: 도구는 검사한 것만
+//     주장해야 한다). **말없이 주면 그것도 거짓말이다.**
+//   ⇒ 쓸 수는 있다. 그러나 **명세가 보증하지 않는다는 것을 말한다.**
+static void ck_machine_forms(low_check_result_t *out, const low_parse_result_t *pr) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -2042,7 +1954,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         for (proven_size_t j = 0; j < f->nkids && !hit; j++)
             hit = ck_uses_machine(f->kids[j]);
         if (hit)
-            warn(&out, "W-RFC-PENDING",
+            warn(out, "W-RFC-PENDING",
                  "`machine.*` comes from RFC-0054 (target-conditional compilation), which is "
                  "ON HOLD (보류, DECISION-0008): its decisions are not adopted, and its checks of "
                  "exhaustive and fallback branches, ISA gates and the chosen-branch report are not "
@@ -2052,11 +1964,13 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                  "rather than hand you a feature the spec has never seen",
                  f->kids[0]->tok.line);
     }
+}
 
-    // ★ SPEC-008 §74 의 **공유 상태 타입** — `shared_read t` · `lock t` · `rwlock t` · `atomic t`.
-    //   어휘에 아예 없어서 **"E-TYPE-UNDEF: 없는 타입"** 으로 거절됐다 — *네 프로그램이 틀렸다.*
-    //   명세에 있는 타입인데. 이제 이름은 받는다. 그러나 **의미(level-3 규율·RC11 ordering)는
-    //   아직 없다** — 그것을 말한다. 조용히 통과시키면 "공유했으니 안전하다" 는 거짓말이 된다.
+// ★ SPEC-008 §74 의 **공유 상태 타입** — `shared_read t` · `lock t` · `rwlock t` · `atomic t`.
+//   어휘에 아예 없어서 **"E-TYPE-UNDEF: 없는 타입"** 으로 거절됐다 — *네 프로그램이 틀렸다.*
+//   명세에 있는 타입인데. 이제 이름은 받는다. 그러나 **의미(level-3 규율·RC11 ordering)는
+//   아직 없다** — 그것을 말한다. 조용히 통과시키면 "공유했으니 안전하다" 는 거짓말이 된다.
+static void ck_shared_types(low_check_result_t *out, const low_parse_result_t *pr) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -2097,7 +2011,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             //     `parallel` 에 쪼갤 루프가 없을 때(E-PAR-NOLOOP, 같은 날).
             //   ☞ `atomic` 은 **다르다** — memory ordering 이 **진짜로 방출된다**(RFC-0018 §6.1).
             //     그래서 `atomic` 은 위에서 통과시킨다. **되는 것과 안 되는 것을 가른다.**
-            emit(&out, "E-LOCK-NOTYET",
+            emit(out, "E-LOCK-NOTYET",
                  "`lock t` / `rwlock t` / `shared_read t` are level-3 shared-state types that "
                  "the language names but this compiler DOES NOT IMPLEMENT: no lock is taken, no "
                  "release happens. Writing one tells every reader the state is lock-protected while "
@@ -2112,84 +2026,86 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             break;
         }
     }
+}
 
-    // ★★ `satisfies` — **없는 trait 를 충족한다고 주장해도 통과했다.**
-    //
-    //   SPEC-003 §60: "인터페이스 = trait(구조적 충족) … `satisfies` 로 충족 확인(선택)."
-    //   그런데 `trait`·`satisfies` 는 **어휘에 아예 없었다.** `satisfies nonexistent_trait .` 이
-    //   조용히 통과했다 — **아무것도 가리키지 않는 주장**이다. 정확히 "검사되지 않는 중복" 이다.
-    //
-    //   구조적 충족(op 집합이 trait 의 요구를 만족하는가)은 **아직 구현하지 않았다.**
-    //   그러면 정직한 답은 셋이다:
-    //     · 이름은 **강제한다** — 없는 trait 는 오류다(E-TRAIT-UNDEF). 이건 지금 할 수 있다.
-    //     · 충족 검사는 **못 한다고 말한다**(W-NOT-YET). 조용히 통과시키지 않는다.
-    //     · 둘을 섞지 않는다: *프로그램이 틀렸다* 와 *도구가 아직 못 한다* 는 다른 말이다.
-    {
-        proven_u8str_view_t traits[128]; proven_size_t ntr = 0;
-        for (proven_size_t i = 0; i < pr->nforms && ntr < 128; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            // ★ `satisfies` 는 **trait 또는 명명 계약**을 가리킨다(SPEC-002 §267).
-            if ((f->kids[0]->tok.kw != LOW_KW_TRAIT && f->kids[0]->tok.kw != LOW_KW_CONTRACT) ||
-                f->kids[1]->kind != LOW_CST_ATOM) continue;
-            traits[ntr++] = f->kids[1]->tok.lex;
-        }
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-            for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
-                if (f->kids[j]->kind != LOW_CST_ATOM ||
-                    f->kids[j]->tok.kw != LOW_KW_SATISFIES) continue;
-                for (proven_size_t r = j + 1; r < f->nkids && f->kids[r]->kind == LOW_CST_ATOM &&
-                     f->kids[r]->tok.kw == LOW_KW_NONE &&
-                     !ck_clause_word(f->kids[r]->tok.lex); r++) {   // ★ 절 끝에서 멈춘다
-                    bool known = false;
-                    for (proven_size_t t = 0; t < ntr && !known; t++)
-                        if (proven_u8str_view_eq(traits[t], f->kids[r]->tok.lex)) known = true;
-                    if (!known) {
-                        emit(&out, "E-TRAIT-UNDEF",
-                             "`satisfies` names a trait that is not declared — a claim that points "
-                             "at nothing checks nothing",
-                             f->kids[r]->tok.line);
-                    } else if (!ck_is_contract(pr, f->kids[r]->tok.lex)) {
-                        // ★★★ **op 이 trait 을 충족한다는 주장은 이제 문법이 아니다.**
-                        //   충족하는 것은 **타입**이다(`struct S satisfies T .`) — 그리고 그것은
-                        //   **실제로 검사된다**(ck_trait_satisfy). RFC-0062 가 타입에 op 을
-                        //   붙여 준 순간, "op 하나가 trait 을 충족한다" 는 말은 **뜻을 잃었다.**
-                        emit(&out, "E-TRAIT-RECV",
-                             "an OP does not satisfy a trait — a TYPE does. Write `satisfies <trait> .` "
-                             "inside the struct, and declare the trait's ops as `fn <Type>.<name>` "
-                             "(RFC-0062). The satisfaction is then CHECKED, not merely claimed",
-                             f->kids[r]->tok.line);
-                    }
+// ★★ `satisfies` — **없는 trait 를 충족한다고 주장해도 통과했다.**
+//
+//   SPEC-003 §60: "인터페이스 = trait(구조적 충족) … `satisfies` 로 충족 확인(선택)."
+//   그런데 `trait`·`satisfies` 는 **어휘에 아예 없었다.** `satisfies nonexistent_trait .` 이
+//   조용히 통과했다 — **아무것도 가리키지 않는 주장**이다. 정확히 "검사되지 않는 중복" 이다.
+//
+//   구조적 충족(op 집합이 trait 의 요구를 만족하는가)은 **아직 구현하지 않았다.**
+//   그러면 정직한 답은 셋이다:
+//     · 이름은 **강제한다** — 없는 trait 는 오류다(E-TRAIT-UNDEF). 이건 지금 할 수 있다.
+//     · 충족 검사는 **못 한다고 말한다**(W-NOT-YET). 조용히 통과시키지 않는다.
+//     · 둘을 섞지 않는다: *프로그램이 틀렸다* 와 *도구가 아직 못 한다* 는 다른 말이다.
+static void ck_satisfies(low_check_result_t *out, const low_parse_result_t *pr) {
+    LOW_TABLE(proven_u8str_view_t, traits, pr->nforms); proven_size_t ntr = 0;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        // ★ `satisfies` 는 **trait 또는 명명 계약**을 가리킨다(SPEC-002 §267).
+        if ((f->kids[0]->tok.kw != LOW_KW_TRAIT && f->kids[0]->tok.kw != LOW_KW_CONTRACT) ||
+            f->kids[1]->kind != LOW_CST_ATOM) continue;
+        traits[ntr++] = f->kids[1]->tok.lex;
+    }
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
+        for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
+            if (f->kids[j]->kind != LOW_CST_ATOM ||
+                f->kids[j]->tok.kw != LOW_KW_SATISFIES) continue;
+            for (proven_size_t r = j + 1; r < f->nkids && f->kids[r]->kind == LOW_CST_ATOM &&
+                 f->kids[r]->tok.kw == LOW_KW_NONE &&
+                 !ck_clause_word(f->kids[r]->tok.lex); r++) {   // ★ 절 끝에서 멈춘다
+                bool known = false;
+                for (proven_size_t t = 0; t < ntr && !known; t++)
+                    if (proven_u8str_view_eq(traits[t], f->kids[r]->tok.lex)) known = true;
+                if (!known) {
+                    emit(out, "E-TRAIT-UNDEF",
+                         "`satisfies` names a trait that is not declared — a claim that points "
+                         "at nothing checks nothing",
+                         f->kids[r]->tok.line);
+                } else if (!ck_is_contract(pr, f->kids[r]->tok.lex)) {
+                    // ★★★ **op 이 trait 을 충족한다는 주장은 이제 문법이 아니다.**
+                    //   충족하는 것은 **타입**이다(`struct S satisfies T .`) — 그리고 그것은
+                    //   **실제로 검사된다**(ck_trait_satisfy). RFC-0062 가 타입에 op 을
+                    //   붙여 준 순간, "op 하나가 trait 을 충족한다" 는 말은 **뜻을 잃었다.**
+                    emit(out, "E-TRAIT-RECV",
+                         "an OP does not satisfy a trait — a TYPE does. Write `satisfies <trait> .` "
+                         "inside the struct, and declare the trait's ops as `fn <Type>.<name>` "
+                         "(RFC-0062). The satisfaction is then CHECKED, not merely claimed",
+                         f->kids[r]->tok.line);
                 }
             }
         }
     }
+}
 
-    // ★★★ RFC-0057 (채택 2026-07-13) — **관측적 순수성**.
-    //
-    //   `fn` 은 **강제된 순수 계약**이다(SPEC-003 §27) — "호출자가 의존하는 보증".
-    //   그런데 **호출자의 저장소를 고쳐 쓰면서** `effects none` 으로 통과하고 있었다:
-    //
-    //       fn w input s mut slice u8 . . output u64 . effects none .
-    //       do set (index s 0) 9 . return len s . end        ← 호출자의 버퍼가 바뀐다
-    //
-    //   그런 op 은 **메모이즈할 수도, 재배치할 수도 없다.** 순수하지 않다.
-    //   ⇒ **선언은 있고 강제는 없었다** — 교훈 1 그대로다. (픽스처 셋이 실제로 그러고 있었다.)
-    //
-    //   ★ 그러나 **지역 변이는 순수하다**(RFC-0057 옵션 B 기각): 저장소가 op 안에 **갇혀
-    //     있으면** 밖에서 관측할 수 없다. 누산기를 쓴다고 proc 이 될 이유는 없다.
-    //     **기계의 쓰기와 관측 가능한 효과는 다른 것이다.**
-    //   ⇒ 가르는 선은 **호출자에게 보이는가**: `mut` 로 선언된 파라미터에 쓰는가.
-    //   ★★★ 그런데 이 검사는 **최상위 form 만** 훑고 있었다. actor 핸들러는 **블록 안**에 있어서
-    //     **한 번도 안 봤다.** 그리고 `on` 이 calc/proc 비트를 우회했으므로, **액터 상태를 고쳐
-    //     쓰는 핸들러가 순수(calc)로 취급되고 아무 말도 안 들었다.** `on` 을 없애 1비트는
-    //     돌아왔지만, **그 자리를 보는 눈이 없으면 1비트도 거짓말이 된다.**
-    //   ⇒ 액터 안까지 본다. 그리고 `fn` 핸들러가 **상태 필드에 쓰면** 그것도 순수의 거짓말이다:
-    //     상태는 **인스턴스의 것**이고, 그 변화는 **다음 메시지에게 보인다.**
+// ★★★ RFC-0057 (채택 2026-07-13) — **관측적 순수성**.
+//
+//   `fn` 은 **강제된 순수 계약**이다(SPEC-003 §27) — "호출자가 의존하는 보증".
+//   그런데 **호출자의 저장소를 고쳐 쓰면서** `effects none` 으로 통과하고 있었다:
+//
+//       fn w input s mut slice u8 . . output u64 . effects none .
+//       do set (index s 0) 9 . return len s . end        ← 호출자의 버퍼가 바뀐다
+//
+//   그런 op 은 **메모이즈할 수도, 재배치할 수도 없다.** 순수하지 않다.
+//   ⇒ **선언은 있고 강제는 없었다** — 교훈 1 그대로다. (픽스처 셋이 실제로 그러고 있었다.)
+//
+//   ★ 그러나 **지역 변이는 순수하다**(RFC-0057 옵션 B 기각): 저장소가 op 안에 **갇혀
+//     있으면** 밖에서 관측할 수 없다. 누산기를 쓴다고 proc 이 될 이유는 없다.
+//     **기계의 쓰기와 관측 가능한 효과는 다른 것이다.**
+//   ⇒ 가르는 선은 **호출자에게 보이는가**: `mut` 로 선언된 파라미터에 쓰는가.
+//   ★★★ 그런데 이 검사는 **최상위 form 만** 훑고 있었다. actor 핸들러는 **블록 안**에 있어서
+//     **한 번도 안 봤다.** 그리고 `on` 이 calc/proc 비트를 우회했으므로, **액터 상태를 고쳐
+//     쓰는 핸들러가 순수(calc)로 취급되고 아무 말도 안 들었다.** `on` 을 없애 1비트는
+//     돌아왔지만, **그 자리를 보는 눈이 없으면 1비트도 거짓말이 된다.**
+//   ⇒ 액터 안까지 본다. 그리고 `fn` 핸들러가 **상태 필드에 쓰면** 그것도 순수의 거짓말이다:
+//     상태는 **인스턴스의 것**이고, 그 변화는 **다음 메시지에게 보인다.**
+static void ck_fn_writes(low_check_result_t *out, const low_parse_result_t *pr, proven_array_t *ops) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *top = pr->forms[i];
         if (top->kind != LOW_CST_FORM || !top->nkids || top->kids[0]->kind != LOW_CST_ATOM) continue;
@@ -2197,7 +2113,10 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         const low_cst_t *ablk = (is_actor && top->kids[top->nkids - 1]->kind == LOW_CST_BLOCK)
                                   ? top->kids[top->nkids - 1] : NULL;
         // 이 actor 의 상태 필드 이름들
-        proven_u8str_view_t sf[32]; proven_size_t nsf = 0;
+        proven_size_t nsf = 0, sfn = 0;
+        if (ablk) for (proven_size_t j = 0; j < ablk->nkids; j++)
+            if (ablk->kids[j]->nkids) sfn += ablk->kids[j]->kids[ablk->kids[j]->nkids - 1]->nkids;
+        LOW_TABLE(proven_u8str_view_t, sf, sfn);
         if (ablk)
             for (proven_size_t j = 0; j < ablk->nkids; j++) {
                 const low_cst_t *st = ablk->kids[j];
@@ -2205,7 +2124,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 if (st->kids[0]->tok.kw != LOW_KW_STATE) continue;
                 const low_cst_t *fb = st->kids[st->nkids - 1];
                 if (fb->kind != LOW_CST_BLOCK) continue;
-                for (proven_size_t q = 0; q < fb->nkids && nsf < 32; q++)
+                for (proven_size_t q = 0; q < fb->nkids; q++)
                     if (fb->kids[q]->kind == LOW_CST_FORM && fb->kids[q]->nkids &&
                         fb->kids[q]->kids[0]->kind == LOW_CST_ATOM)
                         sf[nsf++] = fb->kids[q]->kids[0]->tok.lex;
@@ -2225,7 +2144,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 if (ck_writes_name(h.body, sf[q]) || ck_writes_place(h.body, sf[q]))
                     wrote_state = true;
             if (wrote_state) {
-                emit(&out, "E-EFFECT-PURITY",
+                emit(out, "E-EFFECT-PURITY",
                      "a `fn` message handler WRITES the actor's STATE — and that write is "
                      "visible to the NEXT message. A fn is an enforced purity contract "
                      ": callers may memoise, reorder or elide it. Declare it a "
@@ -2253,22 +2172,22 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 // ★ `mut_ref` 는 장소를 거치지 않고 **이름에 바로** 쓴다(`set p (add p 1)`) —
                 //   `ck_writes_place` 만 보던 이 자리가 그 모양을 통째로 놓쳤다(결함 노트 #8).
                 // RFC-0150 §8-25 — 그 매개변수를 다시 묶은 지역 이름도 같은 자리다(차례대로 묶이므로 한 바퀴면 사슬도 모인다)
-                proven_u8str_view_t al[32]; proven_size_t nal = 0;
+                proven_u8str_view_t al[512]; proven_size_t nal = 0;
                 al[nal++] = h.p[q].name;
-                ck_mut_aliases(h.body, al, &nal, 32);
+                ck_mut_aliases(h.body, al, &nal, 512);
                 const low_cst_t *via = NULL; bool alias_write = false;
                 for (proven_size_t z2 = 0; z2 < nal && !via && !alias_write; z2++) {
-                    via = ck_fn_mut_to_proc(h.body, al[z2], (const low_opinfo_t *)ops.data, ops.len);
+                    via = ck_fn_mut_to_proc(h.body, al[z2], (const low_opinfo_t *)ops->data, ops->len);
                     if (z2 > 0 && ck_writes_place(h.body, al[z2])) alias_write = true;
                 }
                 if (alias_write) {
-                    emit(&out, "E-EFFECT-PURITY",
+                    emit(out, "E-EFFECT-PURITY",
                          "a `fn` WRITES through a local that views a `mut` parameter — it is the caller's storage, and that write "
                          "is visible to the CALLER (RFC-0057). Declare this op a `proc`", f->kids[0]->tok.line);
                     break;
                 }
                 if (via) {
-                    emit(&out, "E-EFFECT-PURITY",
+                    emit(out, "E-EFFECT-PURITY",
                          "a `fn` hands a `mut` parameter to a `proc`'s `mut` input — the proc may write it, and that write is "
                          "visible to the CALLER, the same as writing it here (RFC-0057). Declare this op a `proc`",
                          via->kids[0]->tok.line);
@@ -2276,7 +2195,7 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 }
                 if (!ck_writes_place(h.body, h.p[q].name) &&
                     !ck_writes_name(h.body, h.p[q].name)) continue;
-                emit(&out, "E-EFFECT-PURITY",
+                emit(out, "E-EFFECT-PURITY",
                      "a `fn` WRITES through a `mut` parameter — that write is visible to the "
                      "CALLER. A fn is an enforced purity contract: callers may "
                      "memoise it, reorder it, or elide it. An op that changes caller-owned storage "
@@ -2288,128 +2207,128 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             }
         }
     }
+}
 
-    // ★★★ RFC-0057 후속 — **인자를 통한 세탁을 막는다** (2026-07-22).
-    //   피호출자의 `mut`/`owned`/`mut_ref` 파라미터에 **읽기 전용 장소**(공유 파라미터·불변 `let`)를
-    //   넘기면 거절한다. 직접 쓰기(위 E-EFFECT-PURITY / typecheck 의 E-TYPE-MUT)만 막던 구멍이다.
-    {
-        const low_opinfo_t *tab0 = (const low_opinfo_t *)ops.data;
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-            low_op_header_t h = low_op_header(f);
-            if (!h.body) continue;
-            ck_bind_t binds[256]; proven_size_t nb = 0;
-            for (proven_size_t q = 0; q < h.np && nb < 256; q++) {
-                binds[nb].name = h.p[q].name;
-                binds[nb].is_mut_place = ck_param_mutq(f, &h, q);
-                binds[nb].ro_bytes = false;
-                nb++;
-            }
-            ck_collect_binds(h.body, binds, &nb, 256);
-            ck_launder_walk(&out, h.body, tab0, ops.len, binds, nb, pr);
-            ck_window_check(&out, f, binds, nb, pr, tab0, ops.len);   // ★ 창은 타입에 적힌다 (RFC-0150 §8-32)
-            ck_capkind_walk(&out, h.body, f);   // ★ 권위는 종류로 (RFC-0077 §P1-2)
-            ck_capforge_walk(&out, h.body, tab0, ops.len);  // ★ 권한은 지어낼 수 없다 (RFC-0030 D2)
-            ck_excl_args_walk(&out, h.body, tab0, ops.len); // ★ 쓰기 자리와 읽기 자리에 같은 저장소 (#9)
-            ck_borrow_lend_walk(&out, h.body, tab0, ops.len, NULL, 0);  // ★ struct 빌려준 자 (RFC-0116 D1)
-            ck_view_inval_walk(&out, h.body, tab0, ops.len);            // ★ 무효화된 출처의 뷰 (RFC-0116 D4 I)
-            ck_inplace_body_check(&out, f, h.body, tab0, ops.len);      // ★ `inplace` 선언이 참인가 (RFC-0116 B2)
-            ck_regeff_body_check(&out, f, h.body, tab0, ops.len);       // ★ RFC-0170 — `alloc(r)`/`state(s)`/`origin` 본문 정직성
-            ck_mutref_of_ro_walk(&out, h.body, binds, nb);   // ★ `let` 은 참조로도 안 바뀐다 (#46)
-            ck_mut_literal_bind_walk(&out, h.body);          // ★ 리터럴은 고칠 자리가 아니다 (#84)
-            ck_typeholes_walk(&out, h.body, f, &h, pr, tab0, ops.len);  // ★ 실행까지 새던 다섯 (#31·#39·#44·#45)
-            ck_method_receiver(&out, f);                     // ★ 수신자는 첫 입력 (#58)
-            ck_sum_return(&out, h.body, f, &h);              // ★ sum 은 부동소수 합 (#72)
-            ck_result_discard_walk(&out, h.body, h.body, tab0, ops.len);  // ★ 버려지는 실패 (#51)
-            ck_value_discard_walk(&out, h.body, tab0, ops.len);           // ★ 버려지는 값 (RFC-0113 R5)
-            ck_errors_unraised(&out, f, h.body, tab0, ops.len);  // ★ 한 번도 내지 않는 오류 갈래 (#51)
-            ck_slashslash_walk(&out, h.body);                // ★ `//` 는 주석이 아니다 (#28)
-            ck_loopword_walk(&out, h.body, false);           // ★ 반복 밖의 break (#35)
-            ck_loopword_walk_d(&out, h.body, 0);             // ★ RFC-0143 — `break <n>` 의 n
-            ck_fieldborrow_walk(&out, h.body);               // ★ 칸의 빌림은 안 지었다 (#20)
-            ck_void_return(&out, h.body, f, &h);             // ★ void 는 값을 안 돌려준다 (#30)
-            ck_inner_else(&out, h.body);                     // ★ 블록 안의 else (#66)
-            ck_splat_walk(&out, h.body, NULL, 0);            // ★ splat 은 문맥에서 레인 수를 받는다 (#73)
-            {   low_op_header_t hh = low_op_header(f);
-                ck_cmpwidth_walk(&out, h.body, f, &hh, h.body); }   // ★ 자리에 안 들어가는 리터럴과의 비교 (#32)
-            ck_foldorder_walk(&out, h.body, tab0, ops.len);        // ★ fold 단계 op 의 누산 차례 (#60)
-            ck_predbool_walk(&out, h.body, tab0, ops.len);         // ★ 판정 op 은 bool (X-0061; 별칭도 X-0065)
-            ck_ctxcopy_walk(&out, h.body, tab0, ops.len);          // ★ `with` 문맥은 참조 없는 복사값 (RFC-0121 §6.2)
-            {   low_op_header_t hh = low_op_header(f);
-                ck_collectfull_walk(&out, h.body, f, &hh);          // ★ 받는 자리가 모자란 것을 알면 거절 (X-0062)
-                ck_bulk_walk(&out, h.body, f, &hh, binds, nb, tab0, ops.len, pr); }   // ★ RFC-0165 (`bulk` · `parallel bulk`)
-            ck_scope_escape(&out, h.body);                   // ★ 블록 안 이름을 밖에서 (#33)
-            {   // ★ 같은 쓰기 자리를 두 액터에게 (#54)
-                ck_lent_t lent[64]; proven_size_t nl = 0;
-                ck_actor_lend_walk(&out, h.body, binds, nb, lent, &nl, 64);
-            }
-            if (!ck_form_is_handler_of(pr, f)) {             // ★ 액터 밖에서 상태 칸을 읽는가 (§10.2)
-                proven_u8str_view_t anames[64]; proven_size_t na = 0;
-                ck_collect_actor_locals(h.body, pr, anames, &na, 64);
-                if (na) ck_actorfield_walk(&out, h.body, anames, na);
-            }
-            // ★ A2 — 반환값 세탁: 출력이 가변 장소인 op 이 공유(읽기 전용) 입력을 돌려주면 거절.
-            if (ck_output_is_mut_place(f, &h))
-                ck_retlaunder_walk(&out, h.body, binds, nb, pr);
+// ★★★ RFC-0057 후속 — **인자를 통한 세탁을 막는다** (2026-07-22).
+//   피호출자의 `mut`/`owned`/`mut_ref` 파라미터에 **읽기 전용 장소**(공유 파라미터·불변 `let`)를
+//   넘기면 거절한다. 직접 쓰기(위 E-EFFECT-PURITY / typecheck 의 E-TYPE-MUT)만 막던 구멍이다.
+static void ck_argument_laundering(low_check_result_t *out, const low_parse_result_t *pr, proven_array_t *ops) {
+    const low_opinfo_t *tab0 = (const low_opinfo_t *)ops->data;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
+        low_op_header_t h = low_op_header(f);
+        if (!h.body) continue;
+        ck_bind_t binds[256]; proven_size_t nb = 0;
+        for (proven_size_t q = 0; q < h.np && nb < 256; q++) {
+            binds[nb].name = h.p[q].name;
+            binds[nb].is_mut_place = ck_param_mutq(f, &h, q);
+            binds[nb].ro_bytes = false;
+            nb++;
         }
+        ck_collect_binds(h.body, binds, &nb, 256);
+        ck_launder_walk(out, h.body, tab0, ops->len, binds, nb, pr);
+        ck_window_check(out, f, binds, nb, pr, tab0, ops->len);   // ★ 창은 타입에 적힌다 (RFC-0150 §8-32)
+        ck_capkind_walk(out, h.body, f);   // ★ 권위는 종류로 (RFC-0077 §P1-2)
+        ck_capforge_walk(out, h.body, tab0, ops->len);  // ★ 권한은 지어낼 수 없다 (RFC-0030 D2)
+        ck_excl_args_walk(out, h.body, tab0, ops->len); // ★ 쓰기 자리와 읽기 자리에 같은 저장소 (#9)
+        ck_borrow_lend_walk(out, h.body, tab0, ops->len, NULL, 0);  // ★ struct 빌려준 자 (RFC-0116 D1)
+        ck_view_inval_walk(out, h.body, tab0, ops->len);            // ★ 무효화된 출처의 뷰 (RFC-0116 D4 I)
+        ck_inplace_body_check(out, f, h.body, tab0, ops->len);      // ★ `inplace` 선언이 참인가 (RFC-0116 B2)
+        ck_regeff_body_check(out, f, h.body, tab0, ops->len);       // ★ RFC-0170 — `alloc(r)`/`state(s)`/`origin` 본문 정직성
+        ck_mutref_of_ro_walk(out, h.body, binds, nb);   // ★ `let` 은 참조로도 안 바뀐다 (#46)
+        ck_mut_literal_bind_walk(out, h.body);          // ★ 리터럴은 고칠 자리가 아니다 (#84)
+        ck_typeholes_walk(out, h.body, f, &h, pr, tab0, ops->len);  // ★ 실행까지 새던 다섯 (#31·#39·#44·#45)
+        ck_method_receiver(out, f);                     // ★ 수신자는 첫 입력 (#58)
+        ck_sum_return(out, h.body, f, &h);              // ★ sum 은 부동소수 합 (#72)
+        ck_result_discard_walk(out, h.body, h.body, tab0, ops->len);  // ★ 버려지는 실패 (#51)
+        ck_value_discard_walk(out, h.body, tab0, ops->len);           // ★ 버려지는 값 (RFC-0113 R5)
+        ck_errors_unraised(out, f, h.body, tab0, ops->len);  // ★ 한 번도 내지 않는 오류 갈래 (#51)
+        ck_slashslash_walk(out, h.body);                // ★ `//` 는 주석이 아니다 (#28)
+        ck_loopword_walk(out, h.body, false);           // ★ 반복 밖의 break (#35)
+        ck_loopword_walk_d(out, h.body, 0);             // ★ RFC-0143 — `break <n>` 의 n
+        ck_fieldborrow_walk(out, h.body);               // ★ 칸의 빌림은 안 지었다 (#20)
+        ck_void_return(out, h.body, f, &h);             // ★ void 는 값을 안 돌려준다 (#30)
+        ck_inner_else(out, h.body);                     // ★ 블록 안의 else (#66)
+        ck_splat_walk(out, h.body, NULL, 0);            // ★ splat 은 문맥에서 레인 수를 받는다 (#73)
+        {   low_op_header_t hh = low_op_header(f);
+            ck_cmpwidth_walk(out, h.body, f, &hh, h.body); }   // ★ 자리에 안 들어가는 리터럴과의 비교 (#32)
+        ck_foldorder_walk(out, h.body, tab0, ops->len);        // ★ fold 단계 op 의 누산 차례 (#60)
+        ck_predbool_walk(out, h.body, tab0, ops->len);         // ★ 판정 op 은 bool (X-0061; 별칭도 X-0065)
+        ck_ctxcopy_walk(out, h.body, tab0, ops->len);          // ★ `with` 문맥은 참조 없는 복사값 (RFC-0121 §6.2)
+        {   low_op_header_t hh = low_op_header(f);
+            ck_collectfull_walk(out, h.body, f, &hh);          // ★ 받는 자리가 모자란 것을 알면 거절 (X-0062)
+            ck_bulk_walk(out, h.body, f, &hh, binds, nb, tab0, ops->len, pr); }   // ★ RFC-0165 (`bulk` · `parallel bulk`)
+        ck_scope_escape(out, h.body);                   // ★ 블록 안 이름을 밖에서 (#33)
+        {   // ★ 같은 쓰기 자리를 두 액터에게 (#54)
+            ck_lent_t lent[64]; proven_size_t nl = 0;
+            ck_actor_lend_walk(out, h.body, binds, nb, lent, &nl, 64);
+        }
+        if (!ck_form_is_handler_of(pr, f)) {             // ★ 액터 밖에서 상태 칸을 읽는가 (§10.2)
+            proven_u8str_view_t anames[64]; proven_size_t na = 0;
+            ck_collect_actor_locals(h.body, pr, anames, &na, 64);
+            if (na) ck_actorfield_walk(out, h.body, anames, na);
+        }
+        // ★ A2 — 반환값 세탁: 출력이 가변 장소인 op 이 공유(읽기 전용) 입력을 돌려주면 거절.
+        if (ck_output_is_mut_place(f, &h))
+            ck_retlaunder_walk(out, h.body, binds, nb, pr);
     }
+}
 
-    // ★★★ RFC-0058 — 선형 소유권. 명세가 요구하고 있었고, 아무도 강제하지 않았다.
-    {
-        const low_opinfo_t *tab0 = (const low_opinfo_t *)ops.data;
-        g_ck_own_mod = (proven_u8str_view_t){ 0 };
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 ||
-                f->kids[0]->kind != LOW_CST_ATOM) continue;
-            low_kw_t kw = f->kids[0]->tok.kw;
-            if (kw == LOW_KW_MODULE && ck_atom(f->kids[1])) { g_ck_own_mod = f->kids[1]->tok.lex; continue; }
-            if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-            ck_ownership(&out, pr, f, tab0, ops.len);
-        }
-        g_ck_own_mod = (proven_u8str_view_t){ 0 };
+// ★★★ RFC-0058 — 선형 소유권. 명세가 요구하고 있었고, 아무도 강제하지 않았다.
+static void ck_linear_ownership(low_check_result_t *out, const low_parse_result_t *pr, proven_array_t *ops) {
+    const low_opinfo_t *tab0 = (const low_opinfo_t *)ops->data;
+    g_ck_own_mod = (proven_u8str_view_t){ 0 }; ck_completion_reset();
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 ||
+            f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw == LOW_KW_MODULE && ck_atom(f->kids[1])) { g_ck_own_mod = f->kids[1]->tok.lex; continue; }
+        if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
+        ck_ownership(out, pr, f, tab0, ops->len);
     }
+    g_ck_own_mod = (proven_u8str_view_t){ 0 }; ck_completion_reset();
+}
 
-    // pass 2: each op's actual effects must be ⊆ declared
-    const low_opinfo_t *tab = (const low_opinfo_t *)ops.data;
-    for (proven_size_t i = 0; i < ops.len; i++)
-        ck_lone_concurrent(&out, tab[i].body, tab, ops.len);   // ★ A5 — 증명 가능한 데드락
-    // ★ E-CONC-DEADLOCK 전제(모듈 전역): `use`(수입) 가 없고 `chsend` 원자가 하나도 없어야
-    //   프로그램이 자기완결적이고 **아무도 송신하지 않음**이 증명된다. 둘 중 하나라도 있으면
-    //   외부/다른 데서 채널이 먹여질 여지가 있으므로 이 검사는 **아예 돌지 않는다**(건전성).
-    {
-        bool mod_has_chsend = false, mod_has_use = false;
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-            if (ck_subtree_has_atom(f, "chsend")) mod_has_chsend = true;
-            if (f && f->kind == LOW_CST_FORM && f->nkids > 0 &&
-                f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_USE)
-                mod_has_use = true;
-        }
-        // ★ 두 층은 `chsend` 유무로 **깔끔히 갈린다**(이중 emit 방지):
-        //   · chsend 가 **하나도 없다** → `ck_group_deadlock`(모듈 전역 "아무도 안 보낸다").
-        //   · chsend 가 **있다**       → `ck_group_mismatch`(채널 정체 추적 — 짝 없는 수신자).
-        //   둘 다 전제: `use` 없음 + 담은 op **파라미터 없음**(채널이 밖에서 안 들어온다).
-        if (!mod_has_use)
-            for (proven_size_t i = 0; i < ops.len; i++) {
-                if (!tab[i].form || !tab[i].body) continue;    // 헤더/본체 못 보면 보수적으로 건너뜀
-                low_op_header_t h = low_op_header(tab[i].form);
-                if (h.np != 0 || h.too_many) continue;         // 파라미터 있으면 채널이 밖에서 올 수 있다
-                if (!mod_has_chsend) ck_group_deadlock(&out, tab[i].body, tab, ops.len);
-                else                 ck_group_mismatch(&out, tab[i].body, tab[i].body, tab, ops.len);
-            }
+// ★ E-CONC-DEADLOCK 전제(모듈 전역): `use`(수입) 가 없고 `chsend` 원자가 하나도 없어야
+//   프로그램이 자기완결적이고 **아무도 송신하지 않음**이 증명된다. 둘 중 하나라도 있으면
+//   외부/다른 데서 채널이 먹여질 여지가 있으므로 이 검사는 **아예 돌지 않는다**(건전성).
+static void ck_channel_deadlocks(low_check_result_t *out, const low_parse_result_t *pr, proven_array_t *ops, const low_opinfo_t *tab) {
+    bool mod_has_chsend = false, mod_has_use = false;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (ck_subtree_has_atom(f, "chsend")) mod_has_chsend = true;
+        if (f && f->kind == LOW_CST_FORM && f->nkids > 0 &&
+            f->kids[0]->kind == LOW_CST_ATOM && f->kids[0]->tok.kw == LOW_KW_USE)
+            mod_has_use = true;
     }
-    for (proven_size_t i = 0; i < ops.len; i++) {
-        unsigned used = walk_effects_in(tab[i].body, tab, ops.len, tab[i].mod, tab[i].form);   // ★ 제 모듈 우선 · 제 파라미터는 호출이 아니다
+    // ★ 두 층은 `chsend` 유무로 **깔끔히 갈린다**(이중 emit 방지):
+    //   · chsend 가 **하나도 없다** → `ck_group_deadlock`(모듈 전역 "아무도 안 보낸다").
+    //   · chsend 가 **있다**       → `ck_group_mismatch`(채널 정체 추적 — 짝 없는 수신자).
+    //   둘 다 전제: `use` 없음 + 담은 op **파라미터 없음**(채널이 밖에서 안 들어온다).
+    if (!mod_has_use)
+        for (proven_size_t i = 0; i < ops->len; i++) {
+            if (!tab[i].form || !tab[i].body) continue;    // 헤더/본체 못 보면 보수적으로 건너뜀
+            low_op_header_t h = low_op_header(tab[i].form);
+            if (h.np != 0 || h.too_many) continue;         // 파라미터 있으면 채널이 밖에서 올 수 있다
+            if (!mod_has_chsend) ck_group_deadlock(out, tab[i].body, tab, ops->len);
+            else                 ck_group_mismatch(out, tab[i].body, tab[i].body, tab, ops->len);
+        }
+}
+
+// pass 2: 부름을 따라 얻은 효과가 선언한 효과를 넘는가
+static void ck_effects_declared(low_check_result_t *out, const low_parse_result_t *pr, proven_array_t *ops, const low_opinfo_t *tab) {
+    for (proven_size_t i = 0; i < ops->len; i++) {
+        unsigned used = walk_effects_in(tab[i].body, tab, ops->len, tab[i].mod, tab[i].form);   // ★ 제 모듈 우선 · 제 파라미터는 호출이 아니다
         // ★★★ **actor 핸들러의 상태 필드 쓰기 = state 효과**(2026-07-23). walk_effects 는 어느 이름이
         //   state 필드인지 몰라 `set bad 1`(맨 이름)을 효과로 못 셌다 — 그래서 `effects state` 핸들러가
         //   "state 를 선언했는데 안 함"(W-EFFECT-OVER)으로 오진됐다. 핸들러 body 에서 상태 필드를
         //   `set` 하면 EFF_STATE 를 더한다(actor_blk 의 필드 이름과 대조).
         if (tab[i].is_handler && tab[i].actor_blk && tab[i].body &&
-            ck_handler_writes_state(tab[i].body, tab[i].actor_blk, tab, ops.len))
+            ck_handler_writes_state(tab[i].body, tab[i].actor_blk, tab, ops->len))
             used |= EFF_STATE;
         // ★★★★★ **장치 레지스터를 만지는 op 은 `unsafe` 를 한다** (2026-09-04, WO-0186 · RFC-0042).
         //   `ck_mmio` 는 그런 op 에 `cap mmio` 와 `unsafe` 를 **요구한다**. 그런데 이 워크가 그것을
@@ -2454,8 +2373,8 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
         if (leak) {
             // ★ 오류 쪽도 같은 자리다 — 파일을 아는 노드를 손에 쥐고 있으므로 함께 싣는다.
             // ★★★ **어느 효과가 새는지 말한다** (2026-09-14). `leak` 은 여기 있었는데 문장은 «어떤 효과» 라고만 했다.
-            emit_at(&out, tab[i].is_calc ? "E-EFFECT-CALC" : "E-EFFECT", NULL, tab[i].body);
-            low_diag_t *last = (low_diag_t *)out.diags.data + (out.diags.len - 1);
+            emit_at(out, tab[i].is_calc ? "E-EFFECT-CALC" : "E-EFFECT", NULL, tab[i].body);
+            low_diag_t *last = (low_diag_t *)out->diags.data + (out->diags.len - 1);
             char names[96]; size_t no = 0; names[0] = 0;
             static const unsigned bits[] = { EFF_IO, EFF_ALLOC, EFF_HEAP, EFF_STATE, EFF_PANIC,
                                              EFF_UNSAFE, EFF_ATOMIC, EFF_CONCURRENT, EFF_WAIT };
@@ -2518,8 +2437,8 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 //    messages` 가 넉 달 있었다 — 그 «나중» 이 오늘이다.)
                 // ★ 문장은 `detail` 에 짓고 `msg` 가 그것을 가리킨다 — 스택 버퍼를 주면
                 //   대롱거린다(`ir_fail_buf` 가 같은 이유로 같은 자리를 쓴다).
-                warn_at(&out, "W-EFFECT-OVER", NULL, tab[i].body);
-                low_diag_t *last = (low_diag_t *)out.diags.data + (out.diags.len - 1);
+                warn_at(out, "W-EFFECT-OVER", NULL, tab[i].body);
+                low_diag_t *last = (low_diag_t *)out->diags.data + (out->diags.len - 1);
                 // ★ 넘친 효과를 **모두** 말한다(2026-10-22) — 첫 하나만 말하면 `unsafe` 가 `device` 를 가렸다.
                 char onames[128]; size_t oo = 0; onames[0] = 0;
                 for (unsigned bit = 1; bit && bit <= EFF_DYN; bit <<= 1) {
@@ -2549,8 +2468,8 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
                 if (w < 0 || (size_t)w >= sizeof names - no) break;
                 no += (size_t)w;
             }
-            warn_at(&out, "W-NOT-YET", NULL, tab[i].body);
-            low_diag_t *last = (low_diag_t *)out.diags.data + (out.diags.len - 1);
+            warn_at(out, "W-NOT-YET", NULL, tab[i].body);
+            low_diag_t *last = (low_diag_t *)out->diags.data + (out->diags.len - 1);
             low_bfmt(last->detail, sizeof last->detail,
                      "this op declares {}, which the compiler takes on trust: no built-in op performs it, so "
                      "nothing checks that the body really does. The word still reaches callers and counts "
@@ -2558,6 +2477,131 @@ low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *
             last->msg = NULL;
         }
     }
+}
+
+low_check_result_t low_check(proven_allocator_t work, const low_parse_result_t *pr) {
+    g_ck_pr = pr;   // ★ RFC-0112 D6·D7 — `via` 와 권한 칸이 단위를 찾는다
+    // ★ 2026-10-01 — 지난 실행의 폼을 가리킨 채 남아 있으면 `emit()` 이 풀린 노드를 따라간다(단위 시험의 퍼저가 아레나를 비운 뒤
+    //   이 낱말 검사가 맨 앞 폼보다 먼저 말해 터졌다). 실행마다 비운다.
+    ck_cur_form = NULL;
+    low_check_result_t out = { .ok = true };
+    proven_result_array_t da = PROVEN_ARRAY_INIT(work, low_diag_t, 8);
+    proven_result_array_t oa = PROVEN_ARRAY_INIT(work, low_opinfo_t, 16);
+    if (da.err != PROVEN_OK || oa.err != PROVEN_OK) { out.ok = false; return out; }
+    out.diags = da.value;
+    proven_array_t ops = oa.value;
+
+    // ★★ **없앤 낱말** — 조용히 IDENT 로 재해석되게 두면 안 된다.
+    //   `type h is u8 .` 의 `is` 가 타입 이름으로 읽히면 **조용히 틀린 답**이 된다.
+    //   그래서 **거절하고, 무엇으로 바꿔 쓰라고 말한다.** (어휘 축소의 값은 여기서 결정된다:
+    //   낱말을 빼면서 그 자리를 침묵으로 채우면, 줄인 게 아니라 **숨긴 것**이다.)
+    ck_removed_words(&out, pr);
+    // ★★★ 가시성·no-shadow 는 **narrow 전에** 돈다 — 한정(`M.x`)과 bare 를 **구별해야** 강제할
+    //   수 있다(RFC-0011 §6.3 qualified-by-default). narrow 가 먼저 벗기면 그 구별이 사라진다.
+    ck_visibility(&out, pr);      // ★★★ **가시성** — export 도 bare 로는 못 넘는다(한정 강제)
+    ck_import_noshadow(&out, pr); // ★★★ **import 는 이름을 덮어쓰지 않는다** (E-NAME-COLLISION)
+    ck_use_aliased(&out, pr);   // ★ 별칭을 적었으면 원래 이름은 서지 않는다 (#24)
+    ck_narrow_qual(pr);   // ★ `M.member` → bare (뒤 검증기·IR 이 bare 로 본다, RFC-0011). additive.
+    ck_package(&out, pr);
+    ck_toplevel(&out, pr);
+    ck_struct_fields(&out, pr);
+    // ★ region 탈출 검사는 op 표가 선 **뒤로** 옮겼다(후속 ③ R1 — 부름의 요약을 읽는다). 아래 «op 표» 다음.
+    ck_immutable(&out, pr);       // ★ `let` 은 **불변**이다 — 아니면 `var` 의 동의어일 뿐이다
+    ck_guard_diverges(&out, pr);  // ★ `guard` 의 else 는 **발산**해야 한다 — 아니면 `if not` 이다
+
+    // pass 1: collect fn/proc declarations.
+    // ★★★ **actor 핸들러도 모은다**(2026-07-23). 전엔 top-level `pr->forms` 만 봐서 actor 폼 안에
+    //   중첩된 핸들러가 **테이블에 안 들어갔고**, 그래서 pass2 효과 초과 검사도, 순수성 검사도
+    //   통째로 건너뛰었다 — `fn 핸들러 effects none` 이 다른 actor 에 **변이 메시지를 send**
+    //   해도 통과했다(효과 세탁). ⇒ actor 의 BLOCK 을 열어 그 안의 fn/proc 도 같은 op 으로 본다.
+    //   ★ atomic_* 같은 **이름 기반** 효과는 CST 검사가 이미 잡았지만 send(호출) 는 안 잡혔다.
+    const proven_size_t unit_n = ck_unit_names(pr);
+    LOW_TABLE(const low_cst_t *, op_forms, unit_n); LOW_TABLE(const low_cst_t *, op_actor, unit_n); proven_size_t nop_forms = 0;
+    LOW_TABLE(proven_u8str_view_t, op_mod, unit_n); proven_u8str_view_t curmod = { 0 };
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (f->kind != LOW_CST_FORM || f->nkids < 1 || f->kids[0]->kind != LOW_CST_ATOM) continue;
+        low_kw_t k0 = f->kids[0]->tok.kw;
+        // ★ 선언 모듈을 따라간다 — 한정된 호출이 **어느 표 항목**을 뜻했는지 가리려면 필요하다.
+        if (k0 == LOW_KW_MODULE && f->nkids >= 2 && f->kids[1]->kind == LOW_CST_ATOM) {
+            curmod = f->kids[1]->tok.lex; continue;
+        }
+        if (k0 == LOW_KW_FN || k0 == LOW_KW_PROC) { op_actor[nop_forms] = NULL; op_mod[nop_forms] = curmod; op_forms[nop_forms++] = f; }
+        else if (k0 == LOW_KW_ACTOR) {
+            const low_cst_t *blk = (f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) ? f->kids[f->nkids - 1] : NULL;
+            if (blk)
+                for (proven_size_t q = 0; q < blk->nkids; q++) {
+                    const low_cst_t *h = blk->kids[q];
+                    if (h->kind == LOW_CST_FORM && h->nkids >= 2 && h->kids[0]->kind == LOW_CST_ATOM &&
+                        (h->kids[0]->tok.kw == LOW_KW_FN || h->kids[0]->tok.kw == LOW_KW_PROC))
+                        { op_actor[nop_forms] = blk; op_mod[nop_forms] = curmod; op_forms[nop_forms++] = h; }
+                }
+        }
+    }
+    ck_op_table(&out, &ops, op_forms, op_actor, op_mod, nop_forms);
+
+    // ★ region 탈출 검사 — op 본문마다. (op 표를 읽는다 — 후속 ③ R1 요약)
+    ck_r1_tab = (const low_opinfo_t *)ops.data; ck_r1_nt = ops.len;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
+        low_kw_t k0 = f->kids[0]->tok.kw;
+        if (k0 != LOW_KW_FN && k0 != LOW_KW_PROC) continue;
+        ck_rgctx_t rc = { .nrgn = 0, .opform = f };
+        proven_u8str_view_t inn[CK_RG_NAMES], tnt[CK_RG_NAMES]; proven_size_t nin = 0, ntn = 0;
+        ck_ft_n = 0; ck_ft_full = false;
+        ck_region_walk(&out, f, &rc, inn, &nin, tnt, &ntn, false);
+        ck_lit_frames(&out, f);   // ★ RFC-0132 T2b-2 — 틀 안 나열 자리의 수명 · 한도
+        ck_ar_walk(&out, f, NULL, 0);   // ★ RFC-0135 S2 — 블록 끝 돌려주기의 이른 `drop`
+        ck_fh_walk(&out, f);            // ★ RFC-0132 P1 — `for` 머리가 읽은 것은 얼린다
+        ck_cl_walk(&out, f);   // ★ RFC-0132 P3 — copy 길이
+        ck_lit_identity(&out, f); // ★ RFC-0132 T2b-3 — ⓑ 둘의 «같은 자리인가» 물음 거절(§13.3)
+        ck_record_writes(&out, f); // ★ X-0082 — 쓸 수 없는 레코드의 칸·배열 칸에 쓰기 거절
+        if (ck_ft_full)
+            emit(&out, "E-IR-LIMIT", "this op holds more field-level taints than the region checker's table — refused "
+                 "rather than checked partly (RFC-0116 R1)", f->line);
+        ck_ft_n = 0;
+        proven_u8str_view_t z = { 0 };
+        ck_borrow_walk(&out, f, z, z, false, false);
+    }
+    ck_stack_bound(&out);   // ★ RFC-0135 S3 — 진입 op 마다 스택의 틀 안 나열 최대
+    ck_narrower_decls(&out, pr, (const low_opinfo_t *)ops.data, ops.len);   // ★ RFC-0113 O3 · O4 — 더 좁게 적을 수 있다
+    ck_r1_tab = NULL; ck_r1_nt = 0;
+
+    ck_entry_values(&out, pr);
+
+    ck_duplicate_names(&out, pr, unit_n);
+
+    ck_unknown_modules(&out, pr);
+
+    ck_clause_targets(&out, pr, &ops, op_forms, nop_forms);
+
+    for (proven_size_t i = 0; i < pr->nforms; i++) (void)ck_array_walk(&out, pr->forms[i]);
+    for (proven_size_t i = 0; i < pr->nforms; i++) ck_lit_walk(&out, pr->forms[i]);   // RFC-0132 T2b-1
+    ck_link_names(&out, pr);   // RFC-0134 N3
+
+    ck_local_shadows(&out, pr, work);
+
+    ck_unbuilt_forms(&out, pr);
+
+    ck_machine_forms(&out, pr);
+
+    ck_shared_types(&out, pr);
+
+    ck_satisfies(&out, pr);
+
+    ck_fn_writes(&out, pr, &ops);
+
+    ck_argument_laundering(&out, pr, &ops);
+
+    ck_linear_ownership(&out, pr, &ops);
+
+    // pass 2: each op's actual effects must be ⊆ declared
+    const low_opinfo_t *tab = (const low_opinfo_t *)ops.data;
+    for (proven_size_t i = 0; i < ops.len; i++)
+        ck_lone_concurrent(&out, tab[i].body, tab, ops.len);   // ★ A5 — 증명 가능한 데드락
+    ck_channel_deadlocks(&out, pr, &ops, tab);
+    ck_effects_declared(&out, pr, &ops, tab);
 
     proven_array_destroy(&ops);
     low_formidx_free(&g_ck_fx); ck_hand_free();

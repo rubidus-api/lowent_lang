@@ -21,7 +21,7 @@ static bool cbe_has_bytebools(const low_ir_t *ir, const low_ir_def_t *d) {
         if ((d->param_struct >> q) & 1u) si = d->param_sidx[q];
         else if (((d->param_slice >> q) & 1u) && d->param_selem[q]) si = (proven_size_t)d->param_selem[q] - 1;
         else continue;
-        low_ir_cfield_t cf[64]; const proven_size_t nc = low_ir_struct_cfields(ir, si, cf, 64);
+        LOW_CFIELDS(cf, nc, ir, si);
         for (proven_size_t k = 0; k < nc; k++) if (cf[k].isbool) return true;
     }
     return false;
@@ -38,7 +38,7 @@ static void cbe_put_bool_check(low_out_t *out, const low_ir_t *ir, const low_ir_
     if ((d->param_struct >> q) & 1u) si = d->param_sidx[q];
     else if (((d->param_slice >> q) & 1u) && d->param_selem[q]) si = (proven_size_t)d->param_selem[q] - 1;
     else return;
-    low_ir_cfield_t cf[64]; const proven_size_t nc = low_ir_struct_cfields(ir, si, cf, 64);
+    LOW_CFIELDS(cf, nc, ir, si);
     const unsigned total = (unsigned)ir->structs[si].total;
     for (proven_size_t k = 0; k < nc && total; k++) {
         if (!cf[k].isbool) continue;
@@ -320,9 +320,8 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
     // ★ 2026-11-03 (W-20261103-1143) — 빠른 레코드의 «마디를 가리키는 칸»(주소 · 0 = none)을 태그 값 option(마디의 뷰)으로 — lw_field 의 마디 칸과 같은 모양
     low_puts(out, "static inline lowv lw_nopt_out(const unsigned char *at, int sh) { const unsigned char *pp_; memcpy(&pp_, at, sizeof pp_);\n"
           "    if (!pp_) { lowv n_ = {0}; n_.tag = LWV_NONE; return n_; }\n"
-          "    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
           "    lowv w_ = {0}; w_.tag = LWV_VIEW; w_.p = pp_; w_.box = sh; w_.n = (size_t)lw_st_total[sh];\n"
-          "    lw_boxes[lw_nbox] = w_; lowv o_ = {0}; o_.tag = LWV_SOME; o_.box = lw_nbox++; return o_; }\n");
+          "    const int bx_ = lw_boxat(w_); lowv o_ = {0}; o_.tag = LWV_SOME; o_.box = bx_; return o_; }\n");
     // ★ RFC-0150 §8-31 — 제약 있는 칸(태그 경로의 lw_tryview 가 잰다): 구조체 s 의 칸은 lw_cf_*[lw_st_cfb[s] .. lw_st_cfb[s+1]).
     //   bool 칸은 lo == hi == -1, 폭을 적은 열거 칸은 lw_en_num / lw_en_vi 의 [lo, hi) 가 갈래들이다.
     {
@@ -333,7 +332,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
         if (!starts) { low_puts(low_stderr(), "lowentc: out of memory (field tables)\n"); return -1; }
         for (proven_size_t s2 = 0; s2 < ir->nstructs; s2++) {
             starts[s2] = tot;
-            low_ir_cfield_t one[1024]; const proven_size_t n1 = low_ir_struct_cfields(ir, s2, one, 1024);
+            LOW_CFIELDS(one, n1, ir, s2);
             if (tot + n1 > cap_all) {
                 proven_size_t nc = cap_all ? cap_all * 2 : 1024; while (nc < tot + n1) nc *= 2;
                 low_ir_cfield_t *na = low_zalloc(nc, sizeof *na);
@@ -591,9 +590,8 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
           "                /* RFC-0150 §8-12: a self-owning node field — one address (0 = none) */\n"
           "                if (lw_st_fbx[r.box][i]) { const unsigned char *pp_; memcpy(&pp_, r.p + lw_st_foff[r.box][i], sizeof pp_);\n"
           "                    if (!pp_) { lowv n_ = {0}; n_.tag = LWV_NONE; return n_; }\n"
-          "                    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
           "                    lowv w_ = {0}; w_.tag = LWV_VIEW; w_.p = pp_; w_.box = lw_st_fbx[r.box][i] - 1; w_.n = (size_t)lw_st_total[w_.box];\n"
-          "                    lw_boxes[lw_nbox] = w_; lowv o_ = {0}; o_.tag = LWV_SOME; o_.box = lw_nbox++; return o_; }\n"
+          "                    const int bx_ = lw_boxat(w_); lowv o_ = {0}; o_.tag = LWV_SOME; o_.box = bx_; return o_; }\n"
           "                /* RFC-0135 D13: a SLICE field of a struct built in allocator bytes — (address, length) */\n"
           "                if (lw_st_fslm[r.box][i]) { lowv v = {0}; int m_ = lw_st_fslm[r.box][i], e_ = m_ & 0xff;\n"
           "                    const unsigned char *pp_; unsigned long long pn_; memcpy(&pp_, r.p + lw_st_foff[r.box][i], sizeof pp_); memcpy(&pn_, r.p + lw_st_foff[r.box][i] + LW_PTRSLOT, 8);\n"
@@ -682,9 +680,8 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
           "    if (b.n < (size_t)lw_st_total[s] || !lw_aligned(b, s)) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
           "    for (int q = lw_st_cfb[s]; q < lw_st_cfb[s + 1]; q++)\n"   /* ★ RFC-0150 §8-31 — bool 칸이 0 · 1 이 아니거나 열거 칸의 번호가 어느 갈래의 것도 아니면 none */
           "        if (!lw_cf_ok(q, (const unsigned char *)b.p)) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
-          "    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-          "    lw_boxes[lw_nbox] = lw_view(b, s);\n"
-          "    lowv r = {0}; r.tag = LWV_SOME; r.box = lw_nbox++; return r;\n"
+          "    const int bx_ = lw_boxat(lw_view(b, s));\n"
+          "    lowv r = {0}; r.tag = LWV_SOME; r.box = bx_; return r;\n"
           "}\n"
           "static lowv lw_isok(lowv v) {\n"
           "    if (v.tag != LWV_OK && v.tag != LWV_ERR) lw_panic(\"is_ok needs a result\");\n"
@@ -1331,9 +1328,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                              " return sv_; }}\n", PROVEN_ARG((int)(stride_)), PROVEN_ARG((int)(sx_)));
             }
             if (i < g_optab_n && g_kc.retk[i] == K_OPT && g_kc.retnode[i])   // ★ 2026-11-03 (W-20261103-1518) — 마디의 뷰를 싼 option: some 이면 그 바이트의 뷰를 싼다(태그 경로의 마디 값)
-                low_fpf(out, "    if (r_.tag == 1) {{ if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                             "        lowv vv_ = {{0}}; vv_.tag = LWV_VIEW; vv_.p = r_.s.p; vv_.n = r_.s.n; vv_.box = {}; lw_boxes[lw_nbox] = vv_;\n"
-                             "        lowv w_ = {{0}}; w_.tag = LWV_SOME; w_.box = lw_nbox++; return w_; }}\n", PROVEN_ARG((int)((int)g_kc.retnode[i] - 1)));
+                low_fpf(out, "    if (r_.tag == 1) {{\n"
+                             "        lowv vv_ = {{0}}; vv_.tag = LWV_VIEW; vv_.p = r_.s.p; vv_.n = r_.s.n; vv_.box = {}; const int bx_ = lw_boxat(vv_);\n"
+                             "        lowv w_ = {{0}}; w_.tag = LWV_SOME; w_.box = bx_; return w_; }}\n", PROVEN_ARG((int)((int)g_kc.retnode[i] - 1)));
             if (i < g_optab_n && g_kc.retk[i] == K_OPT && g_kc.retopt[i]) {
                 // ★★★ **레코드를 감싼 option/result 반환** — some/ok(태그 1·3)면 r_.r[] 에서
                 //   (중첩) 레코드 박스를 짓고 그것을 감싼다. none/err 은 아래 일반 경로가 처리한다.
@@ -1341,10 +1338,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 low_puts(out, "    if (r_.tag == 1 || r_.tag == 3) {\n");
                 int nid = 0;
                 int root = cbe_emit_rec_recon(out, ir, rsx, 0, &nid);
-                low_fpf(out, "        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                             "        {{ lowv rv_ = {{0}}; rv_.tag = LWV_REC; rv_.box = box_{};\n"
-                             "          lw_boxes[lw_nbox] = rv_;\n"
-                             "          lowv w_ = {{0}}; w_.tag = (r_.tag == 1) ? LWV_SOME : LWV_OK; w_.box = lw_nbox++; return w_; }} }}\n",
+                low_fpf(out, "        {{ lowv rv_ = {{0}}; rv_.tag = LWV_REC; rv_.box = box_{};\n"
+                             "          const int bx_ = lw_boxat(rv_);\n"
+                             "          lowv w_ = {{0}}; w_.tag = (r_.tag == 1) ? LWV_SOME : LWV_OK; w_.box = bx_; return w_; }} }}\n",
                         PROVEN_ARG((int)(root)));
             }
             if (i < g_optab_n && g_kc.retk[i] == K_OPT2) {
@@ -1352,26 +1348,23 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 low_puts(out, "    if (r_.tag == 1 || r_.tag == 3) { lowv in_ = {0};\n"
                       "        if (r_.t2 == 2) in_.tag = LWV_NONE;\n"
                       "        else if (r_.t2 == 4) in_ = lw_err((int)r_.v);\n"
-                      "        else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                      "               lw_boxes[lw_nbox] = lw_int(r_.v); in_.tag = (r_.t2 == 1) ? LWV_SOME : LWV_OK; in_.box = lw_nbox++; }\n"
-                      "        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                      "        lw_boxes[lw_nbox] = in_;\n"
-                      "        { lowv w_ = {0}; w_.tag = (r_.tag == 1) ? LWV_SOME : LWV_OK; w_.box = lw_nbox++; return w_; } }\n");
+                      "        else {\n"
+                      "               const int bx_ = lw_boxat(lw_int(r_.v)); in_.tag = (r_.t2 == 1) ? LWV_SOME : LWV_OK; in_.box = bx_; }\n"
+                      "        const int bx_ = lw_boxat(in_);\n"
+                      "        { lowv w_ = {0}; w_.tag = (r_.tag == 1) ? LWV_SOME : LWV_OK; w_.box = bx_; return w_; } }\n");
             }
             if (i < g_optab_n && g_kc.retk[i] == K_OPTSL && (g_kc.retve[i] > 1 || g_kc.retfl[i])) {
                 // ★ 2026-11-01 — 원소 폭이 1 이 아닌 슬라이스 option: 태그 경로의 VARRAY(원소 수 · 폭 · 표식)를 싼다.
                 low_fpf(out, "    if (r_.tag == 1) {{\n"
-                      "        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-                      "        {{ lowv sv_ = {{0}}; sv_.tag = LWV_VARRAY; sv_.p = r_.s.p; sv_.n = r_.s.n; sv_.box = {}; sv_.i = {}; lw_boxes[lw_nbox] = sv_; }}\n"
-                      "        {{ lowv w_ = {{0}}; w_.tag = LWV_SOME; w_.box = lw_nbox++; return w_; }} }}\n",
+                      "        {{ lowv sv_ = {{0}}; sv_.tag = LWV_VARRAY; sv_.p = r_.s.p; sv_.n = r_.s.n; sv_.box = {}; sv_.i = {}; const int bx_ = lw_boxat(sv_);\n"
+                      "        lowv w_ = {{0}}; w_.tag = LWV_SOME; w_.box = bx_; return w_; }} }}\n",
                         PROVEN_ARG((int)((int)g_kc.retve[i])), PROVEN_ARG((int)(g_kc.retfl[i] == CBE_FL_FLT ? 0x10000 : g_kc.retfl[i] == CBE_FL_SGN ? 0x20000 : 0)));
             } else
             if (i < g_optab_n && g_kc.retk[i] == K_OPTSL) {
                 // ★★★★ WO-0222 — **바이트 슬라이스를 감싼 option 반환**: some 이면 태그 경로가 기대하는 박스(LWV_SLICE)를 짓는다.
                 low_puts(out, "    if (r_.tag == 1) {\n"
-                      "        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-                      "        lw_boxes[lw_nbox] = (lowv){ .tag = LWV_SLICE, .p = r_.s.p, .n = r_.s.n };\n"
-                      "        { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = lw_nbox++; return w_; } }\n");
+                      "        const int bx_ = lw_boxat((lowv){ .tag = LWV_SLICE, .p = r_.s.p, .n = r_.s.n });\n"
+                      "        { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = bx_; return w_; } }\n");
             }
             if (i < g_optab_n && g_kc.retk[i] == K_ROWS)   // ★ 2026-11-01 — 줄의 나열 반환: 태그 경로의 VARRAY(줄 수 · 줄 바이트 · 줄 표식 · 원소 폭 · 표식) — lw_varray 와 같은 모양
                 low_fpf(out, "    if (r_.tag == 6) {{ lowv sv_ = {{0}}; sv_.tag = LWV_VARRAY; sv_.p = r_.s.p; sv_.n = r_.s.n; sv_.box = {}; sv_.i = 0x80000 | {} | {} | {}; return sv_; }}\n",
@@ -1390,10 +1383,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                   "    if (r_.tag == 0) return lw_int(r_.v);\n"
                   "    if (r_.tag == 2) { lowv n_ = {0}; n_.tag = LWV_NONE; return n_; }\n"
                   "    if (r_.tag == 4) return lw_err((int)r_.v);\n"
-                  "    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                  "    lw_boxes[lw_nbox] = lw_int(r_.v);\n"
+                  "    const int bx_ = lw_boxat(lw_int(r_.v));\n"
                   "    { lowv w_ = {0}; w_.tag = (r_.tag == 1) ? LWV_SOME : LWV_OK;"
-                  " w_.box = lw_nbox++; return w_; }\n}\n");
+                  " w_.box = bx_; return w_; }\n}\n");
             emitted++;
             continue;
         }
@@ -1818,8 +1810,8 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_WRAP_SOME:
                     // ★ 박스 풀의 끝을 본다 — lw_wrap_ok 와 같은 검사(전엔 이 자리만 없어 되감지 못하는 루프에서 풀 너머에 썼다 ·
                     //   docs/known-defects/inline-some-past-box-pool.md, 2026-10-25).
-                    low_puts(out, "    { lowv v = lw_promote(st[--sp]); if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\"); lw_boxes[lw_nbox] = v;\n"
-                          "      st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; }\n");
+                    low_puts(out, "    { lowv v = lw_promote(st[--sp]); const int bx_ = lw_boxat(v);\n"
+                          "      st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; }\n");
                     break;
                 case IRW_WRAP_NONE:
                     low_puts(out, "    st[sp++] = (lowv){ .tag = LWV_NONE };\n"); break;
@@ -1835,10 +1827,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_ALLOCB:
                     low_fpf(out, "    {{ lowv nv = st[--sp]; unsigned char *b_;\n"
                           "      if (nv.i < 0 || LW_NOFIT(nv.i)) st[sp++] = (lowv){{ .tag = LWV_NONE }};\n"
-                          "      else if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
                           "      else if (!(b_ = lw_root_take({}, (size_t)nv.i))) st[sp++] = (lowv){{ .tag = LWV_NONE }};\n"
-                          "      else {{ lw_boxes[lw_nbox] = (lowv){{ .tag = LWV_SLICE, .p = b_, .n = (size_t)nv.i }};\n"
-                          "             st[sp++] = (lowv){{ .tag = LWV_SOME, .box = lw_nbox++ }}; }} }}\n", PROVEN_ARG((int)((int)in->a)));
+                          "      else {{ const int bx_ = lw_boxat((lowv){{ .tag = LWV_SLICE, .p = b_, .n = (size_t)nv.i }});\n"
+                          "             st[sp++] = (lowv){{ .tag = LWV_SOME, .box = bx_ }}; }} }}\n", PROVEN_ARG((int)((int)in->a)));
                     break;
                 // ★★★★ **영역의 표식과 되감기** (WO-0211 에서 찾음). 네이티브에는 이 두 낱말의 case 가
                 //   **아예 없었다** — 표식은 아무것도 안 밀어 뒤따르는 STORE 가 스택 밑을 읽었고, 되감기는
@@ -1846,9 +1837,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_GROWB:   // RFC-0193 A
                     low_fpf(out, "    {{ lowv nv = st[--sp]; lowv ov = lw_thru(st[--sp]); unsigned char *b_ = (nv.i < 0 || LW_NOFIT(nv.i) || ov.tag != LWV_SLICE) ? 0 : lw_root_grow({}, ov.p, ov.n, (size_t)nv.i);\n"
                           "      if (!b_) st[sp++] = (lowv){{ .tag = LWV_NONE }};\n"
-                          "      else {{ if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-                          "             lw_boxes[lw_nbox] = (lowv){{ .tag = LWV_SLICE, .p = b_, .n = (size_t)nv.i }};\n"
-                          "             st[sp++] = (lowv){{ .tag = LWV_SOME, .box = lw_nbox++ }}; }} }}\n", PROVEN_ARG((int)((int)in->a)));
+                          "      else {{\n"
+                          "             const int bx_ = lw_boxat((lowv){{ .tag = LWV_SLICE, .p = b_, .n = (size_t)nv.i }});\n"
+                          "             st[sp++] = (lowv){{ .tag = LWV_SOME, .box = bx_ }}; }} }}\n", PROVEN_ARG((int)((int)in->a)));
                     break;
                 case IRW_RMARK:
                     low_fpf(out, "    st[sp++] = lw_int((long long)lw_root_open({}));\n", PROVEN_ARG((int)((int)in->a)));
@@ -1860,8 +1851,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_RDIN:
                     low_puts(out, "    { lowv dv = st[--sp]; lowv fv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_rdin(fv.i, (unsigned char *)(void *)(uintptr_t)dv.p, dv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 // ★★★ **reactor** (RFC-0071 A1) — 네이티브도 **블로킹 폴백만**.
                 //   ☞ A1 의 산물은 *"reactor 라는 자리"* 이지 성능이 아니다. 그 자리가 생겨도
@@ -1871,11 +1861,11 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                     low_puts(out, "    { lowv dv = st[--sp]; lowv mv = st[--sp];\n"
                           "      long long need_ = dv.i * 24;\n"
                           "      if (dv.i <= 0 || (long long)mv.n < need_) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
-                          "      else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
+                          "      else {\n"
                           // ★ 뒷받침을 기억한다 — completion 백엔드가 **여기에** 읽는다(D-B).
                           "             lw_rmem = (unsigned char *)(void *)(uintptr_t)mv.p; lw_rmem_n = mv.n;\n"
-                          "             lw_boxes[lw_nbox] = lw_int(1);\n"
-                          "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "             const int bx_ = lw_boxat(lw_int(1));\n"
+                          "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 // ★★★ **A2 — 논블로킹 + 양보.** 읽을 것이 없으면 **형제에게 넘긴다.**
                 //   ☞ (옛) 의미는 A1 과 같았다: 버퍼가 차면 `none`, EOF 면 `some`. 2026-12-16 부터는 아래 1C 규칙이다.
@@ -1920,6 +1910,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "            if (s_ < 0) break;\n"                 /* 슬롯이 없다 → 아래 readiness 로 */
                           "            long r_ = lw_aio_reap(s_);\n"
                           "            while (r_ == -1) { lw_io_wait_aio(s_); r_ = lw_aio_reap(s_); }\n"
+                          "            if (r_ == -3) break;\n"
                           "            if (r_ == -2) { err_ = 1; break; }\n"
                           "            if (r_ == 0) { eof_ = 1; break; }\n"
                           "            g_ += (size_t)r_;\n"
@@ -1939,9 +1930,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "#endif\n"
                           "        if (lw_in_gsched) lw_gthr[lw_cur_gthr].blk_rd = 0;\n"
                           "        if (err_ && g_ == 0) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
-                          "        else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "               lw_boxes[lw_nbox] = lw_int((long long)g_);\n"
-                          "               st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } } } }\n");
+                          "        else {\n"
+                          "               const int bx_ = lw_boxat(lw_int((long long)g_));\n"
+                          "               st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } } } }\n");
                     break;
                 // ★★★★ **쓰기 쪽** (2026-08-22, N4 단계1) — `r_read` 의 거울.
                 //
@@ -1978,9 +1969,9 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                           "        }\n"
                           "#endif\n"
                           "        if (err_ && p_ == 0) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
-                          "        else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "               lw_boxes[lw_nbox] = lw_int((long long)p_);\n"
-                          "               st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } } }\n");
+                          "        else {\n"
+                          "               const int bx_ = lw_boxat(lw_int((long long)p_));\n"
+                          "               st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } } }\n");
                     break;
                 // ★ RFC-0069 §6 스트림 리프 — VM 과 **같은 의미**(같은 libc 를 부른다).
                 case IRW_FOPEN:
@@ -1999,20 +1990,17 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_NPAIR:
                     low_puts(out, "    {  long long r_ = 0;\n"
                           "      if (!lw_h_npair(&r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_NSEND:
                     low_puts(out, "    { lowv bv = st[--sp]; lowv hv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_nsend(hv.i, bv.p, bv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_NRECV:
                     low_puts(out, "    { lowv dv = st[--sp]; lowv hv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_nrecv(hv.i, (unsigned char *)(void *)(uintptr_t)dv.p, dv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_NCLOSE:
                     low_puts(out, "    { lowv hv = st[--sp]; st[sp++] = lw_int(lw_h_nclose(hv.i)); }\n");
@@ -2021,51 +2009,46 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_NLISTEN:
                     low_puts(out, "    { lowv pv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_nlisten(pv.i, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_NPORT:
                     low_puts(out, "    { lowv hv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_nport(hv.i, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 // ★★★ 주소를 받는다 (X-0032, 2026-09-18) — VM 과 **같은 의미**여야 한다.
                 case IRW_NCONNECT:
                     low_puts(out, "    { lowv pv = st[--sp]; lowv av = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_nconnect(av.i, pv.i, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 // ★★★ 이름을 주소로 (X-0032) — VM 과 같은 의미: 첫 A 레코드 하나.
                 case IRW_NRESOLVE:
                     low_puts(out, "    { lowv nv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_nresolve(nv.p, nv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 // ★★★ RFC-0136 — 프로세스 잎. 런타임은 LW_PROC_RT(쓰는 단위에만 나온다).
                 case IRW_PSPAWN:
                     low_puts(out, "    { lowv av = st[--sp];\n"
                           "      long long h_ = lw_proc_spawn((const unsigned char *)(const void *)(uintptr_t)av.p, (size_t)av.n);\n"
                           "      if (h_ < 0) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
-                          "      else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "             lw_boxes[lw_nbox] = lw_int(h_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      else {\n"
+                          "             const int bx_ = lw_boxat(lw_int(h_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_PREAD:
                     low_puts(out, "    { lowv dv = st[--sp]; lowv hv = st[--sp];\n"
                           "      long long r_ = lw_proc_read(hv.i, (unsigned char *)(void *)(uintptr_t)dv.p, (size_t)dv.n);\n"
                           "      if (r_ < 0) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
-                          "      else { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "             lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      else {\n"
+                          "             const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_PPOLL: case IRW_PWAIT:
                     low_fpf(out, "    {{ lowv hv = st[--sp]; unsigned long long s_ = 0;\n"
                                  "      int r_ = {}(hv.i, &s_);\n"
                                  "      if (r_ < 0) {{ st[sp++] = (lowv){{ .tag = LWV_NONE }}; }}\n"
                                  "      else {{ if (r_ == 0) s_ = 0xFFFFFFFFFFFFFFFFull;\n"
-                                 "             if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                                 "             lw_boxes[lw_nbox] = lw_int((long long)s_); st[sp++] = (lowv){{ .tag = LWV_SOME, .box = lw_nbox++ }}; }} }}\n",
+                                 "             const int bx_ = lw_boxat(lw_int((long long)s_)); st[sp++] = (lowv){{ .tag = LWV_SOME, .box = bx_ }}; }} }}\n",
                             proven_arg_cstr(in->w == IRW_PPOLL ? "lw_proc_poll" : "lw_proc_wait"));
                     break;
                 case IRW_PKILL:
@@ -2074,8 +2057,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_NACCEPT:
                     low_puts(out, "    { lowv hv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_naccept(hv.i, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_FSEEK:
                     low_fpf(out, "    {{ lowv wv = st[--sp], ov = st[--sp], hv = st[--sp]; st[sp++] = lw_int(lw_io_seek({}(hv.i), ov.i, wv.i)); }}\n", proven_arg_cstr(in->a ? "lw_io_file" : ""));
@@ -2083,14 +2065,12 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_DOPEN:
                     low_puts(out, "    { lowv pv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_dopen(pv.p, pv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_DREAD:
                     low_puts(out, "    { lowv dv = st[--sp]; lowv hv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_dread(hv.i, (unsigned char *)(void *)(uintptr_t)dv.p, dv.n, &r_)) st[sp++] = (lowv){ .tag = LWV_NONE }; else {\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_DCLOSE:
                     low_puts(out, "    { lowv hv = st[--sp]; st[sp++] = lw_int(lw_h_dclose(hv.i)); }\n");
@@ -2099,8 +2079,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                     // ★ 한 함수가 둘을 낸다 — 다른 것은 **따라가는가** 하나뿐이다(stat / lstat · `lw_h_ftype`).
                     low_fpf(out, "    {{ lowv pv = st[--sp]; long long r_ = 0;\n"
                           "      if (!lw_h_ftype(pv.p, pv.n, {}, &r_)) st[sp++] = (lowv){{ .tag = LWV_NONE }}; else {{\n"
-                          "      if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-                          "      lw_boxes[lw_nbox] = lw_int(r_); st[sp++] = (lowv){{ .tag = LWV_SOME, .box = lw_nbox++ }}; }} }}\n", PROVEN_ARG((int)(in->w == IRW_LTYPE ? 1 : 0)));
+                          "      const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){{ .tag = LWV_SOME, .box = bx_ }}; }} }}\n", PROVEN_ARG((int)(in->w == IRW_LTYPE ? 1 : 0)));
                     break;
                 case IRW_DMAKE:
                     low_puts(out, "    { lowv pv = st[--sp]; st[sp++] = lw_int(lw_h_dmake(pv.p, pv.n)); }\n");
@@ -2114,14 +2093,14 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 case IRW_ENVGET:
                     low_puts(out, "    { lowv nv = st[--sp]; lw_sl s_;\n"
                           "      if (!lw_h_envget(nv.p, nv.n, &s_)) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
-                          "      else { lw_boxes[lw_nbox] = (lowv){ .tag = LWV_SLICE, .p = s_.p, .n = s_.n };\n"
-                          "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      else { const int bx_ = lw_boxat((lowv){ .tag = LWV_SLICE, .p = s_.p, .n = s_.n });\n"
+                          "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_ARGV:
                     low_puts(out, "    { lowv iv = st[--sp]; lw_sl s_;\n"
                           "      if (!lw_h_argv(iv.i, &s_)) st[sp++] = (lowv){ .tag = LWV_NONE };\n"
-                          "      else { lw_boxes[lw_nbox] = (lowv){ .tag = LWV_SLICE, .p = s_.p, .n = s_.n };\n"
-                          "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = lw_nbox++ }; } }\n");
+                          "      else { const int bx_ = lw_boxat((lowv){ .tag = LWV_SLICE, .p = s_.p, .n = s_.n });\n"
+                          "             st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
                     break;
                 case IRW_CSTR2STR:
                     // ★★★ **cstr → str** (RFC-0068 S4 · C2) — 널종단 C 문자열의 길이를 몰라 스캔한다

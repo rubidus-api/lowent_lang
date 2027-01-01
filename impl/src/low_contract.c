@@ -7,7 +7,6 @@
 #include "low_token.h"
 #include "low_diag.h"
 
-#define CT_MAX 64
 
 static bool veq(proven_u8str_view_t v, const char *s) { return proven_u8str_view_eq(v, proven_u8str_view_from_cstr(s)); }
 
@@ -34,10 +33,10 @@ typedef struct {
     proven_u8str_view_t curmod;   // 지금 op 이 든 모듈      // ★ 지금 보는 op — 진단에 **파일 이름**을 싣는다(결함 노트 #48)
     proven_u32      self_line;
     // per-op scratch
-    proven_u8str_view_t declared[CT_MAX];  proven_size_t ndeclared;
+    proven_u8str_view_t *declared;  proven_size_t ndeclared, declcap;
     // ★★★★★ **여기 있던 고정 표를 없앴다** (2026-08-30, WO-0150 — 계측이 벼랑을 보여 줬다).
     //   `names` 는 *"이 계약이 쓸 수 있는 이름"* (제 파라미터 + 단위의 op 이름)이다.
-    //   CT_MAX(64)로 고정돼 있었고, 넘치면 **판정을 통째로 접었다**(`names_truncated`) —
+    //   64 로 고정돼 있었고, 넘치면 **판정을 통째로 접었다**(`names_truncated`) —
     //   조용히 틀린 고발 대신 **조용한 침묵**을 고른 완화였다. 그런데 실측하니 코퍼스의
     //   최고수위가 **정확히 64/64** 였다: 우리는 그 완화 **위에서 살고 있었다**.
     //   ⇒ 폼 수만큼 잡는다(op 하나에 이름 하나 — 정확한 상한). 그러면 잘림이 **없고**,
@@ -148,6 +147,10 @@ static const low_cst_t *ct_try_callee(const low_cst_t *nd, proven_size_t j) {
 //   자기 아래에서 넘겨받은 실패는 올린다. 그 실패가 선언과 맞는지 아무도 안 봤다.
 //   ☞ 절을 안 적는 것은 여전히 정당한 선택이다 — 다만 그 뜻(«이 타입의 오류는 뭐든 난다»)을
 //     **부르는 쪽에서도 그대로** 읽는다. 절을 강제하지 않는다(그것은 다른 결정이다, ⓑ).
+static proven_size_t ct_errors_bound(const low_parse_result_t *pr, const low_cst_t *g) {
+    const low_cst_t *eb = ct_err_enum(pr, g);
+    return g->nkids + (eb ? eb->nkids : 0);
+}
 static proven_size_t ct_callee_errors(const ct_ctx_t *c, const low_cst_t *g,
                                       proven_u8str_view_t *out, proven_size_t max) {
     proven_size_t n = ct_op_errors(g, out, max);
@@ -231,8 +234,8 @@ static void ct_walk_errors_in(ct_ctx_t *c, const low_cst_t *nd, bool consumed) {
         if (!callee || !callee->tok.lex.size) continue;
         const low_cst_t *g = ct_find_op(c->pr, callee, c->curmod);
         if (!g) continue;                       // 모르는 이름(내장·외부) — 보수적으로 넘어간다
-        proven_u8str_view_t es[CT_MAX];
-        proven_size_t ne = ct_callee_errors(c, g, es, CT_MAX);
+        LOW_TABLE(proven_u8str_view_t, es, ct_errors_bound(c->pr, g));
+        proven_size_t ne = ct_callee_errors(c, g, es, es_cap);
         // ★ 기준은 **두 단계**다 (실측으로 배웠다 — 첫 판은 fixture 넷을 거짓 양성으로 잡았다):
         //     `errors` 절이 있으면  → 그 절이 기준이다(더 좁은 주장을 했으므로 지켜야 한다)
         //     절이 없으면          → **오류 enum 자체**가 기준이다(주장은 타입뿐이다)
@@ -260,8 +263,8 @@ static void ct_walk_errors_in(ct_ctx_t *c, const low_cst_t *nd, bool consumed) {
             if (!callee || !callee->tok.lex.size) continue;
             const low_cst_t *g = ct_find_op(c->pr, callee, c->curmod);
             if (!g || !ct_err_enum(c->pr, g)) continue;   // 모르는 op · result 가 아닌 op — 보수적으로 넘어간다
-            proven_u8str_view_t es[CT_MAX];
-            proven_size_t ne = ct_callee_errors(c, g, es, CT_MAX);
+            LOW_TABLE(proven_u8str_view_t, es, ct_errors_bound(c->pr, g));
+            proven_size_t ne = ct_callee_errors(c, g, es, es_cap);
             for (proven_size_t e = 0; e < ne; e++)
                 if (c->ndeclared ? !in_set(c->declared, c->ndeclared, es[e])
                                  : (c->self_enum && !ct_in_enum(c->self_enum, es[e]))) {
@@ -578,7 +581,7 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
         c.ndeclared = 0; c.nnames = 0;
         // ★★★★★ **순서가 뜻이다 — 자기 매개변수를 먼저 넣는다** (2026-08-11).
         //   전엔 **단위의 모든 op 이름**을 먼저 채우고 그 다음에 이 op 의 매개변수를 넣었다.
-        //   표는 고정 크기(CT_MAX)이고 **조용히 잘린다** ⇒ 단위가 커지면 op 이름이 표를 다
+        //   표는 고정 크기였고 **조용히 잘린다** ⇒ 단위가 커지면 op 이름이 표를 다
         //   먹고 **자기 매개변수가 한 개도 못 들어갔다.** 그러면 `requires ge nslots 1 .` 의
         //   `nslots` 가 *"정의되지 않은 이름"* 이 된다 — **자기가 선언한 파라미터인데.**
         //   ☞ 실측: `lib/hash.low` 은 혼자면 초록인데 `term`/`regex` 와 한 단위에 놓으면
@@ -611,7 +614,7 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
                 //   전엔 절이 variadic 이라(`errors a b .` = 변형 둘) `when` 표지가 **필요했다.**
                 for (proven_size_t e = j + 1; e < j + 2 && e < f->nkids &&
                      f->kids[e]->kind == LOW_CST_ATOM &&
-                     !is_clause_kw(f->kids[e]->tok.lex) && c.ndeclared < CT_MAX; e++) {
+                     !is_clause_kw(f->kids[e]->tok.lex); e++) {
                     proven_u8str_view_t en = f->kids[e]->tok.lex;
                     if (veq(en, "none")) continue;
                     // ★ 출력이 **선언된 enum** 을 가리킬 때만, 그 변형이어야 한다.
@@ -621,6 +624,7 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
                         ct_emit(&c, "E-ERR-UNDEF",
                                 "the `errors` clause names something that the op's declared error "
                                 "enum does not contain", f->line);
+                    LOW_FIT(c.declared, c.declcap, c.ndeclared + 1);
                     c.declared[c.ndeclared++] = en;
                 }
             }
@@ -730,5 +734,6 @@ low_contract_result_t low_contract(proven_allocator_t work, const low_parse_resu
     work.free_fn(work.ctx, rn.value.ptr);
     work.free_fn(work.ctx, ro.value.ptr);
     work.free_fn(work.ctx, rc.value.ptr);
+    low_free(c.declared);
     return out;
 }

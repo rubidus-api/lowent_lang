@@ -35,7 +35,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define US_MAXOPS   4096
 #define US_MAXSCOPE 256
 
 /* 패스 로컬 작업 메모리 — 호출자가 heap 을 넘겨도 패스 끝에 한꺼번에 돌려준다(LSan 누수 0). */
@@ -131,7 +130,7 @@ static void us_arrays_one(us_ctx_t *c, low_cst_t *f) {
     if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !us_atom(f->kids[0]) ||
         (f->kids[0]->tok.kw != LOW_KW_FN && f->kids[0]->tok.kw != LOW_KW_PROC)) return;
     low_op_header_t h = low_op_header(f);
-    enum { UA_MAX = 16 };
+    enum { UA_MAX = LOW_HDR_MAXP };
     proven_size_t at[UA_MAX]; proven_u8str_view_t nm[UA_MAX]; proven_size_t na = 0;
     for (proven_size_t q = 0; q < h.np && na < UA_MAX; q++) {
         // 머리 읽기(`low_op_header`)는 괄호 마디에서 절을 끊는다 — 원소가 괄호로 싼 배열이면 그 마디와 개수는 범위 밖에 있다.
@@ -230,7 +229,6 @@ static void us_collect_one(us_ctx_t *c, const low_cst_t *f, proven_u8str_view_t 
             break;
         }
     }
-    if (c->ncal >= US_MAXOPS) return;
     us_callee_t *u = &c->cal[c->ncal++];
     *u = (us_callee_t){ .form = f, .name = us_bare(f->kids[1]->tok.lex), .mod = mod,
                         .uname = f->kids[at + 1]->tok.lex, .utype = f->kids[at + 2]->tok.lex, .tpos = -1 };
@@ -827,7 +825,7 @@ void low_using(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_all
     if (!c) { us_scr_close(&scr); return; }
     memset(c, 0, sizeof *c);
     c->p = (low_parser_t){ .node_alloc = node_alloc, .work = sw, .out = pr };
-    c->cal = (us_callee_t *)sw.alloc_fn(sw.ctx, sizeof(us_callee_t) * US_MAXOPS, alignof(us_callee_t)).value.ptr;
+    c->cal = (us_callee_t *)sw.alloc_fn(sw.ctx, sizeof(us_callee_t) * (pr->nforms + 1), alignof(us_callee_t)).value.ptr;
     if (!c->cal) { us_scr_close(&scr); return; }
     us_arrays_all(c, pr);
     // ① 모은다
@@ -882,13 +880,13 @@ typedef struct {
     bool strict;
     bool migrate;                                       // `--fmt`: 옛 모양을 새 모양(표면)으로 옮긴다
     proven_u8str_view_t curmod;                         // 지금 걷는 폼의 모듈
-    struct { proven_u8str_view_t mod, alias, target; } al[512]; proven_size_t nal;   // `use <t> … as <a>`
+    struct { proven_u8str_view_t mod, alias, target; } *al; proven_size_t nal, cal;   // `use <t> … as <a>`
     // ★ RFC-0132 P4b — 배열을 돌려주는 op(이름 · 모듈 · 원소 타입 · 길이). 부르는 자리를 몸을 걷기 전에 알아야 해서 먼저 모은다.
-    struct { proven_u8str_view_t name, mod, n; const low_cst_t *t; } ar[256]; proven_size_t nar;   // t = 원소 마디(원자 · 또는 줄의 괄호 마디 — RFC-0155 §8-5)
+    struct { proven_u8str_view_t name, mod, n; const low_cst_t *t; } *ar; proven_size_t nar, car;   // t = 원소 마디(원자 · 또는 줄의 괄호 마디 — RFC-0155 §8-5)
     proven_size_t nplace;                               // 부르는 쪽의 숨은 묶기 이름 번호
     // ★ RFC-0132 P4c — 내 결과 자리와 같은 바이트를 볼 수 있는 이름(자리 자신 + 그것에서 나온 지역). `return g … .` 의 인자가 이 가운데
     //   하나라도 언급하면 겹칠 수 있다 — 임시 자리에 받고 한 번 베낀다.
-    proven_u8str_view_t ovl[64]; proven_size_t novl;
+    proven_u8str_view_t *ovl; proven_size_t novl, covl;
 } dt_ctx_t;
 
 static bool dt_in(proven_u8str_view_t v, const char *const *set) {
@@ -1371,9 +1369,10 @@ static bool dt_ar_header(dt_ctx_t *c, const low_cst_t *f, proven_size_t *s, prov
 }
 static void dt_ar_collect(dt_ctx_t *c, const low_cst_t *f) {
     if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !us_atom(f->kids[0]) ||
-        (f->kids[0]->tok.kw != LOW_KW_FN && f->kids[0]->tok.kw != LOW_KW_PROC) || !us_atom(f->kids[1]) || c->nar >= 256) return;
+        (f->kids[0]->tok.kw != LOW_KW_FN && f->kids[0]->tok.kw != LOW_KW_PROC) || !us_atom(f->kids[1])) return;
     proven_size_t s, e; bool named;
     if (!dt_ar_header(c, f, &s, &e, &named)) return;
+    LOW_FIT(c->ar, c->car, c->nar + 1);
     c->ar[c->nar].name = us_bare(f->kids[1]->tok.lex); c->ar[c->nar].mod = c->curmod;
     c->ar[c->nar].t = f->kids[e - 2]; c->ar[c->nar].n = f->kids[e - 1]->tok.lex; c->nar++;
 }
@@ -1424,10 +1423,10 @@ static void dt_ovl_scan(dt_ctx_t *c, const low_cst_t *n, bool *grew) {
         proven_u8str_view_t nm = n->kids[1]->tok.lex;
         bool have = false;
         for (proven_size_t i = 0; i < c->novl; i++) if (proven_u8str_view_eq(nm, c->ovl[i])) have = true;
-        if (!have && c->novl < 64) {
+        if (!have) {
             bool m = false;
             for (proven_size_t q = 2; q < n->nkids && !m; q++) if (dt_ovl_mentions(c, n->kids[q])) m = true;
-            if (m) { c->ovl[c->novl++] = nm; *grew = true; }
+            if (m) { LOW_FIT(c->ovl, c->covl, c->novl + 1); c->ovl[c->novl++] = nm; *grew = true; }
         }
     }
     for (proven_size_t i = 0; i < n->nkids; i++) dt_ovl_scan(c, n->kids[i], grew);
@@ -1505,11 +1504,11 @@ static void dt_ar_block(dt_ctx_t *c, low_cst_t *blk, const low_cst_t *place, con
                 low_cst_t *s1 = dt_mk(c, LOW_CST_FORM, x, k1, 4);
                 char nmb[24]; low_bfmt(nmb, sizeof nmb, "$p{}", PROVEN_ARG((size_t)(++c->nplace)));
                 char *nmh = (char *)c->p.node_alloc.alloc_fn(c->p.node_alloc.ctx, strlen(nmb) + 1, 1).value.ptr;
-                low_cst_t *k2[300]; proven_size_t n2 = 0;
+                LOW_TABLE(low_cst_t *, k2, vn + 6); proven_size_t n2 = 0;
                 if (nmh) memcpy(nmh, nmb, strlen(nmb) + 1);
                 k2[n2++] = dt_word(c, x, "let"); k2[n2++] = nmh ? dt_word(c, x, nmh) : NULL; k2[n2++] = dt_word(c, x, "be");
                 k2[n2++] = dt_word(c, x, "slice"); k2[n2++] = dt_deep(c, st->kids[4], x->tok.line);
-                for (proven_size_t q = 0; q < vn && n2 < 298; q++) k2[n2++] = vk[q];
+                for (proven_size_t q = 0; q < vn; q++) k2[n2++] = vk[q];
                 k2[n2++] = dt_deep(c, x, x->tok.line);
                 bool ok = s1 != NULL;
                 for (proven_size_t q = 0; q < n2; q++) if (!k2[q]) ok = false;
@@ -1543,10 +1542,10 @@ static void dt_ar_block(dt_ctx_t *c, low_cst_t *blk, const low_cst_t *place, con
                 low_cst_t *g1k[1] = { lit1 };
                 low_cst_t *g1 = lit1 ? dt_mk(c, LOW_CST_GROUP, r0, g1k, 1) : NULL;
                 low_cst_t *k1[4] = { dt_word(c, r0, "var"), tnh ? dt_word(c, r0, tnh) : NULL, dt_word(c, r0, "be"), g1 };
-                low_cst_t *k2[300]; proven_size_t n2 = 0;
+                LOW_TABLE(low_cst_t *, k2, st->nkids + 6); proven_size_t n2 = 0;
                 k2[n2++] = dt_word(c, r0, "let"); k2[n2++] = pnh ? dt_word(c, r0, pnh) : NULL; k2[n2++] = dt_word(c, r0, "be");
                 k2[n2++] = dt_word(c, r0, "slice"); k2[n2++] = dt_deep(c, pt, r0->tok.line);
-                for (proven_size_t q = 1; q < st->nkids && n2 < 298; q++) k2[n2++] = st->kids[q];
+                for (proven_size_t q = 1; q < st->nkids; q++) k2[n2++] = st->kids[q];
                 k2[n2++] = tnh ? dt_word(c, r0, tnh) : NULL;
                 low_cst_t *k3[3] = { dt_word(c, r0, "copy"), dt_deep(c, place, r0->tok.line), tnh ? dt_word(c, r0, tnh) : NULL };
                 low_cst_t *k4[2] = { dt_deep(c, r0, r0->tok.line), dt_deep(c, place, r0->tok.line) };
@@ -1573,9 +1572,9 @@ static void dt_ar_block(dt_ctx_t *c, low_cst_t *blk, const low_cst_t *place, con
                 nk[m++] = st; done = changed = true;
             } else if (!dt_ar_has_call(c, st)) {
                 const low_cst_t *r0 = st->kids[0];
-                low_cst_t *ck[300]; proven_size_t nc = 0;
+                LOW_TABLE(low_cst_t *, ck, st->nkids + 2); proven_size_t nc = 0;
                 ck[nc++] = dt_word(c, r0, "copy"); ck[nc++] = dt_deep(c, place, r0->tok.line);
-                for (proven_size_t q = 1; q < st->nkids && nc < 299; q++) ck[nc++] = st->kids[q];
+                for (proven_size_t q = 1; q < st->nkids; q++) ck[nc++] = st->kids[q];
                 low_cst_t *rk[2] = { dt_deep(c, r0, r0->tok.line), dt_deep(c, place, r0->tok.line) };
                 low_cst_t *c1 = dt_mk(c, LOW_CST_FORM, r0, ck, nc), *c2 = (rk[0] && rk[1]) ? dt_mk(c, LOW_CST_FORM, r0, rk, 2) : NULL;
                 if (c1 && c2) { c1->kids[0]->synth = true; nk[m++] = c1; nk[m++] = c2; done = changed = true; }
@@ -1713,6 +1712,7 @@ static void dt_array_result(dt_ctx_t *c, low_cst_t *f) {
     // ★ RFC-0132 P4c — 겹침 이름: 이름 붙은 결과 자리와, 그것에서 나온 지역(이름 없는 `$res` 는 몸이 부를 수 없으니 겹칠 길이 없다)
     c->novl = 0;
     if (named) {
+        LOW_FIT(c->ovl, c->covl, 1);
         c->ovl[c->novl++] = place->tok.lex;
         bool grew = true;
         for (int it = 0; grew && it < 64; it++) { grew = false; dt_ovl_scan(c, body, &grew); }
@@ -1752,12 +1752,12 @@ static void dt_named_result(dt_ctx_t *c, low_cst_t *f) {
         return;
     }
     // var <name> be <타입> <0> .
-    low_cst_t *sk[300]; proven_size_t ns = 0;
+    LOW_TABLE(low_cst_t *, sk, 3 + h.out_e - h.out_s + nz); proven_size_t ns = 0;
     sk[ns++] = dt_word(c, nm, "var");
     sk[ns++] = dt_deep(c, nm, nm->tok.line);
     sk[ns++] = dt_word(c, nm, "be");
-    for (proven_size_t q = h.out_s + 1; q < h.out_e && ns < 290; q++) sk[ns++] = dt_deep(c, f->kids[q], nm->tok.line);
-    for (proven_size_t q = 0; q < nz && ns < 299; q++) sk[ns++] = z[q];
+    for (proven_size_t q = h.out_s + 1; q < h.out_e; q++) sk[ns++] = dt_deep(c, f->kids[q], nm->tok.line);
+    for (proven_size_t q = 0; q < nz; q++) sk[ns++] = z[q];
     for (proven_size_t q = 0; q < ns; q++) if (!sk[q]) return;
     low_cst_t *st = dt_mk(c, LOW_CST_FORM, nm, sk, ns);
     if (!st) return;
@@ -1813,9 +1813,10 @@ static void dt_run(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 2 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_MODULE &&
             us_atom(f->kids[1])) c->curmod = f->kids[1]->tok.lex;
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 4 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_USE &&
-            us_atom(f->kids[1]) && c->nal < 512) {
+            us_atom(f->kids[1])) {
             for (proven_size_t q = 2; q + 1 < f->nkids; q++)
                 if (us_atom(f->kids[q]) && us_eq(f->kids[q]->tok.lex, "as") && us_atom(f->kids[q + 1])) {
+                    LOW_FIT(c->al, c->cal, c->nal + 1);
                     c->al[c->nal].mod = c->curmod; c->al[c->nal].alias = f->kids[q + 1]->tok.lex;
                     c->al[c->nal].target = us_bare(f->kids[1]->tok.lex); c->nal++;
                     break;
@@ -1848,6 +1849,7 @@ static void dt_run(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
         // ★ RFC-0015 §6.3 — 배열 모듈 상수 `let CRC array 256 u32 comptime crc_table . . .`(RFC-0015 §6.5 의 예) — 몸 안의 `let` 과 같은 바꿔 적기
         if (!migrate && c->nar) { low_cst_t *s0 = dt_ar_comptime_let(c, pr->forms[i]); if (s0) pr->forms[i] = s0; }
     }
+    low_free(c->al); low_free(c->ar); low_free(c->ovl);
     us_scr_close(&scr);
 }
 
@@ -1866,9 +1868,10 @@ void *low_tyctx_open(low_parse_result_t *pr, proven_allocator_t node_alloc, prov
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 2 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_MODULE &&
             us_atom(f->kids[1])) c->curmod = f->kids[1]->tok.lex;
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 4 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_USE &&
-            us_atom(f->kids[1]) && c->nal < 512) {
+            us_atom(f->kids[1])) {
             for (proven_size_t q = 2; q + 1 < f->nkids; q++)
                 if (us_atom(f->kids[q]) && us_eq(f->kids[q]->tok.lex, "as") && us_atom(f->kids[q + 1])) {
+                    LOW_FIT(c->al, c->cal, c->nal + 1);
                     c->al[c->nal].mod = c->curmod; c->al[c->nal].alias = f->kids[q + 1]->tok.lex;
                     c->al[c->nal].target = us_bare(f->kids[1]->tok.lex); c->nal++;
                     break;
@@ -2030,8 +2033,7 @@ static void be_expand_block(us_ctx_t *c, low_cst_t *blk) {
                                    "`mut slice <element type> lit array <element type> … . else …` (RFC-0135 §4.2)",
                                    f->kids[0]->tok.line, f->kids[0]->tok.col);
             }
-            low_cst_t *tk[256]; proven_size_t tnk = 0;
-            if (f->nkids + 4 > 256) { nk[m++] = f; continue; }
+            LOW_TABLE(low_cst_t *, tk, f->nkids + 4); proven_size_t tnk = 0;
             // ① 임시: [let, $n, $wrapof|option, T…, (using x), be, v…]
             tk[tnk++] = be_word(c, f->kids[0], "let", LOW_KW_LET);
             tk[tnk++] = be_word(c, nm, tn, LOW_KW_NONE);
@@ -2044,7 +2046,7 @@ static void be_expand_block(us_ctx_t *c, low_cst_t *blk) {
                                  be_word(c, nm, tn, LOW_KW_NONE), els };
             low_cst_t *gd = be_form(c, f, gk, 4);
             // ③ [kw, n, T…, be, $take, $n]
-            low_cst_t *fk[256]; proven_size_t fnk = 0;
+            LOW_TABLE(low_cst_t *, fk, f->nkids + 4); proven_size_t fnk = 0;
             fk[fnk++] = f->kids[0]; fk[fnk++] = f->kids[1];
             for (proven_size_t q = 2; q < tend; q++) fk[fnk++] = f->kids[q];
             fk[fnk++] = be_copy(c, f->kids[be]);
@@ -2236,8 +2238,8 @@ static void lr_drop(us_ctx_t *c, low_cst_t *blk, proven_size_t at);
 // ★★★ RFC-0150 §8-31 (소유자 2026-10-18 «열거에 폭을 적는다») — 열거 선언 안의 `layout u8 .`(u8 · u16 · u32 · u64)은 그 열거가 바이트
 //   배치에 들어갈 때의 폭이다. 갈래가 아니므로 블록에서 떼어 내고 폭만 표에 적는다(뒤의 걸음은 갈래만 본다). 번호가 폭을 넘거나,
 //   값을 지닌 갈래가 있거나, 줄이 둘이거나, 폭 낱말이 넷이 아니면 거절한다(`E-ENUM-LAYOUT`). `--fmt` 은 이 걸음을 거치지 않는다.
-static struct { proven_u8str_view_t name; proven_u8 width; } g_enum_layout[256];
-static proven_size_t g_nenum_layout;
+static struct { proven_u8str_view_t name; proven_u8 width; } *g_enum_layout;
+static proven_size_t g_nenum_layout, g_enum_layout_cap;
 proven_u8 low_enum_layout_width(proven_u8str_view_t name) {
     name = low_view_after_last(name, '.');
     for (proven_size_t i = 0; i < g_nenum_layout; i++)
@@ -2299,7 +2301,8 @@ void low_enum_layout(low_parse_result_t *pr, proven_allocator_t node_alloc, prov
             } else if (maxn > lim) {
                 low_pdiag(&c->p, "E-ENUM-LAYOUT", "a variant's number does not fit the enum's `layout` width — widen the layout or renumber "
                           "(canon 6.2.7 (2d))", lf->kids[0]->tok.line, lf->kids[0]->tok.col);
-            } else if (g_nenum_layout < 256) {
+            } else {
+                LOW_FIT(g_enum_layout, g_enum_layout_cap, g_nenum_layout + 1);
                 g_enum_layout[g_nenum_layout].name = f->kids[1]->tok.lex;
                 g_enum_layout[g_nenum_layout++].width = width;
             }
@@ -2358,10 +2361,10 @@ static void lr_fill(us_ctx_t *c, low_cst_t *sf) {                 // sf = FORM[T
     if (!decl) return;                                             // 모르는 타입 — 뒤의 검사가 말한다
     const low_cst_t *v = rf->kids[1];
     bool vnum = v->tok.kind == LOW_TOK_NUMBER || v->tok.kw == LOW_KW_TRUE || v->tok.kw == LOW_KW_FALSE;
-    low_cst_t *nk[128]; proven_size_t m = 0;
-    for (proven_size_t i = 0; i < ri && m < 128; i++) nk[m++] = blk->kids[i];
+    LOW_TABLE(low_cst_t *, nk, blk->nkids + decl->nkids); proven_size_t m = 0;
+    for (proven_size_t i = 0; i < ri; i++) nk[m++] = blk->kids[i];
     proven_size_t added = 0;
-    for (proven_size_t j = 0; j < decl->nkids && m < 128; j++) {
+    for (proven_size_t j = 0; j < decl->nkids; j++) {
         const low_cst_t *df = decl->kids[j];
         if (df->kind != LOW_CST_FORM || df->nkids < 2 || !us_atom(df->kids[0])) continue;
         proven_u8str_view_t fn = df->kids[0]->tok.lex;
@@ -2444,8 +2447,8 @@ static br_words_t br_local_words(const low_cst_t *op, const low_cst_t *body, pro
     for (proven_size_t q = 0; q < h.np; q++)
         if (proven_u8str_view_eq(h.p[q].name, nm)) { r.w = op->kids + h.p[q].core; r.n = h.p[q].te - h.p[q].core; return r; }
     // 몸의 바인딩(안쪽 모양: [kw, 이름, 타입…, (using x), be, …])
-    const low_cst_t *stack[256]; proven_size_t sp = 0;
-    if (body) stack[sp++] = body;
+    __attribute__((cleanup(low_free_at))) const low_cst_t **stack = NULL; proven_size_t sp = 0, stcap = 0;
+    if (body) { LOW_FIT(stack, stcap, 1); stack[sp++] = body; }
     while (sp) {
         const low_cst_t *n = stack[--sp];
         if (n->kind == LOW_CST_FORM && n->nkids >= 3 && us_atom(n->kids[0]) &&
@@ -2457,7 +2460,7 @@ static br_words_t br_local_words(const low_cst_t *op, const low_cst_t *body, pro
             while (s < e && us_atom(n->kids[s]) && (us_eq(n->kids[s]->tok.lex, "mut") || us_eq(n->kids[s]->tok.lex, "owned"))) s++;
             r.w = n->kids + s; r.n = e - s; return r;
         }
-        for (proven_size_t i = 0; i < n->nkids && sp < 256; i++) if (n->kids[i]->kind != LOW_CST_ATOM) stack[sp++] = n->kids[i];
+        for (proven_size_t i = 0; i < n->nkids; i++) if (n->kids[i]->kind != LOW_CST_ATOM) { LOW_FIT(stack, stcap, sp + 1); stack[sp++] = n->kids[i]; }
     }
     return r;
 }
@@ -2696,8 +2699,10 @@ void low_bind_else(low_parse_result_t *pr, proven_allocator_t node_alloc, proven
 //   이름을 `<바깥>::<로컬>` 로 바꾸고(밖에서는 적을 수 없는 이름 — `:` 는 이름 글자가 아니다), 바깥 op 의 몸과 형제 로컬의
 //   몸에서 그 이름을 가리키는 낱말을 함께 바꾼 뒤, 선언을 바깥 op **바로 뒤** 최상위 폼으로 옮긴다(자리가 곧 모듈 소속).
 //   뒤의 모든 층(이름 찾기 · 효과 · 계약 · 단형화 · IR · VM · C)은 보통 op 으로 본다 — 지역 정의 목록이 하나다(§6.7).
-typedef struct { proven_u8str_view_t v[256]; proven_size_t n; } ll_names_t;
-static void ll_add(ll_names_t *s, proven_u8str_view_t v) { if (v.size && s->n < 256) s->v[s->n++] = v; }
+typedef struct { proven_u8str_view_t *v; proven_size_t n, cap; } ll_names_t;
+static void ll_free(ll_names_t *s) { low_free(s->v); }
+#define LL_NAMES(name) __attribute__((cleanup(ll_free))) ll_names_t name = { 0 }
+static void ll_add(ll_names_t *s, proven_u8str_view_t v) { if (!v.size) return; LOW_FIT(s->v, s->cap, s->n + 1); s->v[s->n++] = v; }
 static bool ll_has(const ll_names_t *s, proven_u8str_view_t v) {
     for (proven_size_t i = 0; i < s->n; i++) if (proven_u8str_view_eq(s->v[i], v)) return true;
     return false;
@@ -2774,10 +2779,10 @@ static void ll_lift_op(us_ctx_t *c, low_cst_t *opf, proven_u8str_view_t owner, c
     bool any = false;
     for (proven_size_t i = 0; i < blk->nkids; i++) if (ll_is_opdecl(blk->kids[i])) any = true;
     if (!any) return;
-    ll_names_t outer = { .n = 0 };
+    LL_NAMES(outer);
     ll_params(opf, &outer);
     ll_binds(blk, &outer, true);
-    ll_names_t locs = { .n = 0 };
+    LL_NAMES(locs);
     for (proven_size_t i = 0; i < blk->nkids; i++) {
         low_cst_t *lf = blk->kids[i];
         if (!ll_is_opdecl(lf) || !us_atom(lf->kids[1])) continue;
@@ -2793,7 +2798,7 @@ static void ll_lift_op(us_ctx_t *c, low_cst_t *opf, proven_u8str_view_t owner, c
                       "owner would change meaning", ln, col);
         ll_add(&locs, nm);
         // 캡처: 로컬의 머리 절과 몸에서 바깥 이름을 보는가(자기 매개변수·지역은 제외)
-        ll_names_t own = { .n = 0 };
+        LL_NAMES(own);
         ll_params(lf, &own);
         ll_binds(lf, &own, false);
         for (proven_size_t q = 2; q < lf->nkids; q++) ll_walk_names(c, lf->kids[q], nm, nm, &outer, &own, false, false);
@@ -2830,11 +2835,11 @@ void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, prove
     // ★ 자리 아닌 선언은 로컬이 하나도 없는 op 에서도 말한다(if 안의 fn · 몸 안의 타입 선언).
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
-        const low_cst_t *ops[256]; proven_size_t no = 0;
+        LOW_TABLE(const low_cst_t *, ops, f->nkids ? f->kids[f->nkids - 1]->nkids + 1 : 1); proven_size_t no = 0;
         if (ll_is_opdecl(f)) ops[no++] = f;
         else if (f->kind == LOW_CST_FORM && f->nkids >= 3 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_ACTOR) {
             const low_cst_t *ab = f->kids[f->nkids - 1];
-            for (proven_size_t q = 0; ab && ab->kind == LOW_CST_BLOCK && q < ab->nkids && no < 256; q++) if (ll_is_opdecl(ab->kids[q])) ops[no++] = ab->kids[q];
+            for (proven_size_t q = 0; ab && ab->kind == LOW_CST_BLOCK && q < ab->nkids; q++) if (ll_is_opdecl(ab->kids[q])) ops[no++] = ab->kids[q];
         }
         for (proven_size_t o = 0; o < no; o++) {
             const low_cst_t *blk = ops[o]->kids[ops[o]->nkids - 1];
@@ -2862,7 +2867,7 @@ void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, prove
         }
     }
     if (!any) { us_scr_close(&scr); return; }   // ★ 로컬이 없으면 폼 배열을 건드리지 않는다(옛 프로그램의 바이트가 그대로)
-    ll_names_t modn = { .n = 0 };
+    LL_NAMES(modn);
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind == LOW_CST_FORM && f->nkids >= 2 && us_atom(f->kids[0]) && us_atom(f->kids[1]) && f->kids[0]->tok.kw != LOW_KW_MODULE &&
@@ -2873,8 +2878,14 @@ void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, prove
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         low_cst_t *f = pr->forms[i];
         (void)PROVEN_ARRAY_PUSH(&nf, low_cst_t *, f);
-        low_cst_t *lifted[64]; proven_size_t nl = 0;
-        if (ll_is_opdecl(f) && us_atom(f->kids[1])) ll_lift_op(c, f, f->kids[1]->tok.lex, &modn, lifted, &nl, 64);
+        proven_size_t maxl = 0, nl = 0;                 // 끌어올릴 로컬의 상한: 몸(액터면 처리기 몸들)의 문장 수
+        const low_cst_t *fb = f->nkids ? f->kids[f->nkids - 1] : NULL;
+        if (fb && fb->kind == LOW_CST_BLOCK) {
+            maxl = fb->nkids;
+            for (proven_size_t q = 0; q < fb->nkids; q++) { const low_cst_t *h = fb->kids[q]; if (h->nkids) maxl += h->kids[h->nkids - 1]->nkids; }
+        }
+        LOW_TABLE(low_cst_t *, lifted, maxl);
+        if (ll_is_opdecl(f) && us_atom(f->kids[1])) ll_lift_op(c, f, f->kids[1]->tok.lex, &modn, lifted, &nl, lifted_cap);
         else if (f->kind == LOW_CST_FORM && f->nkids >= 3 && us_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_ACTOR && us_atom(f->kids[1])) {
             const low_cst_t *ab = f->kids[f->nkids - 1];
             for (proven_size_t q = 0; ab && ab->kind == LOW_CST_BLOCK && q < ab->nkids; q++) {
@@ -2885,7 +2896,7 @@ void low_local_lift(low_parse_result_t *pr, proven_allocator_t node_alloc, prove
                 proven_u8 *b2 = (proven_u8 *)node_alloc.alloc_fn(node_alloc.ctx, an.size + 1 + hn.size, 1).value.ptr;
                 if (!b2) continue;
                 memcpy(b2, an.ptr, an.size); b2[an.size] = ':'; memcpy(b2 + an.size + 1, hn.ptr, hn.size);
-                ll_lift_op(c, hf, (proven_u8str_view_t){ .ptr = b2, .size = an.size + 1 + hn.size }, &modn, lifted, &nl, 64);
+                ll_lift_op(c, hf, (proven_u8str_view_t){ .ptr = b2, .size = an.size + 1 + hn.size }, &modn, lifted, &nl, lifted_cap);
             }
         }
         for (proven_size_t q = 0; q < nl; q++) { (void)PROVEN_ARRAY_PUSH(&nf, low_cst_t *, lifted[q]); if (i < n0) add0++; }

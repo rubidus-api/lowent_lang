@@ -18,8 +18,6 @@
 #include "low_diag.h"
 #include "low_fmt.h"
 
-#define RG_MAX 128
-#define RG_MAXOWN 256
 
 static bool veq(proven_u8str_view_t v, const char *s) { return proven_u8str_view_eq(v, proven_u8str_view_from_cstr(s)); }
 static bool is_ref_head(proven_u8str_view_t v) { return veq(v, "ref") || veq(v, "mut_ref") || veq(v, "addr"); }
@@ -41,7 +39,7 @@ static bool path_compat(const rg_path_t *a, const rg_path_t *b) {
     return true;
 }
 
-#define RG_ALIAS 4
+#define RG_ALIAS 64   /* op 하나의 지역이 64 개를 넘지 못하므로(E-IR-LOCALS) 모자라지 않는다 */
 typedef struct {   // a borrow with its live interval [c, l] (statement ticks)
     proven_u8str_view_t name;    // binding name; empty for transient (call-arg) borrows
     proven_u8str_view_t alias[RG_ALIAS];   // further names bound to this same borrow
@@ -69,8 +67,8 @@ typedef struct {   // a use *through* a borrow (extends its live interval)
 typedef struct {
     proven_array_t     *diags;
     bool               *ok;
-    proven_u8str_view_t locals[RG_MAX];
-    proven_size_t       nlocals;
+    proven_u8str_view_t *locals;
+    proven_size_t       nlocals, clocals;
     // ★★★★★ **지역 참조를 담은 지역** (2026-08-27). `walk_escape` 는 *반환식의 생김새*만
     //   봤다 — `return`/`give` 하위나무에서 `ref`/`mut_ref`/`addr` 낱말을 찾는 식이다.
     //   그래서 참조를 지역에 **한 번 담았다가** 돌려주면 통째로 빠져나갔다:
@@ -80,14 +78,14 @@ typedef struct {
     //   ☞ RFC-0093(2026-08-10)의 다음 층이다: 그때는 `let` 이 목록에 없어서 같은 갈림이
     //     났고 수정은 **모으는 대상**을 고쳤다. 이번은 목록은 맞는데 **흐름**을 안 봤다.
     //     *구멍을 막을 때 "이 모양" 만 막으면 한 홉 건너에 같은 구멍이 남는다.*
-    proven_u8str_view_t refholders[RG_MAX];
-    proven_size_t       nrefholders;
-    rg_bor_t            bors[RG_MAX];
-    proven_size_t       nbors;
-    rg_own_t            owns[RG_MAXOWN];
-    proven_size_t       nowns;
-    rg_use_t            uses[RG_MAXOWN];
-    proven_size_t       nuses;
+    proven_u8str_view_t *refholders;
+    proven_size_t       nrefholders, crefholders;
+    rg_bor_t           *bors;
+    proven_size_t       nbors, cbors;
+    rg_own_t           *owns;
+    proven_size_t       nowns, cowns;
+    rg_use_t           *uses;
+    proven_size_t       nuses, cuses;
     proven_size_t       tick;
     rg_path_t           path;    // current path context (if-arm chain)
     proven_u16          next_if;
@@ -213,13 +211,13 @@ static bool collect_refholders_once(rg_ctx_t *c, const low_cst_t *nd) {
     if (!nd) return false;
     if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && is_atom(nd->kids[0]) &&
         (nd->kids[0]->tok.kw == LOW_KW_VAR || nd->kids[0]->tok.kw == LOW_KW_LET) &&
-        is_atom(nd->kids[1]) && !is_refholder(c, nd->kids[1]->tok.lex) &&
-        c->nrefholders < RG_MAX) {
+        is_atom(nd->kids[1]) && !is_refholder(c, nd->kids[1]->tok.lex)) {
         // `be` 뒤가 초기화식이다. 타입 낱말은 그 앞에 온다 — 거기까지 보면 안 된다.
         proven_size_t be_at = 0;
         for (proven_size_t i = 2; i < nd->nkids; i++)
             if (is_atom(nd->kids[i]) && veq(nd->kids[i]->tok.lex, "be")) { be_at = i; break; }
         if (be_at && range_carries(c, nd, be_at + 1)) {
+            LOW_FIT(c->refholders, c->crefholders, c->nrefholders + 1);
             c->refholders[c->nrefholders++] = nd->kids[1]->tok.lex;
             grew = true;
         }
@@ -241,8 +239,9 @@ static bool collect_refholders_once(rg_ctx_t *c, const low_cst_t *nd) {
             tgt = nx;
         }
         if (tgt && tgt->kind == LOW_CST_ATOM && is_local(c, tgt->tok.lex) &&
-            !is_refholder(c, tgt->tok.lex) && c->nrefholders < RG_MAX)
+            !is_refholder(c, tgt->tok.lex))
             if (range_carries(c, nd, 2)) {
+                LOW_FIT(c->refholders, c->crefholders, c->nrefholders + 1);
                 c->refholders[c->nrefholders++] = tgt->tok.lex;
                 grew = true;
             }
@@ -255,7 +254,7 @@ static bool collect_refholders_once(rg_ctx_t *c, const low_cst_t *nd) {
 // 고정점 — 한 바퀴로는 `a be ref l . b be a . return b .` 를 못 잡는다.
 // (RG_MAX 바퀴면 반드시 멈춘다: 바퀴마다 집합이 최소 하나 자란다.)
 static void collect_refholders(rg_ctx_t *c, const low_cst_t *nd) {
-    for (proven_size_t round = 0; round < RG_MAX; round++)
+    for (proven_size_t round = 0; round <= c->nlocals; round++)
         if (!collect_refholders_once(c, nd)) break;
 }
 
@@ -290,8 +289,10 @@ static void collect_locals(rg_ctx_t *c, const low_cst_t *nd) {
     if (!nd) return;
     if (nd->kind == LOW_CST_FORM && nd->nkids >= 2 && is_atom(nd->kids[0]) &&
         (nd->kids[0]->tok.kw == LOW_KW_VAR || nd->kids[0]->tok.kw == LOW_KW_LET) &&
-        is_atom(nd->kids[1]) && c->nlocals < RG_MAX)
+        is_atom(nd->kids[1])) {
+        LOW_FIT(c->locals, c->clocals, c->nlocals + 1);
         c->locals[c->nlocals++] = nd->kids[1]->tok.lex;
+    }
     for (proven_size_t i = 0; i < nd->nkids; i++) collect_locals(c, nd->kids[i]);
 }
 
@@ -393,12 +394,13 @@ static void excl2_mentions(rg_ctx_t *c, const low_cst_t *nd, proven_size_t ls,
                 if (!bor_named(&c->bors[bi], k->tok.lex)) continue;
                 is_use = true;
                 c->bors[bi].l = c->tick;
-                if (c->nuses < RG_MAXOWN)
-                    c->uses[c->nuses++] = (rg_use_t){ .bor = bi, .t = c->tick, .ls = ls,
+                LOW_FIT(c->uses, c->cuses, c->nuses + 1);
+                c->uses[c->nuses++] = (rg_use_t){ .bor = bi, .t = c->tick, .ls = ls,
                                                       .p = c->path, .line = k->line };
             }
             if (is_use) continue;
-            if (is_local(c, k->tok.lex) && c->nowns < RG_MAXOWN) {
+            if (is_local(c, k->tok.lex)) {
+                LOW_FIT(c->owns, c->cowns, c->nowns + 1);
                 c->owns[c->nowns++] = (rg_own_t){ .target = k->tok.lex, .t = c->tick, .ls = ls,
                                                   .write = k->tok.lex.size && write_place.size &&
                                                            proven_u8str_view_eq(k->tok.lex, write_place),
@@ -420,20 +422,22 @@ static void excl2_borrows(rg_ctx_t *c, const low_cst_t *nd, proven_u8str_view_t 
                         excl2_borrows(c, nd->kids[j]->kids[q], bound_name);
         // ★ 나무가 서면 `ref x` 는 `(ref x)` 가 된다 — 창을 통해 **평평하게** 본다.
         //   평평한 입력에는 **항등**이므로 옛 동작이 그대로다(구성상 보장).
-        const low_cst_t *fk[128];
-        proven_size_t fn = low_flat_kids(nd, fk, 128);
+        LOW_TABLE(const low_cst_t *, fk, low_flat_bound(nd));
+        proven_size_t fn = low_flat_kids(nd, fk, fk_cap);
         for (proven_size_t j = 0; j + 1 < fn; j++)
             if (is_atom(fk[j]) &&
                 (veq(fk[j]->tok.lex, "ref") || veq(fk[j]->tok.lex, "mut_ref")) &&
-                is_atom(fk[j + 1]) && is_local(c, fk[j + 1]->tok.lex) && c->nbors < RG_MAX) {
-                rg_bor_t *b = &c->bors[c->nbors++]; b->whole = false;
+                is_atom(fk[j + 1]) && is_local(c, fk[j + 1]->tok.lex) ) {
+                LOW_FIT(c->bors, c->cbors, c->nbors + 1);
+                    rg_bor_t *b = &c->bors[c->nbors++]; b->whole = false;
                 b->name = bound_name ? *bound_name : (proven_u8str_view_t){ 0 };
                 b->target = fk[j + 1]->tok.lex;
                 b->mut = veq(fk[j]->tok.lex, "mut_ref");
                 b->c = b->l = c->tick;
                 b->p = c->path;
                 b->line = fk[j]->line;
-                if (!b->name.size && c->nuses < RG_MAXOWN)   // transient (call-arg) borrow:
+                LOW_FIT(c->uses, c->cuses, c->nuses + 1);
+                if (!b->name.size)   // transient (call-arg) borrow:
                     c->uses[c->nuses++] = (rg_use_t){ .bor = c->nbors - 1, .t = c->tick,   // created and
                                                       .ls = 0, .p = c->path,               // consumed at
                                                       .line = b->line };                   // the same tick
@@ -496,12 +500,13 @@ static void excl2_block(rg_ctx_t *c, const low_cst_t *blk, proven_size_t ls) {
             }
             // flat `ref X` pair directly among the value operands
             // ★ 창을 통해 본다 — 나무에서 `(ref x)` 가 되어도 같은 열이다.
-            const low_cst_t *vk[128];
-            proven_size_t vn = low_flat_kids(vf, vk, 128);
+            LOW_TABLE(const low_cst_t *, vk, low_flat_bound(vf));
+            proven_size_t vn = low_flat_kids(vf, vk, vk_cap);
             for (proven_size_t j = vstart; j + 1 < vn; j++)
                 if (is_atom(vk[j]) &&
                     (veq(vk[j]->tok.lex, "ref") || veq(vk[j]->tok.lex, "mut_ref")) &&
-                    is_atom(vk[j + 1]) && is_local(c, vk[j + 1]->tok.lex) && c->nbors < RG_MAX) {
+                    is_atom(vk[j + 1]) && is_local(c, vk[j + 1]->tok.lex) ) {
+                    LOW_FIT(c->bors, c->cbors, c->nbors + 1);
                     rg_bor_t *b = &c->bors[c->nbors++]; b->whole = false;
                     b->name = (j == vstart) ? name : (proven_u8str_view_t){ 0 };
                     b->target = vk[j + 1]->tok.lex;
@@ -523,13 +528,14 @@ static void excl2_block(rg_ctx_t *c, const low_cst_t *blk, proven_size_t ls) {
             //   묶인 빌림으로 오해해 거짓 거절이 난다(실측: `vm_refarg.low` 가 그렇게 걸렸다).
             //   ☞ *창을 넓히는 것은 공짜가 아니다 — 넓힌 창으로 무엇이 새로 보이는지 재고,
             //     본 것이 전부 참인 자리에만 넓힌다.*
-            const low_cst_t *vkd[128];
-            proven_size_t vnd = low_flat_kids_deep(vf, vkd, 128);
+            LOW_TABLE(const low_cst_t *, vkd, low_flat_bound(vf));
+            proven_size_t vnd = low_flat_kids_deep(vf, vkd, vkd_cap);
             for (proven_size_t j = vstart; j + 2 < vnd; j++)
                 if (is_atom(vkd[j]) &&
                     (veq(vkd[j]->tok.lex, "view") || veq(vkd[j]->tok.lex, "try_view") ||
                      veq(vkd[j]->tok.lex, "view_array")) &&
-                    is_atom(vkd[j + 2]) && is_local(c, vkd[j + 2]->tok.lex) && c->nbors < RG_MAX) {
+                    is_atom(vkd[j + 2]) && is_local(c, vkd[j + 2]->tok.lex) ) {
+                    LOW_FIT(c->bors, c->cbors, c->nbors + 1);
                     rg_bor_t *b = &c->bors[c->nbors++]; b->whole = false;
                     b->name = name;                       // the view binding keeps it live
                     b->target = vkd[j + 2]->tok.lex;
@@ -557,7 +563,8 @@ static void excl2_block(rg_ctx_t *c, const low_cst_t *blk, proven_size_t ls) {
                     //   실행 중의 견줌(정본 §8.12 (7b))이 맡는다 — 여기서 통째 빌림으로 세면 겹치지 않는 두 구간이 거절된다(실측 `prog/procrun.low`).
                     if (vstart + 1 == vf->nkids && is_atom(v0)) src = v0;
                 }
-                if (src && is_local(c, src->tok.lex) && !bor_find(c, src->tok.lex) && c->nbors < RG_MAX) {
+                if (src && is_local(c, src->tok.lex) && !bor_find(c, src->tok.lex) ) {
+                    LOW_FIT(c->bors, c->cbors, c->nbors + 1);
                     rg_bor_t *b = &c->bors[c->nbors++]; b->whole = false;
                     b->name = name; b->nalias = 0;
                     b->target = src->tok.lex;
@@ -727,7 +734,7 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
         // ★★ 2026-12-27 (W-20261227-0919) — `nuses` 도 op 마다 비운다. 빠져 있어서 앞 op 의 «빌림을 쓴 자리» 가 뒤 op 의 같은 번호 빌림에
         //   붙었다: 옳은 op 이 거절되고, 단위 안의 쓰임이 RG_MAXOWN 을 넘으면 뒤 op 의 겹침을 **못 봤다**. 빌림 칸의 별명도 남아 있었다.
         c.nbors = 0; c.nowns = 0; c.nuses = 0; c.tick = 0;
-        memset(c.bors, 0, sizeof c.bors);
+        if (c.bors) memset(c.bors, 0, c.cbors * sizeof *c.bors);
         const proven_size_t before = out.diags.len;
         excl2_block(&c, body, 0);
         excl2_conflicts(&c);
@@ -758,6 +765,7 @@ low_region_result_t low_region(proven_allocator_t work, const low_parse_result_t
         if (views) low_region_view_op(pr, f, &out.diags, &out.ok, report, low_region_emit_events(), c.nbors);
     }
     low_region_view_end();
+    low_free(c.locals); low_free(c.refholders); low_free(c.bors); low_free(c.owns); low_free(c.uses);
     low_formidx_free(&g_rg_fx);
     return out;
 }

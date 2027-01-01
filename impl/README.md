@@ -85,7 +85,13 @@ build/lowentc                               # 전체 옵션 도움말
 
 | 파일 | 맡은 일 |
 |---|---|
-| `main.c` | 명령줄 처리, 단계 순서, 진단 출력(사람용·JSON), `build`/`install`/`sign` 같은 부속 명령 |
+| `main.c` | 단계의 차례: 명령줄 → 파일 → 나무 → 답 |
+| `main_cli.c` | 명령줄: 짧은 이름, 옵션, `--run` 의 인자, 쓰는 법 |
+| `main_load.c` | 한 단위의 파일 모으기: 매니페스트, 잠금 파일, `use`, `include_text` |
+| `main_unit.c` | 나무까지: 파스, 내림, `--check` · `--fix` · `--fmt` · `--doc` … |
+| `main_ir.c` | IR 부터: `--ir`, `--emit-*`, `--test`, `--run` |
+| `main_say.c` | 토큰과 진단 찍기(사람용 · JSON) |
+| `main_pkg.c` · `main_dev.c` · `main_test.c` · `main_run.c` | `build`/`install`/`add`/`sign`, `build --dev`, `test`, 다른 도구 돌리기 |
 | `low_token.*` · `low_lex.*` | 토큰과 키워드 표, 어휘 분석 |
 | `low_cst.*` · `low_cst_priv.h` | 점-닫힘 CST 파서, 인자 수 정규화(`low_nest`), 모듈 연결 |
 | `low_arity.h` | 빌트인 op 의 인자 수 표 (유일한 출처) |

@@ -1865,6 +1865,20 @@ int low_cbe_emit_header(const low_ir_t *ir, low_out_t *out) {
 
 
 
+// ★★ RFC-0197 P8-3 — 프로세스에 하나뿐인 자리를 잠금 없이 고치는 낱말. 이런 태스크는 진짜 스레드로 안 보낸다(협조적으로 돌면 답은 같다).
+//   상자 · 레코드는 여기 없다 — 워커마다 제 구간을 받는다(LW_PRELUDE 의 lw_schedule). 스택 · 비트셋 · 벡터 풀, 두 뿌리(고정 창 · 힙),
+//   소켓 · 자식 프로세스의 표, 터미널 설정은 나눠져 있지 않다.
+static bool cbe_shared_state(low_irw_t w) {
+    switch (w) {
+        case IRW_SNEW: case IRW_BNEW: case IRW_BUNION: case IRW_BINTER: case IRW_BDIFF: case IRW_BCOMPL:
+        case IRW_SPLAT: case IRW_VLOAD: case IRW_VLOADM: case IRW_BITCAST:
+        case IRW_ALLOCB: case IRW_GROWB: case IRW_RMARK: case IRW_RRESET:
+        case IRW_NPAIR: case IRW_NLISTEN: case IRW_NCONNECT: case IRW_NACCEPT: case IRW_NCLOSE:
+        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PKILL:
+        case IRW_TTYRAW: return true;
+        default: return false;
+    }
+}
 bool cbe_needs_peer(const low_ir_t *ir, proven_size_t d, int depth) {
     if (depth > 8 || d >= ir->ndefs) return true;          // 모르면 **안전한 쪽**(협조적)으로
     for (proven_size_t i = 0; i < ir->defs[d].ncode; i++) {
@@ -1876,6 +1890,7 @@ bool cbe_needs_peer(const low_ir_t *ir, proven_size_t d, int depth) {
         //   틀린 답이었다. 액터에게 기다리는 `send`(처리 코드 부름)도 같다 — 넘겨받은 액터를 두 워커가 같이 고친다. «다르게 굴 수 있는
         //   것은 안 보낸다»(cancel_on_error 와 같은 규율) — 답은 협조적 실행의 답 그대로다.
         if (w == IRW_ASEND || w == IRW_TASEND || w == IRW_DRAIN || w == IRW_SCHED || w == IRW_TSPAWN) return true;
+        if (cbe_shared_state(w)) return true;
         if (w == IRW_CALL) {
             proven_size_t c = IR_CALL_IDX(ir->defs[d].code[i].a);
             if (c < ir->ndefs && ir->defs[c].is_actor) return true;

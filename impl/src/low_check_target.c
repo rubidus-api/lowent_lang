@@ -449,13 +449,13 @@ static void ck_typearg_walk(low_check_result_t *out, const low_cst_t *nd,
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_typearg_walk(out, nd->kids[i], pr, tpl, ntpl);
 }
 void ck_typeargs(low_check_result_t *out, const low_parse_result_t *pr) {
-    ck_tpl_t tpl[64]; proven_size_t ntpl = 0;
+    LOW_TABLE(ck_tpl_t, tpl, pr->nforms + pr->ngforms); proven_size_t ntpl = 0;
     // ★ 단형화는 **인스턴스가 하나도 없는 틀**을 폼 목록에서 뺀다(`pr->gforms` 에 남긴다) —
     //   타입 인자를 빠뜨린 부름이 정확히 그 경우다. 그래서 두 목록을 함께 훑는다.
-    for (int pass = 0; pass < 2 && ntpl < 64; pass++) {
+    for (int pass = 0; pass < 2; pass++) {
         low_cst_t *const *fs = pass ? pr->gforms : pr->forms;
         proven_size_t nfs = pass ? pr->ngforms : pr->nforms;
-        for (proven_size_t i = 0; i < nfs && ntpl < 64; i++) {
+        for (proven_size_t i = 0; i < nfs; i++) {
             const low_cst_t *f = fs[i];
             if (!(f->kind == LOW_CST_FORM && f->nkids >= 2 && ck_atom(f->kids[0]) && ck_atom(f->kids[1])))
                 continue;
@@ -802,7 +802,8 @@ static proven_size_t ck_name_uses(const low_cst_t *nd, proven_u8str_view_t nm) {
 static void ck_alloc_shared_blk(low_check_result_t *out, const low_parse_result_t *pr,
                                 const low_cst_t *blk, const low_cst_t *op) {
     if (!blk || ck_atom(blk)) return;
-    proven_u8str_view_t nm[16]; proven_size_t cnt[16], nn = 0; proven_i64 ln[16];
+    LOW_TABLE(proven_u8str_view_t, nm, blk->nkids); LOW_TABLE(proven_size_t, cnt, blk->nkids); LOW_TABLE(proven_i64, ln, blk->nkids);
+    proven_size_t nn = 0, ncap = nm_cap, ccap = cnt_cap, lcap = ln_cap;
     for (proven_size_t j = 0; j < blk->nkids; j++) {
         const low_cst_t *sf = blk->kids[j];
         if (!sf || sf->kind != LOW_CST_FORM || sf->nkids < 3 || !ck_atom(sf->kids[0])) continue;
@@ -819,7 +820,7 @@ static void ck_alloc_shared_blk(low_check_result_t *out, const low_parse_result_
             if (rs && (decl_effect(rs, &fd) & EFF_ATOMIC)) continue;   // 원자적이면 나눠 써도 된다
             proven_size_t s = 0;
             while (s < nn && !proven_u8str_view_eq(nm[s], a)) s++;
-            if (s == nn) { if (nn >= 16) continue; nm[nn] = a; cnt[nn] = 0; ln[nn] = sf->kids[0]->tok.line; nn++; }
+            if (s == nn) { LOW_FIT(nm, ncap, nn + 1); LOW_FIT(cnt, ccap, nn + 1); LOW_FIT(ln, lcap, nn + 1); nm[nn] = a; cnt[nn] = 0; ln[nn] = sf->kids[0]->tok.line; nn++; }
             cnt[s]++;
         }
     }
@@ -2108,8 +2109,8 @@ static void ck_isr_walk(low_check_result_t *out, const low_cst_t *nd,
 }
 
 void ck_isr(low_check_result_t *out, const low_parse_result_t *pr) {
-    proven_u8str_view_t isr[32]; proven_size_t nisr = 0;
-    for (proven_size_t i = 0; i < pr->nforms && nisr < 32; i++) {
+    LOW_TABLE(proven_u8str_view_t, isr, pr->nforms); proven_size_t nisr = 0;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
         low_kw_t kw = f->kids[0]->tok.kw;

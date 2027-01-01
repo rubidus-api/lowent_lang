@@ -410,6 +410,11 @@ const char LW_PRELUDE[] =
 //   ★ 커서만 스레드-지역이고 **저장소는 공유**다. join 이 메모리 장벽이므로 결과를 읽는 것도 안전하다.
 "static lowv lw_boxes[LW_BOXPOOL];\n"
 "static _Thread_local int lw_nbox; static _Thread_local int lw_boxlim = LW_BOXPOOL;\n"
+// ★★ RFC-0197 P8-5 — 상자 하나를 받는 길은 이것뿐이다. 전엔 «차면 멈춘다» 가 마흔 벌로 흩어져 있었고 세 벌(pop · env_get · argv)에는 없었다.
+//   ★ 값을 함수로 넘기면 `-Os` 에서 틀이 100 B 늘었다(check-frames) — 그래서 확인만 함수이고 쓰기는 그 자리에서 한다.
+"static inline void lw_boxck(void) {\n"
+"    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\"); }\n"
+"#define lw_boxat(...) (lw_boxck(), lw_boxes[lw_nbox] = (__VA_ARGS__), lw_nbox++)\n"
 // ★★★★ **두 뿌리** (RFC-0112 D3 · WO-0211) — VM 의 `vm_root_take`/`vm_root_mark`/`vm_root_reset` 과 같은 규칙.
 //   ★ 고정 창: 호스티드는 정적 저장소, 프리스탠딩은 **링커가 주는 경계** 사이(부팅 때 그 창이 쓰인다).
 //   ★ 힙: 이 단위가 자라는 뿌리를 쓸 때만 있다(`LW_HEAP_ROOT`). 이미 준 바이트는 옮기지 않는다 — 청크를 잇는다.
@@ -1139,9 +1144,8 @@ const char LW_PRELUDE[] =
 "static inline lowv lw_tty_opt(long long got) {\n"
 "    lowv n = {0};\n"
 "    if (got < 0) { n.tag = LWV_NONE; return n; }\n"
-"    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-"    lw_boxes[lw_nbox] = lw_int(got);\n"
-"    n.tag = LWV_SOME; n.box = lw_nbox++; return n;\n"
+"    const int bx_ = lw_boxat(lw_int(got));\n"
+"    n.tag = LWV_SOME; n.box = bx_; return n;\n"
 "}\n"
 "static inline lowv lw_tty_read(lowv dst) { return lw_tty_opt(lw_h_ttyread((unsigned char *)(uintptr_t)dst.p, (size_t)dst.n)); }\n"
 "static inline lowv lw_tty_size(void) { return lw_tty_opt(lw_h_ttysize()); }\n"
@@ -1149,15 +1153,13 @@ const char LW_PRELUDE[] =
 "/* SPEC-007 28: channel switch — the value survives, only the channel changes */\n"
 "static lowv lw_else_none(lowv v) {\n"
 "    if (v.tag == LWV_ERR) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
-"    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-"    lw_boxes[lw_nbox] = lw_boxes[v.box];\n"
-"    lowv r = {0}; r.tag = LWV_SOME; r.box = lw_nbox++; return r;\n"
+"    const int bx_ = lw_boxat(lw_boxes[v.box]);\n"
+"    lowv r = {0}; r.tag = LWV_SOME; r.box = bx_; return r;\n"
 "}\n"
 "static lowv lw_else_err(lowv v, long long e) {\n"
 "    if (v.tag == LWV_NONE) { lowv r = {0}; r.tag = LWV_ERR; r.i = e; return r; }\n"
-"    if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-"    lw_boxes[lw_nbox] = lw_boxes[v.box];\n"
-"    lowv r = {0}; r.tag = LWV_OK; r.box = lw_nbox++; return r;\n"
+"    const int bx_ = lw_boxat(lw_boxes[v.box]);\n"
+"    lowv r = {0}; r.tag = LWV_OK; r.box = bx_; return r;\n"
 "}\n"
 "// RFC-0052 S3: 폭 충실 산술 — 기본 트랩, wrap_*/sat_* 가 정책을 고른다.\n"
 "LW_HOT long long lw_lo(int bits, int sg) { if (!sg) return 0; return bits >= 64 ? INT64_MIN : -(1ll << (bits - 1)); }\n"
@@ -1282,9 +1284,8 @@ const char LW_PRELUDE[] =
 "    if (meta & 0x40000) {   // chk_*: 오버플로를 **값으로**(none) — 스칼라 경로에는 안 온다\n"
 "        int ovf; long long e = lw_arith_raw(meta, op, x, y, &ovf);\n"
 "        if (ovf) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
-"        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-"        lw_boxes[lw_nbox] = lw_int(e);\n"
-"        lowv r2 = {0}; r2.tag = LWV_SOME; r2.box = lw_nbox++; return r2; }\n"
+"        const int bx_ = lw_boxat(lw_int(e));\n"
+"        lowv r2 = {0}; r2.tag = LWV_SOME; r2.box = bx_; return r2; }\n"
 "    return lw_int(lw_arith_i(meta, op, x, y)); }\n"
 "// RFC-0052 S2: meta 가 부호를 싣는다(IR_TY_KNOWN/IR_TY_SIGNED). 0 = 미상 → 부호 있음.\n"
 "LW_HOT int lw_ty_signed(long long meta) { return !(meta & 0x1000) || (meta & 0x2000); }\n"
@@ -2249,7 +2250,7 @@ LOW_CHAPOLY_C_SOURCE
 "    unsigned long long lo = (unsigned long long)v.i, hi = (unsigned long long)v.n;\n"
 "    for (int b = 0; b < 8; b++) { p[be ? 15 - b : b] = (unsigned char)(lo >> (8 * b)); p[be ? 7 - b : 8 + b] = (unsigned char)(hi >> (8 * b)); } }\n"
 /* ★ RFC-0151 §9.4.1 — 명령줄의 십진 정수를 128 비트까지 읽는다(32 비트 네 칸). 돌려주는 값: 0 읽었다 · 1 128 비트를 넘는다 · 2 글자가 아니다.
-   음수는 2 의 보수로 싣는다(크기가 2^127 을 넘으면 1). main.c 의 low_parse128 과 같은 셈이다. */
+   음수는 2 의 보수로 싣는다(크기가 2^127 을 넘으면 1). main_cli.c 의 low_parse128 과 같은 셈이다. */
 "static int lw_parse128(const char *t, unsigned long long *lo, unsigned long long *hi, int *neg) {\n"
 "    int ng = t[0] == '-'; const char *p = t + ng; uint32_t w[4] = {0, 0, 0, 0}; *neg = ng;\n"
 "    if (!*p) return 2;\n"
@@ -2810,7 +2811,7 @@ const char LW_CONC[] =
 "static void lw_gt_swap(lw_ctx *from, lw_ctx *to) { (void)swapcontext(from, to); }\n"
 "#endif\n"
 // ★ 스케줄러가 reactor 를 부르고 reactor 가 스케줄러 상태를 본다 — 전방 선언으로 잇는다.
-"static int lw_io_poll_once(void);\n"
+"static int lw_io_poll_once(void);\n#if !defined(_WIN32)\nstatic void lw_rb_close(void);\n#endif\n"
 // ★ 워커 풀이 코어 수를 쓴다 — 동시성 런타임에 정의를 **항상** 둔다(가드로 중복 방지).
 "#ifndef LW_HAS_NCPU\n#define LW_HAS_NCPU 1\n"
 "#if !defined(_WIN32)\n"
@@ -2879,14 +2880,6 @@ const char LW_CONC[] =
 //   ☞ 그리고 ucontext 를 스레드 사이로 **옮기지 않는다**(그것은 미정의다) — 진짜 스레드로 가는
 //     태스크는 **처음부터 ucontext 를 안 쓴다**. 협조적 태스크만 그린스레드로 남는다.
 "#if !defined(_WIN32)\n"   /* 진짜 스레드로 나누는 길 — Windows 에는 내지 않는다(답은 같다) */
-"typedef struct { lowv (*fn)(const lowv *restrict); lowv a[LW_MAXP]; unsigned char np; int job; int bb, bl, rb, rl; lowv r; } lw_thr_t;\n"
-"static void *lw_thr_run(void *v) {\n"
-"    lw_thr_t *T = (lw_thr_t *)v;\n"
-"    lw_nbox = T->bb; lw_boxlim = T->bl; lw_nrec = T->rb; lw_reclim = T->rl;\n"   /* ★ 서로소 구간 */
-"    lw_vec_shared = 1;\n"   /* ★ 벡터 풀은 안 나눠져 있다 — 이 스레드에서는 되감지 않는다 */
-"    T->r = T->fn(T->a);\n"
-"    return (void *)0;\n"
-"}\n"
 // ★★★ **E1 — 고정 워커 풀 + 공유 큐** (RFC-0072 E1, 2026-07-21).
 //
 //   ☞ A7 은 태스크마다 스레드 하나(≤16)를 만들고 join 했다 — 태스크가 코어보다 많으면
@@ -2900,7 +2893,7 @@ const char LW_CONC[] =
 //     구간이 서로소이므로(A7 의 논증) 잠금이 필요 없고, join 이 메모리 장벽이다.
 "typedef struct { const struct lw_job_desc *jobs; int n; _Atomic int next; } lw_wq;\n"
 "struct lw_job_desc { lowv (*fn)(const lowv *restrict); lowv a[LW_MAXP]; unsigned char np; int job; };\n"
-"typedef struct { lw_wq *q; int bb, bl, rb, rl; } lw_worker_arg;\n"
+"typedef struct { lw_wq *q; int bb, bl, rb, rl; } lw_worker_arg;   /* 끝나면 bb · rb 는 쓴 데까지 */\n"
 // ★★★ **E2 — 워커는 그린스레드 스케줄러다** (RFC-0072 E2, 2026-07-21).
 //
 //   ☞ E1 의 워커는 태스크를 **끝까지 bare 실행**했다 — 태스크가 IO 로 막히면 그 워커가
@@ -2910,6 +2903,7 @@ const char LW_CONC[] =
 //   ★★ 그린스레드 상태(lw_gthr·sched_ctx·gt_stk·epfd·aio…)는 전부 **_Thread_local** 이라
 //     워커끼리 안 섞인다. 채널·await 태스크는 peer=1 이라 여기 안 온다(불변식 A) — 그래서
 //     워커 경계 너머 채널 wake 는 **구조적으로 불가능**하다.
+"static void lw_jobs_pack(int bx0, int rc0, const struct lw_job_desc *jd, int n);\n"
 "static void *lw_worker_run(void *v) {\n"
 "    lw_worker_arg *W = (lw_worker_arg *)v;\n"
 "    lw_nbox = W->bb; lw_boxlim = W->bl; lw_nrec = W->rb; lw_reclim = W->rl;\n"
@@ -2950,7 +2944,11 @@ const char LW_CONC[] =
 "            { long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; lw_gt_swap(&lw_sched_ctx, LW_CTX(gi)); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
 "        } else { lw_gthr[gi].state = 3; long sch_sb_ = lw_sbytes; lw_sbytes = lw_gthr[gi].sb; lw_gt_swap(&lw_sched_ctx, LW_CTX(gi)); lw_gthr[gi].sb = lw_sbytes; lw_sbytes = sch_sb_; }\n"
 "    }\n"
-"    lw_ngthr = 0;\n"
+// ★ RFC-0197 P8-4 — 그린스레드의 표와 스택은 이 스레드가 받은 것이다. 놓지 않으면 묶음마다 워커 수 × 16 개의 스택이 샜다.
+"    W->bb = lw_nbox; W->rb = lw_nrec;\n"
+"    for (int i = 0; i < lw_gthr_cap; i++) free(lw_gt_stk[i]);\n"
+"    free(lw_gt_stk); free(lw_gthr); free(lw_ready); lw_gt_stk = 0; lw_gthr = 0; lw_ready = 0; lw_gthr_cap = 0; lw_ngthr = 0;\n"
+"    lw_rb_close();\n"
 "    return (void *)0;\n"
 "}\n"
 "#endif\n"
@@ -3002,6 +3000,7 @@ const char LW_CONC[] =
 "    }\n"
 "    lw_amb_scan = cur; free(heap);\n"
 "}\n"
+"#define LW_JOBS_PACK 1\n"
 "static void lw_schedule(void) {\n"
 "    int prev = lw_in_gsched; lw_in_gsched = 1; int vprev_ = lw_vec_shared; lw_vec_shared = 1; unsigned long long rr = 0;\n"
 "    /* \xe2\x98\x85\xe2\x98\x85\xe2\x98\x85 \xec\x9e\xac\xec\xa7\x84\xec\x9e\x85: \xec\xa4\x91\xec\xb2\xa9 task_group \xec\x9d\x84 \xea\xb7\xb8\xeb\xa6\xb0\xec\x8a\xa4\xeb\xa0\x88\xeb\x93\x9c \xec\x95\x88\xec\x97\x90\xec\x84\x9c \xec\x97\xb4\xeb\xa9\xb4 lw_schedule \xec\x9d\xb4 \xec\x9e\x90\xea\xb8\xb0\xeb\xa5\xbc\n"
@@ -3011,7 +3010,6 @@ const char LW_CONC[] =
 // ★ 먼저 **동료가 필요 없는** 것들을 걷어 진짜 스레드로 돌린다. 남은 것만 협조적으로 간다.
 "#if !defined(_WIN32)\n"
 "    if (getenv(\"LOWENT_THREADS\")) {\n"
-"      pthread_t th_[16]; lw_thr_t ts_[16]; int nt_ = 0;\n"
 // ★★★ **`cancel_on_error` 그룹은 진짜 스레드로 안 보낸다** (2026-07-20 실측이 잡았다).
 //   돌고 있는 pthread 를 **안전하게 취소할 수 없다** — 협조적 스케줄러는 태스크가 양보한
 //   자리에서 죽이지만, 진짜 스레드는 아무 데서나 멈출 수 없다(pthread_cancel 은 자원을
@@ -3035,14 +3033,20 @@ const char LW_CONC[] =
 "        if (W_ > nj_) W_ = nj_; if (W_ < 1) W_ = 1; if (W_ > 16) W_ = 16;\n"
 "        lw_wq q_; q_.jobs = jd_; q_.n = nj_; atomic_store_explicit(&q_.next, 0, memory_order_relaxed);\n"
 "        pthread_t wth_[16]; lw_worker_arg wa_[16];\n"
+"        int bx0_ = lw_nbox, rc0_ = lw_nrec, bxs_ = (lw_boxlim - bx0_) / W_, rcs_ = (lw_reclim - rc0_) / W_;\n"
 // ★★★ **구간은 워커별**(태스크별이 아니다) — 워커가 여러 태스크를 이어 돌리며 커서를 단조로 쓴다.
 "        for (int c = 0; c < W_; c++) {\n"
 "          wa_[c].q = &q_;\n"
-"          wa_[c].bb = LW_BOXPOOL / 2 + c * (LW_BOXPOOL / 32); wa_[c].bl = wa_[c].bb + (LW_BOXPOOL / 32);\n"
-"          wa_[c].rb = 2048 + c * 128; wa_[c].rl = wa_[c].rb + 128;\n"
+// ★★ RFC-0197 P8-3 — 구간은 **지금 빈 자리**를 나눈 것이다. 전엔 늘 같은 자리(풀의 뒤 절반)에서 시작해 앞 묶음의 결과와 부른 쪽이
+//   거기까지 쓴 상자를 덮었고, LW_RECPOOL 을 4096 보다 작게 주면 풀 밖에 썼다.
+"          wa_[c].bb = bx0_ + c * bxs_; wa_[c].bl = wa_[c].bb + bxs_;\n"
+"          wa_[c].rb = rc0_ + c * rcs_; wa_[c].rl = wa_[c].rb + rcs_;\n"
 "        }\n"
 "        for (int c = 0; c < W_; c++) if (pthread_create(&wth_[c], 0, lw_worker_run, &wa_[c])) lw_panic(\"pthread_create\");\n"
 "        for (int c = 0; c < W_; c++) pthread_join(wth_[c], 0);\n"
+// ★ 커서를 쓴 데까지 올린 뒤, 결과(job)가 가리키는 것만 앞으로 당긴다 — 안 그러면 구간 사이의 빈틈이 묶음마다 쌓여 풀이 마른다.
+"        for (int c = 0; c < W_; c++) { if (wa_[c].bb > bx0_ + c * bxs_) lw_nbox = wa_[c].bb; if (wa_[c].rb > rc0_ + c * rcs_) lw_nrec = wa_[c].rb; }\n"
+"        lw_jobs_pack(bx0_, rc0_, jd_, nj_);\n"
 "        lw_gprog++;\n"
 "      }\n"
 "    }\n"
@@ -3211,7 +3215,7 @@ const char LW_CONC[] =
 "}\n"
 "#else\n"
 "enum { LW_RB_POLL = 0, LW_RB_EPOLL = 1, LW_RB_AIO = 2 };\n"
-"static int lw_rb = -1;\n"
+"static _Thread_local int lw_rb = -1;\n"
 "static _Thread_local int lw_epfd = -1;\n"
 "static void lw_rb_pick(void) {\n"
 "    if (lw_rb >= 0) return;\n"
@@ -3225,6 +3229,7 @@ const char LW_CONC[] =
 "}\n"
 // ★ 이 fd 를 더는 기다리지 않는다(취소·완료). **poll 백엔드는 등록 자체가 없어 할 일이 없다** —
 //   그것이 readiness 모델의 취소가 간단한 이유다(§A4).
+"static void lw_rb_close(void) { if (lw_epfd >= 0) (void)close(lw_epfd); lw_epfd = -1; lw_rb = -1; }\n"
 "static void lw_io_forget(int fd) {\n"
 "    if (lw_rb == LW_RB_EPOLL && lw_epfd >= 0) (void)epoll_ctl(lw_epfd, EPOLL_CTL_DEL, fd, (struct epoll_event *)0);\n"
 "}\n"
@@ -3281,7 +3286,8 @@ const char LW_CONC[] =
 "    if (got > 0) { off_t *o_ = lw_aoff_of(lw_aio[s].cb.aio_fildes); if (o_) *o_ += got; }\n"
 "    if (got > 0 && lw_aio[s].dst) memcpy(lw_aio[s].dst, (const void *)lw_aio[s].cb.aio_buf, (size_t)got);\n"
 "    lw_aio[s].used = 0;\n"
-"    return got < 0 ? -2 : (long)got;\n"   /* ★ -2 = 오류(RFC-0069 §8-9) — 끝(0)과 섞지 않는다 */
+"    return got < 0 ? (e == EAGAIN || e == EINTR ? -3 : -2) : (long)got;\n"   /* -3: 이미 논블로킹인 통로 — 준비성 길이 잇는다 */
+"    /* -2 = error */\n"   /* ★ -2 = 오류(RFC-0069 §8-9) — 끝(0)과 섞지 않는다 */
 "}\n"
 // ★★★ **취소 — 그리고 커널이 아직 쓰고 있으면 버퍼를 살려 둔다**(D-B).
 //   `AIO_NOTCANCELED` 는 *"못 멈춘다"* 이고, 그때 우리가 할 수 있는 정직한 일은
@@ -3294,7 +3300,7 @@ const char LW_CONC[] =
 "}\n"
 // ★ completion 을 기다린다. 스케줄러 안이면 **형제에게 넘기고**, 밖이면 `aio_suspend` 로 잔다.
 "static void lw_io_wait_aio(int s) {\n"
-"    if (!lw_in_gsched) { const struct aiocb *l[1]; l[0] = &lw_aio[s].cb; (void)aio_suspend(l, 1, (const struct timespec *)0); return; }\n"
+"    if (!lw_in_gsched) { const struct aiocb *l[1]; l[0] = &lw_aio[s].cb; while (aio_suspend(l, 1, (const struct timespec *)0) < 0 && errno == EINTR) { } return; }\n"
 "    int gi = lw_cur_gthr; lw_gthr[gi].state = 7; lw_gthr[gi].blk_fd = -1; lw_gthr[gi].blk_aio = s;\n"
 "    lw_gt_swap(LW_CTX(gi), &lw_sched_ctx);\n"
 "}\n"
@@ -3304,7 +3310,7 @@ const char LW_CONC[] =
 // ★ 2026-12-29 (W-20261229-0556 · known-defects/reactor-write-waits-for-input) — 전에는 쓰기도 «읽을 수 있음» 을 기다려, 파이프가 차면 영영 멈췄다.
 //   같은 fd 를 한쪽은 읽으려고, 한쪽은 쓰려고 기다릴 수 있으므로 등록은 기다리는 태스크 모두의 합이다.
 "static void lw_io_wait(int fd, int out) {\n"
-"    if (!lw_in_gsched) { struct pollfd pf; pf.fd = fd; pf.events = out ? POLLOUT : POLLIN; (void)poll(&pf, 1, -1); return; }\n"
+"    if (!lw_in_gsched) { struct pollfd pf; pf.fd = fd; pf.events = out ? POLLOUT : POLLIN; while (poll(&pf, 1, -1) < 0 && errno == EINTR) { } return; }\n"
 "    lw_rb_pick();\n"
 "    if (lw_rb == LW_RB_EPOLL) {\n"
 "        struct epoll_event ev; ev.events = (out ? EPOLLOUT : EPOLLIN) | EPOLLONESHOT; ev.data.fd = fd;\n"
@@ -3326,11 +3332,11 @@ const char LW_CONC[] =
 "        for (int i = 0; i < lw_ngthr && nl < 16; i++)\n"
 "            if (lw_gthr[i].state == 7 && lw_gthr[i].blk_aio >= 0) { l[nl] = &lw_aio[lw_gthr[i].blk_aio].cb; idx[nl] = i; nl++; }\n"
 // ★ 쓰기와, 자리가 모자라 준비를 기다리는 읽기는 aio 가 아니라 fd 로 기다린다. 섞여 있으면 5 ms 씩 번갈아 본다(이 백엔드는 대조용이다).
-"        struct pollfd pf[16]; int pi[16]; int np = 0;\n"
-"        for (int i = 0; i < lw_ngthr && np < 16; i++)\n"
-"            if (lw_gthr[i].state == 7 && lw_gthr[i].blk_aio < 0) { pf[np].fd = lw_gthr[i].blk_fd; pf[np].events = lw_gthr[i].blk_out ? POLLOUT : POLLIN; pf[np].revents = 0; pi[np] = i; np++; }\n"
+"        struct pollfd pf[64]; int pi[64]; int np = 0;\n"
+"        for (int i = 0; i < lw_ngthr; i++)\n"
+"            if (lw_gthr[i].state == 7 && lw_gthr[i].blk_aio < 0) { if (np == 64) lw_panic(\"the aio reactor waits for at most 64 channels at once — use LOWENT_REACTOR=epoll\"); pf[np].fd = lw_gthr[i].blk_fd; pf[np].events = lw_gthr[i].blk_out ? POLLOUT : POLLIN; pf[np].revents = 0; pi[np] = i; np++; }\n"
 "        if (nl == 0 && np == 0) return 0;\n"
-"        if (np == 0) (void)aio_suspend(l, nl, (const struct timespec *)0);\n"
+"        if (np == 0) while (aio_suspend(l, nl, (const struct timespec *)0) < 0 && errno == EINTR) { }\n"
 "        for (;;) {\n"
 "            for (int q = 0; q < nl; q++)\n"
 "                if (aio_error(l[q]) != EINPROGRESS) { lw_gthr[idx[q]].state = 2; woke = 1; }\n"
@@ -3341,21 +3347,22 @@ const char LW_CONC[] =
 "    }\n"
 "    if (lw_rb == LW_RB_EPOLL) {\n"
 "        struct epoll_event evs[16];\n"
-"        int n = epoll_wait(lw_epfd, evs, 16, -1);\n"
+"        int n; do n = epoll_wait(lw_epfd, evs, 16, -1); while (n < 0 && errno == EINTR);   /* 신호는 «아무도 못 깨운다» 가 아니다 (RFC-0197 P8-6) */\n"
 "        if (n <= 0) return 0;\n"
 "        for (int e = 0; e < n; e++)\n"
 "            for (int i = 0; i < lw_ngthr; i++)\n"
 "                if (lw_gthr[i].state == 7 && lw_gthr[i].blk_fd == evs[e].data.fd) { lw_gthr[i].state = 2; woke = 1; }\n"
 "    } else {\n"
 // ★ poll 백엔드 — 의존 0. 막힌 태스크의 fd 를 모아 한 번 잔다. **의미는 epoll 과 같다.**
-"        struct pollfd pfs[16]; int idx[16]; int np = 0;\n"
-"        for (int i = 0; i < lw_ngthr && np < 16; i++)\n"
-"            if (lw_gthr[i].state == 7) { pfs[np].fd = lw_gthr[i].blk_fd; pfs[np].events = lw_gthr[i].blk_out ? POLLOUT : POLLIN; pfs[np].revents = 0; idx[np] = i; np++; }\n"
-"        if (np == 0) return 0;\n"
-"        int n = poll(pfs, (nfds_t)np, -1);\n"
-"        if (n <= 0) return 0;\n"
-"        for (int q = 0; q < np; q++)\n"
-"            if (pfs[q].revents) { lw_gthr[idx[q]].state = 2; woke = 1; }\n"
+// ★ RFC-0197 P8-7 — 기다리는 태스크를 모두 담는다. 전엔 앞의 열여섯만 봐서 그 열여섯이 안 깨면 나머지는 준비돼도 영영 안 깼다.
+"        struct pollfd sp_[16], *pfs = sp_; int np = 0, n;\n"
+"        if (lw_ngthr > 16 && !(pfs = malloc((size_t)lw_ngthr * sizeof *pfs))) lw_panic(\"out of memory waiting for io\");\n"
+"        for (int i = 0; i < lw_ngthr; i++)\n"
+"            if (lw_gthr[i].state == 7) { pfs[np].fd = lw_gthr[i].blk_fd; pfs[np].events = lw_gthr[i].blk_out ? POLLOUT : POLLIN; pfs[np].revents = 0; np++; }\n"
+"        do n = poll(pfs, (nfds_t)np, -1); while (n < 0 && errno == EINTR);\n"
+"        for (int i = 0, q = 0; i < lw_ngthr; i++)\n"
+"            if (lw_gthr[i].state == 7) { if (n > 0 && pfs[q].revents) { lw_gthr[i].state = 2; woke = 1; } q++; }\n"
+"        if (pfs != sp_) free(pfs);\n"
 "    }\n"
 "    return woke;\n"
 "}\n"
@@ -3400,8 +3407,8 @@ const char LW_CONC[] =
 const char LW_PRELUDE2[] =
 "static struct { lowv items[128]; size_t n, cap; } lw_stks[LW_STKPOOL]; static int lw_nstk;\n"
 "static unsigned long long lw_bsets[LW_BSETPOOL]; static unsigned char lw_bwid[LW_BSETPOOL]; static int lw_nbset;\n"
-"static lowv lw_wrap_ok(lowv v) { v = lw_promote(v); if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\"); lw_boxes[lw_nbox] = v;\n"
-"    lowv r = {0}; r.tag = LWV_OK; r.box = lw_nbox++; return r; }\n"
+"static lowv lw_wrap_ok(lowv v) { v = lw_promote(v); const int bx_ = lw_boxat(v);\n"
+"    lowv r = {0}; r.tag = LWV_OK; r.box = bx_; return r; }\n"
 "static lowv lw_err(int e) { lowv r = {0}; r.tag = LWV_ERR; r.i = e; return r; }\n"
 "static lowv lw_make(int mk, int nf, const lowv *vals) { if (lw_nrec >= lw_reclim) lw_panic(\"record pool exhausted — raise it with -DLW_RECPOOL=N (docs/runtime-pools.md)\");\n"
 "    int me_ = lw_nrec++; lowrec *r = &lw_recs[me_]; r->mk = mk; r->nf = nf; memcpy(r->f, vals, sizeof(lowv) * (size_t)nf); lw_rec_arrays(r, mk);\n"
@@ -3425,8 +3432,8 @@ const char LW_PRELUDE2[] =
 "    lw_panic(\"value_or needs an option or a result\"); return lw_int(0); }\n"
 "static lowv lw_poptot(lowv s) { if (s.tag != LWV_STACK) lw_panic(\"pop needs a stack\");\n"
 "    if (lw_stks[s.box].n == 0) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
-"    lw_boxes[lw_nbox] = lw_stks[s.box].items[--lw_stks[s.box].n];\n"
-"    lowv r = {0}; r.tag = LWV_SOME; r.box = lw_nbox++; return r; }\n"
+"    const int bx_ = lw_boxat(lw_stks[s.box].items[--lw_stks[s.box].n]);\n"
+"    lowv r = {0}; r.tag = LWV_SOME; r.box = bx_; return r; }\n"
 "static lowv lw_spop(lowv s, lowv *into) { if (s.tag != LWV_STACK) lw_panic(\"pop needs a stack\");\n"
 "    if (lw_stks[s.box].n == 0) return lw_int(0); *into = lw_stks[s.box].items[--lw_stks[s.box].n]; return lw_int(1); }\n"
 "static lowv lw_bnew(lowv n) { long long w = lw_want_int(n, \"bits\"); if (w > 64) lw_panic(\"bitset width > 64\");\n"
@@ -3582,6 +3589,18 @@ const char LW_PRELUDE2[] =
 "    LW_GC_MBOX_FIX();\n"
 "    lw_nbox = tb; lw_nrec = tr; lw_nstk = ts; lw_nbset = tt; lw_nvecpool = tv;\n"
 "}\n"
+"#if defined(LW_JOBS_PACK) && !defined(_WIN32)\n"
+"static void lw_jobs_pack(int bx0, int rc0, const struct lw_job_desc *jd, int n) {\n"
+"    if (lw_nbox <= bx0 && lw_nrec <= rc0) return;\n"
+"    lowv *r = malloc((size_t)n * sizeof *r); if (!r) lw_panic(\"out of memory collecting the results of a task group\");\n"
+"    for (int i = 0; i < n; i++) r[i] = lw_jobs[jd[i].job].result;\n"
+"    int vs = lw_vec_shared; lw_vec_shared = 0;\n"
+"    lw_pool_gc(bx0, rc0, lw_nstk, lw_nbset, lw_nvecpool, r, n, r, 0, 0);\n"
+"    lw_vec_shared = vs;\n"
+"    for (int i = 0; i < n; i++) lw_jobs[jd[i].job].result = r[i];\n"
+"    free(r);\n"
+"}\n"
+"#endif\n"
 "static lowv lw_vecret(int base, lowv rv) {\n"
 "    if (!lw_vec_may(base)) return rv;\n"
 "    if (rv.tag == LWV_VEC && rv.box >= base) {\n"
@@ -3820,15 +3839,15 @@ const char LW_PRELUDE2[] =
 "    if (!fits && (meta & 0x40000)) { lowv n_ = {0}; n_.tag = LWV_NONE; return n_; }\n"
 "    int nb = lw_cast_nb(meta);\n"
 "    lowv r = nb >= 128 ? lw_wmk(o) : lw_int(lw_wc_lo(meta, o));\n"
-"    if (fits && (meta & 0x40000)) { if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\");\n"
-"        lw_boxes[lw_nbox] = r; { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = lw_nbox++; return w_; } }\n"
+"    if (fits && (meta & 0x40000)) {\n"
+"        const int bx_ = lw_boxat(r); { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = bx_; return w_; } }\n"
 "    return r; }\n"
 "static lowv lw_w_un(long long meta, int op, lowv v) { return lw_wmk(lw_wc_un(meta, op, lw_wv(v))); }\n"
 "static lowv lw_w_bin(long long meta, int op, lowv av, lowv bv) {\n"
 "    if (op >= 5 && op <= 8) return lw_int(lw_wc_cmp(meta, op, lw_wv(av), lw_wv(bv)));\n"
 "    int ovf; lw_u128 r = lw_wc_bin(meta, op, lw_wv(av), (op >= 12 && op <= 17) ? (lw_u128)(long long)bv.i : lw_wv(bv), &ovf);\n"
 "    if ((meta & 0x40000) && op <= 2) { lowv n_ = {0}; n_.tag = LWV_NONE; if (ovf) return n_;\n"
-"        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool\"); lw_boxes[lw_nbox] = lw_wmk(r); { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = lw_nbox++; return w_; } }\n"
+"        const int bx_ = lw_boxat(lw_wmk(r)); { lowv w_ = {0}; w_.tag = LWV_SOME; w_.box = bx_; return w_; } }\n"
 "    return lw_wmk(r); }\n"
 "/* the fast path: a 128-bit value lives in an lw_u128 slot; a cast from or to one of these */\n"
 "static lw_u128 lw_wf_of_int(long long meta, long long x) { int neg, fits; lw_u128 raw = lw_wc_src_int(meta, x, &neg); return lw_wc_conv(meta, raw, neg, &fits); }\n"
@@ -3865,9 +3884,8 @@ const char LW_PRELUDE2[] =
 "    if (op == 4) {   // D6: 전제조건을 타입에 기록한다\n"
 "        if (v.tag != LWV_INT) lw_panic(\"nonzero_of needs an integer\");\n"
 "        if (v.i == 0) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
-"        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-"        lw_boxes[lw_nbox] = v;\n"
-"        lowv r = {0}; r.tag = LWV_SOME; r.box = lw_nbox++; return r; }\n"
+"        const int bx_ = lw_boxat(v);\n"
+"        lowv r = {0}; r.tag = LWV_SOME; r.box = bx_; return r; }\n"
 "    if (v.tag == LWV_INT && op != 0 && op < 7) {\n"
 "        if (op == 1) {   /* abs(\xed\x8f\xad-MIN) = +2^(N-1) \xec\x9d\x80 \xea\xb7\xb8 \xed\x8f\xad\xec\x97\x90 \xec\x95\x88 \xeb\xa7\x9e\xeb\x8a\x94\xeb\x8b\xa4 */\n"
 "            if ((meta & 0x200000) && (meta & 0x400000)) {\n"
@@ -3947,9 +3965,8 @@ const char LW_PRELUDE2[] =
 "    else { lw_panic(\"cast needs a scalar\"); return lw_int(0); }\n"
 "    if (meta & 0x40000) {   // narrow_try → option\n"
 "        if (!fits) { lowv n = {0}; n.tag = LWV_NONE; return n; }\n"
-"        if (lw_nbox >= lw_boxlim) lw_panic(\"box pool exhausted — raise it with -DLW_BOXPOOL=N (docs/runtime-pools.md)\");\n"
-"        lw_boxes[lw_nbox] = lw_int(x);\n"
-"        lowv r2 = {0}; r2.tag = LWV_SOME; r2.box = lw_nbox++; return r2; }\n"
+"        const int bx_ = lw_boxat(lw_int(x));\n"
+"        lowv r2 = {0}; r2.tag = LWV_SOME; r2.box = bx_; return r2; }\n"
 "    if (fits) return lw_int(x);\n"
 "    if (meta & 0x4000) return lw_int(lw_wrap(x, nb, sgn));\n"
 "    if (meta & 0x8000) return lw_int(lw_cast_sat(meta, x, nb, sgn));\n"
@@ -4255,6 +4272,8 @@ const char LW_PRELUDE2[] =
 
 // rendering + main are emitted after the tables (they reference lw_errs/lw_mk_*)
 const char LW_RENDER[] =
+// ★ RFC-0197 P8-1 — `snprintf` 는 **잘리지 않았다면 썼을 길이**를 답한다. 그대로 더하면 o 가 cap 을 넘고 `cap - o` 가 뒤집혀 스택 밖에 쓴다.
+"static inline size_t lw_adv(size_t o, size_t cap, int k) { o += k > 0 ? (size_t)k : 0; return o < cap ? o : cap - 1; }\n"
 "static void lw_render(lowv v, char *out, size_t cap) {\n"
 "    switch (v.tag) {\n"
 "        case LWV_INT: if (v.n && (unsigned long long)v.n != (v.i < 0 ? ~0ull : 0ull)) { (void)lw_fmt16(out, cap, (unsigned long long)v.i, (unsigned long long)v.n, (long long)v.n < 0); return; }   /* RFC-0151 §9.4.1 */\n"
@@ -4262,14 +4281,14 @@ const char LW_RENDER[] =
 "        case LWV_FLT: lw_fmt_f(out, cap, lw_fval(v)); return;\n"
 "        case LWV_SLICE: { size_t o = (size_t)snprintf(out, cap, \"[\");\n"
 "            for (size_t i = 0; i < v.n && o + 8 < cap; i++)\n"
-"                o += (size_t)snprintf(out + o, cap - o, \"%s%u\", i ? \" \" : \"\", (unsigned)v.p[i]);\n"
+"                o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%u\", i ? \" \" : \"\", (unsigned)v.p[i]));\n"
 "            snprintf(out + o, cap - o, \"]\"); return; }\n"
 "        case LWV_REC: { lowrec *r = LW_RECV(v);\n"
 "            size_t o = (size_t)snprintf(out, cap, \"{\");\n"
 "            for (int i = 0; i < r->nf && o + 24 < cap; i++) { char fv[48];\n"
 "                lw_render(r->f[i], fv, sizeof fv);\n"
 "                if (r->f[i].tag == LWV_INT && r->f[i].i < 0 && !r->f[i].n && lw_mk_fu[r->mk][i]) snprintf(fv, sizeof fv, \"%llu\", (unsigned long long)r->f[i].i);   /* unsigned field prints unsigned (W-20261113-1253) */\n"
-"                o += (size_t)snprintf(out + o, cap - o, \"%s%s %s\", i ? \", \" : \"\", lw_mk_fields[r->mk][i], fv); }\n"
+"                o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%s %s\", i ? \", \" : \"\", lw_mk_fields[r->mk][i], fv)); }\n"
 "            snprintf(out + o, cap - o, \"}\"); return; }\n"
 "        case LWV_OK: { char pv[96]; lw_render(lw_boxes[v.box], pv, sizeof pv);\n"
 "            snprintf(out, cap, \"ok %s\", pv); return; }\n"
@@ -4277,10 +4296,10 @@ const char LW_RENDER[] =
 "        case LWV_VIEW: { size_t o = (size_t)snprintf(out, cap, \"{\");\n"
 "            for (int i = 0; i < lw_st_nf[v.box] && o + 24 < cap; i++) {\n"
 "                if (lw_st_fsize[v.box][i] == 16) { lowv w_ = lw_get16(v.p + lw_st_foff[v.box][i], lw_st_fbe[v.box][i]);   /* RFC-0151 §9.4.1 */\n"
-"                    o += (size_t)snprintf(out + o, cap - o, \"%s%s \", i ? \", \" : \"\", lw_st_fname[v.box][i]);\n"
-"                    if (o < cap) o += (size_t)lw_fmt16(out + o, cap - o, (unsigned long long)w_.i, (unsigned long long)w_.n, lw_st_fsg16[v.box][i]); continue; }\n"
-"                o += (size_t)snprintf(out + o, cap - o, \"%s%s %llu\", i ? \", \" : \"\",\n"
-"                                      lw_st_fname[v.box][i], lw_vread(v, i)); }\n"
+"                    o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%s \", i ? \", \" : \"\", lw_st_fname[v.box][i]));\n"
+"                    if (o < cap) o = lw_adv(o, cap, (int)lw_fmt16(out + o, cap - o, (unsigned long long)w_.i, (unsigned long long)w_.n, lw_st_fsg16[v.box][i])); continue; }\n"
+"                o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%s %llu\", i ? \", \" : \"\",\n"
+"                                      lw_st_fname[v.box][i], lw_vread(v, i))); }\n"
 "            snprintf(out + o, cap - o, \"}\"); return; }\n"
 "        case LWV_SOME: { char pv[96]; lw_render(lw_boxes[v.box], pv, sizeof pv);\n"
 "            snprintf(out, cap, \"some %s\", pv); return; }\n"
@@ -4288,25 +4307,25 @@ const char LW_RENDER[] =
 "        case LWV_REF: snprintf(out, cap, \"%s\", (v.i & LW_REF_MUT) ? \"<mut_ref>\" : \"<ref>\"); return;\n"
 "        case LWV_VEC: { size_t o = (size_t)snprintf(out, cap, \"vec[\");\n"
 "            for (int k = 0; k < lw_vecs[v.box].n && o + 24 < cap; k++)\n"
-"                o += lw_vecs[v.box].flt\n"
-"                   ? (size_t)snprintf(out + o, cap - o, \"%s%g\", k ? \" \" : \"\", lw_b2f(lw_vecs[v.box].l[k], lw_vecs[v.box].esz))\n"
-"                   : lw_vecs[v.box].sign ? (size_t)snprintf(out + o, cap - o, \"%s%lld\", k ? \" \" : \"\", lw_lsx(lw_vecs[v.box].l[k], lw_vecs[v.box].esz))\n"
-"                   : (size_t)snprintf(out + o, cap - o, \"%s%llu\", k ? \" \" : \"\", lw_vecs[v.box].l[k]);\n"
+"                o = lw_adv(o, cap, lw_vecs[v.box].flt\n"
+"                   ? snprintf(out + o, cap - o, \"%s%g\", k ? \" \" : \"\", lw_b2f(lw_vecs[v.box].l[k], lw_vecs[v.box].esz))\n"
+"                   : lw_vecs[v.box].sign ? snprintf(out + o, cap - o, \"%s%lld\", k ? \" \" : \"\", lw_lsx(lw_vecs[v.box].l[k], lw_vecs[v.box].esz))\n"
+"                   : snprintf(out + o, cap - o, \"%s%llu\", k ? \" \" : \"\", lw_vecs[v.box].l[k]));\n"
 "            snprintf(out + o, cap - o, \"]\"); return; }\n"
 "        case LWV_MASK: { size_t o = (size_t)snprintf(out, cap, \"mask[\");\n"
 "            for (int k = 0; k < v.box && o + 4 < cap; k++)\n"
-"                o += (size_t)snprintf(out + o, cap - o, \"%s%u\", k ? \" \" : \"\", (unsigned)(((unsigned long long)v.i >> k) & 1));\n"
+"                o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%u\", k ? \" \" : \"\", (unsigned)(((unsigned long long)v.i >> k) & 1)));\n"
 "            snprintf(out + o, cap - o, \"]\"); return; }\n"
 "        case LWV_VARRAY: { size_t o = (size_t)snprintf(out, cap, \"[\");\n"
 "            for (size_t i = 0; i < v.n && o + 48 < cap; i++) {\n"
 "                unsigned long long x = 0; const unsigned char *p = v.p + i * (size_t)v.box;\n"
-"                if (v.box == 16) { lowv w_ = lw_get16(p, 0); if (i) o += (size_t)snprintf(out + o, cap - o, \" \");   /* RFC-0151 §9.4.1 */\n"
-"                    o += (size_t)lw_fmt16(out + o, cap - o, (unsigned long long)w_.i, (unsigned long long)w_.n, (v.i & 0x20000) != 0); continue; }\n"
+"                if (v.box == 16) { lowv w_ = lw_get16(p, 0); if (i) o = lw_adv(o, cap, snprintf(out + o, cap - o, \" \"));   /* RFC-0151 §9.4.1 */\n"
+"                    o = lw_adv(o, cap, (int)lw_fmt16(out + o, cap - o, (unsigned long long)w_.i, (unsigned long long)w_.n, (v.i & 0x20000) != 0)); continue; }\n"
 "                for (int b = v.box; b-- > 0; ) x = (x << 8) | p[b];\n"
-"                if (v.i & 0x10000) o += (size_t)snprintf(out + o, cap - o, \"%s%g\", i ? \" \" : \"\", lw_b2f(x, v.box));\n"   /* ★ 2026-11-01 — 부동 표식만 부동으로(VM 과 같게) */
-"                else if ((v.i & 0x20000) && v.box > 0 && v.box < 8) o += (size_t)snprintf(out + o, cap - o, \"%s%lld\", i ? \" \" : \"\", (long long)(x << (64 - 8 * v.box)) >> (64 - 8 * v.box));\n"
-"                else if (v.i & 0x20000) o += (size_t)snprintf(out + o, cap - o, \"%s%lld\", i ? \" \" : \"\", (long long)x);\n"
-"                else o += (size_t)snprintf(out + o, cap - o, \"%s%llu\", i ? \" \" : \"\", x); }\n"
+"                if (v.i & 0x10000) o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%g\", i ? \" \" : \"\", lw_b2f(x, v.box)));\n"   /* ★ 2026-11-01 — 부동 표식만 부동으로(VM 과 같게) */
+"                else if ((v.i & 0x20000) && v.box > 0 && v.box < 8) o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%lld\", i ? \" \" : \"\", (long long)(x << (64 - 8 * v.box)) >> (64 - 8 * v.box)));\n"
+"                else if (v.i & 0x20000) o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%lld\", i ? \" \" : \"\", (long long)x));\n"
+"                else o = lw_adv(o, cap, snprintf(out + o, cap - o, \"%s%llu\", i ? \" \" : \"\", x)); }\n"
 "            snprintf(out + o, cap - o, \"]\"); return; }\n"
 "        case LWV_STACK: snprintf(out, cap, \"stack(%zu)\", lw_stks[v.box].n); return;\n"
 "        case LWV_BITSET: { unsigned long long bits = lw_bsets[v.box]; long long k = 0;\n"
@@ -4320,7 +4339,7 @@ const char LW_RENDER[] =
 //   있으면 `lw_dispatch`(그러면 `main` 은 프로그램이 되고, 인자가 오면 이리로 넘긴다).
 //   본문을 두 벌 만들면 그것이 곧 여덟 번째 갈림이다(교훈 7).
 const char LW_DISPATCH[] =
-// ★ 2026-11-02 (W-20261102-1435) — 부동 인자를 받는 집합은 VM 쪽(main.c `run_arg_float`)과 같다: 토큰 전체가 수 · 앞에 공백이 없다 ·
+// ★ 2026-11-02 (W-20261102-1435) — 부동 인자를 받는 집합은 VM 쪽(main_cli.c `run_arg_float`)과 같다: 토큰 전체가 수 · 앞에 공백이 없다 ·
 //   f64 범위 안(넘침은 받지 않는다 — 전에는 조용히 inf). VM 은 proven 의 `proven_strtod` 로 읽는다. 방출된 C 는 proven 을 엮지 않으므로
 //   여기서는 C 의 strtod 다 — glibc 의 strtod 는 정확히 반올림해서 값이 같다(다른 libc 의 strtod 는 그 약속이 없다 — 남은 틈).
 "static int lw_arg_isflt(const char *t) {   /* hex: `.` or `p` — the `e` of 0x1e is a digit (same rule as the VM's run_arg_looks_float) */\n"
@@ -4343,6 +4362,7 @@ const char LW_DISPATCH[] =
 "    /* an argument is either an int or a slice written [a,b,c]. The flat form (bare ints,\n"
 "       a single trailing slice eating the rest) still works; it cannot express TWO slices,\n"
 "       which is the shape of every write op — encode(src, mut dst). */\n"
+"    if (argc > 66) { fprintf(stderr, \"E-CLI-ARGLIST: more than 64 arguments - pass many bytes as one [a,b,c] or @file\\n\"); return 2; }\n"
 "    lowv args[64]; int nargs = 0, any_bracket = 0;\n"
 "    unsigned long long a_hi[64] = {0}, a_lo[64] = {0}; int a_neg[64] = {0}, a_over[64] = {0}, a_num[64] = {0}; (void)a_hi; (void)a_lo; (void)a_neg; (void)a_over; (void)a_num;\n"
 "    long long ints[64]; int nints = 0, in_neg[64] = {0};\n"

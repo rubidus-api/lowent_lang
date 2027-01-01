@@ -276,6 +276,7 @@ void low_decl_migrate(low_parse_result_t *pr, proven_allocator_t node_alloc, pro
 //   나무 이전의 눈을 가진 스캐너를 위한 **단 하나의 창** — 다리이지 목적지가 아니다.
 //   (이 창을 쓰는 자리 수가 곧 남은 빚이다.)
 proven_size_t low_flat_kids(const low_cst_t *f, const low_cst_t **out, proven_size_t max);
+proven_size_t low_flat_bound(const low_cst_t *f);   // 아래 두 창이 낼 수 있는 가장 많은 수
 // ★ 저자의 괄호까지 펴는 판 — 빌림 스캐너(E-EXCL)처럼 괄호에 뜻이 없는 소비자만 쓴다.
 proven_size_t low_flat_kids_deep(const low_cst_t *f, const low_cst_t **out, proven_size_t max);
 

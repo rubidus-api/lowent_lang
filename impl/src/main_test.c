@@ -44,10 +44,9 @@ low_ir_test_result_t run_tests_kept(const low_ir_t *ir, proven_allocator_t heap,
     proven_u8 seed[32]; const char *home = getenv("HOME");
     if (!home || !home[0] || strlen(home) > 400 || !test_seed(argc, argv, seed)) return low_ir_run_tests(ir, heap, true, NULL, NULL);
     char path[600], hx[66];
-    static const char *const sub[] = { "/.lowent", "/.lowent/cache", "/.lowent/cache/test" };
-    for (int i = 0; i < 3; i++) { low_bfmt(path, sizeof path, "{}{}", proven_arg_cstr(home), proven_arg_cstr(sub[i])); mkdir(path, 0755); }
+    if (!low_cache_dir("test", path, sizeof path)) return low_ir_run_tests(ir, heap, true, NULL, NULL);
     hex32(seed, hx); hx[32] = 0;
-    low_bfmt(path, sizeof path, "{}/.lowent/cache/test/{}.txt", proven_arg_cstr(home), proven_arg_cstr(hx));
+    low_put(path, sizeof path, "{}/.lowent/cache/test/{}.txt", proven_arg_cstr(home), proven_arg_cstr(hx));
     known_t t = { 0 };
     if (!read_file(path, &t.p, &t.n)) t = (known_t){ 0 };
     if (t.n % 65) { low_free(t.p); t = (known_t){ 0 }; remove(path); }   // 쓰다 만 파일

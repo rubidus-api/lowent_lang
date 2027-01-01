@@ -996,7 +996,7 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
             }
         }
     }
-    if (!c.ng && !ns) { if (ninst) *ninst = 0; if (nsub) *nsub = 0; return; }
+    if (!c.ng && !ns) { work.free_fn(work.ctx, c.g); work.free_fn(work.ctx, sg); if (ninst) *ninst = 0; if (nsub) *nsub = 0; return; }
 
     // ②⁰ W-20261116-1135 — 틀이 아닌 form 의 **타입 자리를 먼저 한 번 접는다**: 제네릭 op 의 타입 인자로 괄호 타입(`(pick u8)`)을 주면, op 을 찍기 전에
     //   그것이 인스턴스 이름(`pick#u8`) 하나가 돼 있어야 한다. 나머지 접기는 아래 ②' 의 고정점이 그대로 한다.
@@ -1156,6 +1156,7 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
     }
     if (ninst) *ninst = c.ni;
     if (nsub)  *nsub  = c.nsub;
+    work.free_fn(work.ctx, c.g); work.free_fn(work.ctx, sg);
 }
 
 // ★★ RFC-0152 §8-10 (2026-10-23) — **평평한 읽기는 부르지 않는 제네릭 틀을 뺀다.** 나무 모드는 단형화가 틀을 빼고 인스턴스만 남기므로

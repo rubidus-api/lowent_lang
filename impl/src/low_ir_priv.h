@@ -44,8 +44,6 @@
 #define IR_MAXLOOP   16
 #define IR_INIT_MAKES  64   /* ★ 처음 크기 — make 자리 표는 자란다(ir_room_makes) */
 /* ★ IR_MAXOPS 는 low_ir.h 로 옮겼다(B1-5, 2026-12-09) — C 뒤끝(low_cbe.c · low_kind.c)이 같은 한 수를 읽는다. */
-#define IR_MAXPATCH  64
-#define IR_MAXOPT 64
 #define IR_INIT_STRS   256  /* ★ 처음 크기 — 리터럴 표는 자란다(ir_room_strs) */
 #define IR_PANIC_NOMSG 256   /* 메시지 없는 `panic` 의 자리표 — 아무도 문자열 번호로 읽지 않는다(VM·C 뒤끝은 고정 문구를 낸다) */
 #define IR_STRBUF    (256 * 1024)   // ★ 한 단위의 리터럴 **값** 총량(디코드 후). 넘으면 거절한다.
@@ -94,6 +92,7 @@ typedef struct {
 typedef struct { char name[48], val[48]; } ir_cfg_t;
 
 // `gen` — 정해진 모양이 아니라 보통 식으로 내리는 절(RFC-0187 M2). `ws`·`we` 는 그 식의 낱말 구간.
+typedef struct { proven_u8str_view_t name; proven_size_t ws, we; } ir_ewhen_t;   // `errors <name> <조건> .` — 조건은 op 폼의 [ws, we)
 typedef struct { low_irw_t w; proven_i64 n; proven_u8str_view_t rhs; bool is_lit; bool gen; proven_size_t ws, we; const low_cst_t *src; } ir_ens_t;   // src = 절이 든 폼(NULL = op 자신 · 아니면 이름 붙인 계약의 절)
 
 typedef struct {
@@ -117,9 +116,10 @@ typedef struct { proven_u8str_view_t name; ityp_t ty; proven_u8str_view_t tyname
                  low_ir_rg_t rg;              // ★ 정본 §6.2.14 (2b) — 이 이름에 담는 값의 범위(`STORE` 가 확인한다)
                } ir_local_t;
 
+typedef struct { proven_size_t *at, n, cap; } ir_patch_t;   // 나중에 목적지를 채울 갈래들
 typedef struct {
-    proven_size_t brk[IR_MAXPATCH]; proven_size_t nbrk;   // break → loop end
-    proven_size_t cnt[IR_MAXPATCH]; proven_size_t ncnt;   // continue → cond (while) / step (for)
+    ir_patch_t brk;                                        // break → loop end
+    ir_patch_t cnt;                                        // continue → cond (while) / step (for)
     proven_size_t rgdepth;                                 // ★ 루프에 들어설 때 열려 있던 영역 수(RFC-0112 D5(5))
     proven_size_t reldepth;                                // ★ 루프에 들어설 때 걸려 있던 돌려주기 수(RFC-0135 S2)
 } ir_loop_t;
@@ -249,8 +249,8 @@ typedef struct {
     //     `utf16.count_chars` 가 자기 `next` 를 맨이름으로 부르면 **먼저 선언된 모듈의**
     //     `next` 에 묶였다. **선언 순서가 답을 바꿨다**(실측 106 ↔ 107).
     proven_u8str_view_t  def_owner;
-    struct { proven_u8str_view_t name; proven_size_t ws, we; } ewhen[8];
-    proven_u8            newhen;
+    ir_ewhen_t           *ewhen;      // `errors e <조건> .` 마다 한 칸 — op 하나를 내리는 동안만 산다(ir_op_bodies)
+    proven_size_t        newhen;
     bool                 in_tgroup;   // ★★★ task_group 본문 안인가 — `spawn <op>`=태스크(SC1, RFC-0009 D3-b)
     bool                 cur_cancel;  // ★★★ 지금 **취소 스코프** 안인가(cancel_on_error) — 중첩 save/restore 용
     // ★★★★★ **comptime 로 접힌 `let` 정수 바인딩** (2026-08-18, RFC-0040 D5 · RFC-0021).
@@ -285,7 +285,7 @@ typedef struct {
     char        name[48];
     int         kind;          // 0 = bool · 1 = int · 2 = choice
     proven_i64  val;           // 해결된 값 (bool: 0/1)
-    proven_i64  ch[8];
+    proven_i64  ch[64];
     proven_size_t nch;
     char        dep[48];       // depends <opt> — 그것이 꺼져 있으면 이것도 못 켠다
     bool        has_dep;
@@ -450,7 +450,7 @@ proven_size_t ir_emit(ir_ctx_t *c, low_irw_t w, proven_i64 a);                 /
  * ★★ **이 목록이 늘면 선이 잘못된 것이다.** 늘리기 전에 「왜 저쪽이 이것을 알아야
  *   하는가」를 먼저 묻는다. */
 proven_size_t ir_struct_find(const low_ir_t *ir, proven_u8str_view_t name, bool *found); /* 7회 */
-extern ir_opt_t g_opt[IR_MAXOPT];                                              /* 6회 */
+extern ir_opt_t *g_opt; extern proven_size_t g_opt_cap;                                              /* 6회 */
 proven_u8 ir_field_size(proven_u8str_view_t w);                                /* 6회 */
 extern proven_size_t g_nopt;                                                   /* 5회 */
 bool ir_requires_at(const low_cst_t *f, proven_size_t i, proven_size_t *k, bool *is_assume, bool *is_debug); /* 5회 */
@@ -467,14 +467,13 @@ bool ir_opt_num(proven_u8str_view_t v, proven_i64 *out);                       /
 bool ir_type_is_slice(const ir_ctx_t *c, proven_u8str_view_t w);               /* 3회 */
 void smt_emit_query(const low_ir_def_t *d, proven_size_t pc, const low_smt_sys_t *s); /* 3회 */
 extern const ityp_t ITY_UNK;                                                   /* 2회 */
-extern ir_cfg_t g_cfg[IR_MAXOPT];                                              /* 2회 */
+extern ir_cfg_t *g_cfg; extern proven_size_t g_cfg_cap;                                              /* 2회 */
 low_irw_t ir_cmp_word(proven_u8str_view_t op);                                 /* 2회 */
 void ir_diag(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line); /* 2회 */
 void ir_iface_hash(proven_allocator_t work, const low_parse_result_t *pr, const low_cst_t *f, low_ir_def_t *d); /* 2회 */
 ir_opt_t *ir_opt_find(proven_u8str_view_t n);                                  /* 2회 */
 proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_parse_result_t *pr, const low_cst_t *f, proven_size_t from, proven_size_t to, bool *eflt, int *sidx, bool *esgn); /* 2회 */
 extern ir_bmode_t g_bmode;
-extern ir_opt_t g_opt[IR_MAXOPT];                                              /* 1회 */
 extern proven_size_t g_bdropped;                                               /* 1회 */
 extern ir_bmode_t g_bmode;                                                     /* 1회 */
 extern proven_u64 g_iv_stack_full;                                             /* 1회 */
@@ -632,7 +631,6 @@ extern proven_size_t    g_relsub_slot;
 
 
 /* (WO-0165) 진짜 결합 — 문 하강이 **식 하강·맥락**에 기대는 자리 */
-proven_size_t ir_cond_node(ir_ctx_t *c, const low_cst_t *nd, proven_size_t *sites, proven_size_t ns);
 void ir_island_climb(ir_ctx_t *c, low_cst_t *const *k, proven_size_t n, proven_size_t *pos, int minp);
 void ir_node(ir_ctx_t *c, const low_cst_t *nd);
 void ir_pipe(ir_ctx_t *c, const low_cst_t *f, proven_size_t first, bool as_value);

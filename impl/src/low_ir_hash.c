@@ -284,9 +284,9 @@ static void ir_encode_def(const low_ir_t *ir, const low_ir_def_t *d, hbuf_t *h,
     hput(h, d->iface_hash, 32);
 
     // label ids: branch targets in order of target offset (offset-independent ids)
-    proven_i64 targets[64]; proven_size_t ntargets = 0;
+    LOW_TABLE(proven_i64, targets, d->ncode); proven_size_t ntargets = 0;   // 전엔 64 — 넘으면 표지 대신 날 자리가 섞였다
     for (proven_size_t i = 0; i < d->ncode; i++)
-        if ((d->code[i].w == IRW_BR || d->code[i].w == IRW_BRZ) && ntargets < 64) {
+        if ((d->code[i].w == IRW_BR || d->code[i].w == IRW_BRZ)) {
             bool seen = false;
             for (proven_size_t t = 0; t < ntargets && !seen; t++) seen = targets[t] == d->code[i].a;
             if (!seen) targets[ntargets++] = d->code[i].a;

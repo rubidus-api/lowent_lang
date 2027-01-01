@@ -2879,7 +2879,7 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                     stack[sp++] = (vmv_t){ .tag = VMV_VIEW, .p = b.p, .n = b.n, .box = (proven_i32)in->a };
                 } else if (!fits) {
                     stack[sp++] = (vmv_t){ .tag = VMV_NONE };
-                } else if (({ low_ir_cfield_t cf_[64]; proven_size_t nc_ = low_ir_struct_cfields(vm->ir, (proven_size_t)in->a, cf_, 64);
+                } else if (({ LOW_CFIELDS(cf_, nc_, vm->ir, (proven_size_t)in->a);
                               bool bad_ = false;
                               for (proven_size_t q = 0; q < nc_; q++) { if (!low_ir_cfield_ok(vm->ir, &cf_[q], b.p)) bad_ = true; }
                               bad_; })) {

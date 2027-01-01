@@ -364,6 +364,9 @@ end .
 
 (6) A shape other than `package <key> <value> .` is refused (`E-PKG-FORM`).
 
+(7) The `name` of a manifest (`pkg.low`) becomes the file name of what is built (`out/<name>`). So it is 1 to 63 bytes, has no
+      `/`, `\`, `:` or control characters, and does not start with `.` or `-`. Otherwise it is refused (`E-PKG-NAME`).
+
 > [!산문]
 > This place exists so that tools and people can learn the identity of this unit cheaply **without reading the whole source**.
 > But if what is read cannot be trusted, the value is as good as absent — so

@@ -13,7 +13,7 @@
 #include "low_region.h"
 
 #define XV_SRC 8          // 한 식 · 한 이름이 드는 출처 수
-#define XV_ANC 16
+#define XV_ANC 64         // op 하나의 지역이 64 개를 넘지 못한다
 #define XV_VIEW 256       // op 하나의 조각 이름 수
 #define XV_BOR 256
 #define XV_USE 4096

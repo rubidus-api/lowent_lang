@@ -2185,8 +2185,7 @@ static void gir_entry(const gir_unit *u, proven_size_t di, low_out_t *out) {
         if (gir_is_struct((int)pk[q])) { gir_bool_fields(&w, u->ir, pk[q] - 0x100, len[q]); continue; }
         if (gir_is_sst((int)pk[q])) {
             const proven_size_t si = pk[q] - 0x400000u;
-            low_ir_cfield_t cf[64];
-            const proven_size_t nc = low_ir_struct_cfields(u->ir, si, cf, 64);
+            LOW_CFIELDS(cf, nc, u->ir, si);
             for (proven_size_t c = 0; c < nc; c++) if (cf[c].isbool) gir_bool_bytes(&w, ptr[q], len[q], (unsigned)u->ir->structs[si].total, cf[c].off);
             continue;
         }

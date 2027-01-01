@@ -23,10 +23,12 @@
 
 // one S4 diagnostic, attributed to an op by line
 typedef struct { const char *code; const char *msg; proven_u32 line; } sd_t;
-static void sd_collect(proven_array_t *da, sd_t *out, proven_size_t *n, proven_size_t cap) {
-    for (proven_size_t i = 0; i < da->len && *n < cap; i++) {
+typedef struct { sd_t *v; proven_size_t n, cap; } sd_list_t;
+static void sd_collect(proven_array_t *da, sd_list_t *l) {
+    LOW_FIT(l->v, l->cap, l->n + da->len + 1);
+    for (proven_size_t i = 0; i < da->len; i++) {
         const low_diag_t *d = PROVEN_ARRAY_GET(da, low_diag_t, i);
-        out[*n].code = d->code; out[*n].msg = low_diag_text(d); out[(*n)++].line = d->line;
+        l->v[l->n++] = (sd_t){ .code = d->code, .msg = low_diag_text(d), .line = d->line };
     }
 }
 static proven_u32 form_first_line(const low_cst_t *f) {
@@ -115,23 +117,24 @@ static proven_size_t collect_rem(const low_cst_t *f, proven_u8str_view_t src, pr
 // (content hash is FNV-1a, inlined in body_present — stand-in for the RFC-0012 hash)
 
 // ── effect inference (declared vs actual) ─────────────────────────────────────
-typedef struct { proven_u8str_view_t name, eff[8]; proven_size_t neff; } opeff_t;
-static opeff_t g_ops[128]; static proven_size_t g_nops;
+typedef struct { proven_u8str_view_t name, eff[32]; proven_size_t neff; } opeff_t;
+static opeff_t *g_ops; static proven_size_t g_nops, g_ops_cap;
 // ★ 정규화된 요약을 부르려면 **단위 전체**가 필요하다(효과가 호출을 타고 전파되므로).
 static const low_parse_result_t *g_pr;
 
 static bool is_op(const low_cst_t *f);  // fwd (defined below)
 static void build_opeff(const low_parse_result_t *pr) {
     g_nops = 0;
-    for (proven_size_t i = 0; i < pr->nforms && g_nops < 128; i++) {
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (!is_op(f)) continue;
+        LOW_FIT(g_ops, g_ops_cap, g_nops + 1);
         opeff_t *e = &g_ops[g_nops++];
         e->name = f->kids[1]->tok.lex; e->neff = 0;
         for (proven_size_t j = 2; j < f->nkids; j++) {
             if (!(f->kids[j]->kind == LOW_CST_ATOM && dv(f->kids[j]->tok.lex, "effects"))) continue;
             for (proven_size_t k = j + 1; k < f->nkids && f->kids[k]->kind == LOW_CST_ATOM &&
-                 !is_clause(f->kids[k]->tok.lex) && e->neff < 8; k++)
+                 !is_clause(f->kids[k]->tok.lex) && e->neff < 32; k++)
                 if (!dv(f->kids[k]->tok.lex, "none")) e->eff[e->neff++] = f->kids[k]->tok.lex;
             break;
         }
@@ -159,7 +162,7 @@ static void render_prose(low_out_t *o, const low_cst_t *f, proven_u8str_view_t s
         return;
     }
     // (3) rescan adjacent `rem` lines directly above the op head (source order)
-    proven_u8str_view_t lines[64]; proven_size_t n = collect_rem(f, src, lines, 64);
+    LOW_TABLE(proven_u8str_view_t, lines, f->kids[0]->tok.line); proven_size_t n = collect_rem(f, src, lines, lines_cap);
     if (n == 0) return;
     low_putc(o, '\n'); ev(o, lines[0]); low_putc(o, '\n');           // first line = summary
     if (out_summary) *out_summary = lines[0];
@@ -174,7 +177,7 @@ static void emit_body(low_out_t *o, const low_cst_t *f, proven_u8str_view_t src)
         if (nl + 1 < cl.size) low_write(o, cl.ptr + nl + 1, cl.size - nl - 1);
         return;
     }
-    proven_u8str_view_t lines[64]; proven_size_t n = collect_rem(f, src, lines, 64);
+    LOW_TABLE(proven_u8str_view_t, lines, f->kids[0]->tok.line); proven_size_t n = collect_rem(f, src, lines, lines_cap);
     for (proven_size_t k = 1; k < n; k++) { low_write(o, lines[k].ptr, lines[k].size); low_putc(o, '\n'); }
 }
 static bool body_present(const low_cst_t *f, proven_u8str_view_t src, unsigned *hash) {
@@ -182,7 +185,7 @@ static bool body_present(const low_cst_t *f, proven_u8str_view_t src, unsigned *
     proven_u8str_view_t cl = lowdoc_clause(f);
     if (cl.size) { proven_size_t nl = 0; while (nl < cl.size && cl.ptr[nl] != '\n') nl++;
         for (proven_size_t i = nl + 1; i < cl.size; i++) { h ^= cl.ptr[i]; h *= 16777619u; any = true; } }
-    else { proven_u8str_view_t lines[64]; proven_size_t n = collect_rem(f, src, lines, 64);
+    else { LOW_TABLE(proven_u8str_view_t, lines, f->kids[0]->tok.line); proven_size_t n = collect_rem(f, src, lines, lines_cap);
         for (proven_size_t k = 1; k < n; k++) { for (proven_size_t i = 0; i < lines[k].size; i++) { h ^= lines[k].ptr[i]; h *= 16777619u; } h ^= '\n'; h *= 16777619u; any = true; } }
     *hash = h; return any;
 }
@@ -344,32 +347,32 @@ static bool is_op(const low_cst_t *f) {
 //   검사를 돌리면 `slice array 4 u8` 을 옛 차례로 읽어 없는 `E-TYPE-ARRAY` 를 찍었다(배열 안의 배열 입력마다). 부르는 쪽이 올리기 전에
 //   `low_doc_prepare` 로 진단을 모아 두면 그것을 쓴다.
 typedef struct { proven_array_t a[4]; } doc_diag_hold_t;   // 메시지 글은 이 배열들이 쥔다 — 다 찍은 뒤에 놓는다
-static sd_t g_pre_ds[256]; static proven_size_t g_pre_nds; static bool g_pre_ok;
-static void doc_diags(const low_parse_result_t *pr, proven_allocator_t work, sd_t *ds, proven_size_t *nds, doc_diag_hold_t *h) {
+static sd_list_t g_pre_ds; static bool g_pre_ok;
+static void doc_diags(const low_parse_result_t *pr, proven_allocator_t work, sd_list_t *ds, doc_diag_hold_t *h) {
     low_check_result_t     cr = low_check(work, pr);
     low_typecheck_result_t tr = low_typecheck(work, pr);
     low_contract_result_t  kr = low_contract(work, pr);
     low_region_result_t    rr = low_region(work, pr);
-    sd_collect(&cr.diags, ds, nds, 256); sd_collect(&tr.diags, ds, nds, 256);
-    sd_collect(&kr.diags, ds, nds, 256); sd_collect(&rr.diags, ds, nds, 256);
+    sd_collect(&cr.diags, ds); sd_collect(&tr.diags, ds);
+    sd_collect(&kr.diags, ds); sd_collect(&rr.diags, ds);
     h->a[0] = cr.diags; h->a[1] = tr.diags; h->a[2] = kr.diags; h->a[3] = rr.diags;
 }
 static doc_diag_hold_t g_pre_hold;
 void low_doc_prepare(const low_parse_result_t *pr, proven_allocator_t work) {
-    g_pre_nds = 0; doc_diags(pr, work, g_pre_ds, &g_pre_nds, &g_pre_hold); g_pre_ok = true;
+    g_pre_ds.n = 0; doc_diags(pr, work, &g_pre_ds, &g_pre_hold); g_pre_ok = true;
 }
 void low_doc_release(void) {
     if (!g_pre_ok) return;
     for (int q = 0; q < 4; q++) proven_array_destroy(&g_pre_hold.a[q]);
-    g_pre_ok = false; g_pre_nds = 0;
+    g_pre_ok = false; low_free(g_pre_ds.v); g_pre_ds = (sd_list_t){ 0 };
 }
 static int render_module(low_out_t *o, const low_parse_result_t *pr, proven_u8str_view_t src, proven_allocator_t work) {
     build_opeff(pr);  // op → declared effects, for inference
     // run the S4 passes once; attribute each diagnostic to its op by line range
-    sd_t ds[256]; proven_size_t nds = 0;
+    sd_list_t mine = { 0 }; const sd_list_t *ds = &mine;
     doc_diag_hold_t hold; bool own = !g_pre_ok;
-    if (g_pre_ok) { memcpy(ds, g_pre_ds, sizeof ds); nds = g_pre_nds; }
-    else doc_diags(pr, work, ds, &nds, &hold);
+    if (g_pre_ok) ds = &g_pre_ds;
+    else doc_diags(pr, work, &mine, &hold);
 
     low_puts(o, "# "); ev(o, module_name(pr)); low_puts(o, "\n\n");
     int n = 0;
@@ -377,10 +380,11 @@ static int render_module(low_out_t *o, const low_parse_result_t *pr, proven_u8st
         if (!is_op(pr->forms[i])) continue;
         proven_u32 lo = form_first_line(pr->forms[i]);
         proven_u32 hi = (i + 1 < pr->nforms) ? form_first_line(pr->forms[i + 1]) : 0xFFFFFFFFu;
-        render_op(o, pr->forms[i], src, ds, nds, lo, hi);
+        render_op(o, pr->forms[i], src, ds->v, ds->n, lo, hi);
         n++;
     }
     if (own) for (int q = 0; q < 4; q++) proven_array_destroy(&hold.a[q]);
+    low_free(mine.v);
     return n;
 }
 // llms.txt — curated root index (RFC-0014 §6.6): links + one-line summaries

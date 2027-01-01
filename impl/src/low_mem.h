@@ -18,7 +18,13 @@
 #include "proven/arena.h"
 #include "proven/types.h"
 
+/* ★★ RFC-0197 F5 — **처리기의 힙은 실패를 돌려주지 않는다.** 못 받으면 그 자리에서 «out of memory» 를 말하고 1 로 끝난다.
+ *   전엔 부르는 쪽 197 곳이 저마다 보았고, 본 자리도 많은 수가 «그냥 그만두기» 라서 잘린 C 나 잘린 소스를 종료 코드 0 으로 냈다
+ *   (할당 실패 주입 6,720 번에 571 번). 그래서 아래 low_alloc · low_zalloc · low_realloc · low_heap() 의 답은 널이 아니다.
+ *   실패가 **답**인 자리 — VM 이 사용자 프로그램에 주는 힙과 프로그램을 따라 자라는 표 — 만 low_try_* 를 쓴다(`none` · E-VM-OOM). */
 proven_allocator_t low_heap(void);
+proven_allocator_t low_heap_try(void);
+[[noreturn]] void low_oom(proven_size_t want);
 
 #define LOW_ALIGN ((proven_size_t)alignof(max_align_t))
 
@@ -34,10 +40,10 @@ static inline void *low_alloc_aligned(proven_size_t n, proven_size_t al) {
     return proven_is_ok(r.err) ? (void *)r.value.ptr : (void *)0;
 }
 static inline void *low_zalloc(proven_size_t n, proven_size_t sz) {
-    if (sz && n > (proven_size_t)-1 / sz) return (void *)0;
+    if (sz && n > (proven_size_t)-1 / sz) low_oom((proven_size_t)-1);
     proven_size_t b = n * sz;
-    unsigned char *p = (unsigned char *)low_alloc(b);
-    if (p) for (proven_size_t i = 0; i < (b ? b : 1); i++) p[i] = 0;
+    void *p = low_alloc(b);
+    __builtin_memset(p, 0, b ? b : 1);
     return p;
 }
 /* `old` 는 지금 블록의 바이트 수다(proven 의 realloc 은 그것을 받는다 — alloccheck 빌드가 맞는지 본다). 실패하면 옛 블록은 그대로다. */
@@ -52,11 +58,37 @@ static inline void low_free(void *p) {
     proven_allocator_t h = low_heap();
     h.free_fn(h.ctx, p);
 }
+/* 실패를 널로 돌려주는 짝(위의 ★★). 푸는 것은 같은 low_free 다. */
+static inline void *low_try_alloc(proven_size_t n) {
+    proven_allocator_t h = low_heap_try();
+    proven_result_mem_mut_t r = h.alloc_fn(h.ctx, n ? n : 1, LOW_ALIGN);
+    return proven_is_ok(r.err) ? (void *)r.value.ptr : (void *)0;
+}
+static inline void *low_try_zalloc(proven_size_t n, proven_size_t sz) {
+    if (sz && n > (proven_size_t)-1 / sz) return (void *)0;
+    void *p = low_try_alloc(n * sz);
+    if (p) __builtin_memset(p, 0, n * sz);
+    return p;
+}
+static inline void *low_try_realloc(void *p, proven_size_t old, proven_size_t n) {
+    if (!p) return low_try_alloc(n);
+    proven_allocator_t h = low_heap_try();
+    proven_result_mem_mut_t r = h.realloc_fn(h.ctx, p, old, n ? n : 1, LOW_ALIGN);
+    return proven_is_ok(r.err) ? (void *)r.value.ptr : (void *)0;
+}
 
 /* ★ W-20261209-1712 — op 마다의 표(전엔 [IR_MAXOPS] 고정 칸). 필요한 칸 수까지 늘리고 새 칸은 0 으로 둔다.
  *   못 늘리면 컴파일을 **멈춘다**(반만 찬 표로 초록을 내지 않는다 — 표 하나가 모자라 답이 틀어지느니 멈춘다).
  *   쓰는 법: `LOW_FIT(g_x, g_x_cap, ir->ndefs);` — g_x 는 원소 포인터(2 차원이면 `char (*g_x)[96]`), 칸 수는 *원소* 수. */
 void *low_fit(void *p, proven_size_t *cap, proven_size_t need, proven_size_t elt);
+/* ★★ RFC-0197 F4 — 모자라면 조용히 덜 보던 고정 칸 대신 쓰는 지역 표. `LOW_TABLE(T, t, 상한);` 은 상한 + 1 칸을 0 으로 받고(칸 수는 t_cap),
+ *   블록을 나갈 때 놓는다. 상한은 «그보다 많을 수 없는 수»(폼의 수 · 블록의 자식 수)라야 한다. */
+#define LOW_COUNTOF(a) (sizeof(a) / sizeof((a)[0]))
+void *low_need(proven_size_t n, proven_size_t sz);
+static inline void low_free_at(void *pp) { void *p; __builtin_memcpy(&p, pp, sizeof p); low_free(p); }
+#define LOW_TABLE(T, name, bound) \
+    const proven_size_t name##_cap = (proven_size_t)(bound) + 1; \
+    __attribute__((cleanup(low_free_at))) T *name = low_need(name##_cap, sizeof(T))
 #define LOW_FIT(p, cap, need) ((p) = low_fit((p), &(cap), (need), sizeof *(p)))
 
 /* 한 패스의 작업 배열. open 에 그 패스가 받을 바이트의 합(배열마다 정렬 몫을 더해)을 준다. */
@@ -82,4 +114,11 @@ static inline void low_scratch_close(low_scratch_t *s) {
     proven_arena_destroy(&s->a);
     low_free(s->back); s->back = (void *)0;
 }
+/* ★ RFC-0197 F4 — 늘어나는 아레나(구문 나무용). 덩이를 이어 붙이므로 준 주소는 움직이지 않고, 끝은 기억 장치뿐이다.
+ *   (전엔 원문 × 256 바이트 한 덩이였다 — 제네릭 복제처럼 원문보다 크게 불어나는 나무가 «너무 크다» 로 거절됐다.) */
+typedef struct low_chunk low_chunk_t;
+typedef struct { low_chunk_t *top; proven_size_t first; } low_arena_t;
+proven_allocator_t low_arena_allocator(low_arena_t *a);
+void low_arena_free(low_arena_t *a);
+
 #endif

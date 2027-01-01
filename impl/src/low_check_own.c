@@ -748,12 +748,7 @@ void ck_region_walk(low_check_result_t *out, const low_cst_t *nd, ck_rgctx_t *rc
 //     `owned T` 를 값으로 받고 `result` 를 돌려주는 op 가 있다 = "이걸 끝내는 건 실패할 수 있다"
 //     고 이미 선언한 것이다. 그런 T 를 조용히 drop 하면 **그 실패를 삼킨다.**
 //     새 어휘는 필요 없다(P1: 어휘는 작고 직교하게).
-static bool ck_type_needs_completion_d(const low_parse_result_t *pr, proven_u8str_view_t ty, int depth);
-static proven_size_t ck_struct_owned_field_types(const low_parse_result_t *pr, proven_u8str_view_t ty,
-                                                 proven_u8str_view_t *outt, proven_size_t cap);
-static bool ck_type_needs_completion(const low_parse_result_t *pr, proven_u8str_view_t ty) {
-    return ck_type_needs_completion_d(pr, ty, 0);
-}
+static bool ck_type_needs_completion(const low_parse_result_t *pr, proven_u8str_view_t ty);
 // ★★★★ **자원을 품은 것은 그 자체가 자원이다** (2026-08-15, RFC-0075 Stage 4 Task 3B).
 //
 //   여기까지 이 물음은 *"이 타입을 `owned` 로 받고 `result` 를 내는 op 이 있는가"* **하나**였다.
@@ -764,38 +759,71 @@ static bool ck_type_needs_completion(const low_parse_result_t *pr, proven_u8str_
 //   ★ 범위를 좁게 둔다: **`owned` 로 선언한 필드만** 본다. 필드에 `owned` 를 적는 것이
 //     *"이 struct 가 저 자원을 소유한다"* 는 선언이고, 안 적은 필드까지 물면 값을 **읽기만**
 //     하는 struct 가 자원이 된다.
-//   ★★ 깊이 상한을 둔다 — 서로를 품는 struct 에서 안 돌아야 한다(그 순환 자체는 별개의 진단감).
-static bool ck_type_needs_completion_d(const low_parse_result_t *pr, proven_u8str_view_t ty, int depth) {
+//   ★★ 품는 것은 몇 겹이든 따라간다. 본 타입은 다시 보지 않으므로 서로를 품는 struct 에서도 멈춘다.
+//   ★ 전에는 부를 때마다 모든 op 을 훑었고(op 4,200 개에 20 초), 칸은 8 개 · 겹은 4 겹까지만 보았다 — 그 뒤의
+//     자원은 새도 말하지 않았다(RFC-0197 P3-4).
+static low_nidx_t      g_cmpl_ix;      // `owned T` 를 받고 `result` 를 내는 op 이 있는 T
+static low_formidx_t   g_cmpl_fx;      // 이름 → 선언 폼
+static bool            g_cmpl_built;
+static proven_u8str_view_t *g_cmpl_q;  static proven_size_t g_cmpl_qcap;
+void ck_completion_reset(void) {
+    low_nidx_free(&g_cmpl_ix); low_formidx_free(&g_cmpl_fx); g_cmpl_built = false;
+    low_free(g_cmpl_q); g_cmpl_q = NULL; g_cmpl_qcap = 0;
+}
+static void ck_completion_build(const low_parse_result_t *pr) {
+    uint32_t n = 0;
     for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || f->kids[0]->kind != LOW_CST_ATOM) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
         if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-        bool takes = false, fallible = false;
+        bool fallible = false;
+        for (proven_size_t j = 0; j + 1 < f->nkids; j++)
+            if (ck_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "output") &&
+                ck_atom(f->kids[j + 1]) && veq(f->kids[j + 1]->tok.lex, "result")) fallible = true;
+        if (!fallible) continue;
         for (proven_size_t j = 0; j < f->nkids; j++) {
-            if (f->kids[j]->kind != LOW_CST_ATOM) continue;
-            if (veq(f->kids[j]->tok.lex, "input")) {
-                proven_size_t e = j + 1; bool owned = false;
-                while (e < f->nkids && f->kids[e]->kind == LOW_CST_ATOM &&
-                       !low_is_clause_word(f->kids[e]->tok.lex)) {
-                    if (veq(f->kids[e]->tok.lex, "owned")) owned = true;
-                    else if (owned && proven_u8str_view_eq(f->kids[e]->tok.lex, ty)) takes = true;
-                    e++;
-                }
-            } else if (veq(f->kids[j]->tok.lex, "output")) {
-                if (j + 1 < f->nkids && f->kids[j + 1]->kind == LOW_CST_ATOM &&
-                    veq(f->kids[j + 1]->tok.lex, "result")) fallible = true;
+            if (!ck_atom(f->kids[j]) || !veq(f->kids[j]->tok.lex, "input")) continue;
+            bool owned = false;
+            for (proven_size_t e = j + 1; e < f->nkids && ck_atom(f->kids[e]) && !low_is_clause_word(f->kids[e]->tok.lex); e++) {
+                if (veq(f->kids[e]->tok.lex, "owned")) owned = true;
+                else if (owned) (void)low_nidx_add(&g_cmpl_ix, f->kids[e]->tok.lex, n++);
             }
         }
-        if (takes && fallible) return true;
     }
-    // ★ 직접 선언된 완결 op 이 없으면 — **품은 것**을 본다.
-    if (depth < 4) {
-        proven_u8str_view_t ft[8];
-        proven_size_t nf = ck_struct_owned_field_types(pr, ty, ft, 8);
-        for (proven_size_t q = 0; q < nf; q++)
-            if (!proven_u8str_view_eq(ft[q], ty) && ck_type_needs_completion_d(pr, ft[q], depth + 1))
-                return true;
+    g_cmpl_built = true;
+}
+// `ty` 라는 struct 의 `owned` 칸이 든 타입을 줄에 더한다(이미 선 것은 빼고). 새 길이를 낸다.
+static proven_size_t ck_completion_push(const low_parse_result_t *pr, proven_u8str_view_t ty, proven_size_t n) {
+    const low_nidx_t *ix = low_formidx(&g_cmpl_fx, (low_cst_t *const *)pr->forms, pr->nforms);
+    for (int64_t i = ix ? low_nidx_first(ix, ty) : -1; i >= 0; i = low_nidx_next(ix, i)) {
+        const low_cst_t *f = pr->forms[i];
+        if (!ck_atom(f->kids[0]) || f->kids[0]->tok.kw != LOW_KW_STRUCT || f->kids[f->nkids - 1]->kind != LOW_CST_BLOCK) continue;
+        const low_cst_t *blk = f->kids[f->nkids - 1];
+        for (proven_size_t q = 0; q < blk->nkids; q++) {
+            const low_cst_t *fl = blk->kids[q];
+            if (fl->kind != LOW_CST_FORM || fl->nkids < 3 || !ck_atom(fl->kids[0])) continue;
+            for (proven_size_t z = 1; z + 1 < fl->nkids; z++) {
+                if (!ck_atom(fl->kids[z]) || !veq(fl->kids[z]->tok.lex, "owned")) continue;
+                if (!ck_atom(fl->kids[z + 1])) break;
+                const proven_u8str_view_t t = fl->kids[z + 1]->tok.lex;
+                bool had = false;
+                for (proven_size_t y = 0; y < n; y++) if (proven_u8str_view_eq(g_cmpl_q[y], t)) had = true;
+                if (!had) { LOW_FIT(g_cmpl_q, g_cmpl_qcap, n + 1); g_cmpl_q[n++] = t; }
+                break;
+            }
+        }
+    }
+    return n;
+}
+static bool ck_type_needs_completion(const low_parse_result_t *pr, proven_u8str_view_t ty) {
+    if (!ty.size) return false;
+    if (!g_cmpl_built) ck_completion_build(pr);
+    LOW_FIT(g_cmpl_q, g_cmpl_qcap, 1);
+    g_cmpl_q[0] = ty;
+    for (proven_size_t at = 0, n = 1; at < n; at++) {
+        if (low_nidx_first(&g_cmpl_ix, g_cmpl_q[at]) >= 0) return true;
+        n = ck_completion_push(pr, g_cmpl_q[at], n);
     }
     return false;
 }
@@ -1179,12 +1207,13 @@ static ck_own_state_t ck_own_flow(low_check_result_t *out, const low_parse_resul
 
 // ★★★ **아핀 필드 수집** (RFC-0044 §9.1) — 타입 이름의 struct 선언에서 `owned` 로 표시된
 //   필드들을 모은다. 이것이 있어야 `p.a` 를 **정적으로 이름 붙는 place** 로 추적할 수 있다.
+// 늘 **모두 센 수**를 낸다 — `cap` 칸까지만 적는다. 부르는 쪽은 먼저 세고 그만큼 잡는다.
 static proven_size_t ck_struct_owned_fields(const low_parse_result_t *pr, proven_u8str_view_t ty,
                                             proven_u8str_view_t *outn, proven_size_t cap) {
     proven_size_t n = 0;
     if (!ty.size) return 0;
     for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
+        const low_cst_t *f = pr->forms[i];
         if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
         if (f->kids[0]->tok.kw != LOW_KW_STRUCT) continue;
         if (!ck_atom(f->kids[1]) || !proven_u8str_view_eq(f->kids[1]->tok.lex, ty)) continue;
@@ -1192,41 +1221,12 @@ static proven_size_t ck_struct_owned_fields(const low_parse_result_t *pr, proven
         for (proven_size_t z = 0; z < f->nkids; z++)
             if (f->kids[z]->kind == LOW_CST_BLOCK) blk = f->kids[z];
         if (!blk) continue;
-        for (proven_size_t q = 0; q < blk->nkids && n < cap; q++) {
+        for (proven_size_t q = 0; q < blk->nkids; q++) {
             const low_cst_t *fl = blk->kids[q];
             if (fl->kind != LOW_CST_FORM || fl->nkids < 2 || !ck_atom(fl->kids[0])) continue;
             for (proven_size_t z = 1; z < fl->nkids; z++)
                 if (ck_atom(fl->kids[z]) && veq(fl->kids[z]->tok.lex, "owned"))
-                    { outn[n++] = fl->kids[0]->tok.lex; break; }
-        }
-    }
-    return n;
-}
-
-// ★★★ **owned 필드의 타입**을 뽑는다 — 이름만 뽑는 위 함수의 짝이다.
-//   위 함수는 *부분 이동*을 보려고 **이름**이 필요했고, 아래 규칙은 *"무엇을 품었나"* 를
-//   보려고 **타입**이 필요하다. 같은 절을 두 번 읽는 대신 두 함수가 한 절을 나눠 읽는다.
-static proven_size_t ck_struct_owned_field_types(const low_parse_result_t *pr, proven_u8str_view_t ty,
-                                                 proven_u8str_view_t *outt, proven_size_t cap) {
-    proven_size_t n = 0;
-    if (!ty.size) return 0;
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
-        if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
-        if (f->kids[0]->tok.kw != LOW_KW_STRUCT) continue;
-        if (!ck_atom(f->kids[1]) || !proven_u8str_view_eq(f->kids[1]->tok.lex, ty)) continue;
-        const low_cst_t *blk = NULL;
-        for (proven_size_t z = 0; z < f->nkids; z++)
-            if (f->kids[z]->kind == LOW_CST_BLOCK) blk = f->kids[z];
-        if (!blk) continue;
-        for (proven_size_t q = 0; q < blk->nkids && n < cap; q++) {
-            const low_cst_t *fl = blk->kids[q];
-            if (fl->kind != LOW_CST_FORM || fl->nkids < 2 || !ck_atom(fl->kids[0])) continue;
-            for (proven_size_t z = 1; z < fl->nkids; z++) {
-                if (!ck_atom(fl->kids[z]) || !veq(fl->kids[z]->tok.lex, "owned")) continue;
-                if (z + 1 < fl->nkids && ck_atom(fl->kids[z + 1])) outt[n++] = fl->kids[z + 1]->tok.lex;
-                break;
-            }
+                    { if (n < cap) outn[n] = fl->kids[0]->tok.lex; n++; break; }
         }
     }
     return n;
@@ -1244,9 +1244,9 @@ static proven_size_t ck_struct_owned_field_types(const low_parse_result_t *pr, p
 static void ck_borrow_after_move(low_check_result_t *out, const low_cst_t *body,
                                  proven_u8str_view_t name, const proven_u8str_view_t *fns,
                                  proven_size_t nfn, const low_opinfo_t *tab, proven_size_t nt) {
-    proven_u8str_view_t al[8]; proven_size_t na = 0;
+    LOW_TABLE(proven_u8str_view_t, al, body->nkids); proven_size_t na = 0;
     proven_u8str_view_t nofld = { .ptr = NULL, .size = 0 };
-    for (proven_size_t i = 0; i < body->nkids && na < 8; i++) {
+    for (proven_size_t i = 0; i < body->nkids; i++) {
         const low_cst_t *d = body->kids[i];
         if (d->kind != LOW_CST_FORM || d->nkids < 4 || !ck_atom(d->kids[0])) continue;
         low_kw_t kw = d->kids[0]->tok.kw;
@@ -1374,12 +1374,12 @@ static proven_size_t ck_node_fields(const low_parse_result_t *pr, proven_u8str_v
         if (!ck_atom(f->kids[1]) || !proven_u8str_view_eq(f->kids[1]->tok.lex, S)) continue;
         const low_cst_t *blk = f->kids[f->nkids - 1];
         if (blk->kind != LOW_CST_BLOCK) continue;
-        for (proven_size_t q = 0; q < blk->nkids && n < cap; q++) {
+        for (proven_size_t q = 0; q < blk->nkids; q++) {
             const low_cst_t *fl = blk->kids[q];
             if (fl->kind != LOW_CST_FORM || fl->nkids < 2 || !ck_atom(fl->kids[0])) continue;
             proven_u8str_view_t w[6]; proven_size_t nw = 0;
             for (proven_size_t z = 1; z < fl->nkids; z++) ck_flat_words(fl->kids[z], w, &nw, 6);
-            if (nw == 3 && veq(w[0], "option") && veq(w[1], "owned") && proven_u8str_view_eq(w[2], S)) outn[n++] = fl->kids[0]->tok.lex;
+            if (nw == 3 && veq(w[0], "option") && veq(w[1], "owned") && proven_u8str_view_eq(w[2], S)) { if (n < cap) outn[n] = fl->kids[0]->tok.lex; n++; }
         }
         break;
     }
@@ -1417,8 +1417,8 @@ static void ck_node_place(low_check_result_t *out, const low_parse_result_t *pr,
                  "back with `drop n. use al. .` (RFC-0150 §6.0.6 · canon §8.5 (5))", line);
     }
     if (kind != 2) {
-        proven_u8str_view_t fn[8];
-        proven_size_t nf = ck_node_fields(pr, S, fn, 8);
+        const proven_size_t nf = ck_node_fields(pr, S, NULL, 0);
+        LOW_TABLE(proven_u8str_view_t, fn, nf); (void)ck_node_fields(pr, S, fn, nf);
         for (proven_size_t q = 0; q < nf; q++) {
             g_own_ld = 0; g_node_ref_told = false;
             g_own_mline = 0;
@@ -1511,10 +1511,10 @@ void ck_ownership(low_check_result_t *out, const low_parse_result_t *pr, const l
         if (ck_is_node_type(pr, ty)) continue;
         proven_u8str_view_t nofld = { .ptr = NULL, .size = 0 };
         // ★ 필드를 **먼저** 센다(2026-08-15): 전부 옮겼는지 알아야 집합에 대해 말할지 정할 수 있다.
-        proven_u8str_view_t fns0[8];
-        proven_size_t nfn0 = ck_struct_owned_fields(pr, ty, fns0, 8);
+        const proven_size_t nfn0 = ck_struct_owned_fields(pr, ty, NULL, 0);
+        LOW_TABLE(proven_u8str_view_t, fns0, nfn0); (void)ck_struct_owned_fields(pr, ty, fns0, nfn0);
         proven_size_t nmoved0 = 0;
-        bool fst[8];
+        LOW_TABLE(bool, fst, nfn0);
         for (proven_size_t q = 0; q < nfn0; q++) {
             fst[q] = ck_own_linear(out, pr, body, h.p[i].name, fns0[q], ty,
                                    f->kids[0]->tok.line, 0, tab, nt) == OWN_CONSUMED;
@@ -2680,9 +2680,8 @@ static void ck_vt_uses(low_check_result_t *out, ck_vstate_t *s, const low_cst_t 
 }
 // ★★★★ 후속 ② (2026-09-22) — **무효화도 op 경계를 넘는다.** `invalidates` 를 적지 않았어도 몸 안에서 무효화 op 에
 //   자기 입력을 넘기는 op(감싼 함수)은 그 입력을 무효로 만든다. 입력마다 한 비트 — 재귀는 고정점까지 돈다.
-#define CK_INV_OPS 4096
 static const low_opinfo_t *ck_inv_tab; static proven_size_t ck_inv_nt;
-static unsigned long long ck_inv_mask[CK_INV_OPS]; static unsigned char ck_inv_state[CK_INV_OPS];   // 0 모름 · 1 도는 중 · 2 앎
+static unsigned long long *ck_inv_mask; static unsigned char *ck_inv_state; static proven_size_t ck_inv_mcap, ck_inv_scap;   // 0 모름 · 1 도는 중 · 2 앎
 static unsigned long long ck_inv_params(const low_opinfo_t *op);
 static void ck_inv_scan(const low_cst_t *nd, const low_op_header_t *mine, unsigned long long *mask) {
     if (!nd || nd->kind == LOW_CST_ATOM) return;
@@ -2702,7 +2701,7 @@ static void ck_inv_scan(const low_cst_t *nd, const low_op_header_t *mine, unsign
 }
 static unsigned long long ck_inv_params(const low_opinfo_t *op) {
     proven_size_t idx = (proven_size_t)(op - ck_inv_tab);
-    if (!ck_inv_tab || idx >= ck_inv_nt || idx >= CK_INV_OPS) return 0;
+    if (!ck_inv_tab || idx >= ck_inv_nt) return 0;
     if (ck_inv_state[idx] == 2 || ck_inv_state[idx] == 1) return ck_inv_mask[idx];   // 도는 중이면 지금까지 안 것
     ck_inv_state[idx] = 1;
     low_op_header_t h = low_op_header(op->form);
@@ -2723,14 +2722,15 @@ static unsigned long long ck_inv_params(const low_opinfo_t *op) {
 static void ck_inv_prepare(const low_opinfo_t *tab, proven_size_t nt) {
     if (ck_inv_tab == tab && ck_inv_nt == nt) return;
     ck_inv_tab = tab; ck_inv_nt = nt;
-    memset(ck_inv_state, 0, sizeof ck_inv_state); memset(ck_inv_mask, 0, sizeof ck_inv_mask);
+    LOW_FIT(ck_inv_mask, ck_inv_mcap, nt + 1); LOW_FIT(ck_inv_state, ck_inv_scap, nt + 1);
+    memset(ck_inv_state, 0, nt); memset(ck_inv_mask, 0, nt * sizeof *ck_inv_mask);
     // ★ 고정점: 재귀 사슬에서 «도는 중» 으로 읽힌 부분 답이 있을 수 있으므로 바뀌지 않을 때까지 다시 돈다
     for (int round = 0; round < 8; round++) {
         unsigned long long before = 0, after = 0;
-        for (proven_size_t i = 0; i < nt && i < CK_INV_OPS; i++) before += ck_inv_mask[i] * (i + 1);
-        for (proven_size_t i = 0; i < nt && i < CK_INV_OPS; i++) ck_inv_state[i] = 0;
-        for (proven_size_t i = 0; i < nt && i < CK_INV_OPS; i++) (void)ck_inv_params(&tab[i]);
-        for (proven_size_t i = 0; i < nt && i < CK_INV_OPS; i++) after += ck_inv_mask[i] * (i + 1);
+        for (proven_size_t i = 0; i < nt; i++) before += ck_inv_mask[i] * (i + 1);
+        for (proven_size_t i = 0; i < nt; i++) ck_inv_state[i] = 0;
+        for (proven_size_t i = 0; i < nt; i++) (void)ck_inv_params(&tab[i]);
+        for (proven_size_t i = 0; i < nt; i++) after += ck_inv_mask[i] * (i + 1);
         if (before == after) break;
     }
 }
@@ -2845,9 +2845,15 @@ static void ck_vt_stmt(low_check_result_t *out, ck_vstate_t *s, const low_cst_t 
             if (nd->kids[i]->kind != LOW_CST_BLOCK) { ck_vt_uses(out, s, nd->kids[i], NULL); ck_vt_invalidate(s, nd->kids[i], tab, nt); }
         bool loop = (kw == LOW_KW_WHILE || kw == LOW_KW_FOR);
         if (loop) {
-            for (int pass = 0; pass < 2; pass++)
+            // 두 번째 바퀴는 첫 바퀴가 상태를 바꿨을 때만 새 답을 낸다 — 안 바꿨으면 돌지 않는다(늘 두 번 돌면 겹친 반복마다 시간이 배가 된다).
+            LOW_TABLE(ck_view_t, was, s->n);
+            const proven_size_t n0 = s->n; const bool full0 = s->full;
+            memcpy(was, s->v, n0 * sizeof *was);
+            for (int pass = 0; pass < 2; pass++) {
                 for (proven_size_t i = 1; i < nd->nkids; i++)
                     if (nd->kids[i]->kind == LOW_CST_BLOCK) ck_vt_block(out, s, nd->kids[i], tab, nt);
+                if (s->n == n0 && s->full == full0 && memcmp(was, s->v, n0 * sizeof *was) == 0) break;
+            }
             return;
         }
         // 갈래 — 갈래마다 앞 상태의 사본으로 보고, 무효 표시를 합친다
@@ -2940,7 +2946,6 @@ void ck_view_inval_walk(low_check_result_t *out, const low_cst_t *body,
     s.n = 0; s.full = false;
     ck_inv_prepare(tab, nt);
     ck_vt_block(out, &s, body, tab, nt);
-    if (nt > CK_INV_OPS) s.full = true;      // 추론 표 밖의 op 은 선언도 못 읽는다 — 놓치느니 거절한다
     if (s.full)                              // ★ 표가 차면 자르지 않고 거절한다(check-limits)
         emit(out, "E-IR-LIMIT",
              "this op holds more views (or view sources, or nested branches) — or the program more ops — than the invalidation tracker's table — "

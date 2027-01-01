@@ -775,6 +775,17 @@ static bool ir_take_order(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
 }
 
 static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, proven_size_t end);
+// 얹어 읽을 수 없는 칸(`bool` · 열거)의 이름 — 안에 든 구조체까지 본다. 없으면 빈 이름. (전엔 안쪽 구조체 16 개 · 모두 64 개까지만 보았다)
+static proven_u8str_view_t ir_not_plain(const low_ir_t *ir, proven_size_t si, int depth) {
+    const low_ir_struct_t *s = &ir->structs[si];
+    for (proven_size_t q = 0; q < s->nf && depth <= 16; q++) {
+        if (veq(s->f[q].cname, "bool") || s->f[q].ename.size) return s->f[q].name;
+        bool in; const proven_size_t ni = ir_struct_find(ir, s->f[q].cname, &in);
+        const proven_u8str_view_t bad = in && ni != si ? ir_not_plain(ir, ni, depth + 1) : (proven_u8str_view_t){ 0 };
+        if (bad.size) return bad;
+    }
+    return (proven_u8str_view_t){ 0 };
+}
 static void ir_types_line(ir_ctx_t *c, const low_cst_t *nd);
  // ★★★ RFC-0148 S4-2 (2026-10-14 소유자 «검사기 답이 권위») — **식의 타입은 검사층이 정한다.** 닫힌 식 마디 하나가 값 하나를 올렸으면
 //   검사층이 그 마디에 적은 답을 읽는다: 하강층의 그림자가 모르면 그 답으로 채우고, 둘 다 알면 같아야 한다 — 다르면 **처리기의 결함**이다
@@ -1321,7 +1332,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 proven_size_t ei = ir_err_intern(c, k[(*pos)++]->tok.lex);
                 // ★ 이 오류에 `when` 조건이 선언돼 있으면, **여기서 그것이 참인지 검사한다.**
                 //   거짓이면 errors 절이 거짓말을 한 것이다(a = 2 로 표시 — 출구 계약과 같은 부류).
-                for (proven_u8 wi = 0; wi < c->newhen; wi++) {
+                for (proven_size_t wi = 0; wi < c->newhen; wi++) {
                     if (!proven_u8str_view_eq(c->ewhen[wi].name, ename)) continue;
                     if (!c->def_form || c->ewhen[wi].we <= c->ewhen[wi].ws) break;
                     ir_run(c, c->def_form->kids, c->ewhen[wi].ws, c->ewhen[wi].we - c->ewhen[wi].ws);
@@ -1971,16 +1982,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                 //   거짓, `not` 으로도 거짓이었다(VM · 네이티브 같음). `bit_cast bool` 을 막은 까닭과 같다. 적어 내리는 `encode` 는
                 //   제 값을 쓰므로 된다. 안에 든 구조체의 칸도 본다.
                 if (w == IRW_VIEW) {   // ★ RFC-0150 §8-31 (2026-10-18) — `try_view` 는 `bool` 칸의 바이트를 재고 0 · 1 이 아니면 `none` 이다
-                    proven_size_t stack_[16]; proven_size_t ns_ = 0; stack_[ns_++] = si;
-                    proven_u8str_view_t bad = { 0 };
-                    for (proven_size_t guard_ = 0; ns_ && guard_ < 64 && !bad.size; guard_++) {
-                        const low_ir_struct_t *vs = &c->out->structs[stack_[--ns_]];
-                        for (proven_size_t q = 0; q < vs->nf && !bad.size; q++) {
-                            if (veq(vs->f[q].cname, "bool") || vs->f[q].ename.size) { bad = vs->f[q].name; break; }
-                            bool nf_; proven_size_t ni = ir_struct_find(c->out, vs->f[q].cname, &nf_);
-                            if (nf_ && ns_ < 16) stack_[ns_++] = ni;
-                        }
-                    }
+                    const proven_u8str_view_t bad = ir_not_plain(c->out, si, 0);
                     if (bad.size) {
                         ir_fail(c, "E-TYPE-BITCAST",
                                 "a view reads the bytes as they are, and this struct has a `bool` or enum field — a byte other than "
@@ -3692,17 +3694,20 @@ static const low_cst_t *ir_cond_peel(const low_cst_t *nd) {
     while (nd && nd->kind == LOW_CST_GROUP && nd->nkids == 1) nd = nd->kids[0];
     return nd;
 }
- proven_size_t ir_cond_node(ir_ctx_t *c, const low_cst_t *nd,
-                                  proven_size_t *sites, proven_size_t ns);
+// ★★ RFC-0197 F4 — `later` 는 **아직 안 낸 오른쪽 형제들의 몫**이다. 뛰는 자리는 IR_COND_MAXBRZ 칸이므로 그 몫까지 들어갈 때만 가른다.
+//   전엔 지금까지 낸 수만 보고 갈라서, 왼쪽으로 겹친 `and`(`and and and … a b c d`)가 아홉 개를 넘으면 칸이 먼저 차고 **나머지 조건이
+//   버려졌다** — 거짓인 조건을 지나 몸이 돌았다. 가르지 않은 `and` 는 값으로 낸다(뜻은 같고 분석이 덜 볼 뿐이다).
+static proven_size_t ir_cond_node(ir_ctx_t *c, const low_cst_t *nd,
+                                  proven_size_t *sites, proven_size_t ns, proven_size_t later);
 // 평평한 형태(`and A B` 가 형제로 온다) — 스트림에서 하나씩 소비하며 가른다.
 static proven_size_t ir_cond_stream(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos,
-                                    proven_size_t end, proven_size_t *sites, proven_size_t ns) {
+                                    proven_size_t end, proven_size_t *sites, proven_size_t ns, proven_size_t later) {
     if (c->failed) return ns;
     if (*pos < end && is_atom(k[*pos]) && is_atom_tok_and(k[*pos]) &&
-        ns + 2 <= IR_COND_MAXBRZ) {
+        ns + later + 2 <= IR_COND_MAXBRZ) {
         (*pos)++;                                   // `and` 를 소비한다
-        ns = ir_cond_stream(c, k, pos, end, sites, ns);   // 왼쪽
-        ns = ir_cond_stream(c, k, pos, end, sites, ns);   // 오른쪽
+        ns = ir_cond_stream(c, k, pos, end, sites, ns, later + 1);   // 왼쪽
+        ns = ir_cond_stream(c, k, pos, end, sites, ns, later);   // 오른쪽
         return ns;
     }
     // ★ 자기 완결적인 노드(괄호 그룹·arity 로 중첩된 폼)는 **노드 판정에 넘긴다** —
@@ -3710,10 +3715,10 @@ static proven_size_t ir_cond_stream(ir_ctx_t *c, low_cst_t *const *k, proven_siz
     //   원자는 형제를 피연산자로 데려가므로 노드 하나로 끝나지 않는다.
     if (*pos < end && k[*pos] && !is_atom(k[*pos])) {
         const low_cst_t *nd = k[(*pos)++];
-        return ir_cond_node(c, nd, sites, ns);
+        return ir_cond_node(c, nd, sites, ns, later);
     }
     ir_value(c, k, pos, end);
-    if (ns < IR_COND_MAXBRZ) sites[ns++] = ir_emit(c, IRW_BRZ, 0);
+    sites[ns++] = ir_emit(c, IRW_BRZ, 0);
     return ns;
 }
 // ★★ 조건 자리의 **섬**도 `and` 에서 가른다(2026-09-28, 코드 검토). 섬의 `and` 는 단락 평가로 낮추지만 결과를
@@ -3722,7 +3727,7 @@ static proven_size_t ir_cond_stream(ir_ctx_t *c, low_cst_t *const *k, proven_siz
 //   섬의 맨 위 층에 `or` 가 없으면 `and` 가 가장 약한 연산자이므로(§6.3.2 표), 맨 위의 `and` 마다 잘라
 //   조각마다 값을 내고 BRZ 를 낸다. 맨 위에 `or` 가 있거나 `and` 가 없으면 0 을 돌려 보통 길로 보낸다.
 static proven_size_t ir_cond_island(ir_ctx_t *c, low_cst_t *const *k, proven_size_t n,
-                                    proven_size_t *sites, proven_size_t ns) {
+                                    proven_size_t *sites, proven_size_t ns, proven_size_t later) {
     proven_size_t nand = 0;
     for (proven_size_t i = 1; i < n; i++) {
         if (!is_atom(k[i])) continue;
@@ -3730,7 +3735,7 @@ static proven_size_t ir_cond_island(ir_ctx_t *c, low_cst_t *const *k, proven_siz
         if (pr == 1) return 0;                         // 맨 위에 or — 가르지 않는다
         if (pr == 2) nand++;
     }
-    if (!nand || ns + nand + 1 > IR_COND_MAXBRZ) return 0;
+    if (!nand || ns + later + nand + 1 > IR_COND_MAXBRZ) return 0;
     proven_size_t s = 0;
     for (proven_size_t i = 0; i <= n && !c->failed; i++) {
         if (i < n && !(i > s && is_atom(k[i]) && ir_prec(k[i]) == 2)) continue;
@@ -3745,24 +3750,24 @@ static proven_size_t ir_cond_island(ir_ctx_t *c, low_cst_t *const *k, proven_siz
     }
     return ns;
 }
- proven_size_t ir_cond_node(ir_ctx_t *c, const low_cst_t *nd,
-                                  proven_size_t *sites, proven_size_t ns) {
+static proven_size_t ir_cond_node(ir_ctx_t *c, const low_cst_t *nd,
+                                  proven_size_t *sites, proven_size_t ns, proven_size_t later) {
     if (c->failed || !nd) return ns;
     const low_cst_t *h = ir_cond_peel(nd);
     if (h && h->kind == LOW_CST_FORM && h->nkids >= 2 && is_atom(h->kids[0]) && h->kids[0]->tok.kw == LOW_KW_EXPR) {
-        proven_size_t r = ir_cond_island(c, h->kids + 1, h->nkids - 1, sites, ns);
+        proven_size_t r = ir_cond_island(c, h->kids + 1, h->nkids - 1, sites, ns, later);
         if (r) return r;
     }
     // ★ FORM 의 kids[0] 은 **머리 원자**다(헤더 주석과 달리 인자만 있는 게 아니다 —
     //   `le c 90` 이 nkids=3 이다). 그래서 인자는 kids[1], kids[2] 다.
     if (h && h->kind == LOW_CST_FORM && h->nkids == 3 && is_atom_tok_and(h) &&
-        ns + 2 <= IR_COND_MAXBRZ) {
-        ns = ir_cond_node(c, h->kids[1], sites, ns);   // 왼쪽 — 거짓이면 곧장 나간다
-        ns = ir_cond_node(c, h->kids[2], sites, ns);   // 오른쪽 — 왼쪽이 참일 때만 온다
+        ns + later + 2 <= IR_COND_MAXBRZ) {
+        ns = ir_cond_node(c, h->kids[1], sites, ns, later + 1);   // 왼쪽 — 거짓이면 곧장 나간다
+        ns = ir_cond_node(c, h->kids[2], sites, ns, later);   // 오른쪽 — 왼쪽이 참일 때만 온다
         return ns;
     }
     ir_node(c, nd);
-    if (ns < IR_COND_MAXBRZ) sites[ns++] = ir_emit(c, IRW_BRZ, 0);
+    sites[ns++] = ir_emit(c, IRW_BRZ, 0);
     return ns;
 }
 // 조건을 낮추고 **거짓일 때 뛰는 자리들**을 돌려준다. 항상 1 개 이상이다.
@@ -3770,7 +3775,7 @@ static proven_size_t ir_cond_island(ir_ctx_t *c, low_cst_t *const *k, proven_siz
                                  proven_size_t n, proven_size_t *sites) {
     // ★ 조건이 **노드 하나**일 때(파서가 arity 로 중첩한 보통 모양).
     if (n == 1) {
-        proven_size_t ns = ir_cond_node(c, k[start], sites, 0);
+        proven_size_t ns = ir_cond_node(c, k[start], sites, 0, 0);
         if (ns) return ns;
     }
     // ★★ **평평한 실행도 같이 갈라야 한다** (골든 `nest` 가 잡았다). `--ir --flat` 은
@@ -3778,12 +3783,12 @@ static proven_size_t ir_cond_island(ir_ctx_t *c, low_cst_t *const *k, proven_siz
     //   *다른 코드*를 내고, def 해시가 갈라진다 — RFC-0012 가 오라클인 자리다:
     //   **같은 뜻이면 같은 해시**. 모양이 둘이면 낮추기도 둘 다 알아야 한다.
     if (n >= 2 && is_atom(k[start]) && k[start]->tok.kw == LOW_KW_EXPR) {   // 평평한 실행의 섬
-        proven_size_t r = ir_cond_island(c, k + start + 1, n - 1, sites, 0);
+        proven_size_t r = ir_cond_island(c, k + start + 1, n - 1, sites, 0, 0);
         if (r) return r;
     }
     if (n >= 2 && is_atom(k[start]) && is_atom_tok_and(k[start])) {
         proven_size_t pos = start, end = start + n;
-        proven_size_t ns = ir_cond_stream(c, k, &pos, end, sites, 0);
+        proven_size_t ns = ir_cond_stream(c, k, &pos, end, sites, 0, 0);
         if (pos != end && !c->failed)
             ir_fail(c, "E-IR-ARITY", "extra operands in expression (strict arity)", k[pos]->line);
         if (ns) return ns;

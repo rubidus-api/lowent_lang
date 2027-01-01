@@ -84,13 +84,28 @@ static void ir_release_one(ir_ctx_t *c, proven_size_t d) {
 // ★★ RFC-0132 P1 (§8.1 · §8.2) — `for` 머리의 새 원천. 머리가 읽는 것(끝 · step · 원천 슬라이스)은 들어갈 때 한 번 계산해 숨은
 //   지역에 얼린다. `range` 는 넘침 없는 내림(§8.2): 거리 = st>0 ? hi−i : i−lo(감싸는 64 비트 뺄셈), 거리 < |st|(부호 없는
 //   비교)면 끝, 아니면 i += st. `count τ n` 은 [0, n) — i < n 을 τ 의 비교로. `for x mut buf` 는 x 를 buf 의 칸으로 바꿔 읽는다.
+// ★ RFC-0197 F4 — 뛰는 자리의 목록은 자란다. 전엔 64 칸이었고 넘친 `break` · `continue` 를 **말없이 버렸다**: 65 번째 `break` 를 만난
+//   프로그램은 반복을 나가지 않고 다음 문장으로 내려갔다(VM · C 가 같이 틀려서 둘의 견줌도 못 봤다).
+static void ir_patch_add(ir_patch_t *p, proven_size_t at) { LOW_FIT(p->at, p->cap, p->n + 1); p->at[p->n++] = at; }
+static void ir_patch_all(ir_ctx_t *c, ir_patch_t *p, proven_size_t to) {
+    for (proven_size_t i = 0; i < p->n; i++) ir_at(c, p->at[i])->a = (proven_i64)to;
+    low_free(p->at); *p = (ir_patch_t){ 0 };
+}
+static ir_loop_t *ir_loop_open(ir_ctx_t *c) {
+    ir_loop_t *lp = &c->loops[c->nloops++];
+    *lp = (ir_loop_t){ .rgdepth = g_nrg, .reldepth = g_nrel };   // break/continue 가 되감을 경계 — RFC-0112 D5(5) · RFC-0135 S2
+    return lp;
+}
+static void ir_loop_close(ir_ctx_t *c, ir_loop_t *lp, proven_size_t end, proven_size_t next) {
+    ir_patch_all(c, &lp->brk, end); ir_patch_all(c, &lp->cnt, next);
+    c->nloops--;
+}
 // 몸 — `where c .` 가 있으면 몸 첫머리에서 거짓이면 다음 바퀴로(continue 와 같은 자리)
 static void ir_for_body(ir_ctx_t *c, const low_cst_t *f, proven_size_t b, proven_size_t wi, ir_loop_t *lp) {
     if (wi < b) {
         ir_run(c, f->kids, wi + 1, b - wi - 1);
         proven_size_t br = ir_emit(c, IRW_BRZ, 0);
-        if (lp->ncnt >= IR_MAXPATCH) { ir_fail(c, "E-IR-LIMIT", "too many `continue` sites in one loop", f->line); return; }
-        lp->cnt[lp->ncnt++] = br;
+        ir_patch_add(&lp->cnt, br);
     }
     ir_block(c, f->kids[b]);
 }
@@ -171,8 +186,7 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
             ir_emit(c, IRW_LOAD, (proven_i64)it); ir_emit(c, IRW_LOAD, (proven_i64)idx); ir_emit(c, IRW_INDEX, 0);
             ir_emit(c, IRW_STORE, (proven_i64)var0);
         }
-        ir_loop_t *lp = &c->loops[c->nloops++];
-        lp->rgdepth = g_nrg; lp->reldepth = g_nrel; lp->nbrk = 0; lp->ncnt = 0;
+        ir_loop_t *lp = ir_loop_open(c);
         ir_for_body(c, f, b, wi, lp);
         if (mutk) c->nmel--;
         proven_size_t step = c->code.len;
@@ -180,9 +194,7 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
         ir_emit(c, IRW_BR, (proven_i64)cond);
         proven_size_t end = c->code.len;
         ir_at(c, brz)->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)step;
-        c->nloops--;
+        ir_loop_close(c, lp, end, step);
         return;
     }
     if (wi < 5 || !is_atom(f->kids[3])) { ir_fail(c, "E-IR-UNSUP", "malformed `for` head", f->line); return; }
@@ -203,17 +215,14 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
         proven_size_t top = c->code.len;
         ir_run(c, f->kids, wh + 1, nx - wh - 1);
         proven_size_t ex = ir_emit(c, IRW_BRZ, 0);
-        ir_loop_t *lp = &c->loops[c->nloops++];
-        lp->rgdepth = g_nrg; lp->reldepth = g_nrel; lp->nbrk = 0; lp->ncnt = 0;
+        ir_loop_t *lp = ir_loop_open(c);
         ir_for_body(c, f, b, wi, lp);
         proven_size_t cont = c->code.len;
         ir_run(c, f->kids, nx + 1, wi - nx - 1); ir_emit(c, IRW_STORE, (proven_i64)var);
         ir_emit(c, IRW_BR, (proven_i64)top);
         proven_size_t end = c->code.len;
         ir_at(c, ex)->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)cont;
-        c->nloops--;
+        ir_loop_close(c, lp, end, cont);
         return;
     }
     if (count_shape && ir_count_simple(c, f, b, wi)) {       // 지름길 — while 모양(위 ir_count_simple)
@@ -221,17 +230,14 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
         proven_size_t cond = c->code.len;
         ir_emit(c, IRW_LOAD, (proven_i64)var); ir_run(c, f->kids, 4, 1); ir_emit(c, IRW_LT, TM);
         proven_size_t brz = ir_emit(c, IRW_BRZ, 0);
-        ir_loop_t *lp = &c->loops[c->nloops++];
-        lp->rgdepth = g_nrg; lp->reldepth = g_nrel; lp->nbrk = 0; lp->ncnt = 0;
+        ir_loop_t *lp = ir_loop_open(c);
         ir_for_body(c, f, b, wi, lp);
         proven_size_t step = c->code.len;
         ir_emit(c, IRW_LOAD, (proven_i64)var); ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_ADD, TM); ir_emit(c, IRW_STORE, (proven_i64)var);
         ir_emit(c, IRW_BR, (proven_i64)cond);
         proven_size_t end = c->code.len;
         ir_at(c, brz)->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)step;
-        c->nloops--;
+        ir_loop_close(c, lp, end, step);
         return;
     }
     if (count_shape) {                                             // for i count τ n .
@@ -244,17 +250,14 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
         ir_emit(c, IRW_LOAD, (proven_i64)iv); ir_emit(c, IRW_LOAD, (proven_i64)endv); ir_emit(c, IRW_LT, TM);
         proven_size_t brz = ir_emit(c, IRW_BRZ, 0);
         ir_emit(c, IRW_LOAD, (proven_i64)iv); ir_emit(c, IRW_STORE, (proven_i64)var);
-        ir_loop_t *lp = &c->loops[c->nloops++];
-        lp->rgdepth = g_nrg; lp->reldepth = g_nrel; lp->nbrk = 0; lp->ncnt = 0;
+        ir_loop_t *lp = ir_loop_open(c);
         ir_for_body(c, f, b, wi, lp);
         proven_size_t step = c->code.len;
         ir_emit(c, IRW_LOAD, (proven_i64)iv); ir_emit(c, IRW_CONST, 1); ir_emit(c, IRW_ADD, U64); ir_emit(c, IRW_STORE, (proven_i64)iv);
         ir_emit(c, IRW_BR, (proven_i64)cond);
         proven_size_t end = c->code.len;
         ir_at(c, brz)->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-        for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)step;
-        c->nloops--;
+        ir_loop_close(c, lp, end, step);
         return;
     }
     // range τ a b [step k] — 머리 낱말: kids[4..b) = a b [step k] (a · b · k 는 각각 한 마디)
@@ -310,8 +313,7 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
     ir_emit(c, IRW_LOAD, (proven_i64)av); ir_emit(c, IRW_STORE, (proven_i64)iv);
     proven_size_t top = c->code.len;
     ir_emit(c, IRW_LOAD, (proven_i64)iv); ir_emit(c, IRW_STORE, (proven_i64)var);
-    ir_loop_t *lp = &c->loops[c->nloops++];
-    lp->rgdepth = g_nrg; lp->reldepth = g_nrel; lp->nbrk = 0; lp->ncnt = 0;
+    ir_loop_t *lp = ir_loop_open(c);
     ir_for_body(c, f, b, wi, lp);
     proven_size_t cont = c->code.len;
     // 거리 = st>0 ? hi−i : i−lo
@@ -333,9 +335,7 @@ static void ir_for_p1(ir_ctx_t *c, const low_cst_t *f, proven_size_t b) {
     proven_size_t end = c->code.len;
     ir_at(c, out1)->a = (proven_i64)end;
     for (proven_size_t i = 0; i < nsk; i++) ir_at(c, skips[i])->a = (proven_i64)end;
-    for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-    for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)cont;
-    c->nloops--;
+    ir_loop_close(c, lp, end, cont);
     #undef HID
 }
 /* 식 안에 `try` 가 있는가 — 있으면 값을 내는 도중에 일찍 돌아갈 수 있다 */
@@ -356,7 +356,7 @@ static bool ir_returns_result(const ir_ctx_t *c) {
 
 /* `errors E when C` 의 출구 검사 — 오류를 내지 않고 돌아갈 때는 모든 `when` 이 거짓이어야 한다 */
 static void ir_errwhen_exit(ir_ctx_t *c) {
-    for (proven_u8 wi = 0; wi < c->newhen; wi++) {
+    for (proven_size_t wi = 0; wi < c->newhen; wi++) {
         if (c->ewhen[wi].we <= c->ewhen[wi].ws) continue;
         ir_run(c, c->def_form->kids, c->ewhen[wi].ws, c->ewhen[wi].we - c->ewhen[wi].ws);
         ir_emit(c, IRW_NOT, 0);          // ★ 이 오류의 조건은 **거짓**이어야 한다
@@ -500,8 +500,7 @@ static void ir_diverge(ir_ctx_t *c, low_cst_t *const *k, proven_size_t start, pr
             ir_emit(c, IRW_LOAD, (proven_i64)g_rgslot[d]);
             ir_emit(c, IRW_RRESET, (proven_i64)g_rgroot[d]);
         }
-        if (kw == LOW_KW_CONTINUE) { if (lp->ncnt < IR_MAXPATCH) lp->cnt[lp->ncnt++] = ir_emit(c, IRW_BR, 0); }
-        else if (lp->nbrk < IR_MAXPATCH) lp->brk[lp->nbrk++] = ir_emit(c, IRW_BR, 0);
+        ir_patch_add(kw == LOW_KW_CONTINUE ? &lp->cnt : &lp->brk, ir_emit(c, IRW_BR, 0));
         return;
     }
     // ★ RFC-0135 S1 (D3) — `… . else panic "…" .`: 멈춤도 벗어나는 길이다(검사층의 E-GUARD-FALLTHROUGH 가 이미 받는다).
@@ -2449,16 +2448,12 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
             proven_size_t cbrz[IR_COND_MAXBRZ]; proven_size_t ncbrz;
             if (into || kw == LOW_KW_LOOP) { cbrz[0] = ir_emit(c, IRW_BRZ, 0); ncbrz = 1; }
             else ncbrz = ir_cond_brz(c, f->kids, 1, b - 1, cbrz);
-            ir_loop_t *lp = &c->loops[c->nloops++];
-            lp->rgdepth = g_nrg; lp->reldepth = g_nrel;   // ★ RFC-0112 D5(5) · RFC-0135 S2 — break/continue 가 되감을 경계
-            lp->nbrk = 0; lp->ncnt = 0;
+            ir_loop_t *lp = ir_loop_open(c);
             ir_block(c, f->kids[b]);
             ir_emit(c, IRW_BR, (proven_i64)loop_start);
             proven_size_t end = c->code.len;
             for (proven_size_t q = 0; q < ncbrz; q++) ir_at(c, cbrz[q])->a = (proven_i64)end;
-            for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-            for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)loop_start;
-            c->nloops--;
+            ir_loop_close(c, lp, end, loop_start);
             return;
         }
         case LOW_KW_FOR: {
@@ -2515,9 +2510,7 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
             ir_emit(c, IRW_LOAD, (proven_i64)idx);
             ir_emit(c, IRW_INDEX, 0);
             ir_emit(c, IRW_STORE, (proven_i64)var);
-            ir_loop_t *lp = &c->loops[c->nloops++];
-            lp->rgdepth = g_nrg; lp->reldepth = g_nrel;   // ★ RFC-0112 D5(5) · RFC-0135 S2 — break/continue 가 되감을 경계
-            lp->nbrk = 0; lp->ncnt = 0;
+            ir_loop_t *lp = ir_loop_open(c);
             ir_block(c, f->kids[b]);
             proven_size_t step = c->code.len;   // continue lands on the increment
             ir_emit(c, IRW_LOAD, (proven_i64)idx);
@@ -2527,9 +2520,7 @@ static void ir_stmt_inner(ir_ctx_t *c, const low_cst_t *f) {
             ir_emit(c, IRW_BR, (proven_i64)cond);
             proven_size_t end = c->code.len;
             ir_at(c, brz)->a = (proven_i64)end;
-            for (proven_size_t i = 0; i < lp->nbrk; i++) ir_at(c, lp->brk[i])->a = (proven_i64)end;
-            for (proven_size_t i = 0; i < lp->ncnt; i++) ir_at(c, lp->cnt[i])->a = (proven_i64)step;
-            c->nloops--;
+            ir_loop_close(c, lp, end, step);
             return;
         }
         default:
@@ -2804,7 +2795,7 @@ static void ir_match(ir_ctx_t *c, const low_cst_t *m) {
     // ★ MM9-B2 — 크고 조밀한 단순 match 면 점프 테이블로. 아니면(false) 아래 선형 사슬.
     if (ir_match_jumptable(c, arms, tmp, m->line)) return;
 
-    proven_size_t ends[IR_MAXPATCH]; proven_size_t nend = 0;
+    ir_patch_t ends = { 0 };
     for (proven_size_t q = 0; q < arms->nkids && !c->failed; q++) {
         const low_cst_t *f = arms->kids[q];
         // ★★ **`match` 안의 `else` = 나머지 가지**(정본 A.7 · §6.5.4(6) · 결함 #81). 앞선 `case` 가
@@ -3129,14 +3120,14 @@ static void ir_match(ir_ctx_t *c, const low_cst_t *m) {
         }
 
         ir_block(c, cb);
-        if (nend < IR_MAXPATCH) ends[nend++] = ir_emit(c, IRW_BR, 0);
+        ir_patch_add(&ends, ir_emit(c, IRW_BR, 0));
         ir_at(c, brz_pat)->a = (proven_i64)c->code.len;
         if (has_nested) ir_at(c, brz_nested)->a = (proven_i64)c->code.len;
         if (has_guard) ir_at(c, brz_guard)->a = (proven_i64)c->code.len;
         // ★ 가드 없는 `_` 는 진짜 catch-all — 이후 arm 은 도달불가라 하강을 멈춘다. 가드 있으면 계속.
         if (is_wild && !has_guard) break;
     }
-    for (proven_size_t q = 0; q < nend; q++) ir_at(c, ends[q])->a = (proven_i64)c->code.len;
+    ir_patch_all(c, &ends, c->code.len);
     // ★ MM9/B1 — **비용 가시**: 이 match 의 순차 검사 상한(선형 사슬 = arm 수)을 센다.
     //   결정트리(B2)가 아직이라 최악은 선형이다 — 그 비용을 **도구가 말한다**(Rust 는 안 한다).
     {
@@ -3201,7 +3192,8 @@ static bool ir_asm_clause(ir_ctx_t *c, low_ir_asm_t *a, const low_cst_t *f,
         if (veq(w, "clobber")) {
             i++;
             while (i < e && !veq(f->kids[i]->tok.lex, "options")) {
-                if (a->nclob < 8) a->clob[a->nclob++] = f->kids[i]->tok.lex;
+                if (a->nclob >= LOW_COUNTOF(a->clob)) { ir_fail(c, "E-IR-LIMIT", "an `asm` block names more `clobber` registers than the tool can carry", f->line); return false; }
+                a->clob[a->nclob++] = f->kids[i]->tok.lex;
                 i++;
             }
             continue;
@@ -3209,7 +3201,8 @@ static bool ir_asm_clause(ir_ctx_t *c, low_ir_asm_t *a, const low_cst_t *f,
         if (veq(w, "options")) {
             i++;
             while (i < e && !veq(f->kids[i]->tok.lex, "clobber")) {
-                if (a->nopt < 8) a->opt[a->nopt++] = f->kids[i]->tok.lex;
+                if (a->nopt >= LOW_COUNTOF(a->opt)) { ir_fail(c, "E-IR-LIMIT", "an `asm` block names more `options` than the tool can carry", f->line); return false; }
+                a->opt[a->nopt++] = f->kids[i]->tok.lex;
                 i++;
             }
             continue;

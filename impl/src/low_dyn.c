@@ -27,14 +27,13 @@
 #include <string.h>
 #include <stdio.h>
 
-#define DY_MAXT   32      // 한 단위에서 `object` 로 쓰는 트레이트
-#define DY_MAXI   32      // 트레이트 하나를 갖춘 타입
+#define DY_MAXT   64      // 한 단위에서 `object` 로 쓰는 트레이트
+#define DY_MAXI   64      // 트레이트 하나를 갖춘 타입
 #define DY_MAXO   16      // 트레이트의 op
 #define DY_MAXA    8      // op 하나의 입력(self 제외)
 #define DY_MAXE    8      // 효과 낱말
 #define DY_MAXF   24      // 갖춘 타입 하나의 칸(편 뒤 · 구조체 칸은 그 칸들로 센다)
-#define DY_MAXM   64      // 모듈
-#define DY_MAXU   32      // 모듈 하나의 `use`
+#define DY_MAXU   64      // `object T` 를 쓰는 모듈
 
 typedef struct {
     proven_u8str_view_t name, mod;
@@ -52,14 +51,14 @@ typedef struct {
     bool ok;
 } dy_trait_t;
 
-typedef struct { proven_u8str_view_t name; proven_size_t last; proven_size_t nuse; proven_u8str_view_t use[DY_MAXU]; } dy_mod_t;
+typedef struct { proven_u8str_view_t name; proven_size_t last; } dy_mod_t;
 typedef struct {
     low_parser_t p;
     proven_allocator_t nodes, work;
     low_parse_result_t *pr;
     proven_size_t nt; dy_trait_t t[DY_MAXT];
     // ★ 2026-11-20 (W-20261120-1549 · 소유자 «쓰는 모듈이 불러온다») — 모듈 표: 폼마다 그 모듈 · 모듈마다 `use` 한 모듈과 마지막 폼
-    proven_size_t nmod; dy_mod_t mods[DY_MAXM];
+    proven_size_t nmod; dy_mod_t *mods;       // 칸은 폼의 수만큼(모듈은 폼보다 많을 수 없다)
     proven_u8str_view_t *fmod;                // 폼 자리 → 모듈 이름(빈 뷰 = 모듈 밖)
     proven_u8str_view_t cur;                  // 옮겨 적는 폼의 모듈
 } dy_t;
@@ -106,25 +105,28 @@ static dy_mod_t *dy_mod(dy_t *c, proven_u8str_view_t m) {
 // 모듈 m 이 모듈 x 를 볼 수 있나 — 같은 모듈이거나 `use x .` 를 적었다(C 의 #include 처럼 · 서로 `use` 해도 된다)
 static bool dy_sees(dy_t *c, proven_u8str_view_t m, proven_u8str_view_t x) {
     if (dy_eqv(m, x)) return true;
-    const dy_mod_t *d = dy_mod(c, m);
-    for (proven_size_t i = 0; d && i < d->nuse; i++) if (dy_eqv(d->use[i], x)) return true;
+    for (proven_size_t i = 0; c->fmod && i < c->pr->nforms; i++) {
+        const low_cst_t *f = c->pr->forms[i];
+        if (f && f->kind == LOW_CST_FORM && f->nkids >= 2 && dy_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_USE && dy_atom(f->kids[1]) &&
+            dy_eqv(c->fmod[i], m) && dy_eqv(f->kids[1]->tok.lex, x)) return true;
+    }
     return false;
 }
 static void dy_build_mods(dy_t *c) {
     c->nmod = 0;
+    c->mods = (dy_mod_t *)c->work.alloc_fn(c->work.ctx, sizeof(dy_mod_t) * (c->pr->nforms + 1), alignof(dy_mod_t)).value.ptr;
+    if (!c->mods) return;
     c->fmod = (proven_u8str_view_t *)c->work.alloc_fn(c->work.ctx, sizeof(proven_u8str_view_t) * (c->pr->nforms + 1), alignof(proven_u8str_view_t)).value.ptr;
     proven_u8str_view_t cur = { 0 };
     for (proven_size_t i = 0; i < c->pr->nforms; i++) {
         const low_cst_t *f = c->pr->forms[i];
         if (f && f->kind == LOW_CST_FORM && f->nkids >= 2 && dy_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_MODULE && dy_atom(f->kids[1])) {
             cur = f->kids[1]->tok.lex;
-            if (!dy_mod(c, cur) && c->nmod < DY_MAXM) { memset(&c->mods[c->nmod], 0, sizeof c->mods[0]); c->mods[c->nmod++].name = cur; }
+            if (!dy_mod(c, cur)) { memset(&c->mods[c->nmod], 0, sizeof c->mods[0]); c->mods[c->nmod++].name = cur; }
         }
         if (c->fmod) c->fmod[i] = cur;
         dy_mod_t *d = cur.size ? dy_mod(c, cur) : NULL;
         if (d) d->last = i;
-        if (d && f && f->kind == LOW_CST_FORM && f->nkids >= 2 && dy_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_USE && dy_atom(f->kids[1]) && d->nuse < DY_MAXU)
-            d->use[d->nuse++] = f->kids[1]->tok.lex;
     }
 }
 static proven_u8str_view_t dy_fmod(const dy_t *c, proven_size_t i) { return c->fmod && i < c->pr->nforms ? c->fmod[i] : (proven_u8str_view_t){ 0 }; }
@@ -303,7 +305,9 @@ static void dy_collect_impl(dy_t *c, dy_trait_t *t) {
         if (!f || f->kind != LOW_CST_FORM || f->nkids < 2 || !(dy_atom(f->kids[0]) && f->kids[0]->tok.kw == LOW_KW_STRUCT && dy_atom(f->kids[1]))) continue;
         const low_cst_t *b = dy_block(f);
         for (proven_size_t q = 0; b && q < b->nkids; q++)
-            if (dy_is_satisfies_of(b->kids[q], t->name) && t->nimpl < DY_MAXI) { t->imod[t->nimpl] = dy_fmod(c, i); t->itext[t->nimpl] = f->kids[1]->tok.lex; t->nimpl++; }
+            if (dy_is_satisfies_of(b->kids[q], t->name)) {
+                if (t->nimpl >= DY_MAXI) { dy_err(c, f->kids[1], "E-DYN-TRAIT", "a trait used with `object` is used by more types than this version holds — refused rather than read partly"); t->ok = false; return; }
+                t->imod[t->nimpl] = dy_fmod(c, i); t->itext[t->nimpl] = f->kids[1]->tok.lex; t->nimpl++; }
     }
     if (!t->nimpl) return;
     // 주인 모듈
@@ -359,12 +363,14 @@ static void dy_read_sigs(dy_t *c, dy_trait_t *t, const low_cst_t *tf) {
         const low_cst_t *s0 = b->kids[q];
         if (!s0 || s0->kind != LOW_CST_FORM || !s0->nkids || !dy_atom(s0->kids[0]) || dy_clause(s0->kids[0])) continue;
         // 서명 하나 = op 이름으로 여는 폼 + 뒤따라 절 낱말로 여는 폼들(`area input s self .` · `output u64 .` · `effects io .`) — 한 줄로 모은다
-        low_cst_t *flat[64]; proven_size_t nflat = 0;
-        for (proven_size_t z = 0; z < s0->nkids && nflat < 64; z++) flat[nflat++] = s0->kids[z];
+        proven_size_t fn = s0->nkids, nflat = 0;
+        for (proven_size_t z = q + 1; z < b->nkids; z++) fn += b->kids[z]->nkids;
+        LOW_TABLE(low_cst_t *, flat, fn);
+        for (proven_size_t z = 0; z < s0->nkids; z++) flat[nflat++] = s0->kids[z];
         while (q + 1 < b->nkids && b->kids[q + 1] && b->kids[q + 1]->kind == LOW_CST_FORM && b->kids[q + 1]->nkids &&
                dy_clause(b->kids[q + 1]->kids[0])) {
             q++;
-            for (proven_size_t z = 0; z < b->kids[q]->nkids && nflat < 64; z++) flat[nflat++] = b->kids[q]->kids[z];
+            for (proven_size_t z = 0; z < b->kids[q]->nkids; z++) flat[nflat++] = b->kids[q]->kids[z];
         }
         low_cst_t sv = *s0; sv.kids = flat; sv.nkids = nflat;
         const low_cst_t *s = &sv;
@@ -406,7 +412,8 @@ static void dy_read_sigs(dy_t *c, dy_trait_t *t, const low_cst_t *tf) {
                     if (!dy_atom(s->kids[e])) { bad = true; break; }
                     if (dy_is(s->kids[e], "via")) { bad = true; why = "`via self` leaves the effects to the type, which is chosen at run time — not for `dyn` (RFC-0159 D3)"; break; }
                     if (dy_is(s->kids[e], "none")) continue;
-                    if (o->ne < DY_MAXE) o->eff[o->ne++] = s->kids[e]->tok.lex;
+                    if (o->ne >= DY_MAXE) { bad = true; why = "too many effects for this first version"; break; }
+                    o->eff[o->ne++] = s->kids[e]->tok.lex;
                 }
                 k = e;
             } else { bad = true; why = "only `input` · `output` · `effects` in a signature used with `object` (this first version)"; }
@@ -430,6 +437,7 @@ static void dy_scan_uses(dy_t *c, const low_cst_t *nd, proven_u8str_view_t m) {
     for (proven_size_t i = 0; i + 1 < nd->nkids; i++)
         if (dy_is(nd->kids[i], "object") && dy_atom(nd->kids[i + 1])) {
             dy_trait_t *t = dy_find(c, nd->kids[i + 1]->tok.lex);
+            if (!t && c->nt >= DY_MAXT) dy_err(c, nd->kids[i + 1], "E-DYN-TRAIT", "more traits are used with `object` than this version holds — refused rather than read partly");
             if (!t && c->nt < DY_MAXT) {
                 t = &c->t[c->nt++]; memset(t, 0, sizeof *t);
                 t->name = low_view_after_last(nd->kids[i + 1]->tok.lex, '.'); t->ok = true; t->uat[0] = nd->kids[i + 1];
@@ -437,7 +445,8 @@ static void dy_scan_uses(dy_t *c, const low_cst_t *nd, proven_u8str_view_t m) {
             if (!t) continue;
             bool seen = false;
             for (proven_size_t u = 0; u < t->nuse; u++) if (dy_eqv(t->umod[u], m)) seen = true;
-            if (!seen && t->nuse < DY_MAXU) { t->umod[t->nuse] = m; t->uat[t->nuse] = nd->kids[i + 1]; t->nuse++; }
+            if (!seen && t->nuse >= DY_MAXU) { if (t->ok) dy_err(c, nd->kids[i + 1], "E-DYN-TRAIT", "a trait used with `object` is used by more modules than this version holds — refused rather than read partly"); t->ok = false; }
+            else if (!seen) { t->umod[t->nuse] = m; t->uat[t->nuse] = nd->kids[i + 1]; t->nuse++; }
         }
     for (proven_size_t i = 0; i < nd->nkids; i++) dy_scan_uses(c, nd->kids[i], m);
 }
@@ -520,6 +529,11 @@ static void dy_gen_text(dy_t *c, const dy_trait_t *t, dy_buf_t *o) {
     }
     (void)c;
 }
+static void dy_free(dy_t *c) {
+    if (c->mods) c->work.free_fn(c->work.ctx, c->mods);
+    if (c->fmod) c->work.free_fn(c->work.ctx, c->fmod);
+    c->work.free_fn(c->work.ctx, c);
+}
 
 bool low_dyn_generate(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allocator_t work, proven_size_t *nforms0) {
     dy_t *c = (dy_t *)work.alloc_fn(work.ctx, sizeof(dy_t), alignof(dy_t)).value.ptr;
@@ -529,7 +543,7 @@ bool low_dyn_generate(low_parse_result_t *pr, proven_allocator_t node_alloc, pro
     c->p = (low_parser_t){ .node_alloc = node_alloc, .work = work, .out = pr };
     c->nodes = node_alloc; c->work = work; c->pr = pr;
     dy_resolve(c);
-    if (!c->nt) { work.free_fn(work.ctx, c); return pr->diags.len == nd0; }
+    if (!c->nt) { dy_free(c); return pr->diags.len == nd0; }
     // 이름이 이미 쓰였으면 짓지 않는다 — 저자의 `T__object` 를 덮어쓰지 않는다
     for (proven_size_t k = 0; k < c->nt; k++) {
         dy_trait_t *t = &c->t[k]; if (!t->ok) continue;
@@ -577,7 +591,7 @@ bool low_dyn_generate(low_parse_result_t *pr, proven_allocator_t node_alloc, pro
     pr->forms = (low_cst_t **)nf.data;
     pr->nforms = nf.len;
     if (nforms0) *nforms0 += add0;
-    work.free_fn(work.ctx, c);
+    dy_free(c);
     return pr->diags.len == nd0;   // ★ 거절했으면 뒤따르는 진단은 헛것이다 — 부르는 쪽이 폼을 비운다
 }
 
@@ -671,8 +685,8 @@ static void dy_rewrite(dy_t *c, low_cst_t *nd, dy_scope_t *sc) {
     bool bind = nd->kind == LOW_CST_FORM && nd->nkids >= 2 && dy_atom(nd->kids[0]) && (nd->kids[0]->tok.kw == LOW_KW_LET || nd->kids[0]->tok.kw == LOW_KW_VAR);
     proven_size_t be = nd->nkids;
     if (bind) for (proven_size_t i = 2; i < nd->nkids; i++) if (dy_atom(nd->kids[i]) && nd->kids[i]->tok.kw == LOW_KW_BE) { be = i; break; }
-    low_cst_t *out[512]; proven_size_t no = 0; bool changed = false;
-    for (proven_size_t i = 0; i < nd->nkids && no < 510; i++) {
+    LOW_TABLE(low_cst_t *, out, nd->nkids * 2 + 2); proven_size_t no = 0; bool changed = false;
+    for (proven_size_t i = 0; i < nd->nkids; i++) {
         low_cst_t *k = nd->kids[i];
         // dyn <받는 값> <op 이름> <인자…>
         bool eff_word = false;                        // `effects … dyn .` 의 `dyn` 은 효과 낱말이다 — 부름이 아니다
@@ -822,12 +836,12 @@ static void dy_rewrite_top(dy_t *c, low_cst_t *f, bool in_actor) {
         return;
     }
     // C 경계의 `object` — 옮겨 적기 전에 자리를 적어 둔다(옮겨 적으면 `object T` 가 한 낱말이 된다)
-    struct { proven_u8str_view_t name; const dy_trait_t *t; bool out; } bc[8]; proven_size_t nbc = 0;   // C 가 넘기는 `object` 입력
+    struct { proven_u8str_view_t name; const dy_trait_t *t; bool out; } bc[LOW_HDR_MAXP]; proven_size_t nbc = 0;   // C 가 넘기는 `object` 입력
     if (sc->ffi) {
         // 방향: 몸이 이쪽에 있고 내보내면 C 가 우리를 부른다(입력이 C 에서 온다) · 몸이 C 에 있으면 우리가 C 를 부른다(출력이 C 에서 온다)
         bool body = f->nkids && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK;
         bool exp = f->is_export && body;
-        for (proven_size_t i = 0; i + 2 < f->nkids && nbc < 8; i++) {
+        for (proven_size_t i = 0; i + 2 < f->nkids && nbc < LOW_HDR_MAXP; i++) {
             if (exp && dy_is(f->kids[i], "input") && i + 3 < f->nkids && dy_atom(f->kids[i + 1]) && dy_is(f->kids[i + 2], "object") && dy_atom(f->kids[i + 3])) {
                 const dy_trait_t *t = dy_find(c, f->kids[i + 3]->tok.lex); if (t && t->ok) bc[nbc++] = (__typeof__(bc[0])){ f->kids[i + 1]->tok.lex, t, false };
             }
@@ -855,6 +869,6 @@ bool low_dyn_rewrite(low_parse_result_t *pr, proven_allocator_t node_alloc, prov
     // `dyn` 은 `object` 없이도 적힐 수 있다 — 그러면 받는 값을 못 풀어 E-DYN-RECV 가 말한다
     proven_size_t nd1 = pr->diags.len;
     for (proven_size_t i = 0; i < pr->nforms; i++) { c->cur = dy_fmod(c, i); dy_rewrite_top(c, pr->forms[i], false); }
-    work.free_fn(work.ctx, c);
+    dy_free(c);
     return pr->diags.len == nd1;
 }

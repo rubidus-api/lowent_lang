@@ -40,7 +40,6 @@ extern char **environ;   // ★ cap env (RFC-0030 D2′) — 호스트 프로파
 
 /* IR_MAXLOCALS — low_ir_priv.h (VM 의 지역 칸 수와 **같은 수**여야 한다) */
 /* IR_MAXLOOP — low_ir_priv.h */
-/* IR_MAXPATCH — low_ir_priv.h */
 // ★★ 한계는 **하나의 수**여야 한다. `IR_MAXOPS` 는 256 인데 `IR_MAXDEFS` 는 **128 이었다** —
 //   같은 한계의 **두 표현**이고, 반드시 갈렸다(교훈 7). 갈린 자리에서 무슨 일이 있었나:
 //   op 이 128 개를 넘으면 `ir_def_hashes` 가 **조용히 돌아섰고**, 그러면 **모든 def 해시가 0** 이
@@ -615,19 +614,18 @@ bool low_ir_target_known(proven_u8str_view_t name) {
     return 0;
 }
 // 조건이 comptime 상수인가 — 지금은 `machine.<prop>` 원자 하나만(최소 구현, RFC-0054 §9 C1)
-/* IR_MAXOPT — low_ir_priv.h */
 /* ir_opt_t — low_ir_priv.h 로 옮겼다 (WO-0164: 구간분석이 쓴다) */
 
- ir_opt_t     g_opt[IR_MAXOPT];
+ ir_opt_t    *g_opt; proven_size_t g_opt_cap;
  proven_size_t g_nopt;
 /* ir_cfg_t — low_ir_priv.h */
 
- ir_cfg_t     g_cfg[IR_MAXOPT];
+ ir_cfg_t    *g_cfg; proven_size_t g_cfg_cap;
  proven_size_t g_ncfg;
 
 void low_ir_config_reset(void) { g_ncfg = 0; }
 void low_ir_config_add(const char *name, const char *value) {
-    if (g_ncfg >= IR_MAXOPT) return;
+    LOW_FIT(g_cfg, g_cfg_cap, g_ncfg + 1);
     low_bfmt(g_cfg[g_ncfg].name, sizeof g_cfg[0].name, "{}", proven_arg_cstr(name));
     low_bfmt(g_cfg[g_ncfg].val, sizeof g_cfg[0].val, "{}", proven_arg_cstr(value));
     g_ncfg++;
@@ -983,7 +981,7 @@ static void ir_rg_before(ir_ctx_t *c, low_irw_t w, proven_i64 a) {
             if (o_->files[q] == c->cur_form->file) { fid_ = (proven_u16)q; break; }
         if (!fid_) {
             if (!o_->nfiles) { o_->files[0] = ""; o_->nfiles = 1; }
-            if (o_->nfiles < 64) { o_->files[o_->nfiles] = c->cur_form->file;
+            if (o_->nfiles < LOW_COUNTOF(o_->files)) { o_->files[o_->nfiles] = c->cur_form->file;
                                    fid_ = (proven_u16)o_->nfiles++; }
         }
     }
@@ -2248,11 +2246,11 @@ static proven_size_t ir_cfields_rec(const low_ir_t *ir, proven_size_t si, proven
     for (proven_size_t i = 0; i < s->nf; i++) {
         proven_u16 at = (proven_u16)(base + s->f[i].off);
         if (proven_u8str_view_eq(s->f[i].cname, proven_u8str_view_from_cstr("bool"))) {
-            if (n < cap) out[n++] = (low_ir_cfield_t){ .off = at, .size = 1, .isbool = true };
+            { if (n < cap) out[n] = (low_ir_cfield_t){ .off = at, .size = 1, .isbool = true }; n++; }
             continue;
         }
         if (s->f[i].ename.size) {
-            if (n < cap) out[n++] = (low_ir_cfield_t){ .off = at, .size = s->f[i].size, .be = s->f[i].be, .elo = s->f[i].elo, .ehi = s->f[i].ehi };
+            { if (n < cap) out[n] = (low_ir_cfield_t){ .off = at, .size = s->f[i].size, .be = s->f[i].be, .elo = s->f[i].elo, .ehi = s->f[i].ehi }; n++; }
             continue;
         }
         bool f; proven_size_t ni = ir_struct_find(ir, s->f[i].cname, &f);
@@ -2278,7 +2276,7 @@ bool low_ir_param_bools_ok(const low_ir_t *ir, const low_ir_def_t *d, proven_siz
     if ((d->param_struct >> q) & 1u) si = d->param_sidx[q];
     else if (((d->param_slice >> q) & 1u) && d->param_selem[q]) si = (proven_size_t)d->param_selem[q] - 1;
     else return true;
-    low_ir_cfield_t cf[64]; const proven_size_t nc = low_ir_struct_cfields(ir, si, cf, 64);
+    LOW_CFIELDS(cf, nc, ir, si);
     const proven_size_t total = ir->structs[si].total;
     if (!total) return true;
     for (proven_size_t at = 0; at + total <= n; at += total) {
@@ -2288,7 +2286,7 @@ bool low_ir_param_bools_ok(const low_ir_t *ir, const low_ir_def_t *d, proven_siz
     return true;
 }
 bool low_ir_struct_has_enumlayout(const low_ir_t *ir, proven_size_t si) {
-    low_ir_cfield_t cf[64]; proven_size_t n = low_ir_struct_cfields(ir, si, cf, 64);
+    LOW_CFIELDS(cf, n, ir, si);
     for (proven_size_t q = 0; q < n; q++) if (!cf[q].isbool) return true;
     return false;
 }

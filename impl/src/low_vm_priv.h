@@ -292,7 +292,7 @@ static inline double lw_round_half_away(double x) { return round(x); }
 static inline bool vm_rec_room(vmrec_t *r, proven_size_t n) {
     if (n <= VM_RECF_IN || n - VM_RECF_IN <= r->xcap) return true;
     const proven_size_t nc = n - VM_RECF_IN;
-    vmv_t *nx = low_realloc(r->xf, r->xcap * sizeof *nx, nc * sizeof *nx);
+    vmv_t *nx = low_try_realloc(r->xf, r->xcap * sizeof *nx, nc * sizeof *nx);
     if (!nx) return false;
     r->xf = nx; r->xcap = nc;
     return true;

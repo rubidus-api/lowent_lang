@@ -11,7 +11,7 @@ long long vm_proc_spawn(const unsigned char *p, size_t n) {
     if (n == 0 || p[0] == 0) return -1;
     int slot = 0; while (slot < VM_MAXPROC && vm_procs[slot].used) slot++;
     if (slot >= VM_MAXPROC) return -1;
-    char *buf = (char *)low_alloc(n + 1); if (!buf) return -1;
+    char *buf = (char *)low_try_alloc(n + 1); if (!buf) return -1;
     memcpy(buf, p, n); buf[n] = 0;
     char *argv[257]; int ac = 0; size_t s = 0;
     for (size_t i = 0; i <= n; i++)
@@ -189,7 +189,7 @@ static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
     if (root == 0) {
         if (!vm->fixmem) {                      // 첫 호출 — 이 실행의 창 크기로 잡는다
             vm->fixcap = low_ir_fixed_bytes();
-            vm->fixmem = (proven_u8 *)low_zalloc(vm->fixcap ? vm->fixcap : 1, 1);
+            vm->fixmem = (proven_u8 *)low_try_zalloc(vm->fixcap ? vm->fixcap : 1, 1);
             if (!vm->fixmem) return NULL;
         }
         if (n > vm->fixcap - vm->fixn) return NULL;
@@ -209,16 +209,16 @@ static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
     }
     if (vm->hpn == vm->hpmax) {
         proven_size_t nm = vm->hpmax ? vm->hpmax * 2 : 16;
-        proven_u8 **c2 = (proven_u8 **)low_realloc(vm->hpch, vm->hpmax * sizeof *c2, nm * sizeof *c2);   // ★ W-20261112-0207 — proven 힙
+        proven_u8 **c2 = (proven_u8 **)low_try_realloc(vm->hpch, vm->hpmax * sizeof *c2, nm * sizeof *c2);   // ★ W-20261112-0207 — proven 힙
         if (!c2) return NULL;
         vm->hpch = c2;
-        proven_size_t *k2 = (proven_size_t *)low_realloc(vm->hpcap, vm->hpmax * sizeof *k2, nm * sizeof *k2);
+        proven_size_t *k2 = (proven_size_t *)low_try_realloc(vm->hpcap, vm->hpmax * sizeof *k2, nm * sizeof *k2);
         if (!k2) return NULL;
         vm->hpcap = k2;
-        proven_size_t *b2 = (proven_size_t *)low_realloc(vm->hpbase, vm->hpmax * sizeof *b2, nm * sizeof *b2);
+        proven_size_t *b2 = (proven_size_t *)low_try_realloc(vm->hpbase, vm->hpmax * sizeof *b2, nm * sizeof *b2);
         if (!b2) return NULL;
         vm->hpbase = b2;
-        proven_size_t *o2 = (proven_size_t *)low_realloc(vm->hpown, vm->hpmax * sizeof *o2, nm * sizeof *o2);
+        proven_size_t *o2 = (proven_size_t *)low_try_realloc(vm->hpown, vm->hpmax * sizeof *o2, nm * sizeof *o2);
         if (!o2) return NULL;
         vm->hpown = o2;
         vm->hpmax = nm;
@@ -229,8 +229,8 @@ static proven_u8 *vm_root_take_(vm_ctx_t *vm, int root, proven_size_t n) {
     proven_size_t want = 0, own = 0;
     proven_u8 *blk = NULL;
     if (big && n <= (proven_size_t)-1 / LOW_HEAP_BIG_ROOM && (blk = vm_own_new(want = n * LOW_HEAP_BIG_ROOM)) != NULL) own = n;
-    if (!blk) { want = LOW_HEAP_CHUNK_FOR(cbase, n); blk = (proven_u8 *)low_alloc(want); }
-    if (!blk && want > n) { want = n; blk = (proven_u8 *)low_alloc(want ? want : 1); }
+    if (!blk) { want = LOW_HEAP_CHUNK_FOR(cbase, n); blk = (proven_u8 *)low_try_alloc(want); }
+    if (!blk && want > n) { want = n; blk = (proven_u8 *)low_try_alloc(want ? want : 1); }
     if (!blk) return NULL;
     // 지금 청크 뒤의 (작아서 못 쓴) 청크들은 버린다 — 논리 위치가 단조로워야 되감기가 선다.
     for (proven_size_t i = vm->hpcur + 1; i < vm->hpn; i++) vm_hp_drop(vm, i);
@@ -477,13 +477,13 @@ static vm_act *g_act_free;   // 자유 리스트(parent 로 잇는다) — 단�
 static vm_act *act_alloc(void) {
     vm_act *a = g_act_free;
     if (a) g_act_free = a->parent;
-    else { a = low_alloc(sizeof *a); if (a) { a->lbuf = NULL; a->lbuf_cap = 0; a->win.r = NULL; a->win.n = 0; a->win.cap = 0; a->wcap_alloc = 0; } }
+    else { a = low_try_alloc(sizeof *a); if (a) { a->lbuf = NULL; a->lbuf_cap = 0; a->win.r = NULL; a->win.n = 0; a->win.cap = 0; a->wcap_alloc = 0; } }
     return a;
 }
 // ★ T2b-2 — 이 op 의 틀 안 나열 자리를 담을 만큼 버퍼를 늘린다(줄이지 않는다 — 다음 호출이 되쓴다).
 static bool act_lbuf(vm_act *a, const low_ir_def_t *d) {
     if (d->lbuf_size <= a->lbuf_cap) return true;
-    proven_u8 *nb = low_realloc(a->lbuf, a->lbuf_cap, d->lbuf_size);   // ★ W-20261112-0207 — proven 힙
+    proven_u8 *nb = low_try_realloc(a->lbuf, a->lbuf_cap, d->lbuf_size);   // ★ W-20261112-0207 — proven 힙
     if (!nb) return false;
     a->lbuf = nb; a->lbuf_cap = d->lbuf_size;
     return true;
@@ -492,7 +492,7 @@ static void act_free(vm_act *a) { a->parent = g_act_free; g_act_free = a; }
 // ★ RFC-0132 P4e — 이 op 의 틀 창을 연다(칸은 비어 있다 · 칸의 배열 바이트 버퍼는 자리와 함께 되쓰인다).
 static bool act_win(vm_act *a, const low_ir_def_t *d) {
     if (d->nwin > a->wcap_alloc) {
-        vmrec_t *nr = low_realloc(a->win.r, sizeof *nr * a->wcap_alloc, sizeof *nr * d->nwin);
+        vmrec_t *nr = low_try_realloc(a->win.r, sizeof *nr * a->wcap_alloc, sizeof *nr * d->nwin);
         if (!nr) return false;
         for (proven_size_t i = a->wcap_alloc; i < d->nwin; i++) { nr[i].bytes = NULL; nr[i].bcap = 0; nr[i].nfields = 0; nr[i].xf = NULL; nr[i].xcap = 0; }
         a->win.r = nr; a->wcap_alloc = d->nwin;
@@ -594,7 +594,6 @@ static void vm_gc_fix(vmv_t *v, const vm_pmap_t *bx, const vm_pmap_t *rc,
 proven_i32 vm_mk_arr(vm_ctx_t *vm, proven_size_t mk) {
     if (!vm->mkarr) {
         vm->mkarr = low_alloc(sizeof(proven_i32) * (vm->ir->nmakes ? vm->ir->nmakes : 1));
-        if (!vm->mkarr) return -1;
         for (proven_size_t i = 0; i < vm->ir->nmakes; i++) vm->mkarr[i] = -2;
     }
     if (mk >= vm->ir->nmakes) return -1;
@@ -708,7 +707,7 @@ bool vm_rec_arrays(vm_ctx_t *vm, vmrec_t *r) {
         if (sf) tot += (((proven_size_t)sf->arrn * sf->arresz) + 7u) & ~(proven_size_t)7u;
     }
     if (tot > r->bcap) {
-        proven_u8 *nb = low_realloc(r->bytes, r->bcap, tot);   // ★ W-20261112-0207 — proven 힙(맞바꾼 버퍼도 제 bcap 을 든다)
+        proven_u8 *nb = low_try_realloc(r->bytes, r->bcap, tot);   // ★ W-20261112-0207 — proven 힙(맞바꾼 버퍼도 제 bcap 을 든다)
         if (!nb) { vm_diag(vm->diags, "E-VM-OOM", "out of memory for a struct's array fields"); return false; }
         r->bytes = nb; r->bcap = tot;
     }
@@ -1114,25 +1113,26 @@ static bool vm_conc_ensure(vm_ctx_t *vm, proven_size_t need_slots) {
         proven_size_t nc = g_gthr_cap ? g_gthr_cap : VM_GTHR;
         while (nc < need_slots) nc *= 2;
         proven_size_t nframes = VM_MAXCALL + nc * GT_DEPTH + 2;
+        if (nframes < g_frames_cap) nframes = g_frames_cap;   // RFC-0197 P5-1 — `slot_alloc` 이 먼저 더 키웠을 수 있다(줄이면 아래 memset 의 길이가 뒤집힌다)
         // ★ W-20261112-0207 — proven 힙. 하나씩 키우고 그 자리에서 적는다 — 전엔 넷을 다 받은 뒤에 적어, 뒤의 하나가 실패하면 앞의 것이
         //   옮겨진 채(옛 포인터는 이미 풀렸다) 남았다.
-        vmframe_t *nf = low_realloc(g_frames, g_frames_cap * sizeof *nf, nframes * sizeof *nf);
+        vmframe_t *nf = low_try_realloc(g_frames, g_frames_cap * sizeof *nf, nframes * sizeof *nf);
         if (!nf) { vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the green-thread pool"); return false; }
         memset((char *)nf + g_frames_cap * sizeof *nf, 0, (nframes - g_frames_cap) * sizeof *nf);
         g_frames = nf; g_frames_cap = nframes;
-        struct gthr_s *ng = low_realloc(g_gthr_pool, g_gthr_cap * sizeof *ng, nc * sizeof *ng);
+        struct gthr_s *ng = low_try_realloc(g_gthr_pool, g_gthr_cap * sizeof *ng, nc * sizeof *ng);
         if (!ng) { vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the green-thread pool"); return false; }
         g_gthr_pool = ng;
-        proven_size_t *nr = low_realloc(g_ready, g_gthr_cap * sizeof *nr, nc * sizeof *nr);
+        proven_size_t *nr = low_try_realloc(g_ready, g_gthr_cap * sizeof *nr, nc * sizeof *nr);
         if (!nr) { vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the green-thread pool"); return false; }
         g_ready = nr;
-        char **ns = low_realloc(g_gt_stk, g_gthr_cap * sizeof *ns, nc * sizeof *ns);
+        char **ns = low_try_realloc(g_gt_stk, g_gthr_cap * sizeof *ns, nc * sizeof *ns);
         if (!ns) { vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the green-thread pool"); return false; }
         g_gt_stk = ns;
         memset((char *)ng + g_gthr_cap   * sizeof *ng, 0, (nc - g_gthr_cap) * sizeof *ng);
         // 그린스레드 스택(GT_STK 바이트) — 자리마다 한 번 받고 돌려주지 않는다(되쓰인다) · 그래서 풀이 아니라 힙이다(풀은 돌려받는 것을 되돌릴 때 값을 한다)
         for (proven_size_t i = g_gthr_cap; i < nc; i++) { ns[i] = NULL; }
-        for (proven_size_t i = g_gthr_cap; i < nc; i++) { ns[i] = low_alloc(GT_CTX_ROOM + GT_STK); if (!ns[i]) { vm_diag(vm->diags, "E-VM-OOM", "out of memory allocating a green-thread stack"); return false; } }
+        for (proven_size_t i = g_gthr_cap; i < nc; i++) { ns[i] = low_try_alloc(GT_CTX_ROOM + GT_STK); if (!ns[i]) { vm_diag(vm->diags, "E-VM-OOM", "out of memory allocating a green-thread stack"); return false; } }
         g_gthr_cap = nc;
     }
     vm->frames = g_frames; vm->gthr = g_gthr_pool;   // memset 후 재연결
@@ -1149,7 +1149,7 @@ static proven_size_t slot_alloc(vm_ctx_t *vm) {
     if (s >= g_frames_cap) {   // 참조 프레임 풀을 키운다(frames[])
         proven_size_t nc = g_frames_cap ? g_frames_cap * 2 : 256;
         while (nc <= s) nc *= 2;
-        vmframe_t *nf = low_realloc(g_frames, g_frames_cap * sizeof *nf, nc * sizeof *nf);   // ★ W-20261112-0207 — proven 힙
+        vmframe_t *nf = low_try_realloc(g_frames, g_frames_cap * sizeof *nf, nc * sizeof *nf);   // ★ W-20261112-0207 — proven 힙
         if (!nf) { vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the reference-frame pool"); return (proven_size_t)-1; }
         memset((char *)nf + g_frames_cap * sizeof *nf, 0, (nc - g_frames_cap) * sizeof *nf);
         g_frames = nf; g_frames_cap = nc; vm->frames = g_frames;
@@ -1158,7 +1158,7 @@ static proven_size_t slot_alloc(vm_ctx_t *vm) {
     if (g_slot_hw + 1 > g_slot_free_cap) {
         proven_size_t nc = g_slot_free_cap ? g_slot_free_cap * 2 : 256;
         while (nc < g_slot_hw + 1) nc *= 2;
-        proven_size_t *nsf = low_realloc(g_slot_free, g_slot_free_cap * sizeof *nsf, nc * sizeof *nsf);
+        proven_size_t *nsf = low_try_realloc(g_slot_free, g_slot_free_cap * sizeof *nsf, nc * sizeof *nsf);
         if (!nsf) { vm_diag(vm->diags, "E-VM-OOM", "out of memory growing the slot free-list"); return (proven_size_t)-1; }
         g_slot_free = nsf; g_slot_free_cap = nc;
     }
@@ -1627,6 +1627,8 @@ static void vm_capval(const vm_ctx_t *vm, vmv_t v, low_ir_capture_t *cap, proven
         default:         o->kind = 5; return;
     }
 }
+// ★ RFC-0197 P5-2 — `low_bfmt` 는 잘리지 않았다면 썼을 길이를 답한다(lw_adv 와 같은 규칙).
+static proven_size_t vm_adv(proven_size_t o, proven_size_t cap, proven_size_t k) { o += k; return o < cap ? o : cap - 1; }
 static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap) {
     switch (v.tag) {
         case VMV_INT:
@@ -1640,7 +1642,7 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
         case VMV_SLICE: {
             proven_size_t o = (proven_size_t)low_bfmt(out, cap, "[");
             for (proven_size_t i = 0; i < v.n && o + 8 < cap; i++)
-                o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""), PROVEN_ARG((unsigned)((unsigned)v.p[i])));
+                o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""), PROVEN_ARG((unsigned)((unsigned)v.p[i]))));
             low_bfmt(out + o, cap - o, "]");
             return;
         }
@@ -1654,8 +1656,8 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
                 // ★ 부호 없는 칸은 부호 없이 찍는다(W-20261113-1253 · BTS 러너가 찾음 — 전엔 `{sum -9223372036854775808, …}`)
                 if (VM_F(*r, i).tag == VMV_INT && VM_F(*r, i).i < 0 && !VM_F(*r, i).n && low_ir_make_field_unsigned(vm->ir, r->make_idx, i))
                     low_bfmt(fv, sizeof fv, "{}", PROVEN_ARG((unsigned long long)VM_F(*r, i).i));
-                o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{} {}", proven_arg_cstr(i ? ", " : ""),
-                                             low_sv((const char *)mk->fields[i].ptr, (int)mk->fields[i].size), proven_arg_cstr(fv));
+                o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{} {}", proven_arg_cstr(i ? ", " : ""),
+                                             low_sv((const char *)mk->fields[i].ptr, (int)mk->fields[i].size), proven_arg_cstr(fv)));
             }
             low_bfmt(out + o, cap - o, "}}");
             return;
@@ -1687,7 +1689,7 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
                 const proven_u8 *p = v.p + s->f[i].off;
 #if defined(__SIZEOF_INT128__)
                 if (s->f[i].size == 16) {   // ★ RFC-0151 §9.4.1 — 128 비트 칸은 십진(부호는 칸 타입이 말한다)
-                    o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{} ", proven_arg_cstr(i ? ", " : ""), low_sv((const char *)s->f[i].name.ptr, (int)s->f[i].name.size));
+                    o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{} ", proven_arg_cstr(i ? ", " : ""), low_sv((const char *)s->f[i].name.ptr, (int)s->f[i].name.size)));
                     if (o < cap) o += (proven_size_t)vm_fmt128(out + o, cap - o, vmv_wv(vm_get16(p, s->f[i].be)), s->f[i].cname.size && s->f[i].cname.ptr[0] == (proven_u8)'i');
                     continue;
                 }
@@ -1732,8 +1734,8 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
         case VMV_MASK: {
             proven_size_t o = (proven_size_t)low_bfmt(out, cap, "mask[");
             for (proven_i32 k = 0; k < v.box && o + 4 < cap; k++)
-                o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(k ? " " : ""),
-                                             PROVEN_ARG((unsigned)((unsigned)(((proven_u64)v.i >> k) & 1))));
+                o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(k ? " " : ""),
+                                             PROVEN_ARG((unsigned)((unsigned)(((proven_u64)v.i >> k) & 1)))));
             low_bfmt(out + o, cap - o, "]");
             return;
         }
@@ -1744,7 +1746,7 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
                 const proven_u8 *p = v.p + i * (proven_size_t)v.box;
 #if defined(__SIZEOF_INT128__)
                 if (v.box == 16) {   // ★ RFC-0151 §9.4.1
-                    if (i) o += (proven_size_t)low_bfmt(out + o, cap - o, " ");
+                    if (i) o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, " "));
                     o += (proven_size_t)vm_fmt128(out + o, cap - o, vmv_wv(vm_get16(p, false)), (v.i & IR_SGN_BIT) != 0);
                     continue;
                 }
@@ -1753,15 +1755,15 @@ static void vmv_render(const vm_ctx_t *vm, vmv_t v, char *out, proven_size_t cap
                 // ★ 2026-11-01 — 표식은 둘이다: 부동(IR_FLT_BIT)과 부호(IR_SGN_BIT). 전에는 0 이 아니면 다 부동으로 찍어 `slice i16` 의 -1 이
                 //   3.23786e-319 로 나왔다(VM · 두 네이티브 경로가 같게 틀려 대조가 못 봤다). 부호 있는 칸은 부호를 늘려 찍는다.
                 if (v.i & IR_FLT_BIT)
-                    o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{:g}", proven_arg_cstr(i ? " " : ""),
-                                                 PROVEN_ARG((double)(ir_bits_to_f(x, (proven_u8)v.box))));   /* ★ proven {:g} = printf 의 %g (v0.114.0 · W-20261112-0207 · 상류 요청이 지어졌다) */
+                    o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{:g}", proven_arg_cstr(i ? " " : ""),
+                                                 PROVEN_ARG((double)(ir_bits_to_f(x, (proven_u8)v.box)))));   /* ★ proven {:g} = printf 의 %g (v0.114.0 · W-20261112-0207 · 상류 요청이 지어졌다) */
                 else if ((v.i & IR_SGN_BIT) && v.box > 0 && v.box < 8)
-                    o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""),
-                                                 PROVEN_ARG((long long)((long long)(x << (64 - 8 * v.box)) >> (64 - 8 * v.box))));
+                    o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""),
+                                                 PROVEN_ARG((long long)((long long)(x << (64 - 8 * v.box)) >> (64 - 8 * v.box)))));
                 else if (v.i & IR_SGN_BIT)
-                    o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""), PROVEN_ARG((long long)((long long)x)));
+                    o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""), PROVEN_ARG((long long)((long long)x))));
                 else
-                    o += (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""), PROVEN_ARG((unsigned long long)((unsigned long long)x)));
+                    o = vm_adv(o, cap, (proven_size_t)low_bfmt(out + o, cap - o, "{}{}", proven_arg_cstr(i ? " " : ""), PROVEN_ARG((unsigned long long)((unsigned long long)x))));
             }
             low_bfmt(out + o, cap - o, "]");
             return;
@@ -2001,14 +2003,14 @@ const proven_u8 *vm_rel_bytes(const low_ir_t *ir, proven_size_t si) {
     if (g_rel_ir != ir) { low_vm_forget_ir(g_rel_ir); g_rel_ir = ir; }
     if (si >= g_rel_n) {   // 리터럴 표가 그 뒤에 자랐을 수 있다(번역 때 도는 `fn` 이 아직 짓는 IR 을 돌린다) — 표를 늘린다
         const proven_size_t nn = ir->nstrs > si ? ir->nstrs : si + 1;
-        proven_u8 **nb = low_zalloc(nn, sizeof *nb);
+        proven_u8 **nb = low_try_zalloc(nn, sizeof *nb);
         if (!nb) return NULL;
         if (g_rel_buf) { memcpy(nb, g_rel_buf, g_rel_n * sizeof *nb); low_free(g_rel_buf); }
         g_rel_buf = nb; g_rel_n = nn;
     }
     if (g_rel_buf[si]) return g_rel_buf[si];
     const proven_u8str_view_t s = ir->strs[si];
-    proven_u8 *b = low_alloc(s.size ? s.size : 1);
+    proven_u8 *b = low_try_alloc(s.size ? s.size : 1);
     if (!b) return NULL;
     if (s.size) memcpy(b, s.ptr, s.size);
     for (proven_size_t r = 0; r < ir->nsrel; r++) {

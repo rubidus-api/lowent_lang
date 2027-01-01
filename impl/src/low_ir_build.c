@@ -683,7 +683,7 @@ static void ir_options_load(ir_ctx_t *dc, const low_parse_result_t *pr) {
         if (bf->kind != LOW_CST_FORM || bf->nkids < 4 || !is_atom(bf->kids[0])) continue;
         if (!veq(bf->kids[0]->tok.lex, "build") || !is_atom(bf->kids[1])) continue;
         if (!veq(bf->kids[1]->tok.lex, "option") || !is_atom(bf->kids[2])) continue;
-        if (g_nopt >= IR_MAXOPT) break;
+        LOW_FIT(g_opt, g_opt_cap, g_nopt + 1);
         ir_opt_t *o = &g_opt[g_nopt];
         memset(o, 0, sizeof(*o));
         proven_u8str_view_t nm = bf->kids[2]->tok.lex;
@@ -712,7 +712,7 @@ static void ir_options_load(ir_ctx_t *dc, const low_parse_result_t *pr) {
                 memcpy(o->dep, d.ptr, dn); o->dep[dn] = 0;
                 o->has_dep = true;
                 j++;
-            } else if (o->kind == 2 && o->nch < 8) {
+            } else if (o->kind == 2 && o->nch < LOW_COUNTOF(o->ch)) {
                 proven_i64 cv;
                 if (ir_opt_num(w, &cv)) o->ch[o->nch++] = cv;
             }
@@ -764,6 +764,24 @@ bool low_ir_option_int(proven_u8str_view_t name, proven_i64 *out) {
     if (!o) return false;
     *out = o->val; return true;
 }
+
+/* 몸이 있는 op 의 폼과, 그것이 놓인 자리(액터의 상태 · 모듈) */
+typedef struct { const low_cst_t *f; int sidx; proven_u8str_view_t owner; } ir_opf_t;
+// ★★ **임의의 배열 크기가 조용히 자른다** — 이 세션에 같은 병이 세 번 났다
+//   (prng[8] · 구조체 필드 f[8] · 그리고 여기: enum 변형 64 · op 256 · 별칭 32 · 오류 이름 64).
+//   자르고 나면 진단은 **"없는 이름"** 이라고 한다 — *네 프로그램이 틀렸다.* 두 겹의 거짓말이다.
+//   ⇒ **넘치면 거절한다.** 잘라 놓고 아무 말 안 하는 것보다 낫다.
+#define IR_LIMIT(irp, cond, what)                                                           \
+    do { if (cond) {                                                                   \
+        low_diag_t d_ = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",                  \
+                          .msg = "this compilation unit has more " what " than the "   \
+                                 "tool can carry — they used to be dropped SILENTLY, " \
+                                 "and then the diagnostic said the NAME did not exist "\
+                                 "(blaming your program for the tool's limit). "       \
+                                 "Refusing is the honest answer",                      \
+                          .line = f->line, .col = 0 };                                 \
+        (void)proven_array_push(&(irp)->diags, &d_); (irp)->ok = false;                        \
+    } } while (0)
 
 // ★★★ RFC-0015 §4.1 B (2026-10-30 · 소유자 «둘다 지금 진행 바라고 위의 추천대로» · W-20261030-1634) — **순수한 `fn` 을 번역할 때 돌린다.**
 //   RFC-0015 가 2026-06-27 에 정했다: 번역 때 도는 것은 순수 함수(그때의 calc op · 지금의 `fn`)뿐이고, 실행기는 있는 VM 이며, 연료로 끝을
@@ -1247,205 +1265,17 @@ proven_u8str_view_t ir_base_word(const low_parse_result_t *pr, proven_u8str_view
     }
     return w;
 }
-static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_result_t *pr) {
-    g_ir_build_gen++;
-    // ★★★ `build <mode> .` — **처리표를 켠다** (RFC-0008 §6.5).
-    g_bmode = IR_BM_DEBUG; g_bdropped = 0;
-    cert_reset();      // ★ 증명서는 **이 빌드의 것**이다 — 앞선 빌드의 것을 물려받지 않는다
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *bf = pr->forms[i];
-        if (bf->kind != LOW_CST_FORM || bf->nkids < 2 || !is_atom(bf->kids[0])) continue;
-        if (!veq(bf->kids[0]->tok.lex, "build") || !is_atom(bf->kids[1])) continue;
-        if (veq(bf->kids[1]->tok.lex, "tier")) continue;    // ★ tier 축은 low_check 가 본다
-        (void)low_ir_set_build_mode(bf->kids[1]->tok.lex);   // 알 수 없는 모드는 low_check 가 거절한다
-    }
-    low_ir_t ir = { .ok = true };
-    ir.diags = PROVEN_ARRAY_INIT(work, low_diag_t, 8).value;
-
-    ir.tabwork = work;   // ★ W-20261209-2214 — 표가 자랄 때 쓰는 할당자(ir_tab_grow)
-    ir.cap_makes = IR_INIT_MAKES; ir.cap_errs = IR_INIT_ERRS; ir.cap_fields = IR_INIT_ERRS; ir.cap_strs = IR_INIT_STRS;
-    proven_result_mem_mut_t mm = work.alloc_fn(work.ctx, IR_INIT_MAKES * sizeof(low_ir_make_t), alignof(low_ir_make_t));
-    proven_result_mem_mut_t em = work.alloc_fn(work.ctx, IR_INIT_ERRS * sizeof(proven_u8str_view_t), alignof(proven_u8str_view_t));
-    proven_result_mem_mut_t fm = work.alloc_fn(work.ctx, IR_INIT_ERRS * sizeof(proven_u8str_view_t), alignof(proven_u8str_view_t));
-    proven_result_mem_mut_t stm = work.alloc_fn(work.ctx, IR_INIT_STRS * sizeof(proven_u8str_view_t), alignof(proven_u8str_view_t));
-    if (mm.err != PROVEN_OK || em.err != PROVEN_OK || fm.err != PROVEN_OK || stm.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.makes = (low_ir_make_t *)(void *)mm.value.ptr;
-    ir.errs = (proven_u8str_view_t *)(void *)em.value.ptr;
-    ir.fields = (proven_u8str_view_t *)(void *)fm.value.ptr;
-    ir.strs = (proven_u8str_view_t *)(void *)stm.value.ptr;
-    // ★ 원소폭 표(1·2·4). 기본은 1 이라 0 으로 두면 안 된다 — 폭 0 은 나눗셈에서 죽는다.
-    proven_result_mem_mut_t ewm = work.alloc_fn(work.ctx, IR_INIT_STRS, 1);
-    if (ewm.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.strew = (proven_u8 *)(void *)ewm.value.ptr;
-    for (proven_size_t i = 0; i < IR_INIT_STRS; i++) ir.strew[i] = 1;
-    proven_result_mem_mut_t srm = work.alloc_fn(work.ctx, IR_MAXSREL * sizeof(struct low_ir_srel), alignof(struct low_ir_srel));   // 처음 크기 — 자란다(ir_room_srel)
-    proven_result_mem_mut_t srf = work.alloc_fn(work.ctx, IR_INIT_STRS, 1);
-    if (srm.err != PROVEN_OK || srf.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.srel = (struct low_ir_srel *)(void *)srm.value.ptr; ir.nsrel = 0; ir.cap_srel = IR_MAXSREL;
-    ir.strrel = (proven_u8 *)(void *)srf.value.ptr;
-    memset(ir.strrel, 0, IR_INIT_STRS);
-    // ★ 리터럴 **값** 저장소(이스케이프 디코드 · 텍스트 리터럴 본문). 한계는 이름이 있고,
-    //   넘으면 **거절한다**(조용히 자르지 않는다 — 잘린 문자열은 조용히 틀린 값이다).
-    proven_result_mem_mut_t sbm = work.alloc_fn(work.ctx, IR_STRBUF, 1);
-    if (sbm.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.strbuf = (proven_u8 *)(void *)sbm.value.ptr;
-    ir.strbuf_cap = IR_STRBUF; ir.strbuf_len = 0;
-    proven_result_mem_mut_t am = work.alloc_fn(work.ctx, 32 * sizeof(low_ir_asm_t), alignof(low_ir_asm_t));
-    if (am.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.asms = (low_ir_asm_t *)(void *)am.value.ptr;
-    memset(ir.asms, 0, 32 * sizeof(low_ir_asm_t));
-
-    ir_ctx_t mod = { .work = work, .out = &ir };   // module-level tables live here
-    // ★★ W-20261209-2214 — 모듈 표는 단위의 꼴 수로 잡는다(전엔 갈래 64 · 상수/별칭 32 칸이고 넘으면 거절했다).
-    //   한 `let` 꼴은 상수 하나, 한 `type`/`newtype` 꼴은 별칭 하나, enum 꼴은 블록의 줄 수만큼 갈래를 넘지 않는다.
-    //   표는 이 뒤로 늘지 않는다(def 마다 `c = mod` 로 포인터만 옮긴다). 조각은 ir.modmem 이 들고 low_ir_free 가 푼다.
-    {
-        proven_size_t nlet = 0, ntype = 0, nvar = 0, npf = 0, nmodn = 0, nuse = 0;
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i];
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
-            const low_kw_t k0 = f->kids[0]->tok.kw;
-            if (k0 == LOW_KW_LET) nlet++;
-            else if (k0 == LOW_KW_TYPE || k0 == LOW_KW_NEWTYPE) ntype++;
-            else if (k0 == LOW_KW_ENUM && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) {
-                const low_cst_t *b_ = f->kids[f->nkids - 1];
-                nvar += b_->nkids;
-                for (proven_size_t j = 0; j < b_->nkids; j++) if (b_->kids[j]->kind == LOW_CST_FORM) npf += b_->kids[j]->nkids / 2;   // 칸 쌍의 위 한계
-            }
-            else if (k0 == LOW_KW_MODULE) nmodn++;
-            else if (k0 == LOW_KW_USE) nuse++;
-        }
-        mod.cap_enumpf = npf ? npf : 1;
-        mod.cap_let = nlet > IR_INIT_ALIAS ? nlet : IR_INIT_ALIAS;
-        mod.cap_type = ntype > IR_INIT_ALIAS ? ntype : IR_INIT_ALIAS;
-        mod.cap_enumv = nvar > IR_INIT_ENUMV ? nvar : IR_INIT_ENUMV;
-        bool okm = true;
-        #define IR_MODTAB(p, n) do { proven_result_mem_mut_t m_ = work.alloc_fn(work.ctx, (n) * sizeof *(p), alignof(max_align_t)); \
-            if (m_.err != PROVEN_OK || ir.nmodmem >= sizeof ir.modmem / sizeof ir.modmem[0]) { okm = false; break; }          \
-            memset(m_.value.ptr, 0, (n) * sizeof *(p)); ir.modmem[ir.nmodmem++] = m_.value.ptr;                                \
-            (p) = (void *)m_.value.ptr; } while (0)
-        IR_MODTAB(mod.enumv, mod.cap_enumv);      IR_MODTAB(mod.enum_owner, mod.cap_enumv); IR_MODTAB(mod.enum_np, mod.cap_enumv);
-        IR_MODTAB(mod.enum_num, mod.cap_enumv);   IR_MODTAB(mod.enum_pname, mod.cap_enumv); IR_MODTAB(mod.enum_pty, mod.cap_enumv);
-        IR_MODTAB(mod.enum_pfn, mod.cap_enumpf);  IR_MODTAB(mod.enum_pft, mod.cap_enumpf);
-        // ★ W-20261210-0931 — 모듈 이름 · `use` 묶음도 단위의 꼴 수로 잡는다(전엔 256 칸이고 넘으면 말없이 버렸다)
-        IR_MODTAB(mod.modnames, nmodn ? nmodn : 1); IR_MODTAB(mod.usebind, nuse ? nuse : 1); IR_MODTAB(mod.usemod, nuse ? nuse : 1);
-        mod.cap_modnames = nmodn; mod.cap_use = nuse;
-        IR_MODTAB(mod.mconst, mod.cap_let);       IR_MODTAB(mod.mconstv, mod.cap_let);      IR_MODTAB(mod.mconstt, mod.cap_let);
-        IR_MODTAB(mod.mdata, mod.cap_let);        IR_MODTAB(mod.mdatand, mod.cap_let);
-        IR_MODTAB(mod.slice_alias, mod.cap_type); IR_MODTAB(mod.alias_ebits, mod.cap_type); IR_MODTAB(mod.bool_alias, mod.cap_type); IR_MODTAB(mod.bool_akind, mod.cap_type); IR_MODTAB(mod.ty_alias, mod.cap_type);
-        IR_MODTAB(mod.ty_alias_ty, mod.cap_type); IR_MODTAB(mod.ptr_alias, mod.cap_type);
-        #undef IR_MODTAB
-        if (!okm) {   // ★ W-20261210-0931 — 말없이 물러나지 않는다
-            low_diag_t md = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT", .msg = "the module tables could not be allocated (out of memory)", .line = 0, .col = 0 };
-            (void)proven_array_push(&ir.diags, &md);
-            ir.ok = false; return ir;
-        }
-    }
-    // ★★★★★ **이전이 끝났다 — 기본이 거절이다** (2026-08-25).
-    //   코퍼스의 붙임점 필드 접근이 **0** 이 된 것을 재고 나서 뒤집었다(STRICT 거부
-    //   14 = 기준선 14). 되돌릴 문(`LOWENT_ALLOW_GLUED_FIELD`)은 남긴다 — 저장소
-    //   **밖**의 코드가 있을 수 있고, 문을 없애는 것과 기본을 바꾸는 것은 다른 일이다.
-    mod.allow_glued_field = getenv("LOWENT_ALLOW_GLUED_FIELD") != NULL;
-    // ★ 선언된 모듈 이름 수집 (한정 타입 정규화용, RFC-0011).
-    for (proven_size_t i = 0; i < pr->nforms && mod.nmodnames < mod.cap_modnames; i++) {
-        const low_cst_t *f = pr->forms[i];
-        if (f->kind == LOW_CST_FORM && f->nkids >= 2 && is_atom(f->kids[0]) &&
-            f->kids[0]->tok.kw == LOW_KW_MODULE && is_atom(f->kids[1]))
-            mod.modnames[mod.nmodnames++] = f->kids[1]->tok.lex;
-    }
-    // ★ `use <모듈> from "…" [as <별칭>] .` — 묶인 이름과 그 모듈을 짝지어 둔다(슬라이스 ②).
-    //   별칭이 없으면 묶인 이름 = 모듈 이름이다. 이 표가 `Y.op` 를 **Y 가 가리키는 모듈 안에서**
-    //   찾게 해 준다 — 그 전까지는 머리를 떼고 맨이름으로 찾았다.
-    for (proven_size_t i = 0; i < pr->nforms && mod.nusebind < mod.cap_use; i++) {
-        const low_cst_t *f = pr->forms[i];
-        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
-        if (f->kids[0]->tok.kw != LOW_KW_USE || !is_atom(f->kids[1])) continue;
-        proven_u8str_view_t m = f->kids[1]->tok.lex, bind = m;
-        for (proven_size_t j = 2; j + 1 < f->nkids; j++)
-            if (is_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "as") && is_atom(f->kids[j + 1])) {
-                bind = f->kids[j + 1]->tok.lex; break;
-            }
-        mod.usebind[mod.nusebind] = bind; mod.usemod[mod.nusebind] = m; mod.nusebind++;
-    }
-
-    // ★★★ **구성 손잡이를 읽는다** (RFC-0036 D5) — `build option <n> …` · 해결본(`lowent.config`)을 얹는다. ir_options_load(위).
-    ir_options_load(&mod, pr);
-    // ★★★ **의존은 강제된다.** `hz depends smp` 인데 smp 가 꺼진 채 hz 를 켜면, 그 빌드는
-    //   **존재하지 않는 구성**이다. Kconfig 가 하는 일이 정확히 이것이고, 하지 않으면
-    //   그 의존 선언은 **장식**이다(검사되지 않는 중복은 거짓말로 썩는다).
-    // ★★ **`choice` 손잡이에는 「꺼짐」이 없다** (결함 노트 #18, 2026-09-16). 전에는 `val == 0`
-    //   하나로 「켜져 있는가」를 재서, `hz choice 100 250 . depends smp .` 처럼 0 을 고를 수 없는
-    //   손잡이가 **늘 켜진 것**이 됐다 — 그래서 `smp` 를 끄는 구성이 하나도 존재할 수 없었다
-    //   (`hz` 를 적든 안 적든 `E-CONFIG-DEPENDS`). 아무 구성으로도 끌 수 없는 손잡이는 손잡이가
-    //   아니다. ⇒ bool 은 그대로 강제하고(켠 채로 바탕이 꺼지면 거절), `choice`·`int` 는
-    //   「의존이 안 맞으면 이 손잡이는 **쓰이지 않는다**」로 읽는다. 해결본이 굳이 값을 고르면
-    //   그 값이 **버려진다는 것**을 알린다 — 거절이 아니라 알림이다(RFC-0115 §8-21 은 이것을
-    //   기록으로 남긴다: 정본이 `choice` 의 의존을 적지 않았다).
-    for (proven_size_t i = 0; i < g_nopt; i++) {
-        if (!g_opt[i].has_dep) continue;
-        ir_opt_t *d = ir_opt_find(proven_u8str_view_from_cstr(g_opt[i].dep));
-        if (!d) {
-            ir_fail(&mod, "E-OPT-DEPENDS", "this option depends on an option that does not exist",
-                    g_opt[i].line);
-            continue;
-        }
-        if (d->val != 0) continue;                       // 바탕이 켜져 있다 — 볼 것이 없다
-        if (g_opt[i].kind == 0) {                        // bool: 켠 채로 바탕이 꺼졌으면 없는 빌드다
-            if (g_opt[i].val != 0)
-                ir_fail(&mod, "E-CONFIG-DEPENDS", "this option is ON while the option it depends on is "
-                        "OFF. That build does not exist — and without this check the `depends` clause "
-                        "is decoration", g_opt[i].line);
-            continue;
-        }
-        if (g_opt[i].from_cfg)                           // choice/int: 고른 값이 버려진다
-            ir_warn_at(&mod, "W-CONFIG-DEPENDS",
-                       "the config picks a value for this option while the option it DEPENDS ON is off. "
-                       "A `choice` knob has no `off` position, so this is not an impossible build — but "
-                       "the knob is out of play, and any code that still reads it is reading a setting "
-                       "for a feature that is turned off. Guard that code with the option this one "
-                       "depends on, drop this line from the config, or drop the `depends`",
-                       g_opt[i].line, NULL);
-    }
-
-    // ★★ W-20261209-2214 — 구조체 표는 **미리 잡는다**(전엔 32 칸이고, 넘는 구조체는 **조용히** 빠졌다 — 그 이름을 쓴 자리가
-    //   «없는 이름» 이라고 프로그램을 탓했다). 칸이 낮추는 동안 포인터로 잡히므로 옮길 수 없다 ⇒ 자라지 않고 처음부터 넉넉히:
-    //   표에 오르는 꼴(actor · struct · enum · type/newtype · 쓰면 segments 하나)의 수 B, 그림자는 한 구조체에 많아야 둘
-    //   (배치 그림자 하나 · 정규 그림자 하나 — 배치 그림자의 정규 그림자까지 셋째)이라 3B + 8 칸이다. 끝은 IR_MAXSTRUCTS.
-    {
-        proven_size_t nb = ir_unit_mentions(pr, "segments") ? 1 : 0;   // `segments` 의 몫은 쓰는 단위에만(그래야 65535 개가 다 든다)
-        for (proven_size_t i = 0; i < pr->nforms; i++) {
-            const low_cst_t *f = pr->forms[i];
-            if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
-            const low_kw_t k0 = f->kids[0]->tok.kw;
-            if (k0 == LOW_KW_ACTOR || k0 == LOW_KW_STRUCT || k0 == LOW_KW_ENUM || k0 == LOW_KW_TYPE || k0 == LOW_KW_NEWTYPE) nb++;
-        }
-        if (nb > IR_MAXSTRUCTS) {
-            low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
-                             .msg = "this compilation unit declares more than 65535 struct-like types (struct · actor · enum · type); "
-                                    "a struct number is 16 bits in the IR (W-20261209-2214). Split the unit",
-                             .line = 0, .col = 0 };
-            (void)proven_array_push(&ir.diags, &d);
-            ir.ok = false; return ir;
-        }
-        ir.cap_structs = 3 * nb + 8;
-        if (ir.cap_structs < 32) ir.cap_structs = 32;
-        if (ir.cap_structs > IR_MAXSTRUCTS) ir.cap_structs = IR_MAXSTRUCTS;
-    }
-    proven_result_mem_mut_t sm = work.alloc_fn(work.ctx, ir.cap_structs * sizeof(low_ir_struct_t), alignof(low_ir_struct_t));
-    if (sm.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.structs = (low_ir_struct_t *)(void *)sm.value.ptr;
-    memset(ir.structs, 0, ir.cap_structs * sizeof(low_ir_struct_t));
-
-    // ★★ pass 0a — **actor 의 상태를 struct 로 등록한다.**
-    //   actor = **레코드 + 그 레코드를 소유한 op 들**이다. 그러면 make/field/fstore 를 그대로
-    //   쓰고, VM 도 네이티브 백엔드도 **공짜로 따라온다**. 발명하지 않는다.
-    for (proven_size_t i = 0; i < pr->nforms && ir.nstructs < ir.cap_structs; i++) {
+// ★★ pass 0a — **actor 의 상태를 struct 로 등록한다.**
+//   actor = **레코드 + 그 레코드를 소유한 op 들**이다. 그러면 make/field/fstore 를 그대로
+//   쓰고, VM 도 네이티브 백엔드도 **공짜로 따라온다**. 발명하지 않는다.
+static void ir_actor_states(low_ir_t *ir, const low_parse_result_t *pr) {
+    for (proven_size_t i = 0; i < pr->nforms && ir->nstructs < ir->cap_structs; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 3 || !is_atom(f->kids[0])) continue;
         if (f->kids[0]->tok.kw != LOW_KW_ACTOR || !is_atom(f->kids[1])) continue;
         const low_cst_t *blk = f->kids[f->nkids - 1];
         if (blk->kind != LOW_CST_BLOCK) continue;
-        low_ir_struct_t *s = &ir.structs[ir.nstructs];
+        low_ir_struct_t *s = &ir->structs[ir->nstructs];
         s->name = f->kids[1]->tok.lex; s->viewable = true; s->align = 1;
         s->is_actor_state = true;   // ★ 이 struct 는 actor 의 state 다 (mailbox/failure 유효 자리)
         for (proven_size_t j = 0; j < blk->nkids; j++) {
@@ -1458,9 +1288,9 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 const low_cst_t *fld = sb->kids[q];
                 if (fld->kind != LOW_CST_FORM || fld->nkids < 2 ||
                     !is_atom(fld->kids[0]) || !is_atom(fld->kids[1])) continue;
-                if (!ir_room_sf(&ir, s)) {   // ★ W-20261210-0931 — 전엔 16 칸에서 남은 상태 칸을 말없이 버렸다
+                if (!ir_room_sf(ir, s)) {   // ★ W-20261210-0931 — 전엔 16 칸에서 남은 상태 칸을 말없이 버렸다
                     low_diag_t d_ = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT", .msg = "this actor's state has more than 255 fields (IR_MAXFIELDS), or the tool ran out of memory", .line = fld->line, .col = 0 };
-                    (void)proven_array_push(&ir.diags, &d_); ir.ok = false;
+                    (void)proven_array_push(&ir->diags, &d_); ir->ok = false;
                     break;
                 }
                 proven_u8 sz = ir_field_size(fld->kids[1]->tok.lex);
@@ -1524,7 +1354,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         #define ACTOR_ERR(codestr, msgstr, ln) do {                                            \
             low_diag_t d_ = { .sev = LOW_SEV_ERROR, .code = (codestr), .msg = (msgstr),        \
                               .line = (proven_u32)(ln), .col = 0 };                            \
-            (void)proven_array_push(&ir.diags, &d_); ir.ok = false; } while (0)
+            (void)proven_array_push(&ir->diags, &d_); ir->ok = false; } while (0)
         for (proven_size_t j = 0; j < blk->nkids; j++) {
             const low_cst_t *cl = blk->kids[j];
             if (cl->kind != LOW_CST_FORM || !cl->nkids || !is_atom(cl->kids[0])) continue;
@@ -1625,28 +1455,30 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             }
         }
         #undef ACTOR_ERR
-        if (s->nf) ir.nstructs++;
+        if (s->nf) ir->nstructs++;
     }
+}
 
-    // ★★★★★ **`segments T` — 조각 여럿을 한 값으로** (RFC-0104 §8-8, 소유자 서명 2026-08-29).
-    //
-    //   왜 언어가 아는가: 오늘 `slice (slice u8)` 은 **선언만 되고 원소를 못 꺼낸다**
-    //   (`E-TYPE-LET`, 실측). 그래서 조각 여럿을 값으로 못 들고, FFI 로는 조각마다 한 번씩만
-    //   나갈 수 있다 — `writev` 1 회 12 ms 대 `write` 64 회 339 ms, **28 배**다.
-    //
-    //   ★ 그런데 **새 옵코드는 하나도 안 만든다**: 뷰는 *백업 슬라이스* 와 *(at, n) 서술자
-    //     슬라이스* 두 칸이고, 그 둘을 드는 그릇은 이미 있다(슬라이스 필드를 든 구조체 —
-    //     `pool.block_pool` 이 그 증인이다). 그래서 여기서 **그 구조체를 컴파일러가 등록**하고,
-    //     세 op 은 `make`·`field`·`len`·`index`·`subslice` 로 **탈설탕**된다.
-    //   ☞ 그러므로 이 기능이 IR·VM·C 백엔드에 더한 것은 **0** 이다. 표면만 늘었다.
-    //   ★ 그리고 **쓰는 단위에만** 등록한다. 처음엔 늘 등록했더니 `segments` 를 한 번도
-    //     안 쓰는 프로그램의 구조체 수가 하나씩 늘어 단위 시험 둘이 붉어졌다
-    //     (`ir.nstructs == 1` 을 기대하던 자리). ☞ *안 쓰는 프로그램에는 있지도 않아야 한다.*
-    if (ir.nstructs < ir.cap_structs && ir_unit_mentions(pr, "segments")) {
-        low_ir_struct_t *sg = &ir.structs[ir.nstructs];
+// ★★★★★ **`segments T` — 조각 여럿을 한 값으로** (RFC-0104 §8-8, 소유자 서명 2026-08-29).
+//
+//   왜 언어가 아는가: 오늘 `slice (slice u8)` 은 **선언만 되고 원소를 못 꺼낸다**
+//   (`E-TYPE-LET`, 실측). 그래서 조각 여럿을 값으로 못 들고, FFI 로는 조각마다 한 번씩만
+//   나갈 수 있다 — `writev` 1 회 12 ms 대 `write` 64 회 339 ms, **28 배**다.
+//
+//   ★ 그런데 **새 옵코드는 하나도 안 만든다**: 뷰는 *백업 슬라이스* 와 *(at, n) 서술자
+//     슬라이스* 두 칸이고, 그 둘을 드는 그릇은 이미 있다(슬라이스 필드를 든 구조체 —
+//     `pool.block_pool` 이 그 증인이다). 그래서 여기서 **그 구조체를 컴파일러가 등록**하고,
+//     세 op 은 `make`·`field`·`len`·`index`·`subslice` 로 **탈설탕**된다.
+//   ☞ 그러므로 이 기능이 IR·VM·C 백엔드에 더한 것은 **0** 이다. 표면만 늘었다.
+//   ★ 그리고 **쓰는 단위에만** 등록한다. 처음엔 늘 등록했더니 `segments` 를 한 번도
+//     안 쓰는 프로그램의 구조체 수가 하나씩 늘어 단위 시험 둘이 붉어졌다
+//     (`ir.nstructs == 1` 을 기대하던 자리). ☞ *안 쓰는 프로그램에는 있지도 않아야 한다.*
+static bool ir_segments_struct(low_ir_t *ir, const low_parse_result_t *pr) {
+    if (ir->nstructs < ir->cap_structs && ir_unit_mentions(pr, "segments")) {
+        low_ir_struct_t *sg = &ir->structs[ir->nstructs];
         *sg = (low_ir_struct_t){ 0 };
         sg->name = proven_u8str_view_from_cstr("segments");
-        if (!ir_room_sf(&ir, sg)) { ir.ok = false; return ir; }   // ★ W-20261210-0931 — 칸 목록(처음 8 칸)을 잡는다
+        if (!ir_room_sf(ir, sg)) { ir->ok = false; return false; }   // ★ W-20261210-0931 — 칸 목록(처음 8 칸)을 잡는다
         sg->f[0].name = proven_u8str_view_from_cstr("back");
         sg->f[0].size = 0; sg->f[0].boxed = true; sg->f[0].sidx = -1;
         sg->f[1].name = proven_u8str_view_from_cstr("descs");
@@ -1657,160 +1489,20 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         sg->nf = 2;
         sg->viewable = false;     // 슬라이스를 드는 그릇은 바이트 배치가 없다
         sg->total = 0;
-        ir.nstructs++;
+        ir->nstructs++;
     }
+    return true;
+}
 
-    // ★★ **임의의 배열 크기가 조용히 자른다** — 이 세션에 같은 병이 세 번 났다
-    //   (prng[8] · 구조체 필드 f[8] · 그리고 여기: enum 변형 64 · op 256 · 별칭 32 · 오류 이름 64).
-    //   자르고 나면 진단은 **"없는 이름"** 이라고 한다 — *네 프로그램이 틀렸다.* 두 겹의 거짓말이다.
-    //   ⇒ **넘치면 거절한다.** 잘라 놓고 아무 말 안 하는 것보다 낫다.
-    #define IR_LIMIT(cond, what)                                                           \
-        do { if (cond) {                                                                   \
-            low_diag_t d_ = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",                  \
-                              .msg = "this compilation unit has more " what " than the "   \
-                                     "tool can carry — they used to be dropped SILENTLY, " \
-                                     "and then the diagnostic said the NAME did not exist "\
-                                     "(blaming your program for the tool's limit). "       \
-                                     "Refusing is the honest answer",                      \
-                              .line = f->line, .col = 0 };                                 \
-            (void)proven_array_push(&ir.diags, &d_); ir.ok = false;                        \
-        } } while (0)
-
-    // ★★★ pass 0a: **모듈 수준 `let` = 이름 붙은 상수** (2026-07-14).
-    //   `let NAME be [T] <comptime>` — 초기값은 **컴파일타임에 알려져야** 한다.
-    //   ★ 모듈 수준 `var` 는 **아직 아니다**: RFC-0029 는 그것을 **가변 전역**으로 정의하고
-    //     `state` 효과·escape-safe·concurrency-gated 를 요구한다. 그것을 강제할 준비가 되기
-    //     전까지 **거절한다** — 조용히 상수처럼 굴게 두면 그것이 곧 거짓말이다.
-    mod.nmconst = 0; mod.nmdata = 0;
-    // ★ W-20261209-2214 — 접기를 미룬 상수의 자리표(전엔 32 칸의 스택 배열). `let` 꼴 수만큼.
-    const low_cst_t **pend = low_zalloc(mod.cap_let, sizeof *pend), **pendv = low_zalloc(mod.cap_let, sizeof *pendv);
-    proven_size_t *pendi = low_zalloc(mod.cap_let, sizeof *pendi), npend = 0;
-    bool *done = low_zalloc(mod.cap_let, sizeof *done); proven_u8str_view_t *hide = low_zalloc(mod.cap_let, sizeof *hide);
-    if (!pend || !pendv || !pendi || !done || !hide) { low_free(pend); low_free(pendv); low_free(pendi); low_free(done); low_free(hide); ir.ok = false; return ir; }
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i];
-        if (f->kind != LOW_CST_FORM || f->nkids < 3 || !is_atom(f->kids[0])) continue;
-        low_kw_t kw0 = f->kids[0]->tok.kw;
-        if (kw0 == LOW_KW_VAR) {
-            low_diag_t vd = { .sev = LOW_SEV_ERROR, .code = "E-IR-UNSUP",
-                              .msg = "a module-level `var` is a MUTABLE GLOBAL. RFC-0029 allows it "
-                                     "— but only with the harms removed: escape-safe (it may hold "
-                                     "only owned/values, never a region reference), a visible "
-                                     "`state` effect that PROPAGATES to every caller, and a "
-                                     "concurrency gate. None of that is enforced yet, so the tool "
-                                     "REFUSES rather than let it quietly behave like a constant. "
-                                     "For a named constant, write `let`",
-                              .line = f->line, .col = 0 };
-            (void)proven_array_push(&ir.diags, &vd);
-            ir.ok = false;
-            continue;
-        }
-        if (kw0 != LOW_KW_LET || !is_atom(f->kids[1])) continue;
-        proven_size_t be = f->nkids;
-        for (proven_size_t j = 2; j < f->nkids; j++)
-            if (is_atom(f->kids[j]) && f->kids[j]->tok.kw == LOW_KW_BE) { be = j; break; }
-        if (be + 1 >= f->nkids || !is_atom(f->kids[be + 1])) {
-            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME",
-                              .msg = "a module-level `let` is a NAMED CONSTANT — its value must be "
-                                     "known at COMPILE TIME (a literal). A module constant that had "
-                                     "to be computed at run time would need a place to run, and an "
-                                     "order to run in, and then it would not be a constant",
-                              .line = f->line, .col = 0 };
-            (void)proven_array_push(&ir.diags, &cd);
-            ir.ok = false;
-            continue;
-        }
-        // ★★ RFC-0015 §6.3 (2026-10-30 · W-20261030-2243) — 배열 모듈 상수: `let CRC array 256 u32 comptime crc_table . . .`(RFC-0015 §6.5 의 예).
-        //   low_using 이 타입을 `slice T` 로 적었다. 값은 번역할 때 돈 `fn` 의 바이트이고, 이름을 읽는 자리마다 읽기 전용 상수 풀의 같은 한 자리를 본다.
-        if (be + 3 == f->nkids && is_atom(f->kids[be + 1]) && veq(f->kids[be + 1]->tok.lex, "comptime")) {
-            proven_u8str_view_t ael; proven_size_t aen; bool adone;
-            if (low_ctfe_call_array(f->kids[be + 2], &ael, &aen, &adone)) {
-                IR_LIMIT(mod.nmdata >= mod.cap_let, "array module constants");
-                if (mod.nmdata < mod.cap_let) { mod.mdata[mod.nmdata] = f->kids[1]->tok.lex; mod.mdatand[mod.nmdata++] = f->kids[be + 2]; }
-                continue;
-            }
-        }
-        proven_i64 cv;
-        // ★★★ RFC-0154 §8-19 (나) (2026-10-30 · W-20261030-1440) — 값이 `comptime <식>` 이어도 된다: `let K u64 comptime mul 4 8 . . .`.
-        //   그 식은 값 자리의 `comptime` 과 같은 접기로 접고, 다른 모듈 상수를 읽을 수 있다. 앞뒤 순서는 묻지 않는다 — 아직 못 접은 것은
-        //   아래에서 다른 상수가 다 선 뒤에 다시 본다. 셈으로 적은 값(`let K u64 mul 4 8 . .`)은 전처럼 거절한다: 번역 시점에 셈한다는 것이
-        //   글에 보여야 한다(실행 때 셈할 자리가 모듈 맨 위에는 없다).
-        const bool ctx = is_atom(f->kids[be + 1]) && veq(f->kids[be + 1]->tok.lex, "comptime") && be + 3 == f->nkids;
-        if (!ctx && (!ir_int_lit(f->kids[be + 1]->tok.lex, &cv) || be + 2 != f->nkids)) {
-            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME",
-                              .msg = "a module-level `let` is a NAMED CONSTANT — its value must be "
-                                     "known at compile time: an integer literal, or `comptime <expr>` "
-                                     "(`let K u64 comptime mul 4 8 . . .`). An expression without "
-                                     "`comptime` is not folded here",
-                              .line = f->line, .col = 0 };
-            (void)proven_array_push(&ir.diags, &cd);
-            ir.ok = false;
-            continue;
-        }
-        if (mod.nmconst < mod.cap_let && npend < mod.cap_let) {
-            mod.mconst[mod.nmconst] = f->kids[1]->tok.lex;
-            mod.mconstv[mod.nmconst] = ctx ? 0 : cv;
-            mod.mconstt[mod.nmconst] = ity_of_decl_c(&mod, f, 2, be);
-            if (ctx) { pend[npend] = f; pendv[npend] = f->kids[be + 2]; pendi[npend] = mod.nmconst; npend++; }
-            mod.nmconst++;
-        } else {
-            IR_LIMIT(true, "module constants");
-        }
-    }
-    // `comptime` 로 적은 모듈 상수 — 표에 이름은 섰지만 값은 아직이다. 못 접은 이름이 보이지 않게 표를 잠시 줄여 접고, 한 바퀴에 하나도
-    //   못 접으면 남은 것은 거절한다(다른 상수를 읽다 돌아오는 고리 · 상수가 아닌 이름 · 넘침).
-    if (npend) {
-        // (done · hide 는 위에서 잡았다)
-        proven_size_t left = npend;
-        for (bool prog = true; left && prog; ) {
-            prog = false;
-            for (proven_size_t q = 0; q < npend; q++) {
-                if (done[q]) continue;
-                // 아직 못 접은 상수의 이름을 표에서 가린다(값 0 으로 읽히면 거짓 상수가 된다)
-                proven_size_t nh = 0;
-                for (proven_size_t r = 0; r < npend; r++) if (!done[r]) { hide[nh++] = mod.mconst[pendi[r]]; mod.mconst[pendi[r]] = (proven_u8str_view_t){ 0 }; }
-                proven_i64 v; const low_ctfe_names_t nm = ir_ctfe_names(&mod);
-                ir_ctfe_record(&mod, pendv[q]);   // ★ 2026-10-31 — 부르는 `fn` 의 슬라이스 인자(배열 · 슬라이스 모듈 상수 · 글)를 미리 짓는 동안 적는다
-                const bool ok = ir_ctfe_fold(pendv[q], &nm, &v, IR_CTFE_FUEL);
-                nh = 0;
-                for (proven_size_t r = 0; r < npend; r++) if (!done[r]) mod.mconst[pendi[r]] = hide[nh++];
-                if (ok) { mod.mconstv[pendi[q]] = v; done[q] = true; left--; prog = true; }
-            }
-        }
-        for (proven_size_t q = 0; q < npend; q++) {
-            if (done[q]) continue;
-            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME",
-                              .msg = "this module constant's `comptime` expression could not be folded — it may "
-                                     "read a name that is not a constant, read a constant that reads it back, or "
-                                     "overflow (what folds: integer literals, other module constants, `machine.*`, "
-                                     "`native_lanes t`, `config <name>` and the pure scalar ops)",
-                              .line = pend[q]->line, .col = 0 };
-            (void)proven_array_push(&ir.diags, &cd);
-            ir.ok = false;
-        }
-    }
-
-    // ★ RFC-0015 §6.3 — 배열 모듈 상수의 `comptime` 자리: 미리 짓는 동안 인자의 값을 적는다(다른 모듈 상수가 다 선 뒤 — 인자가 그것을 읽어도 된다).
-    //   답은 수가 아니라서 접기는 언제나 false 다 — 부르는 길(ctfe_u)이 자리에 인자를 적는 것만이 여기의 일이다.
-    for (proven_size_t q = 0; q < mod.nmdata; q++) {
-        ir_ctfe_record(&mod, mod.mdatand[q]);
-        // ★ 2026-10-31 — 읽는 자리가 없어도 거절은 선언에서 말한다(정수 모듈 상수와 같다 — 못 지은 상수를 조용히 두지 않는다)
-        const char *why = g_cc_prepass ? NULL : low_ctfe_call_why(mod.mdatand[q]);
-        if (why) {
-            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME", .msg = why, .line = mod.mdatand[q]->line, .col = 0 };
-            (void)proven_array_push(&ir.diags, &cd);
-            ir.ok = false;
-        }
-    }
-
-    // pass 0: enums (variant names) + slice-like type aliases + struct layouts
+// pass 0: enums (variant names) + slice-like type aliases + struct layouts
+static void ir_type_decls(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *pr) {
     for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
         if (kw == LOW_KW_STRUCT && is_atom(f->kids[1]) &&
-            f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK && ir.nstructs < ir.cap_structs) {
-            low_ir_struct_t *s = &ir.structs[ir.nstructs];
+            f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK && ir->nstructs < ir->cap_structs) {
+            low_ir_struct_t *s = &ir->structs[ir->nstructs];
             s->name = f->kids[1]->tok.lex;
             const low_cst_t *blk = f->kids[f->nkids - 1];
             for (proven_size_t j = 0; j < blk->nkids; j++) {
@@ -1829,7 +1521,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                                  "the register block is a MAP of the device, and a "
                                                  "map with no origin maps nothing",
                                           .line = fld->line, .col = 0 };
-                        (void)proven_array_push(&ir.diags, &md);
+                        (void)proven_array_push(&ir->diags, &md);
                     }
                     continue;
                 }
@@ -1870,20 +1562,20 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                         low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-UNSUP",
                                          .msg = "align needs a power-of-two byte count",
                                          .line = fld->line, .col = 0 };
-                        (void)proven_array_push(&ir.diags, &d);
-                        ir.ok = false;
+                        (void)proven_array_push(&ir->diags, &d);
+                        ir->ok = false;
                     }
                     continue;
                 }
-                if (!ir_room_sf(&ir, s)) {   // ★ W-20261210-0931 — 16 → 255(IR_MAXFIELDS) · 칸 목록이 자란다
+                if (!ir_room_sf(ir, s)) {   // ★ W-20261210-0931 — 16 → 255(IR_MAXFIELDS) · 칸 목록이 자란다
                     low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
                                      .msg = "this struct has more fields than the tool can carry "
                                             "(255) — the extra fields used to be DROPPED SILENTLY: "
                                             "the layout came out short and `encode` wrote too few "
                                             "bytes. Refusing is the honest answer",
                                      .line = fld->line, .col = 0 };
-                    (void)proven_array_push(&ir.diags, &d);
-                    ir.ok = false;
+                    (void)proven_array_push(&ir->diags, &d);
+                    ir->ok = false;
                     continue;
                 }
                 s->f[s->nf].name = fld->kids[0]->tok.lex;
@@ -1954,7 +1646,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                     // ★ RFC-0155 §8-6 — 줄이 다시 줄이어도 된다(세 겹 이상): 줄 꼴(`ir_row_shape`)이 원소 · 줄 바이트 · 아래 줄 칸을 낸다.
                     proven_i64 an = 0; proven_u8str_view_t lf_ = { 0 }; proven_u64 rb_ = 0; proven_u8 sub_ = 0;
                     bool laid_ = false;
-                    if (ir_int_lit(fld->kids[3]->tok.lex, &an) && an > 0 && ir_row_shape(&ir, fld->kids[2], &lf_, &rb_, &sub_)) {
+                    if (ir_int_lit(fld->kids[3]->tok.lex, &an) && an > 0 && ir_row_shape(ir, fld->kids[2], &lf_, &rb_, &sub_)) {
                         proven_u8 ae = ir_field_size(lf_);
                         if (ae && (proven_u64)an * (rb_ / ae) <= 0xffffffu) {
                             s->f[s->nf].arrn = (proven_u32)((proven_u64)an * (rb_ / ae)); s->f[s->nf].arresz = ae;
@@ -1968,8 +1660,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                          .msg = "this array-of-arrays field cannot be laid out — a row is at most 16 MiB, the field at most "
                                                 "16 Mi elements, and one program has at most 255 shapes of rows of rows (RFC-0155 §8-6)",
                                          .line = fld->line, .col = 0 };
-                        (void)proven_array_push(&ir.diags, &d);
-                        ir.ok = false;
+                        (void)proven_array_push(&ir->diags, &d);
+                        ir->ok = false;
                     }
                 }
                 s->f[s->nf].tyname = is_atom(fld->kids[1]) ? fld->kids[1]->tok.lex : (proven_u8str_view_t){0};
@@ -1978,9 +1670,9 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 // ★ **중첩 구조체** — 필드의 타입이 이미 선언된 구조체면 그 레이아웃을 쓴다.
                 //   (앞에서 선언된 것만 — 순환 구조체는 크기가 없다.)
                 if (!param_ty_ && !s->f[s->nf].size && is_atom(fld->kids[1])) {
-                    bool nf2; proven_size_t ni = ir_struct_find(&ir, fld->kids[1]->tok.lex, &nf2);
-                    if (nf2 && ir.structs[ni].viewable && ir.structs[ni].total) {   // ★ W-20261210-0931 — 255 B 한도를 걷었다(칸 크기 u16)
-                        s->f[s->nf].size = ir.structs[ni].total;
+                    bool nf2; proven_size_t ni = ir_struct_find(ir, fld->kids[1]->tok.lex, &nf2);
+                    if (nf2 && ir->structs[ni].viewable && ir->structs[ni].total) {   // ★ W-20261210-0931 — 255 B 한도를 걷었다(칸 크기 u16)
+                        s->f[s->nf].size = ir->structs[ni].total;
                         s->f[s->nf].sidx = (proven_i32)ni;
                     }
                 }
@@ -2022,8 +1714,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                                  "(`x u64 .` then `y u64 .`). A newline closes nothing, so the next "
                                                  "field was read as a marker of this one",
                                           .line = lt->line, .col = lt->col + (proven_u32)lt->lex.size };
-                        (void)proven_array_push(&ir.diags, &fd);
-                        ir.ok = false;
+                        (void)proven_array_push(&ir->diags, &fd);
+                        ir->ok = false;
                         break;
                     }
                     else {
@@ -2038,13 +1730,13 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                                  "because little-endian is the default. Being right "
                                                  "for the wrong reason is not being right",
                                           .line = fld->kids[x]->tok.line, .col = 0 };
-                        (void)proven_array_push(&ir.diags, &fd);
-                        ir.ok = false;
+                        (void)proven_array_push(&ir->diags, &fd);
+                        ir->ok = false;
                     }
                 }
                 s->nf++;
             }
-            ir_struct_layout(&ir, s);
+            ir_struct_layout(ir, s);
             // ★★★ **디바이스 레지스터는 한 번에, 폭이 맞게 닿아야 한다** (RFC-0042 D1 · §8-2).
             //   보통 뷰의 필드는 바이트 루프로 읽고 쓴다 — 버퍼에는 그게 옳고 엔디언에 이식성도
             //   있다. 그런데 **레지스터에는 틀리다**: u32 레지스터에 바이트를 네 번 대는 것은 한 번
@@ -2070,8 +1762,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                                  "`big`/`little` do not apply: a device register has "
                                                  "the machine's byte order, not the wire's (RFC-0042 D1)",
                                           .line = f->kids[1]->tok.line, .col = 0 };
-                        (void)proven_array_push(&ir.diags, &md);
-                        ir.ok = false;
+                        (void)proven_array_push(&ir->diags, &md);
+                        ir->ok = false;
                     }
                 }
             }
@@ -2091,10 +1783,10 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                         "boundary type, or keep the target-aligned type INTERNAL and "
                                         "convert at the edge (RFC-0104 §8-7)",
                                  .line = f->line, .col = 0 };
-                (void)proven_array_push(&ir.diags, &d);
-                ir.ok = false;
+                (void)proven_array_push(&ir->diags, &d);
+                ir->ok = false;
             }
-            ir.nstructs++;
+            ir->nstructs++;
         }
         if (kw == LOW_KW_ENUM && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) {
             const low_cst_t *blk = f->kids[f->nkids - 1];
@@ -2107,16 +1799,16 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 if (blk->kids[j]->kind == LOW_CST_FORM && blk->kids[j]->nkids >= 1 &&
                     is_atom(blk->kids[j]->kids[0])) {
                     const low_cst_t *vf = blk->kids[j];
-                    IR_LIMIT(mod.nenumv >= mod.cap_enumv, "enum variants");
-                    if (mod.nenumv >= mod.cap_enumv) continue;
-                    proven_size_t vi = mod.nenumv++;
-                    mod.enumv[vi] = vf->kids[0]->tok.lex;
-                    mod.enum_owner[vi] = ename;
+                    IR_LIMIT(ir, mod->nenumv >= mod->cap_enumv, "enum variants");
+                    if (mod->nenumv >= mod->cap_enumv) continue;
+                    proven_size_t vi = mod->nenumv++;
+                    mod->enumv[vi] = vf->kids[0]->tok.lex;
+                    mod->enum_owner[vi] = ename;
                     if (vf->nkids == 2 && is_atom(vf->kids[1]) && vf->kids[1]->tok.kind == LOW_TOK_NUMBER) {
                         proven_i64 nv = 0;
                         if (ir_int_lit(vf->kids[1]->tok.lex, &nv)) next_num = nv;
                     }
-                    mod.enum_num[vi] = next_num++;
+                    mod->enum_num[vi] = next_num++;
                     // 나머지 kids = (필드이름, 필드타입) 쌍. 홀수/초과는 방어적으로 자른다.
                     // ★ 페이로드 타입은 **한 낱말**이어야 한다(스칼라나 인덱스 이름). 변형 한 줄에는
                     //   필드 구분자가 없어서(`add l u32 r u32 .`) `owned tree`·`slice u8` 같은 **여러
@@ -2125,19 +1817,19 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                     //   증분 4)는 변형 단위 부분이동/drop(RFC-0044 §9)이 걸린 후속이고, `slice`/`ref`
                     //   같은 여러 낱말 타입은 아직 페이로드로 못 쓴다 — 재귀는 **인덱스**(`u32`)로 끊어라.
                     proven_u8 np = 0;
-                    mod.enum_pname[vi] = mod.enum_pfn + mod.nenumpf; mod.enum_pty[vi] = mod.enum_pft + mod.nenumpf;   // ★ W-20261210-0931
+                    mod->enum_pname[vi] = mod->enum_pfn + mod->nenumpf; mod->enum_pty[vi] = mod->enum_pft + mod->nenumpf;   // ★ W-20261210-0931
                     if ((vf->nkids - 1) / 2 > IR_MAXENUMPF) {
-                        ir_diag(&mod, "E-IR-LIMIT", "this enum variant has more than 255 payload fields (IR_MAXENUMPF)", vf->line);
-                        ir.ok = false;
+                        ir_diag(mod, "E-IR-LIMIT", "this enum variant has more than 255 payload fields (IR_MAXENUMPF)", vf->line);
+                        ir->ok = false;
                     }
-                    for (proven_size_t t = 1; t + 1 < vf->nkids && np < IR_MAXENUMPF && mod.nenumpf + np < mod.cap_enumpf; t += 2) {
+                    for (proven_size_t t = 1; t + 1 < vf->nkids && np < IR_MAXENUMPF && mod->nenumpf + np < mod->cap_enumpf; t += 2) {
                         if (!is_atom(vf->kids[t]) || !is_atom(vf->kids[t + 1])) break;
                         proven_u8str_view_t fty = vf->kids[t + 1]->tok.lex;
                         if (veq(fty, "owned") || veq(fty, "ref") || veq(fty, "mut_ref") ||
                             veq(fty, "mut") || veq(fty, "slice") || veq(fty, "vec") ||
                             veq(fty, "mask") || veq(fty, "option") || veq(fty, "result") ||
                             veq(fty, "map")) {
-                            ir_diag(&mod, "E-ENUM-PAYLOAD",
+                            ir_diag(mod, "E-ENUM-PAYLOAD",
                                     "an enum-variant payload type must be a SINGLE word today (a scalar "
                                     "like `u32`, or an index into a node arena). A multi-word type "
                                     "(`owned <t>`, `slice <t>`, `ref <t>`, `option <t>`, ...) cannot be "
@@ -2147,23 +1839,23 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                     "partial-move/drop (RFC-0044 §9). Break recursion with an INDEX (`u32`) "
                                     "into a `slice <node>` arena instead (RFC-0080 §5)",
                                     vf->line);
-                            ir.ok = false;
+                            ir->ok = false;
                             break;
                         }
                         // ★ 직접 자기포함(값) = 무한 크기 (RFC-0080 §4.2). owned/인덱스로 끊으라.
                         if (ename.size && proven_u8str_view_eq(fty, ename)) {
-                            ir_diag(&mod, "E-ENUM-INFINITE",
+                            ir_diag(mod, "E-ENUM-INFINITE",
                                     "an enum variant cannot embed its OWN type BY VALUE — the size "
                                     "would be infinite. Recursion must go through indirection: an "
                                     "index into a node arena (e.g. `u32`) or an `owned` box (RFC-0080 §4.2)",
                                     vf->line);
-                            ir.ok = false;
+                            ir->ok = false;
                         }
-                        mod.enum_pname[vi][np] = vf->kids[t]->tok.lex;
-                        mod.enum_pty[vi][np]   = fty;
+                        mod->enum_pname[vi][np] = vf->kids[t]->tok.lex;
+                        mod->enum_pty[vi][np]   = fty;
                         np++;
                     }
-                    mod.enum_np[vi] = np; mod.nenumpf += np;
+                    mod->enum_np[vi] = np; mod->nenumpf += np;
                 }
             // ★★★ **페이로드 enum 을 struct 로도 등록** (RFC-0080 아레나) — 슬라이스 원소가
             //   되려면 레이아웃이 필요하다. fat-struct: `$t`(태그 u32) + 변형들의 유니크 페이로드
@@ -2171,52 +1863,52 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             //   페이로드 없는 enum(전부 np==0)은 등록 안 함 — 변형=정수 인덱스로 기존 불변.
             {
                 bool has_payload = false;
-                for (proven_size_t vi = 0; vi < mod.nenumv; vi++)
-                    if (proven_u8str_view_eq(mod.enum_owner[vi], ename) && mod.enum_np[vi] > 0) { has_payload = true; break; }
-                if (has_payload && ename.size && ir.nstructs < ir.cap_structs) {
-                    low_ir_struct_t *s = &ir.structs[ir.nstructs];
+                for (proven_size_t vi = 0; vi < mod->nenumv; vi++)
+                    if (proven_u8str_view_eq(mod->enum_owner[vi], ename) && mod->enum_np[vi] > 0) { has_payload = true; break; }
+                if (has_payload && ename.size && ir->nstructs < ir->cap_structs) {
+                    low_ir_struct_t *s = &ir->structs[ir->nstructs];
                     memset(s, 0, sizeof *s);
                     s->name = ename; s->viewable = true; s->align = 1;
                     static const proven_byte_t ENUM_TAGF[2] = { '$', 't' };
-                    if (!ir_room_sf(&ir, s)) { ir.ok = false; continue; }   // 첫 칸 — 메모리가 없을 때뿐(단위는 거절된다)
+                    if (!ir_room_sf(ir, s)) { ir->ok = false; continue; }   // 첫 칸 — 메모리가 없을 때뿐(단위는 거절된다)
                     s->f[s->nf].name = (proven_u8str_view_t){ ENUM_TAGF, 2 };
                     s->f[s->nf].size = 4; s->f[s->nf].sidx = -1; s->f[s->nf].off = s->total; s->f[s->nf].vmask = 0xffffffffu;
                     s->total = (proven_u16)(s->total + 4); s->nf++;
                     // ★ 2026-11-04 (W-20261104-0013 O4) — 갈래 순번(vmask 의 비트)과 `$t` 의 값(단위 전체의 갈래 번호 = vbase + 순번).
                     //   한 열거의 갈래 번호는 이어져 있어야 하고(선언 차례로 붙는다), 같은 이름의 칸은 갈래마다 같은 타입이어야 빠른 경로가 연다.
                     unsigned lv_ = 0; bool pen_ok_ = true; proven_size_t vb_ = 0;
-                    for (proven_size_t vi = 0; vi < mod.nenumv; vi++) {
-                        if (!proven_u8str_view_eq(mod.enum_owner[vi], ename)) continue;
+                    for (proven_size_t vi = 0; vi < mod->nenumv; vi++) {
+                        if (!proven_u8str_view_eq(mod->enum_owner[vi], ename)) continue;
                         if (lv_ == 0) vb_ = vi; else if (vi != vb_ + lv_) pen_ok_ = false;
                         const unsigned bit_ = lv_ < 32 ? 1u << lv_ : 0u; lv_++;
-                        for (proven_u8 fp = 0; fp < mod.enum_np[vi]; fp++) {
+                        for (proven_u8 fp = 0; fp < mod->enum_np[vi]; fp++) {
                             bool seen = false;   // 같은 이름 = 같은 슬롯(변형 간 공유). 슬롯을 겹치지 않고 이어 붙이는 fat-struct.
                             for (proven_size_t z = 0; z < s->nf; z++)
-                                if (proven_u8str_view_eq(s->f[z].name, mod.enum_pname[vi][fp])) {
+                                if (proven_u8str_view_eq(s->f[z].name, mod->enum_pname[vi][fp])) {
                                     seen = true; s->f[z].vmask |= bit_;
-                                    if (!proven_u8str_view_eq(s->f[z].cname, mod.enum_pty[vi][fp])) pen_ok_ = false;   // 갈래마다 다른 타입의 같은 이름
+                                    if (!proven_u8str_view_eq(s->f[z].cname, mod->enum_pty[vi][fp])) pen_ok_ = false;   // 갈래마다 다른 타입의 같은 이름
                                     break;
                                 }
                             if (seen) continue;
-                            if (!ir_room_sf(&ir, s)) {   // ★ W-20261210-0931 — 전엔 16 칸에서 남은 갈래의 칸을 말없이 버렸다
+                            if (!ir_room_sf(ir, s)) {   // ★ W-20261210-0931 — 전엔 16 칸에서 남은 갈래의 칸을 말없이 버렸다
                                 low_diag_t d_ = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT", .msg = "the payloads of this enum need more than 255 fields side by side (IR_MAXFIELDS)", .line = 0, .col = 0 };
-                    (void)proven_array_push(&ir.diags, &d_); ir.ok = false;
+                    (void)proven_array_push(&ir->diags, &d_); ir->ok = false;
                                 break;
                             }
                             s->f[s->nf].vmask = bit_;
-                            s->f[s->nf].cname = mod.enum_pty[vi][fp];   // ★ 칸의 타입 낱말 — 부호 있는 칸(`i16`)을 바이트에서 읽을 때 부호를 늘린다(low_sfield_sgn)
-                            proven_u8 sz = ir_field_size(mod.enum_pty[vi][fp]);
+                            s->f[s->nf].cname = mod->enum_pty[vi][fp];   // ★ 칸의 타입 낱말 — 부호 있는 칸(`i16`)을 바이트에서 읽을 때 부호를 늘린다(low_sfield_sgn)
+                            proven_u8 sz = ir_field_size(mod->enum_pty[vi][fp]);
                             if (!sz) { s->viewable = false; sz = 8; }
-                            s->f[s->nf].name = mod.enum_pname[vi][fp];
+                            s->f[s->nf].name = mod->enum_pname[vi][fp];
                             s->f[s->nf].size = sz; s->f[s->nf].sidx = -1;
-                            s->f[s->nf].flt = ir_is_float_ty(mod.enum_pty[vi][fp]);
+                            s->f[s->nf].flt = ir_is_float_ty(mod->enum_pty[vi][fp]);
                             s->f[s->nf].off = s->total;
                             s->total = (proven_u16)(s->total + sz); s->nf++;
                         }
                     }
-                    if (lv_) vb_ = (proven_size_t)ir_variant_tag(&mod, (proven_i64)vb_);   // D7 — 제네릭 열거형의 인스턴스는 틀의 첫 인스턴스의 꼬리표를 쓴다
+                    if (lv_) vb_ = (proven_size_t)ir_variant_tag(mod, (proven_i64)vb_);   // D7 — 제네릭 열거형의 인스턴스는 틀의 첫 인스턴스의 꼬리표를 쓴다
                     if (lv_ <= 32 && pen_ok_ && vb_ < 0xffff) { s->is_penum = true; s->nvar = (proven_u8)lv_; s->vbase = (proven_u16)vb_; }
-                    ir.nstructs++;
+                    ir->nstructs++;
                 }
             }
         } else if ((kw == LOW_KW_TYPE || kw == LOW_KW_NEWTYPE) && f->nkids >= 3 && is_atom(f->kids[1]) && is_atom(f->kids[2])) {
@@ -2224,194 +1916,56 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             //   ★ newtype 도 여기서 별칭으로 등록한다 — **런타임 표현은 base 와 동일**(명목 구별은
             //     타입검사에서만). 그래야 파라미터·지역·필드·cast 가 base 레이아웃/검사를 얻는다.
             {   // ★ `bool` 의 별칭(낱개 · 나열)을 따로 적는다 — 입구 검사가 이름 뒤의 `bool` 을 본다(별칭의 별칭도)
-                proven_u8 bk_ = ir_bool_kind(&mod, f, 2, f->nkids);
-                if (bk_ && mod.nbool_alias < mod.cap_type) {
-                    mod.bool_alias[mod.nbool_alias] = f->kids[1]->tok.lex;
-                    mod.bool_akind[mod.nbool_alias++] = bk_;
+                proven_u8 bk_ = ir_bool_kind(mod, f, 2, f->nkids);
+                if (bk_ && mod->nbool_alias < mod->cap_type) {
+                    mod->bool_alias[mod->nbool_alias] = f->kids[1]->tok.lex;
+                    mod->bool_akind[mod->nbool_alias++] = bk_;
                 }
             }
-            if (ir_type_is_slice(&mod, f->kids[2]->tok.lex)) {
-                IR_LIMIT(mod.nalias >= mod.cap_type, "type aliases");
-                if (mod.nalias < mod.cap_type) {
-                    mod.alias_ebits[mod.nalias] = 255;
+            if (ir_type_is_slice(mod, f->kids[2]->tok.lex)) {
+                IR_LIMIT(ir, mod->nalias >= mod->cap_type, "type aliases");
+                if (mod->nalias < mod->cap_type) {
+                    mod->alias_ebits[mod->nalias] = 255;
                     if (f->nkids >= 4 && is_atom(f->kids[3])) {
                         const proven_u8str_view_t e = ir_base_word(pr, f->kids[3]->tok.lex);
-                        mod.alias_ebits[mod.nalias] = (veq(e, "u8") || veq(e, "bool")) ? 8 : veq(e, "u16") ? 16
+                        mod->alias_ebits[mod->nalias] = (veq(e, "u8") || veq(e, "bool")) ? 8 : veq(e, "u16") ? 16
                                                     : veq(e, "u32") ? 32 : veq(e, "u64") ? 64 : veq(e, "usize") ? low_ir_target()->addr_bits
                                                     : veq(e, "i8") ? 108 : veq(e, "i16") ? 116 : veq(e, "i32") ? 132 : veq(e, "i64") ? 164
                                                     : veq(e, "idiff") ? (proven_u8)(100 + low_ir_target()->addr_bits) : 255;
                     }
-                    mod.slice_alias[mod.nalias++] = f->kids[1]->tok.lex;
+                    mod->slice_alias[mod->nalias++] = f->kids[1]->tok.lex;
                 }
             } else {
                 // ★★ **스칼라 별칭도 별칭이다.** 이걸 안 해서 `type h u8 .` 뒤의 파라미터가
                 //   **타입 미상**이 됐고, 미상이면 검사가 하나도 안 붙어서 `output u8` 인 op 이
                 //   **400 을 반환했다.** `type h range 0 10 .` 은 계약이 통째로 증발했다.
-                ityp_t at = ity_of_decl_c(&mod, f, 2, f->nkids);
+                ityp_t at = ity_of_decl_c(mod, f, 2, f->nkids);
                 if (!at.known && f->nkids == 3 && is_atom(f->kids[2])) at = ir_scan_scalar_alias(pr, f->kids[2]->tok.lex);   // 뒤에 선언한 이름의 별칭(`type a b . type b u32 .`)
                 if (at.known) {
-                    IR_LIMIT(mod.nty_alias >= mod.cap_type, "type aliases");
-                    if (mod.nty_alias < mod.cap_type) {
-                        mod.ty_alias[mod.nty_alias] = f->kids[1]->tok.lex;
-                        mod.ty_alias_ty[mod.nty_alias] = at;
-                        mod.nty_alias++;
+                    IR_LIMIT(ir, mod->nty_alias >= mod->cap_type, "type aliases");
+                    if (mod->nty_alias < mod->cap_type) {
+                        mod->ty_alias[mod->nty_alias] = f->kids[1]->tok.lex;
+                        mod->ty_alias_ty[mod->nty_alias] = at;
+                        mod->nty_alias++;
                     }
                     // ★★★ **생 포인터 newtype 이면 그 이름을 따로 든다** (RFC-0068 S4 · C1) —
                     //   `newtype cstr unsafe_ptr u8` 의 코어 낱말이 `unsafe_ptr` 다. 표현은 u64(위)지만
                     //   extern 출력이 이 이름이면 프로토타입 반환은 `const char *` 여야 한다.
                     if (is_atom(f->kids[2]) && veq(f->kids[2]->tok.lex, "unsafe_ptr")
-                        && mod.nptr_alias < mod.cap_type)
-                        mod.ptr_alias[mod.nptr_alias++] = f->kids[1]->tok.lex;
+                        && mod->nptr_alias < mod->cap_type)
+                        mod->ptr_alias[mod->nptr_alias++] = f->kids[1]->tok.lex;
                 }
             }
         }
     }
+}
 
-    // ★★★ **같은 이름에 번호가 둘이었다** — 그리고 그것이 **조용히 틀린 답**을 냈다.
-    //
-    //   오류 값은 **오류-이름 표**의 인덱스이고(IRW_WRAP_ERR / error_value),
-    //   enum 변형 리터럴은 **변형 표**의 인덱스다(RFC: enum 값 = 변형 인덱스, 런타임 태그 없음).
-    //   두 표는 **순서가 다르다.** 그래서:
-    //
-    //       if eq (error_value r) delta . do … end       ← r 은 진짜로 err delta 인데
-    //
-    //   **거짓**이 나왔다. 프로그램이 자기 오류를 자기 이름과 비교하는데 **틀린 답**을 받는다.
-    //   진단도 없이. 이것이 가장 나쁜 종류다 — 컴파일되고, 실행되고, **틀린다.**
-    //
-    //   ⇒ 두 표를 **하나의 번호로** 묶는다: 변형 이름들을 **변형 표와 같은 순서로** 오류 표에
-    //     미리 심는다. 그러면 모든 enum 변형에서 `err-index == variant-index` 다.
-    //     (enum 없이 쓰는 자유 오류 이름은 그 뒤에 붙는다 — 언어가 그 형태도 허용한다.)
-    // ★ RFC-0150 §8-31 — 폭을 적은 열거의 칸마다 (번호, 순번) 짝을 표에 싣는다. 모든 선언을 읽은 뒤라 열거가 구조체 뒤에 적혀도 된다.
-    //   ★ W-20261209-2214 — 표의 칸 수를 먼저 센다(전엔 512 칸이고 넘으면 **조용히** 잘랐다 — 잘린 칸의 갈래는 «어느 갈래도 아니다» 가 됐다).
-    {
-        proven_size_t need = 0;
-        for (proven_size_t si = 0; si < ir.nstructs; si++)
-            for (proven_size_t q = 0; q < ir.structs[si].nf; q++) {
-                const low_ir_sfield_t *sf = &ir.structs[si].f[q];
-                if (!sf->ename.size) continue;
-                const proven_u8str_view_t en = low_view_after_last(sf->ename, '.');
-                for (proven_size_t vi = 0; vi < mod.nenumv; vi++) if (proven_u8str_view_eq(mod.enum_owner[vi], en)) need++;
-            }
-        if (need > 65535) {   // elo · ehi 가 16 비트다
-            low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
-                             .msg = "this compilation unit has more than 65535 (field, variant) pairs of width-declared enums in struct fields; "
-                                    "the per-field range is 16 bits (W-20261209-2214)", .line = 0, .col = 0 };
-            (void)proven_array_push(&ir.diags, &d); ir.ok = false; need = 0;
-        }
-        ir.enum_tab_num = low_zalloc(need ? need : 1, sizeof *ir.enum_tab_num);
-        ir.enum_tab_vi = low_zalloc(need ? need : 1, sizeof *ir.enum_tab_vi);
-        if (!ir.enum_tab_num || !ir.enum_tab_vi) { ir.ok = false; return ir; }
-        ir.cap_enum_tab = need;
-    }
-    for (proven_size_t si = 0; si < ir.nstructs; si++)
-        for (proven_size_t q = 0; q < ir.structs[si].nf; q++) {
-            low_ir_sfield_t *sf = &ir.structs[si].f[q];
-            if (!sf->ename.size) continue;
-            proven_u8str_view_t en = low_view_after_last(sf->ename, '.');
-            sf->elo = (proven_u16)ir.nenum_tab;
-            for (proven_size_t vi = 0; vi < mod.nenumv && ir.nenum_tab < ir.cap_enum_tab; vi++)
-                if (proven_u8str_view_eq(mod.enum_owner[vi], en)) {
-                    ir.enum_tab_num[ir.nenum_tab] = mod.enum_num[vi]; ir.enum_tab_vi[ir.nenum_tab++] = (proven_i64)vi;
-                }
-            sf->ehi = (proven_u16)ir.nenum_tab;
-        }
-    for (proven_size_t i = 0; i < mod.nenumv && ir_room_errs(&ir); i++) {
-        bool have = false;
-        for (proven_size_t q = 0; q < ir.nerrs; q++)
-            if (proven_u8str_view_eq(ir.errs[q], mod.enumv[i])) { have = true; break; }
-        if (!have) ir.errs[ir.nerrs++] = mod.enumv[i];
-    }
-
-    // ★★ **투명 별칭**(SPEC-004 §89): `type X is Y` 면 **X 와 Y 는 같은 타입이다.**
-    //   그런데 IR 은 구조체 별칭을 전혀 몰랐다:
-    //     type p2 is pt .   →   `view s as p2` = "선언된 구조체가 아니다"
-    //                           `input q p2`   = 구조체 파라미터로 안 잡힌다
-    //   명세가 "같은 타입" 이라고 한 것을 도구가 **다른 타입으로 취급**했다.
-    //   같은 레이아웃을 그 이름으로도 등록한다. (별칭의 별칭까지 — 그래서 고정점까지 돈다.)
-    for (int round = 0; round < 4; round++) {
-        bool grew = false;
-        for (proven_size_t i = 0; i < pr->nforms && ir.nstructs < ir.cap_structs; i++) {
-            const low_cst_t *f = pr->forms[i];
-            if (f->kind != LOW_CST_FORM || f->nkids < 3 || !is_atom(f->kids[0]) ||
-                f->kids[0]->tok.kw != LOW_KW_TYPE || !is_atom(f->kids[1]) || !is_atom(f->kids[2]))
-                continue;
-            bool have; (void)ir_struct_find(&ir, f->kids[1]->tok.lex, &have);
-            if (have) continue;                                  // 이미 등록됨
-            bool src; proven_size_t si = ir_struct_find(&ir, f->kids[2]->tok.lex, &src);   // ★ `is` 제거: 대상은 kids[2]
-            if (!src) continue;                                  // 구조체 별칭이 아니다
-            ir.structs[ir.nstructs] = ir.structs[si];            // **같은 레이아웃**
-            ir.structs[ir.nstructs].name = f->kids[1]->tok.lex;  // …새 이름으로
-            // ★ W-20261210-0931 — 칸 목록은 포인터다. 별칭도 제 목록을 가진다(뒤 패스가 칸을 고칠 때 원본까지 바뀌지 않게)
-            if (!ir_sf_own(&ir, &ir.structs[ir.nstructs])) { ir.ok = false; break; }
-            ir.nstructs++;
-            grew = true;
-        }
-        if (!grew) break;
-    }
-
-    // ★★ op 같은 form 의 **평평한 목록**. actor 의 `on` 핸들러는 actor 블록 **안**에 있으므로
-    //   최상위만 훑으면 **통째로 사라진다** — 그것이 바로 이 버그였다(IR 0 defs).
-    //   여기서 한 번 모으고, pass1/pass2 는 이 목록을 돈다. `sidx` = 그 핸들러가 속한 actor
-    //   상태 레코드의 인덱스(핸들러의 유일한 파라미터가 그 인스턴스다).
-    // ★ `owner` = 이 form 이 놓인 **모듈**(RFC-0060 재개). 여러 파일이 한 단위로 링크되므로
-    //   `module X .` 이 여러 번 나오고, 그 사이의 선언이 X 의 것이다. 선형 훑기로 충분하다.
-    // ★ W-20261209-1712 — 전엔 스택에 [IR_MAXOPS] 칸. 이제 올 수 있는 수(최상위 폼 + 액터 블록 안의 폼)만큼 작업 아레나에.
-    typedef struct { const low_cst_t *f; int sidx; proven_u8str_view_t owner; } ir_opf_t;
-    proven_size_t opfcap = 1;
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i]; opfcap++;
-        if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK)
-            opfcap += f->kids[f->nkids - 1]->nkids;
-    }
-    proven_result_mem_mut_t om_ = work.alloc_fn(work.ctx, opfcap * sizeof(ir_opf_t), alignof(ir_opf_t));
-    if (om_.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir_opf_t *opf = (ir_opf_t *)(void *)om_.value.ptr;
-    proven_size_t nops = 0;
-    proven_u8str_view_t cur_mod = { 0 };
-    for (proven_size_t i = 0; i < pr->nforms; i++) {
-        const low_cst_t *f = pr->forms[i];
-        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
-        low_kw_t kw = f->kids[0]->tok.kw;
-        if (kw == LOW_KW_MODULE && is_atom(f->kids[1])) { cur_mod = f->kids[1]->tok.lex; continue; }
-        if (nops >= IR_MAXOPS) { IR_LIMIT(true, "ops"); break; }
-        if (kw == LOW_KW_FN || kw == LOW_KW_PROC || kw == LOW_KW_TEST) {
-            // ★★★ **제네릭 틀은 낮추지 않는다** (RFC-0021). 단형화가 호출 자리를 전부 인스턴스
-            //   (`op#T`·`op#4`)로 바꾸므로 틀 자신은 **부를 수 없다**. 그런데 틀의 몸은 comptime
-            //   파라미터를 참조하고 그 파라미터는 지워지므로, 낮추면 **미정의 이름**이 된다.
-            //   ★ 타입 파라미터만 있을 땐 이 병이 안 보였다 — 몸이 `t` 를 **값으로 안 썼기** 때문이다.
-            //     값 comptime 파라미터를 접기 시작하니 비로소 드러났다(`mul x k` 의 `k`).
-            if (low_is_generic_template(f)) continue;
-            opf[nops].f = f; opf[nops].sidx = -1; opf[nops].owner = cur_mod; nops++;
-            continue;
-        }
-        if (kw != LOW_KW_ACTOR || !is_atom(f->kids[1])) continue;
-        bool afound; proven_size_t as = ir_struct_find(&ir, f->kids[1]->tok.lex, &afound);
-        if (!afound) continue;
-        const low_cst_t *blk = f->kids[f->nkids - 1];
-        if (blk->kind != LOW_CST_BLOCK) continue;
-        for (proven_size_t j = 0; j < blk->nkids; j++) {
-            if (nops >= IR_MAXOPS) { IR_LIMIT(true, "ops"); break; }
-            const low_cst_t *h = blk->kids[j];
-            if (h->kind != LOW_CST_FORM || h->nkids < 2 || !is_atom(h->kids[0])) continue;
-            // ★ 액터 블록 **안에 있다는 것**이 곧 "핸들러다" 이다 — `on` 은 필요 없었다.
-            low_kw_t hk = h->kids[0]->tok.kw;
-            if (hk != LOW_KW_FN && hk != LOW_KW_PROC) continue;
-            opf[nops].f = h; opf[nops].sidx = (int)as; opf[nops].owner = cur_mod; nops++;
-        }
-    }
-    // ★ W-20261209-1712 — def 표는 op 폼의 수 + 합성 청크 워커(`__bulk_<k>`, 많아야 IR_MAXBULKS)만큼. 전엔 늘 IR_MAXOPS 칸.
-    //   def 는 이 둘에서만 생긴다(ndefs++ 두 자리) — 그러니 칸이 모자랄 수 없다.
-    const proven_size_t defcap = nops + IR_MAXBULKS;
-    proven_result_mem_mut_t dm = work.alloc_fn(work.ctx, defcap * sizeof(low_ir_def_t), alignof(low_ir_def_t));
-    if (dm.err != PROVEN_OK) { ir.ok = false; return ir; }
-    ir.defs = (low_ir_def_t *)(void *)dm.value.ptr;
-    memset(ir.defs, 0, defcap * sizeof(low_ir_def_t));
-    for (proven_size_t i = 0; i < defcap; i++) ir.defs[i].bulk_id = -1;
-
+// pass 1: op 마다 머리를 읽는다 — 이름 · 매개변수 · 출력 · 계약 절. 몸을 내리기 전에 모두 서야 부름을 풀 수 있다.
+static void ir_op_heads(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *pr, proven_allocator_t work, const ir_opf_t *opf, proven_size_t nops) {
     for (proven_size_t i = 0; i < nops; i++) {
         const low_cst_t *f = opf[i].f;
         low_kw_t kw = f->kids[0]->tok.kw;
-        low_ir_def_t *d = &ir.defs[ir.ndefs++];
+        low_ir_def_t *d = &ir->defs[ir->ndefs++];
         d->name = f->kids[1]->tok.lex;
         d->owner_mod = opf[i].owner;        // ★ 출처를 싣는다 (RFC-0060 재개 · 단계 U 슬라이스 ①)
         d->is_calc = (kw != LOW_KW_PROC);
@@ -2502,8 +2056,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                   .msg = "an op declares more parameters than the tool can carry a "
                                          "header for — refusing is the honest answer",
                                   .line = f->line, .col = 0 };
-                (void)proven_array_push(&ir.diags, &hd);
-                ir.ok = false;
+                (void)proven_array_push(&ir->diags, &hd);
+                ir->ok = false;
             }
             for (proven_size_t q = 0; q < h.np && q < LOW_MAX_PARAMS; q++) {   // ★ T2b-2: 쓸 수 있는 매개변수
                 bool mw = h.p[q].is_mut || h.p[q].is_owned;
@@ -2516,7 +2070,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 proven_size_t tw = h.p[q].core;   // ★ 타입의 **알맹이** — `mut`/`owned` 도 벗긴 자리
                 if (tw < h.p[q].te && is_atom(f->kids[tw])) {
                     proven_u8str_view_t t0 = f->kids[tw]->tok.lex;
-                    if (ir_type_is_slice(&mod, t0) && d->nparams < LOW_MAX_PARAMS) {
+                    if (ir_type_is_slice(mod, t0) && d->nparams < LOW_MAX_PARAMS) {
                         d->param_slice |= 1u << d->nparams;
                         // ★ 원소 폭을 적어 둔다 — 백엔드가 **바이트 슬라이스인지** 물어야 한다.
                         // ★ 원소 낱말은 타입 구간의 **다음 원자**다. `te` 를 경계로 쓰면
@@ -2526,9 +2080,9 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                             const proven_u8str_view_t ew = tw + 1 < f->nkids && is_atom(f->kids[tw + 1])
                                                            ? ir_base_word(pr, f->kids[tw + 1]->tok.lex) : (proven_u8str_view_t){0};
                             // ★★ **별칭이면 별칭의 폭을 쓴다** — `type graph slice u8 .` 처럼.
-                            for (proven_size_t ai2 = 0; ai2 < mod.nalias; ai2++)
-                                if (proven_u8str_view_eq(mod.slice_alias[ai2], t0))
-                                    eb = mod.alias_ebits[ai2];
+                            for (proven_size_t ai2 = 0; ai2 < mod->nalias; ai2++)
+                                if (proven_u8str_view_eq(mod->slice_alias[ai2], t0))
+                                    eb = mod->alias_ebits[ai2];
                             if (eb == 255 && tw + 1 < f->nkids && is_atom(f->kids[tw + 1])) {
                                 const proven_u8str_view_t e = ew;
                                 // ★ 2026-10-31 (W-20261031-1610) — `slice bool` 은 한 바이트 0/1 의 나열이다(바이트 슬라이스와 같은 표현) — 빠른 경로가 폭 8 로 나른다
@@ -2563,7 +2117,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                 else if (rf_->kind == LOW_CST_FORM && rf_->nkids == 3 && is_atom(rf_->kids[0]) && veq(rf_->kids[0]->tok.lex, "array") &&
                                          !is_atom(rf_->kids[1])) {
                                     proven_u8str_view_t lf_ = {0}; proven_u64 rb3_ = 0; proven_u8 sub3_ = 0;
-                                    if (ir_row_shape(&ir, rf_, &lf_, &rb3_, &sub3_) && sub3_ && sub3_ <= 63 && rb3_ <= 0xffffff) {
+                                    if (ir_row_shape(ir, rf_, &lf_, &rb3_, &sub3_) && sub3_ && sub3_ <= 63 && rb3_ <= 0xffffff) {
                                         lf_ = ir_base_word(pr, lf_);
                                         const proven_u8 rz_ = veq(lf_, "bool") ? 1 : ir_field_size(lf_);
                                         if (rz_ == 1 || rz_ == 2 || rz_ == 4 || rz_ == 8) {
@@ -2585,17 +2139,17 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                             // ★ 원소가 **구조체**면 그 인덱스를 든다(폭 대신).
                             if (eb == 255 && tw + 1 < f->nkids && is_atom(f->kids[tw + 1])) {
                                 bool esf; proven_size_t esi =
-                                    ir_struct_find(&ir, ew, &esf);
+                                    ir_struct_find(ir, ew, &esf);
                                 // ★ 2026-10-31 (W-20261031-1118) — 슬라이스 칸이 있는 구조체는 **그림자 배치**의 번호를 든다: 진입이 그 배치로
                                 //   감싸므로(아래 view.array) 빠른 경로의 원소 뷰도 같은 배치여야 한다. 원래 번호는 바이트 배치가 없어 거절됐다.
-                                if (esf && !ir.structs[esi].viewable) { proven_i32 sh_ = ir_alloc_shadow(&ir, esi); if (sh_ >= 0) esi = (proven_size_t)sh_; }
+                                if (esf && !ir->structs[esi].viewable) { proven_i32 sh_ = ir_alloc_shadow(ir, esi); if (sh_ >= 0) esi = (proven_size_t)sh_; }
                                 if (esf && d->nparams < LOW_MAX_PARAMS)
                                     d->param_selem[d->nparams] = (proven_u16)(esi + 1);
                             }
                         }
                     }
                     if (d->nparams < LOW_MAX_PARAMS) {
-                        const proven_u8 bk_ = ir_bool_kind(&mod, f, tw, h.p[q].te);
+                        const proven_u8 bk_ = ir_bool_kind(mod, f, tw, h.p[q].te);
                         if (bk_ == 1) d->param_bool |= 1u << d->nparams;
                         else if (bk_ == 2) d->param_boolel |= 1u << d->nparams;
                     }
@@ -2617,8 +2171,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                         else d->param_u64 |= 1u << d->nparams;   // 위쪽 절반이 정당한 값이다(되비출 때 부호 없이)
                     }
                     if (d->nparams < LOW_MAX_PARAMS)                    // ★ cstr 파라미터 → C 로 `const char *` (RFC-0068 S4)
-                        for (proven_size_t pa = 0; pa < mod.nptr_alias; pa++)
-                            if (proven_u8str_view_eq(mod.ptr_alias[pa], t0)) {
+                        for (proven_size_t pa = 0; pa < mod->nptr_alias; pa++)
+                            if (proven_u8str_view_eq(mod->ptr_alias[pa], t0)) {
                                 // ★ RFC-0137 P3 — cstr 는 **포인터 칸**(바이트 슬라이스)에 산다. 전엔 정수 칸(`long long`)이라 능력 포인터
                                 //   기계에서 출처를 잃었다. C 로는 여전히 `const char *` 하나(param_cstr 가 그 갈림을 한다).
                                 d->param_cstr |= 1u << d->nparams;
@@ -2649,7 +2203,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                             else if (g_ && is_atom(g_) && veq(g_->tok.lex, "owned") && k_ + 1 < f->nkids && is_atom(f->kids[k_ + 1]))
                                 nm_ = f->kids[k_ + 1]->tok.lex;
                             if (nm_.size) {
-                                bool sf_; proven_size_t si_ = ir_struct_find(&ir, nm_, &sf_);
+                                bool sf_; proven_size_t si_ = ir_struct_find(ir, nm_, &sf_);
                                 if (sf_ && si_ < 255) d->param_optsx1[d->nparams] = (proven_u8)(si_ + 1);
                             }
                         }
@@ -2672,16 +2226,16 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                         }
                     }
                     if (d->nparams < LOW_MAX_PARAMS) {
-                        bool sf; proven_size_t si = ir_struct_find(&ir, t0, &sf);
+                        bool sf; proven_size_t si = ir_struct_find(ir, t0, &sf);
                         if (sf && h.p[q].is_uptr) {          // ★ `unsafe_ptr <struct>` — C 로의 생 포인터
                             // viewable 구조체만: 바이트 레이아웃이 C 와 맞을 수 있어야 한다(모르면 거절).
-                            if (!ir.structs[si].viewable) {
+                            if (!ir->structs[si].viewable) {
                                 low_diag_t ud = { .sev = LOW_SEV_ERROR, .code = "E-UPTR-TYPE",
                                     .msg = "`unsafe_ptr` needs a struct whose fields are all sized "
                                            "scalars — a raw pointer to C only makes sense when the "
                                            "byte layout is fixed and can match C's",
                                     .line = f->line, .col = 0 };
-                                (void)proven_array_push(&ir.diags, &ud); ir.ok = false;
+                                (void)proven_array_push(&ir->diags, &ud); ir->ok = false;
                             }
                             // ★ 내부적으론 **바이트 슬라이스처럼** 저장한다(프롤로그·분석 재사용). C 로의
                             //   인터페이스만 다르다: `void *` 단일(길이 없음). 그 갈림은 param_uptr 로 한다.
@@ -2699,7 +2253,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                             //     방출된 C 가 moder(rw)와 **bsrr(wo)를 둘 다** 읽었다. 채택된
                             //     보증이 뒤끝에서 조용히 뚫려 있었다.
                             //   ⇒ 블록은 **뷰로만** 다룬다(`view T .` / `view T <슬라이스>`).
-                            if (ir.structs[si].is_mmio) {
+                            if (ir->structs[si].is_mmio) {
                                 low_diag_t md = { .sev = LOW_SEV_ERROR, .code = "E-MMIO-BYVALUE",
                                     .msg = "an `mmio` register block cannot be a by-value parameter. "
                                            "A struct parameter is COPIED, and copying a device means "
@@ -2708,7 +2262,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                            "moment the program never wrote. A register block is a "
                                            "DEVICE, not a value: pass the view instead (RFC-0042 D3 · §8-4)",
                                     .line = f->line, .col = 0 };
-                                (void)proven_array_push(&ir.diags, &md); ir.ok = false;
+                                (void)proven_array_push(&ir->diags, &md); ir->ok = false;
                             }
                             d->param_struct |= 1u << d->nparams;
                             d->param_sidx[d->nparams] = (proven_u16)si;
@@ -2717,7 +2271,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                 .msg = "`unsafe_ptr` must name a struct — it is a raw pointer to a "
                                        "struct's bytes for C, nothing else",
                                 .line = f->line, .col = 0 };
-                            (void)proven_array_push(&ir.diags, &ud); ir.ok = false;
+                            (void)proven_array_push(&ir->diags, &ud); ir->ok = false;
                         }
                     }
                 }
@@ -2732,8 +2286,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                      "for (a parameter's declared range would be TRUSTED by the "
                                      "interval analysis but enforced by NO ONE — refusing is the "
                                      "honest answer)", .line = f->line, .col = 0 };
-            (void)proven_array_push(&ir.diags, &pd);
-            ir.ok = false;
+            (void)proven_array_push(&ir->diags, &pd);
+            ir->ok = false;
         }
         // ★ 여기 `E-HDR-DIVERGE` 자기 대조가 있었다 — 헤더와 **IR 자신의 스캐너**가 같은 답을
         //   내는지 매 빌드에서 맞춰 봤다. 그 검사는 **제 할 일을 다 했다**: 초록인 채로 남아
@@ -2754,20 +2308,15 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         ir_iface_hash(work, pr, f, d);
         ir_static_collect(pr, f, d);   // `static` 절은 부르는 op 의 몸을 내리기 전에 알아야 한다
     }
+}
 
-    // ★ 2026-10-31 (W-20261031-1118) — 모듈 상수의 `comptime` 자리를 구조체 배치가 선 뒤 한 번 더 적는다: 위에서 적을 때는 구조체가 아직
-    //   없어서 구조체 · 구조체 슬라이스 인자를 읽지 못했다(이미 적은 자리는 ir_ctfe_record 가 건너뛴다)
-    for (proven_size_t q = 0; q < npend; q++) ir_ctfe_record(&mod, pendv[q]);
-    low_free(pend); low_free(pendv); low_free(pendi); low_free(done); low_free(hide);   // ★ W-20261209-2214 — 접기를 미룬 상수의 자리표
-    pend = pendv = NULL; pendi = NULL; done = NULL; hide = NULL;
-    for (proven_size_t q = 0; q < mod.nmdata; q++) ir_ctfe_record(&mod, mod.mdatand[q]);
-
-    // pass 2: lower bodies
+// pass 2: lower bodies
+static void ir_op_bodies(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *pr, proven_allocator_t work, const ir_opf_t *opf, proven_size_t nops) {
     proven_size_t di = 0;
     for (proven_size_t i = 0; i < nops; i++) {
         const low_cst_t *f = opf[i].f;
-        low_ir_def_t *d = &ir.defs[di++];
-        ir_ctx_t c = mod;   // inherit module tables; fresh per-def state
+        low_ir_def_t *d = &ir->defs[di++];
+        ir_ctx_t c = *mod;   // inherit module tables; fresh per-def state
         c.nlocals = 0; c.mutref = 0; c.isref = 0; c.nloops = 0; c.failed = false; c.ncint = 0;
         c.lbuf_off = 0; c.lit_frame = false;   // ★ T2b-2 — 틀 안 나열 자리는 op 마다 0 에서
         g_nrg = 0; g_nrel = 0; g_using_ov = (proven_size_t)-1; g_relsub_atom = nullptr;   // ★ 앞 op 이 영역 안에서 실패했어도 이 op 은 빈 영역 쌓기에서 시작한다
@@ -2775,7 +2324,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             // ★ 전에는 여기서 슬롯 0 을 선언하고 **바로 다음 줄이 nlocals 를 0 으로 지웠다.**
             //   인자가 없을 때는 우연히 굴러갔다(슬롯 0 은 호출자가 넣어 주니까). 인자가 생기면
             //   **파라미터가 슬롯 0 에서 인스턴스와 충돌한다.** 이제 제대로 선언한다.
-            const low_ir_struct_t *as = &ir.structs[opf[i].sidx];
+            const low_ir_struct_t *as = &ir->structs[opf[i].sidx];
             (void)ir_local_declare(&c, as->name, f->line);
             c.locals[0].ty = ITY_UNK;
             c.locals[0].cname = as->name;   // RFC-0148 S3 — 상태 칸을 읽으면 그 칸의 선언 타입이 나온다
@@ -2799,8 +2348,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 d->out_rg = ir_rg_of(pr, f, hh.out_s, hh.out_e);
                 // ★★★ **출력이 생 포인터 newtype 이면 표시한다** (RFC-0068 S4 · C1) — extern 이 C 의
                 //   char* 를 돌려줄 자리. cbe 가 프로토타입 반환을 `const char *` 로 낸다.
-                for (proven_size_t pa = 0; pa < mod.nptr_alias; pa++)
-                    if (proven_u8str_view_eq(mod.ptr_alias[pa], d->out_tyname)) { d->out_ptr = true; break; }
+                for (proven_size_t pa = 0; pa < mod->nptr_alias; pa++)
+                    if (proven_u8str_view_eq(mod->ptr_alias[pa], d->out_tyname)) { d->out_ptr = true; break; }
             }
             for (proven_size_t q = 0; q < hh.np; q++) {
                 proven_size_t sl = ir_local_declare(&c, hh.p[q].name, f->line);
@@ -2864,7 +2413,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         low_op_header_t vh = low_op_header(f);          // ★ 헤더가 유일한 답이다
         for (proven_size_t q = 0; q < vh.np; q++) {
             bool eflt, esgn; int esidx = -1;
-            proven_u32 esz = ir_slice_esz_ex(&ir, pr, f, vh.p[q].ts, vh.p[q].te, &eflt, &esidx, &esgn);
+            proven_u32 esz = ir_slice_esz_ex(ir, pr, f, vh.p[q].ts, vh.p[q].te, &eflt, &esidx, &esgn);
             // ★ u8 바이트 슬라이스는 그대로 둔다 — 단, **부호형 i8** 은 감싼다: 런타임에
             //   부호를 실어야 `index` 가 부호 확장을 한다(안 그러면 0xFF 가 255 로 샌다).
             // ★★★★★ **조용히 건너뛰면 런타임에 터진다** (2026-08-27, WO-0127).
@@ -2885,14 +2434,14 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                 for (proven_size_t w = vh.p[q].ts; w + 1 < vh.p[q].te && w + 1 < f->nkids; w++) {
                     if (!is_atom(f->kids[w]) || !is_atom(f->kids[w + 1])) continue;
                     if (!ir_type_is_slice(&c, f->kids[w]->tok.lex)) continue;
-                    si2 = ir_struct_find(&ir, f->kids[w + 1]->tok.lex, &sf2);
+                    si2 = ir_struct_find(ir, f->kids[w + 1]->tok.lex, &sf2);
                     // ★ 2026-10-31 (W-20261031-0342) — 슬라이스 칸이 있는 구조체는 그림자 배치(슬라이스 칸 = 주소 + 길이)로 원소가 된다 — 나열과 같은 배치
-                    if (sf2 && !ir.structs[si2].viewable) {
-                        proven_i32 sh2 = ir_alloc_shadow(&ir, si2);
-                        if (sh2 >= 0 && ir.structs[sh2].total) { esz = ir.structs[sh2].total; esidx = sh2; break; }
+                    if (sf2 && !ir->structs[si2].viewable) {
+                        proven_i32 sh2 = ir_alloc_shadow(ir, si2);
+                        if (sh2 >= 0 && ir->structs[sh2].total) { esz = ir->structs[sh2].total; esidx = sh2; break; }
                     }
-                    if (sf2 && !ir.structs[si2].viewable && ir.shadow_full_said) { c.failed = true; break; }   // ★ W-20261210-0931 — 까닭(표가 참)은 이미 말했다
-                    if (sf2 && !ir.structs[si2].viewable)
+                    if (sf2 && !ir->structs[si2].viewable && ir->shadow_full_said) { c.failed = true; break; }   // ★ W-20261210-0931 — 까닭(표가 참)은 이미 말했다
+                    if (sf2 && !ir->structs[si2].viewable)
                         ir_fail(&c, "E-IR-UNDEF",
                                 "a `slice <struct>` parameter needs a VIEWABLE element type — a struct "
                                 "whose fields all have a byte layout (no refs, no slices, no owned "
@@ -2922,22 +2471,22 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             if (mref || !vh.body) continue;
             bool sf; proven_size_t sl = ir_local_find(&c, vh.p[q].name, &sf);
             if (!sf || !c.locals[sl].tyname.size) continue;
-            bool stf; proven_size_t si2 = ir_struct_find(&ir, c.locals[sl].tyname, &stf);
+            bool stf; proven_size_t si2 = ir_struct_find(ir, c.locals[sl].tyname, &stf);
             if (!stf) continue;
-            const low_ir_struct_t *sd = &ir.structs[si2];
+            const low_ir_struct_t *sd = &ir->structs[si2];
             if (!ir_param_written(vh.body, vh.p[q].name, sd)) continue;
             bool plain = sd->nf > 0 && !sd->is_actor_state && !sd->is_mmio && !sd->is_reserve &&
                          !(sd->f[0].name.size == 2 && sd->f[0].name.ptr[0] == (proven_u8)'$');
             for (proven_size_t z = 0; z < sd->nf; z++) if (sd->f[z].owned) plain = false;
-            if (!plain || !ir_room_makes(&ir)) continue;
-            proven_size_t my2 = ir.nmakes++;
+            if (!plain || !ir_room_makes(ir)) continue;
+            proven_size_t my2 = ir->nmakes++;
             low_ir_make_t mk2 = { .type_name = sd->name, .nfields = 0 };
             for (proven_size_t z = 0; z < sd->nf; z++) {
                 IR_MKADD(&c, mk2, sd->f[z].name);
                 ir_emit(&c, IRW_LOAD, (proven_i64)sl);
                 ir_emit(&c, IRW_FIELD, (proven_i64)ir_field_intern(&c, sd->f[z].name));
             }
-            ir.makes[my2] = mk2;
+            ir->makes[my2] = mk2;
             ir_emit(&c, IRW_MAKE, (proven_i64)my2);
             ir_emit(&c, IRW_STORE, (proven_i64)sl);
         }
@@ -3027,7 +2576,8 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         c.pr = pr;                                  // ★ 유래 표(사용 자리)를 읽을 수 있게
         c.def_name = is_atom(f->kids[1]) ? f->kids[1]->tok.lex : (proven_u8str_view_t){ 0 };
         c.def_owner = d->owner_mod;                 // ★ 맨이름은 **제 모듈부터** 찾는다
-        c.newhen = 0;
+        LOW_TABLE(ir_ewhen_t, ewhen_, f->nkids);     // 절은 자식 수보다 많을 수 없다
+        c.ewhen = ewhen_; c.newhen = 0;
         d->nerrv = 0;
         for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
             if (!is_atom(f->kids[j]) || !veq(f->kids[j]->tok.lex, "errors")) continue;
@@ -3040,13 +2590,15 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             if (j + 1 >= ee || !is_atom(f->kids[j + 1])) { j = ee - 1; continue; }
             if (d->nerrv < 255) d->nerrv++;
             proven_size_t ws = j + 2, we = ee;                 // 조건 = 변형 뒤의 낱말들
-            if (we > ws && c.newhen < 8) {
+            if (we > ws) {
                 c.ewhen[c.newhen].name = f->kids[j + 1]->tok.lex;
                 c.ewhen[c.newhen].ws = ws;
                 c.ewhen[c.newhen].we = we;
                 // ★ **시그니처에 싣는다** — `<cmp> <param> <lit>` 이면 호출자가 쓸 수 있다.
-                d->ewhen[c.newhen].cmp = 0;
-                if (we - ws == 3 && is_atom(f->kids[ws]) && is_atom(f->kids[ws + 1]) &&
+                //   그 칸은 여덟뿐이다 — 넘치면 아무것도 싣지 않는다(부르는 쪽이 덜 알 뿐, 확인은 여기서 다 한다).
+                const bool room_ = c.newhen < LOW_COUNTOF(d->ewhen);
+                if (room_) d->ewhen[c.newhen].cmp = 0;
+                if (room_ && we - ws == 3 && is_atom(f->kids[ws]) && is_atom(f->kids[ws + 1]) &&
                     is_atom(f->kids[ws + 2])) {
                     low_irw_t cw = ir_cmp_word(f->kids[ws]->tok.lex);
                     proven_i64 lit;
@@ -3062,7 +2614,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             }
             j = ee - 1;                                        // 다음 절로
         }
-        d->newhen = c.newhen;
+        d->newhen = c.newhen <= LOW_COUNTOF(d->ewhen) ? (proven_u8)c.newhen : 0;
 
         // ★ ensures 수집 — 출구 계약. 반환값을 담을 숨은 지역을 하나 만든다.
         //   그리고 그 술어들이 **결과 범위**를 정의한다 — 그것이 호출자에게 넘어간다.
@@ -3298,12 +2850,12 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             //   C 와 바이트 배치가 같다고 보일 수 있는 구조체만 받는다 — 인자로 넘기는 구조체와 같은 잣대(viewable)에 더해,
             //   C 구조체로 나가지 않는 것(레지스터 블록 · 액터 상태 · 배열 칸 · 128 비트 칸 · 폭을 적은 열거 칸)은 거절한다.
             if (d->out_tyname.size) {
-                bool osf = false; proven_size_t osi = ir_struct_find(&ir, d->out_tyname, &osf);
+                bool osf = false; proven_size_t osi = ir_struct_find(ir, d->out_tyname, &osf);
                 if (osf && !d->out_ptr) {
-                    const low_ir_struct_t *S = &ir.structs[osi];
+                    const low_ir_struct_t *S = &ir->structs[osi];
                     bool bad = !S->viewable || S->is_mmio || S->is_actor_state || S->is_shadow
-                            || low_ir_struct_has_enumlayout(&ir, osi);
-                    bad = bad || !ir_sret_ok(&ir, osi, 0);
+                            || low_ir_struct_has_enumlayout(ir, osi);
+                    bad = bad || !ir_sret_ok(ir, osi, 0);
                     if (bad || osi >= 0xffff) {
                         low_diag_t rd = { .sev = LOW_SEV_ERROR, .code = "E-FFI-TYPE",
                             .msg = "a C function can give back a struct only when it has a byte layout — every field a sized "
@@ -3311,16 +2863,16 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
                                    "A register block, an actor's state, a 128-bit field or an enum field does not cross: "
                                    "let C fill a struct you pass as `unsafe_ptr`, or give back the fields one by one",
                             .line = f->line, .col = 0 };
-                        (void)proven_array_push(&ir.diags, &rd); ir.ok = false;
+                        (void)proven_array_push(&ir->diags, &rd); ir->ok = false;
                     } else {
                         d->out_sidx1 = (proven_u16)(osi + 1);
                         // ★ 태그 경로의 레코드는 `make` 자리의 칸 순서로 산다 — 단위가 이 구조체를 한 번도 짓지 않으면 자리가 없다.
                         //   C 가 돌려준 값을 되지을 자리를 하나 적어 둔다(칸 순서 = 구조체 순서 · 매개변수를 베끼는 자리와 같은 꼴).
-                        if (!ir_sret_make(&ir, osi, 0)) {
+                        if (!ir_sret_make(ir, osi, 0)) {
                             low_diag_t rd = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
                                 .msg = "this unit has no room left to rebuild the struct a C function gives back (the table of struct shapes is full)",
                                 .line = f->line, .col = 0 };
-                            (void)proven_array_push(&ir.diags, &rd); ir.ok = false;
+                            (void)proven_array_push(&ir->diags, &rd); ir->ok = false;
                         }
                     }
                 }
@@ -3346,7 +2898,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         // ★★★ **인라인 asm** (RFC-0041) — 이 op 의 몸이 **기계 명령**이다.
         //   컴파일러는 템플릿 **안을 안 읽는다**(어셈블러의 몫). 대신 **주변**을 안다:
         //   어느 값이 어느 레지스터로 들어가고, 무엇이 망가지고, 어느 ISA 인가.
-        if (ir_asm_lower(&c, f, body, &ir)) { /* 몸은 asm 이 전부다 */ }
+        if (ir_asm_lower(&c, f, body, ir)) { /* 몸은 asm 이 전부다 */ }
         else ir_block(&c, body);
         if (!c.failed) {
             // 모든 갈래가 돌려주는 `match` 로 끝나는 몸: 끝에 닿는 것은 어느 갈래도 아닌 번호뿐이다 — 지어낸 0 이 아니라 멈춤을 낸다.
@@ -3371,36 +2923,32 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
             d->xpairs = (low_ir_xpair_t *)(void *)c.xpairs.data; d->nxpairs = (proven_u16)c.xpairs.len;   // ★ W-20261104-1345
             d->xsites = (low_ir_xsite_t *)(void *)c.xsites.data; d->nxsites = (proven_u32)c.xsites.len;
             {   // RFC-0053 — 파일 합계와 **def 몫**을 같이 센다(§8-9: 계수의 가중 교정)
-                proven_size_t p0 = ir.checks_proven, t0 = ir.checks_total;
-                ir_interval(&c, f, d, &ir.checks_proven, &ir.checks_total);
-                d->checks_proven = ir.checks_proven - p0;
-                d->checks_total  = ir.checks_total  - t0;
+                proven_size_t p0 = ir->checks_proven, t0 = ir->checks_total;
+                ir_interval(&c, f, d, &ir->checks_proven, &ir->checks_total);
+                d->checks_proven = ir->checks_proven - p0;
+                d->checks_total  = ir->checks_total  - t0;
             }
         } else {
             d->lowered = false;
-            ir.ok = false;
+            ir->ok = false;
             proven_array_destroy(&c.code);
             proven_array_destroy(&c.xpairs);
             proven_array_destroy(&c.xsites);
         }
     }
+}
 
-    // pass 3: SCC fixed-point Merkle def-hashes
-    ir_def_hashes(work, &ir);
-    ir_static_check(&ir);    // `static` 등급: 증명 못 한 부름 · 반환은 거절
-    ir_contract_calls(&ir);  // ★ RFC-0187 M2 — 계약 식의 부름: 순수한 `fn` 만, 되돌아오는 고리 없이(부름을 고쳐 쓰는 패스 전)
-    ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 풀 셈이 틀 창에 드는 값을 빼려면 먼저 센다(아래 패스는 부르는 곳만 고쳐 쓴다 — 칸 수는 그대로다)
-    ir_pool_scan(&ir);   // ★ RFC-0150 §8-11 — 풀을 되감지 못하는 반복을 찾는다(저자 경고 · 아래)
-    // ★★★ **인스턴스 dedup** (RFC-0012) — iface·def 해시가 **둘 다** 같은 def 은 같은 정의다.
-    //   내용주소화가 이미 그렇게 판정하는데(같은 해시) 뒤끝은 이름으로 심볼을 지어 본문을 두 번
-    //   찍고 있었다. 정본을 가리켜 접는다. ★ export/extern 은 **심볼 자체가 계약**이라 접지 않는다.
-    // ★ W-20261209-1712 — 전엔 def 마다 앞의 def 를 모두 견줬다(N²). 두 해시를 이어 붙인 64 바이트를 열쇠로
-    //   같은 열쇠의 def 만 넣은 차례로 본다 — 조건(아래 `e`)은 그대로 걸므로 «맞는 첫 def» 가 같다.
-    //   열쇠를 담을 자리를 못 잡으면 전처럼 모두 견준다.
-    proven_u8 (*dkey)[64] = (proven_u8 (*)[64])low_alloc(ir.ndefs ? ir.ndefs * 64 : 1);
+// ★★★ **인스턴스 dedup** (RFC-0012) — iface·def 해시가 **둘 다** 같은 def 은 같은 정의다.
+//   내용주소화가 이미 그렇게 판정하는데(같은 해시) 뒤끝은 이름으로 심볼을 지어 본문을 두 번
+//   찍고 있었다. 정본을 가리켜 접는다. ★ export/extern 은 **심볼 자체가 계약**이라 접지 않는다.
+// ★ W-20261209-1712 — 전엔 def 마다 앞의 def 를 모두 견줬다(N²). 두 해시를 이어 붙인 64 바이트를 열쇠로
+//   같은 열쇠의 def 만 넣은 차례로 본다 — 조건(아래 `e`)은 그대로 걸므로 «맞는 첫 def» 가 같다.
+//   열쇠를 담을 자리를 못 잡으면 전처럼 모두 견준다.
+static void ir_fold_twins(low_ir_t *ir) {
+    proven_u8 (*dkey)[64] = (proven_u8 (*)[64])low_alloc(ir->ndefs ? ir->ndefs * 64 : 1);
     low_nidx_t dix = { 0 }; bool dix_ok = dkey != NULL;
-    for (proven_size_t i = 0; i < ir.ndefs; i++) {
-        low_ir_def_t *d = &ir.defs[i];
+    for (proven_size_t i = 0; i < ir->ndefs; i++) {
+        low_ir_def_t *d = &ir->defs[i];
         // ★ **액터 핸들러는 접지 않는다** — 심볼이 **함수 포인터로 디스패치**되므로 두 액터의 같은
         //   이름 핸들러가 한 심볼이 되면 디스패치가 갈린다(put_sym 이 이미 그 사고를 기록해 뒀다).
         //   export/extern 과 같은 이유다: 거기서는 **심볼 자체가 계약**이다.
@@ -3409,7 +2957,7 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         if (!(!d->lowered || d->is_export || d->is_extern || d->is_test || d->is_actor || d->par_wrap || d->bulk_id >= 0)) {
             for (int64_t j = dix_ok ? low_nidx_first(&dix, key_) : 0; dix_ok ? j >= 0 : (proven_size_t)j < i;
                  j = dix_ok ? low_nidx_next(&dix, j) : j + 1) {
-                low_ir_def_t *e = &ir.defs[j];
+                low_ir_def_t *e = &ir->defs[j];
                 if (!e->lowered || e->is_export || e->is_extern || e->is_test || e->is_actor || e->canon_of || e->par_wrap || e->bulk_id >= 0) continue;
                 if (memcmp(d->def_hash, e->def_hash, 32) == 0 &&
                     memcmp(d->iface_hash, e->iface_hash, 32) == 0) { d->canon_of = (void *)e; break; }
@@ -3418,79 +2966,567 @@ static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_resul
         if (dix_ok && !low_nidx_add(&dix, key_, (uint32_t)i)) dix_ok = false;   // 모자라면 이 뒤로는 훑는다
     }
     low_nidx_free(&dix); low_free(dkey);
-    ir_call_through_forwarders(&ir);
-    ir_excl_skip(&ir);       // ★ W-20261104-1345 — 모든 부름 자리가 보증하는 겹침 검사를 지운다(부름을 고쳐 쓴 뒤 — 받는 쪽이 마지막 것이다)
-    ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 마지막 IR 에서 다시 센다(위 패스가 부름을 고쳐 썼다 — 같은 수가 나와야 한다)
-    // ★★★ RFC-0171 — `parallel do` 갈래의 부름(IR_CALL_PD): 받는 op 이 효과 없는 `fn` 이고(E-PARDO-BREACH) 무트랩이어야 한다(E-PARDO-MAY-TRAP ·
-    //   171-Q2 ⓐ · 판정은 소유자 결정 «나» — low_ir_mark_notrap_pardo). 부름을 고쳐 쓰는 패스 뒤라 받는 쪽이 마지막 것이다.
-    {
-        bool any_pd = false;
-        for (proven_size_t i = 0; i < ir.ndefs && !any_pd; i++)
-            for (proven_size_t k = 0; k < ir.defs[i].ncode; k++)
-                if (ir.defs[i].code[k].w == IRW_CALL && (ir.defs[i].code[k].a & IR_CALL_PD)) { any_pd = true; break; }
-        if (any_pd) {
-            static bool *pdok; static proven_size_t pdcap;   // ★ W-20261209-1712 — op 수만큼
-            LOW_FIT(pdok, pdcap, ir.ndefs);
-            low_ir_mark_notrap_pardo(&ir, pdok);
-            for (proven_size_t i = 0; i < ir.ndefs; i++) {
-                const low_ir_def_t *d = &ir.defs[i];
-                if (!d->lowered) continue;
-                for (proven_size_t k = 0; k < d->ncode; k++) {
-                    const low_ir_ins_t *in = &d->code[k];
-                    if (in->w != IRW_CALL || !(in->a & IR_CALL_PD)) continue;
-                    const proven_size_t ci = IR_CALL_IDX(in->a);
-                    const low_ir_def_t *ce = ci < ir.ndefs ? &ir.defs[ci] : NULL;
-                    const char *code = NULL, *msg = NULL;
-                    if (!ce || !ce->is_calc || ce->par_wrap || ce->bulk_id >= 0) {
-                        code = "E-PARDO-BREACH";
-                        msg = (ce && (ce->effects & IR_EFF_ATOMIC))
-                            ? "this `parallel do` branch calls an op with `atomic` effects — there is no ordering point between "
-                              "branches that run at the same time, so the branch is refused. Call it before or after the block (RFC-0171)"
-                            : "this `parallel do` branch calls a `proc` — a branch calls a pure `fn`, so that nothing one branch does "
-                              "(input/output, state, allocation, waiting) can be seen by another while they run together (RFC-0171)";
-                    } else {
-                        bool rng = false;
-                        if (!(in->a & IR_POL_PROVEN))
-                            for (proven_size_t q = 0; q < ce->nparams && q < LOW_MAX_PARAMS; q++) if (ce->prng[q].has_rng) rng = true;
-                        if (rng || !pdok[ci]) {
-                            code = "E-PARDO-MAY-TRAP";
-                            msg = rng ? "this `parallel do` branch passes an argument whose declared range is not proven at the call — the "
-                                        "range check could stop the program, and with branches running together which branch stops first "
-                                        "would depend on the schedule. Prove the range before the block, or call it after `end` (RFC-0171)"
-                                      : "this `parallel do` branch calls a `fn` that is not proven trap-free (division by zero, overflow, "
-                                        "an index out of range, a narrowing that does not fit, a recursive call, or `panic` somewhere it "
-                                        "reaches) — with branches running together, which trap comes first would depend on the schedule. "
-                                        "Use wrap_/sat_ arithmetic or checks the analysis can prove, or call it after `end` (RFC-0171)";
-                        }
+}
+
+// ★★★ RFC-0171 — `parallel do` 갈래의 부름(IR_CALL_PD): 받는 op 이 효과 없는 `fn` 이고(E-PARDO-BREACH) 무트랩이어야 한다(E-PARDO-MAY-TRAP ·
+//   171-Q2 ⓐ · 판정은 소유자 결정 «나» — low_ir_mark_notrap_pardo). 부름을 고쳐 쓰는 패스 뒤라 받는 쪽이 마지막 것이다.
+static void ir_pardo_callees(low_ir_t *ir) {
+    bool any_pd = false;
+    for (proven_size_t i = 0; i < ir->ndefs && !any_pd; i++)
+        for (proven_size_t k = 0; k < ir->defs[i].ncode; k++)
+            if (ir->defs[i].code[k].w == IRW_CALL && (ir->defs[i].code[k].a & IR_CALL_PD)) { any_pd = true; break; }
+    if (any_pd) {
+        static bool *pdok; static proven_size_t pdcap;   // ★ W-20261209-1712 — op 수만큼
+        LOW_FIT(pdok, pdcap, ir->ndefs);
+        low_ir_mark_notrap_pardo(ir, pdok);
+        for (proven_size_t i = 0; i < ir->ndefs; i++) {
+            const low_ir_def_t *d = &ir->defs[i];
+            if (!d->lowered) continue;
+            for (proven_size_t k = 0; k < d->ncode; k++) {
+                const low_ir_ins_t *in = &d->code[k];
+                if (in->w != IRW_CALL || !(in->a & IR_CALL_PD)) continue;
+                const proven_size_t ci = IR_CALL_IDX(in->a);
+                const low_ir_def_t *ce = ci < ir->ndefs ? &ir->defs[ci] : NULL;
+                const char *code = NULL, *msg = NULL;
+                if (!ce || !ce->is_calc || ce->par_wrap || ce->bulk_id >= 0) {
+                    code = "E-PARDO-BREACH";
+                    msg = (ce && (ce->effects & IR_EFF_ATOMIC))
+                        ? "this `parallel do` branch calls an op with `atomic` effects — there is no ordering point between "
+                          "branches that run at the same time, so the branch is refused. Call it before or after the block (RFC-0171)"
+                        : "this `parallel do` branch calls a `proc` — a branch calls a pure `fn`, so that nothing one branch does "
+                          "(input/output, state, allocation, waiting) can be seen by another while they run together (RFC-0171)";
+                } else {
+                    bool rng = false;
+                    if (!(in->a & IR_POL_PROVEN))
+                        for (proven_size_t q = 0; q < ce->nparams && q < LOW_MAX_PARAMS; q++) if (ce->prng[q].has_rng) rng = true;
+                    if (rng || !pdok[ci]) {
+                        code = "E-PARDO-MAY-TRAP";
+                        msg = rng ? "this `parallel do` branch passes an argument whose declared range is not proven at the call — the "
+                                    "range check could stop the program, and with branches running together which branch stops first "
+                                    "would depend on the schedule. Prove the range before the block, or call it after `end` (RFC-0171)"
+                                  : "this `parallel do` branch calls a `fn` that is not proven trap-free (division by zero, overflow, "
+                                    "an index out of range, a narrowing that does not fit, a recursive call, or `panic` somewhere it "
+                                    "reaches) — with branches running together, which trap comes first would depend on the schedule. "
+                                    "Use wrap_/sat_ arithmetic or checks the analysis can prove, or call it after `end` (RFC-0171)";
                     }
-                    if (!code) continue;
-                    low_diag_t td = { .sev = LOW_SEV_ERROR, .code = code, .msg = msg, .line = IR_CALL_PD_LINE(in->a), .col = 0 };
-                    (void)proven_array_push(&ir.diags, &td);
-                    ir.ok = false;
                 }
+                if (!code) continue;
+                low_diag_t td = { .sev = LOW_SEV_ERROR, .code = code, .msg = msg, .line = IR_CALL_PD_LINE(in->a), .col = 0 };
+                (void)proven_array_push(&ir->diags, &td);
+                ir->ok = false;
             }
         }
     }
-    // ★ RFC-0165 (`any`/`all` 무트랩 자격 검사 · `PROVEN_NO_TRAP`, RFC-0164 공유 고정점)
-    if (ir.nbulks) {
+}
+
+// ★ RFC-0165 (`any`/`all` 무트랩 자격 검사 · `PROVEN_NO_TRAP`, RFC-0164 공유 고정점)
+static void ir_bulk_callees(low_ir_t *ir) {
+    if (ir->nbulks) {
         static bool *notrap; static proven_size_t ntcap;   // ★ W-20261209-1712 — op 수만큼
-        LOW_FIT(notrap, ntcap, ir.ndefs);
-        low_ir_mark_notrap(&ir, notrap);
-        for (proven_size_t b = 0; b < ir.nbulks; b++) {
-            const low_ir_bulk_t *bk = &ir.bulks[b];
+        LOW_FIT(notrap, ntcap, ir->ndefs);
+        low_ir_mark_notrap(ir, notrap);
+        for (proven_size_t b = 0; b < ir->nbulks; b++) {
+            const low_ir_bulk_t *bk = &ir->bulks[b];
             if (!bk->check_no_trap) continue;
             for (proven_u8 s = 0; s < bk->n_stage_ops; s++) {
                 proven_size_t oi = bk->stage_ops[s];
-                if (oi < ir.ndefs && notrap[oi]) continue;
+                if (oi < ir->ndefs && notrap[oi]) continue;
                 low_diag_t td = { .sev = LOW_SEV_ERROR, .code = "E-BULK-MAY-TRAP",
                     .msg = "parallel `bulk` with `any`/`all` requires every stage and predicate `fn` to be proven trap-free (`PROVEN_NO_TRAP`: no division by zero, arithmetic overflow, out-of-bounds index, or `panic`) so short-circuit order never disagrees with sequential execution (RFC-0165)",
                     .line = bk->line, .col = 0 };
-                (void)proven_array_push(&ir.diags, &td);
-                ir.ok = false;
+                (void)proven_array_push(&ir->diags, &td);
+                ir->ok = false;
                 break;
             }
         }
     }
+}
+
+static low_ir_t low_ir_build_impl(proven_allocator_t work, const low_parse_result_t *pr) {
+    g_ir_build_gen++;
+    // ★★★ `build <mode> .` — **처리표를 켠다** (RFC-0008 §6.5).
+    g_bmode = IR_BM_DEBUG; g_bdropped = 0;
+    cert_reset();      // ★ 증명서는 **이 빌드의 것**이다 — 앞선 빌드의 것을 물려받지 않는다
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *bf = pr->forms[i];
+        if (bf->kind != LOW_CST_FORM || bf->nkids < 2 || !is_atom(bf->kids[0])) continue;
+        if (!veq(bf->kids[0]->tok.lex, "build") || !is_atom(bf->kids[1])) continue;
+        if (veq(bf->kids[1]->tok.lex, "tier")) continue;    // ★ tier 축은 low_check 가 본다
+        (void)low_ir_set_build_mode(bf->kids[1]->tok.lex);   // 알 수 없는 모드는 low_check 가 거절한다
+    }
+    low_ir_t ir = { .ok = true };
+    ir.diags = PROVEN_ARRAY_INIT(work, low_diag_t, 8).value;
+
+    ir.tabwork = work;   // ★ W-20261209-2214 — 표가 자랄 때 쓰는 할당자(ir_tab_grow)
+    ir.cap_makes = IR_INIT_MAKES; ir.cap_errs = IR_INIT_ERRS; ir.cap_fields = IR_INIT_ERRS; ir.cap_strs = IR_INIT_STRS;
+    proven_result_mem_mut_t mm = work.alloc_fn(work.ctx, IR_INIT_MAKES * sizeof(low_ir_make_t), alignof(low_ir_make_t));
+    proven_result_mem_mut_t em = work.alloc_fn(work.ctx, IR_INIT_ERRS * sizeof(proven_u8str_view_t), alignof(proven_u8str_view_t));
+    proven_result_mem_mut_t fm = work.alloc_fn(work.ctx, IR_INIT_ERRS * sizeof(proven_u8str_view_t), alignof(proven_u8str_view_t));
+    proven_result_mem_mut_t stm = work.alloc_fn(work.ctx, IR_INIT_STRS * sizeof(proven_u8str_view_t), alignof(proven_u8str_view_t));
+    if (mm.err != PROVEN_OK || em.err != PROVEN_OK || fm.err != PROVEN_OK || stm.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.makes = (low_ir_make_t *)(void *)mm.value.ptr;
+    ir.errs = (proven_u8str_view_t *)(void *)em.value.ptr;
+    ir.fields = (proven_u8str_view_t *)(void *)fm.value.ptr;
+    ir.strs = (proven_u8str_view_t *)(void *)stm.value.ptr;
+    // ★ 원소폭 표(1·2·4). 기본은 1 이라 0 으로 두면 안 된다 — 폭 0 은 나눗셈에서 죽는다.
+    proven_result_mem_mut_t ewm = work.alloc_fn(work.ctx, IR_INIT_STRS, 1);
+    if (ewm.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.strew = (proven_u8 *)(void *)ewm.value.ptr;
+    for (proven_size_t i = 0; i < IR_INIT_STRS; i++) ir.strew[i] = 1;
+    proven_result_mem_mut_t srm = work.alloc_fn(work.ctx, IR_MAXSREL * sizeof(struct low_ir_srel), alignof(struct low_ir_srel));   // 처음 크기 — 자란다(ir_room_srel)
+    proven_result_mem_mut_t srf = work.alloc_fn(work.ctx, IR_INIT_STRS, 1);
+    if (srm.err != PROVEN_OK || srf.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.srel = (struct low_ir_srel *)(void *)srm.value.ptr; ir.nsrel = 0; ir.cap_srel = IR_MAXSREL;
+    ir.strrel = (proven_u8 *)(void *)srf.value.ptr;
+    memset(ir.strrel, 0, IR_INIT_STRS);
+    // ★ 리터럴 **값** 저장소(이스케이프 디코드 · 텍스트 리터럴 본문). 한계는 이름이 있고,
+    //   넘으면 **거절한다**(조용히 자르지 않는다 — 잘린 문자열은 조용히 틀린 값이다).
+    proven_result_mem_mut_t sbm = work.alloc_fn(work.ctx, IR_STRBUF, 1);
+    if (sbm.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.strbuf = (proven_u8 *)(void *)sbm.value.ptr;
+    ir.strbuf_cap = IR_STRBUF; ir.strbuf_len = 0;
+    proven_result_mem_mut_t am = work.alloc_fn(work.ctx, 32 * sizeof(low_ir_asm_t), alignof(low_ir_asm_t));
+    if (am.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.asms = (low_ir_asm_t *)(void *)am.value.ptr;
+    memset(ir.asms, 0, 32 * sizeof(low_ir_asm_t));
+
+    ir_ctx_t mod = { .work = work, .out = &ir };   // module-level tables live here
+    // ★★ W-20261209-2214 — 모듈 표는 단위의 꼴 수로 잡는다(전엔 갈래 64 · 상수/별칭 32 칸이고 넘으면 거절했다).
+    //   한 `let` 꼴은 상수 하나, 한 `type`/`newtype` 꼴은 별칭 하나, enum 꼴은 블록의 줄 수만큼 갈래를 넘지 않는다.
+    //   표는 이 뒤로 늘지 않는다(def 마다 `c = mod` 로 포인터만 옮긴다). 조각은 ir.modmem 이 들고 low_ir_free 가 푼다.
+    {
+        proven_size_t nlet = 0, ntype = 0, nvar = 0, npf = 0, nmodn = 0, nuse = 0;
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
+            const low_kw_t k0 = f->kids[0]->tok.kw;
+            if (k0 == LOW_KW_LET) nlet++;
+            else if (k0 == LOW_KW_TYPE || k0 == LOW_KW_NEWTYPE) ntype++;
+            else if (k0 == LOW_KW_ENUM && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK) {
+                const low_cst_t *b_ = f->kids[f->nkids - 1];
+                nvar += b_->nkids;
+                for (proven_size_t j = 0; j < b_->nkids; j++) if (b_->kids[j]->kind == LOW_CST_FORM) npf += b_->kids[j]->nkids / 2;   // 칸 쌍의 위 한계
+            }
+            else if (k0 == LOW_KW_MODULE) nmodn++;
+            else if (k0 == LOW_KW_USE) nuse++;
+        }
+        mod.cap_enumpf = npf ? npf : 1;
+        mod.cap_let = nlet > IR_INIT_ALIAS ? nlet : IR_INIT_ALIAS;
+        mod.cap_type = ntype > IR_INIT_ALIAS ? ntype : IR_INIT_ALIAS;
+        mod.cap_enumv = nvar > IR_INIT_ENUMV ? nvar : IR_INIT_ENUMV;
+        bool okm = true;
+        #define IR_MODTAB(p, n) do { proven_result_mem_mut_t m_ = work.alloc_fn(work.ctx, (n) * sizeof *(p), alignof(max_align_t)); \
+            if (m_.err != PROVEN_OK || ir.nmodmem >= sizeof ir.modmem / sizeof ir.modmem[0]) { okm = false; break; }          \
+            memset(m_.value.ptr, 0, (n) * sizeof *(p)); ir.modmem[ir.nmodmem++] = m_.value.ptr;                                \
+            (p) = (void *)m_.value.ptr; } while (0)
+        IR_MODTAB(mod.enumv, mod.cap_enumv);      IR_MODTAB(mod.enum_owner, mod.cap_enumv); IR_MODTAB(mod.enum_np, mod.cap_enumv);
+        IR_MODTAB(mod.enum_num, mod.cap_enumv);   IR_MODTAB(mod.enum_pname, mod.cap_enumv); IR_MODTAB(mod.enum_pty, mod.cap_enumv);
+        IR_MODTAB(mod.enum_pfn, mod.cap_enumpf);  IR_MODTAB(mod.enum_pft, mod.cap_enumpf);
+        // ★ W-20261210-0931 — 모듈 이름 · `use` 묶음도 단위의 꼴 수로 잡는다(전엔 256 칸이고 넘으면 말없이 버렸다)
+        IR_MODTAB(mod.modnames, nmodn ? nmodn : 1); IR_MODTAB(mod.usebind, nuse ? nuse : 1); IR_MODTAB(mod.usemod, nuse ? nuse : 1);
+        mod.cap_modnames = nmodn; mod.cap_use = nuse;
+        IR_MODTAB(mod.mconst, mod.cap_let);       IR_MODTAB(mod.mconstv, mod.cap_let);      IR_MODTAB(mod.mconstt, mod.cap_let);
+        IR_MODTAB(mod.mdata, mod.cap_let);        IR_MODTAB(mod.mdatand, mod.cap_let);
+        IR_MODTAB(mod.slice_alias, mod.cap_type); IR_MODTAB(mod.alias_ebits, mod.cap_type); IR_MODTAB(mod.bool_alias, mod.cap_type); IR_MODTAB(mod.bool_akind, mod.cap_type); IR_MODTAB(mod.ty_alias, mod.cap_type);
+        IR_MODTAB(mod.ty_alias_ty, mod.cap_type); IR_MODTAB(mod.ptr_alias, mod.cap_type);
+        #undef IR_MODTAB
+        if (!okm) {   // ★ W-20261210-0931 — 말없이 물러나지 않는다
+            low_diag_t md = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT", .msg = "the module tables could not be allocated (out of memory)", .line = 0, .col = 0 };
+            (void)proven_array_push(&ir.diags, &md);
+            ir.ok = false; return ir;
+        }
+    }
+    // ★★★★★ **이전이 끝났다 — 기본이 거절이다** (2026-08-25).
+    //   코퍼스의 붙임점 필드 접근이 **0** 이 된 것을 재고 나서 뒤집었다(STRICT 거부
+    //   14 = 기준선 14). 되돌릴 문(`LOWENT_ALLOW_GLUED_FIELD`)은 남긴다 — 저장소
+    //   **밖**의 코드가 있을 수 있고, 문을 없애는 것과 기본을 바꾸는 것은 다른 일이다.
+    mod.allow_glued_field = getenv("LOWENT_ALLOW_GLUED_FIELD") != NULL;
+    // ★ 선언된 모듈 이름 수집 (한정 타입 정규화용, RFC-0011).
+    for (proven_size_t i = 0; i < pr->nforms && mod.nmodnames < mod.cap_modnames; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind == LOW_CST_FORM && f->nkids >= 2 && is_atom(f->kids[0]) &&
+            f->kids[0]->tok.kw == LOW_KW_MODULE && is_atom(f->kids[1]))
+            mod.modnames[mod.nmodnames++] = f->kids[1]->tok.lex;
+    }
+    // ★ `use <모듈> from "…" [as <별칭>] .` — 묶인 이름과 그 모듈을 짝지어 둔다(슬라이스 ②).
+    //   별칭이 없으면 묶인 이름 = 모듈 이름이다. 이 표가 `Y.op` 를 **Y 가 가리키는 모듈 안에서**
+    //   찾게 해 준다 — 그 전까지는 머리를 떼고 맨이름으로 찾았다.
+    for (proven_size_t i = 0; i < pr->nforms && mod.nusebind < mod.cap_use; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
+        if (f->kids[0]->tok.kw != LOW_KW_USE || !is_atom(f->kids[1])) continue;
+        proven_u8str_view_t m = f->kids[1]->tok.lex, bind = m;
+        for (proven_size_t j = 2; j + 1 < f->nkids; j++)
+            if (is_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "as") && is_atom(f->kids[j + 1])) {
+                bind = f->kids[j + 1]->tok.lex; break;
+            }
+        mod.usebind[mod.nusebind] = bind; mod.usemod[mod.nusebind] = m; mod.nusebind++;
+    }
+
+    // ★★★ **구성 손잡이를 읽는다** (RFC-0036 D5) — `build option <n> …` · 해결본(`lowent.config`)을 얹는다. ir_options_load(위).
+    ir_options_load(&mod, pr);
+    // ★★★ **의존은 강제된다.** `hz depends smp` 인데 smp 가 꺼진 채 hz 를 켜면, 그 빌드는
+    //   **존재하지 않는 구성**이다. Kconfig 가 하는 일이 정확히 이것이고, 하지 않으면
+    //   그 의존 선언은 **장식**이다(검사되지 않는 중복은 거짓말로 썩는다).
+    // ★★ **`choice` 손잡이에는 「꺼짐」이 없다** (결함 노트 #18, 2026-09-16). 전에는 `val == 0`
+    //   하나로 「켜져 있는가」를 재서, `hz choice 100 250 . depends smp .` 처럼 0 을 고를 수 없는
+    //   손잡이가 **늘 켜진 것**이 됐다 — 그래서 `smp` 를 끄는 구성이 하나도 존재할 수 없었다
+    //   (`hz` 를 적든 안 적든 `E-CONFIG-DEPENDS`). 아무 구성으로도 끌 수 없는 손잡이는 손잡이가
+    //   아니다. ⇒ bool 은 그대로 강제하고(켠 채로 바탕이 꺼지면 거절), `choice`·`int` 는
+    //   「의존이 안 맞으면 이 손잡이는 **쓰이지 않는다**」로 읽는다. 해결본이 굳이 값을 고르면
+    //   그 값이 **버려진다는 것**을 알린다 — 거절이 아니라 알림이다(RFC-0115 §8-21 은 이것을
+    //   기록으로 남긴다: 정본이 `choice` 의 의존을 적지 않았다).
+    for (proven_size_t i = 0; i < g_nopt; i++) {
+        if (!g_opt[i].has_dep) continue;
+        ir_opt_t *d = ir_opt_find(proven_u8str_view_from_cstr(g_opt[i].dep));
+        if (!d) {
+            ir_fail(&mod, "E-OPT-DEPENDS", "this option depends on an option that does not exist",
+                    g_opt[i].line);
+            continue;
+        }
+        if (d->val != 0) continue;                       // 바탕이 켜져 있다 — 볼 것이 없다
+        if (g_opt[i].kind == 0) {                        // bool: 켠 채로 바탕이 꺼졌으면 없는 빌드다
+            if (g_opt[i].val != 0)
+                ir_fail(&mod, "E-CONFIG-DEPENDS", "this option is ON while the option it depends on is "
+                        "OFF. That build does not exist — and without this check the `depends` clause "
+                        "is decoration", g_opt[i].line);
+            continue;
+        }
+        if (g_opt[i].from_cfg)                           // choice/int: 고른 값이 버려진다
+            ir_warn_at(&mod, "W-CONFIG-DEPENDS",
+                       "the config picks a value for this option while the option it DEPENDS ON is off. "
+                       "A `choice` knob has no `off` position, so this is not an impossible build — but "
+                       "the knob is out of play, and any code that still reads it is reading a setting "
+                       "for a feature that is turned off. Guard that code with the option this one "
+                       "depends on, drop this line from the config, or drop the `depends`",
+                       g_opt[i].line, NULL);
+    }
+
+    // ★★ W-20261209-2214 — 구조체 표는 **미리 잡는다**(전엔 32 칸이고, 넘는 구조체는 **조용히** 빠졌다 — 그 이름을 쓴 자리가
+    //   «없는 이름» 이라고 프로그램을 탓했다). 칸이 낮추는 동안 포인터로 잡히므로 옮길 수 없다 ⇒ 자라지 않고 처음부터 넉넉히:
+    //   표에 오르는 꼴(actor · struct · enum · type/newtype · 쓰면 segments 하나)의 수 B, 그림자는 한 구조체에 많아야 둘
+    //   (배치 그림자 하나 · 정규 그림자 하나 — 배치 그림자의 정규 그림자까지 셋째)이라 3B + 8 칸이다. 끝은 IR_MAXSTRUCTS.
+    {
+        proven_size_t nb = ir_unit_mentions(pr, "segments") ? 1 : 0;   // `segments` 의 몫은 쓰는 단위에만(그래야 65535 개가 다 든다)
+        for (proven_size_t i = 0; i < pr->nforms; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
+            const low_kw_t k0 = f->kids[0]->tok.kw;
+            if (k0 == LOW_KW_ACTOR || k0 == LOW_KW_STRUCT || k0 == LOW_KW_ENUM || k0 == LOW_KW_TYPE || k0 == LOW_KW_NEWTYPE) nb++;
+        }
+        if (nb > IR_MAXSTRUCTS) {
+            low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
+                             .msg = "this compilation unit declares more than 65535 struct-like types (struct · actor · enum · type); "
+                                    "a struct number is 16 bits in the IR (W-20261209-2214). Split the unit",
+                             .line = 0, .col = 0 };
+            (void)proven_array_push(&ir.diags, &d);
+            ir.ok = false; return ir;
+        }
+        ir.cap_structs = 3 * nb + 8;
+        if (ir.cap_structs < 32) ir.cap_structs = 32;
+        if (ir.cap_structs > IR_MAXSTRUCTS) ir.cap_structs = IR_MAXSTRUCTS;
+    }
+    proven_result_mem_mut_t sm = work.alloc_fn(work.ctx, ir.cap_structs * sizeof(low_ir_struct_t), alignof(low_ir_struct_t));
+    if (sm.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.structs = (low_ir_struct_t *)(void *)sm.value.ptr;
+    memset(ir.structs, 0, ir.cap_structs * sizeof(low_ir_struct_t));
+
+    ir_actor_states(&ir, pr);
+
+    if (!ir_segments_struct(&ir, pr)) return ir;
+
+    // ★★★ pass 0a: **모듈 수준 `let` = 이름 붙은 상수** (2026-07-14).
+    //   `let NAME be [T] <comptime>` — 초기값은 **컴파일타임에 알려져야** 한다.
+    //   ★ 모듈 수준 `var` 는 **아직 아니다**: RFC-0029 는 그것을 **가변 전역**으로 정의하고
+    //     `state` 효과·escape-safe·concurrency-gated 를 요구한다. 그것을 강제할 준비가 되기
+    //     전까지 **거절한다** — 조용히 상수처럼 굴게 두면 그것이 곧 거짓말이다.
+    mod.nmconst = 0; mod.nmdata = 0;
+    // ★ W-20261209-2214 — 접기를 미룬 상수의 자리표(전엔 32 칸의 스택 배열). `let` 꼴 수만큼.
+    const low_cst_t **pend = low_zalloc(mod.cap_let, sizeof *pend), **pendv = low_zalloc(mod.cap_let, sizeof *pendv);
+    proven_size_t *pendi = low_zalloc(mod.cap_let, sizeof *pendi), npend = 0;
+    bool *done = low_zalloc(mod.cap_let, sizeof *done); proven_u8str_view_t *hide = low_zalloc(mod.cap_let, sizeof *hide);
+    if (!pend || !pendv || !pendi || !done || !hide) { low_free(pend); low_free(pendv); low_free(pendi); low_free(done); low_free(hide); ir.ok = false; return ir; }
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 3 || !is_atom(f->kids[0])) continue;
+        low_kw_t kw0 = f->kids[0]->tok.kw;
+        if (kw0 == LOW_KW_VAR) {
+            low_diag_t vd = { .sev = LOW_SEV_ERROR, .code = "E-IR-UNSUP",
+                              .msg = "a module-level `var` is a MUTABLE GLOBAL. RFC-0029 allows it "
+                                     "— but only with the harms removed: escape-safe (it may hold "
+                                     "only owned/values, never a region reference), a visible "
+                                     "`state` effect that PROPAGATES to every caller, and a "
+                                     "concurrency gate. None of that is enforced yet, so the tool "
+                                     "REFUSES rather than let it quietly behave like a constant. "
+                                     "For a named constant, write `let`",
+                              .line = f->line, .col = 0 };
+            (void)proven_array_push(&ir.diags, &vd);
+            ir.ok = false;
+            continue;
+        }
+        if (kw0 != LOW_KW_LET || !is_atom(f->kids[1])) continue;
+        proven_size_t be = f->nkids;
+        for (proven_size_t j = 2; j < f->nkids; j++)
+            if (is_atom(f->kids[j]) && f->kids[j]->tok.kw == LOW_KW_BE) { be = j; break; }
+        if (be + 1 >= f->nkids || !is_atom(f->kids[be + 1])) {
+            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME",
+                              .msg = "a module-level `let` is a NAMED CONSTANT — its value must be "
+                                     "known at COMPILE TIME (a literal). A module constant that had "
+                                     "to be computed at run time would need a place to run, and an "
+                                     "order to run in, and then it would not be a constant",
+                              .line = f->line, .col = 0 };
+            (void)proven_array_push(&ir.diags, &cd);
+            ir.ok = false;
+            continue;
+        }
+        // ★★ RFC-0015 §6.3 (2026-10-30 · W-20261030-2243) — 배열 모듈 상수: `let CRC array 256 u32 comptime crc_table . . .`(RFC-0015 §6.5 의 예).
+        //   low_using 이 타입을 `slice T` 로 적었다. 값은 번역할 때 돈 `fn` 의 바이트이고, 이름을 읽는 자리마다 읽기 전용 상수 풀의 같은 한 자리를 본다.
+        if (be + 3 == f->nkids && is_atom(f->kids[be + 1]) && veq(f->kids[be + 1]->tok.lex, "comptime")) {
+            proven_u8str_view_t ael; proven_size_t aen; bool adone;
+            if (low_ctfe_call_array(f->kids[be + 2], &ael, &aen, &adone)) {
+                IR_LIMIT(&ir, mod.nmdata >= mod.cap_let, "array module constants");
+                if (mod.nmdata < mod.cap_let) { mod.mdata[mod.nmdata] = f->kids[1]->tok.lex; mod.mdatand[mod.nmdata++] = f->kids[be + 2]; }
+                continue;
+            }
+        }
+        proven_i64 cv;
+        // ★★★ RFC-0154 §8-19 (나) (2026-10-30 · W-20261030-1440) — 값이 `comptime <식>` 이어도 된다: `let K u64 comptime mul 4 8 . . .`.
+        //   그 식은 값 자리의 `comptime` 과 같은 접기로 접고, 다른 모듈 상수를 읽을 수 있다. 앞뒤 순서는 묻지 않는다 — 아직 못 접은 것은
+        //   아래에서 다른 상수가 다 선 뒤에 다시 본다. 셈으로 적은 값(`let K u64 mul 4 8 . .`)은 전처럼 거절한다: 번역 시점에 셈한다는 것이
+        //   글에 보여야 한다(실행 때 셈할 자리가 모듈 맨 위에는 없다).
+        const bool ctx = is_atom(f->kids[be + 1]) && veq(f->kids[be + 1]->tok.lex, "comptime") && be + 3 == f->nkids;
+        if (!ctx && (!ir_int_lit(f->kids[be + 1]->tok.lex, &cv) || be + 2 != f->nkids)) {
+            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME",
+                              .msg = "a module-level `let` is a NAMED CONSTANT — its value must be "
+                                     "known at compile time: an integer literal, or `comptime <expr>` "
+                                     "(`let K u64 comptime mul 4 8 . . .`). An expression without "
+                                     "`comptime` is not folded here",
+                              .line = f->line, .col = 0 };
+            (void)proven_array_push(&ir.diags, &cd);
+            ir.ok = false;
+            continue;
+        }
+        if (mod.nmconst < mod.cap_let && npend < mod.cap_let) {
+            mod.mconst[mod.nmconst] = f->kids[1]->tok.lex;
+            mod.mconstv[mod.nmconst] = ctx ? 0 : cv;
+            mod.mconstt[mod.nmconst] = ity_of_decl_c(&mod, f, 2, be);
+            if (ctx) { pend[npend] = f; pendv[npend] = f->kids[be + 2]; pendi[npend] = mod.nmconst; npend++; }
+            mod.nmconst++;
+        } else {
+            IR_LIMIT(&ir, true, "module constants");
+        }
+    }
+    // `comptime` 로 적은 모듈 상수 — 표에 이름은 섰지만 값은 아직이다. 못 접은 이름이 보이지 않게 표를 잠시 줄여 접고, 한 바퀴에 하나도
+    //   못 접으면 남은 것은 거절한다(다른 상수를 읽다 돌아오는 고리 · 상수가 아닌 이름 · 넘침).
+    if (npend) {
+        // (done · hide 는 위에서 잡았다)
+        proven_size_t left = npend;
+        for (bool prog = true; left && prog; ) {
+            prog = false;
+            for (proven_size_t q = 0; q < npend; q++) {
+                if (done[q]) continue;
+                // 아직 못 접은 상수의 이름을 표에서 가린다(값 0 으로 읽히면 거짓 상수가 된다)
+                proven_size_t nh = 0;
+                for (proven_size_t r = 0; r < npend; r++) if (!done[r]) { hide[nh++] = mod.mconst[pendi[r]]; mod.mconst[pendi[r]] = (proven_u8str_view_t){ 0 }; }
+                proven_i64 v; const low_ctfe_names_t nm = ir_ctfe_names(&mod);
+                ir_ctfe_record(&mod, pendv[q]);   // ★ 2026-10-31 — 부르는 `fn` 의 슬라이스 인자(배열 · 슬라이스 모듈 상수 · 글)를 미리 짓는 동안 적는다
+                const bool ok = ir_ctfe_fold(pendv[q], &nm, &v, IR_CTFE_FUEL);
+                nh = 0;
+                for (proven_size_t r = 0; r < npend; r++) if (!done[r]) mod.mconst[pendi[r]] = hide[nh++];
+                if (ok) { mod.mconstv[pendi[q]] = v; done[q] = true; left--; prog = true; }
+            }
+        }
+        for (proven_size_t q = 0; q < npend; q++) {
+            if (done[q]) continue;
+            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME",
+                              .msg = "this module constant's `comptime` expression could not be folded — it may "
+                                     "read a name that is not a constant, read a constant that reads it back, or "
+                                     "overflow (what folds: integer literals, other module constants, `machine.*`, "
+                                     "`native_lanes t`, `config <name>` and the pure scalar ops)",
+                              .line = pend[q]->line, .col = 0 };
+            (void)proven_array_push(&ir.diags, &cd);
+            ir.ok = false;
+        }
+    }
+
+    // ★ RFC-0015 §6.3 — 배열 모듈 상수의 `comptime` 자리: 미리 짓는 동안 인자의 값을 적는다(다른 모듈 상수가 다 선 뒤 — 인자가 그것을 읽어도 된다).
+    //   답은 수가 아니라서 접기는 언제나 false 다 — 부르는 길(ctfe_u)이 자리에 인자를 적는 것만이 여기의 일이다.
+    for (proven_size_t q = 0; q < mod.nmdata; q++) {
+        ir_ctfe_record(&mod, mod.mdatand[q]);
+        // ★ 2026-10-31 — 읽는 자리가 없어도 거절은 선언에서 말한다(정수 모듈 상수와 같다 — 못 지은 상수를 조용히 두지 않는다)
+        const char *why = g_cc_prepass ? NULL : low_ctfe_call_why(mod.mdatand[q]);
+        if (why) {
+            low_diag_t cd = { .sev = LOW_SEV_ERROR, .code = "E-CONST-NOTCOMPTIME", .msg = why, .line = mod.mdatand[q]->line, .col = 0 };
+            (void)proven_array_push(&ir.diags, &cd);
+            ir.ok = false;
+        }
+    }
+
+    ir_type_decls(&ir, &mod, pr);
+
+    // ★★★ **같은 이름에 번호가 둘이었다** — 그리고 그것이 **조용히 틀린 답**을 냈다.
+    //
+    //   오류 값은 **오류-이름 표**의 인덱스이고(IRW_WRAP_ERR / error_value),
+    //   enum 변형 리터럴은 **변형 표**의 인덱스다(RFC: enum 값 = 변형 인덱스, 런타임 태그 없음).
+    //   두 표는 **순서가 다르다.** 그래서:
+    //
+    //       if eq (error_value r) delta . do … end       ← r 은 진짜로 err delta 인데
+    //
+    //   **거짓**이 나왔다. 프로그램이 자기 오류를 자기 이름과 비교하는데 **틀린 답**을 받는다.
+    //   진단도 없이. 이것이 가장 나쁜 종류다 — 컴파일되고, 실행되고, **틀린다.**
+    //
+    //   ⇒ 두 표를 **하나의 번호로** 묶는다: 변형 이름들을 **변형 표와 같은 순서로** 오류 표에
+    //     미리 심는다. 그러면 모든 enum 변형에서 `err-index == variant-index` 다.
+    //     (enum 없이 쓰는 자유 오류 이름은 그 뒤에 붙는다 — 언어가 그 형태도 허용한다.)
+    // ★ RFC-0150 §8-31 — 폭을 적은 열거의 칸마다 (번호, 순번) 짝을 표에 싣는다. 모든 선언을 읽은 뒤라 열거가 구조체 뒤에 적혀도 된다.
+    //   ★ W-20261209-2214 — 표의 칸 수를 먼저 센다(전엔 512 칸이고 넘으면 **조용히** 잘랐다 — 잘린 칸의 갈래는 «어느 갈래도 아니다» 가 됐다).
+    {
+        proven_size_t need = 0;
+        for (proven_size_t si = 0; si < ir.nstructs; si++)
+            for (proven_size_t q = 0; q < ir.structs[si].nf; q++) {
+                const low_ir_sfield_t *sf = &ir.structs[si].f[q];
+                if (!sf->ename.size) continue;
+                const proven_u8str_view_t en = low_view_after_last(sf->ename, '.');
+                for (proven_size_t vi = 0; vi < mod.nenumv; vi++) if (proven_u8str_view_eq(mod.enum_owner[vi], en)) need++;
+            }
+        if (need > 65535) {   // elo · ehi 가 16 비트다
+            low_diag_t d = { .sev = LOW_SEV_ERROR, .code = "E-IR-LIMIT",
+                             .msg = "this compilation unit has more than 65535 (field, variant) pairs of width-declared enums in struct fields; "
+                                    "the per-field range is 16 bits (W-20261209-2214)", .line = 0, .col = 0 };
+            (void)proven_array_push(&ir.diags, &d); ir.ok = false; need = 0;
+        }
+        ir.enum_tab_num = low_zalloc(need ? need : 1, sizeof *ir.enum_tab_num);
+        ir.enum_tab_vi = low_zalloc(need ? need : 1, sizeof *ir.enum_tab_vi);
+        if (!ir.enum_tab_num || !ir.enum_tab_vi) { ir.ok = false; return ir; }
+        ir.cap_enum_tab = need;
+    }
+    for (proven_size_t si = 0; si < ir.nstructs; si++)
+        for (proven_size_t q = 0; q < ir.structs[si].nf; q++) {
+            low_ir_sfield_t *sf = &ir.structs[si].f[q];
+            if (!sf->ename.size) continue;
+            proven_u8str_view_t en = low_view_after_last(sf->ename, '.');
+            sf->elo = (proven_u16)ir.nenum_tab;
+            for (proven_size_t vi = 0; vi < mod.nenumv && ir.nenum_tab < ir.cap_enum_tab; vi++)
+                if (proven_u8str_view_eq(mod.enum_owner[vi], en)) {
+                    ir.enum_tab_num[ir.nenum_tab] = mod.enum_num[vi]; ir.enum_tab_vi[ir.nenum_tab++] = (proven_i64)vi;
+                }
+            sf->ehi = (proven_u16)ir.nenum_tab;
+        }
+    for (proven_size_t i = 0; i < mod.nenumv && ir_room_errs(&ir); i++) {
+        bool have = false;
+        for (proven_size_t q = 0; q < ir.nerrs; q++)
+            if (proven_u8str_view_eq(ir.errs[q], mod.enumv[i])) { have = true; break; }
+        if (!have) ir.errs[ir.nerrs++] = mod.enumv[i];
+    }
+
+    // ★★ **투명 별칭**(SPEC-004 §89): `type X is Y` 면 **X 와 Y 는 같은 타입이다.**
+    //   그런데 IR 은 구조체 별칭을 전혀 몰랐다:
+    //     type p2 is pt .   →   `view s as p2` = "선언된 구조체가 아니다"
+    //                           `input q p2`   = 구조체 파라미터로 안 잡힌다
+    //   명세가 "같은 타입" 이라고 한 것을 도구가 **다른 타입으로 취급**했다.
+    //   같은 레이아웃을 그 이름으로도 등록한다. (별칭의 별칭까지 — 그래서 고정점까지 돈다.)
+    for (int round = 0; round < 4; round++) {
+        bool grew = false;
+        for (proven_size_t i = 0; i < pr->nforms && ir.nstructs < ir.cap_structs; i++) {
+            const low_cst_t *f = pr->forms[i];
+            if (f->kind != LOW_CST_FORM || f->nkids < 3 || !is_atom(f->kids[0]) ||
+                f->kids[0]->tok.kw != LOW_KW_TYPE || !is_atom(f->kids[1]) || !is_atom(f->kids[2]))
+                continue;
+            bool have; (void)ir_struct_find(&ir, f->kids[1]->tok.lex, &have);
+            if (have) continue;                                  // 이미 등록됨
+            bool src; proven_size_t si = ir_struct_find(&ir, f->kids[2]->tok.lex, &src);   // ★ `is` 제거: 대상은 kids[2]
+            if (!src) continue;                                  // 구조체 별칭이 아니다
+            ir.structs[ir.nstructs] = ir.structs[si];            // **같은 레이아웃**
+            ir.structs[ir.nstructs].name = f->kids[1]->tok.lex;  // …새 이름으로
+            // ★ W-20261210-0931 — 칸 목록은 포인터다. 별칭도 제 목록을 가진다(뒤 패스가 칸을 고칠 때 원본까지 바뀌지 않게)
+            if (!ir_sf_own(&ir, &ir.structs[ir.nstructs])) { ir.ok = false; break; }
+            ir.nstructs++;
+            grew = true;
+        }
+        if (!grew) break;
+    }
+
+    // ★★ op 같은 form 의 **평평한 목록**. actor 의 `on` 핸들러는 actor 블록 **안**에 있으므로
+    //   최상위만 훑으면 **통째로 사라진다** — 그것이 바로 이 버그였다(IR 0 defs).
+    //   여기서 한 번 모으고, pass1/pass2 는 이 목록을 돈다. `sidx` = 그 핸들러가 속한 actor
+    //   상태 레코드의 인덱스(핸들러의 유일한 파라미터가 그 인스턴스다).
+    // ★ `owner` = 이 form 이 놓인 **모듈**(RFC-0060 재개). 여러 파일이 한 단위로 링크되므로
+    //   `module X .` 이 여러 번 나오고, 그 사이의 선언이 X 의 것이다. 선형 훑기로 충분하다.
+    // ★ W-20261209-1712 — 전엔 스택에 [IR_MAXOPS] 칸. 이제 올 수 있는 수(최상위 폼 + 액터 블록 안의 폼)만큼 작업 아레나에.
+    proven_size_t opfcap = 1;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i]; opfcap++;
+        if (f->kind == LOW_CST_FORM && f->nkids >= 2 && f->kids[f->nkids - 1]->kind == LOW_CST_BLOCK)
+            opfcap += f->kids[f->nkids - 1]->nkids;
+    }
+    proven_result_mem_mut_t om_ = work.alloc_fn(work.ctx, opfcap * sizeof(ir_opf_t), alignof(ir_opf_t));
+    if (om_.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir_opf_t *opf = (ir_opf_t *)(void *)om_.value.ptr;
+    proven_size_t nops = 0;
+    proven_u8str_view_t cur_mod = { 0 };
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        if (f->kind != LOW_CST_FORM || f->nkids < 2 || !is_atom(f->kids[0])) continue;
+        low_kw_t kw = f->kids[0]->tok.kw;
+        if (kw == LOW_KW_MODULE && is_atom(f->kids[1])) { cur_mod = f->kids[1]->tok.lex; continue; }
+        if (nops >= IR_MAXOPS) { IR_LIMIT(&ir, true, "ops"); break; }
+        if (kw == LOW_KW_FN || kw == LOW_KW_PROC || kw == LOW_KW_TEST) {
+            // ★★★ **제네릭 틀은 낮추지 않는다** (RFC-0021). 단형화가 호출 자리를 전부 인스턴스
+            //   (`op#T`·`op#4`)로 바꾸므로 틀 자신은 **부를 수 없다**. 그런데 틀의 몸은 comptime
+            //   파라미터를 참조하고 그 파라미터는 지워지므로, 낮추면 **미정의 이름**이 된다.
+            //   ★ 타입 파라미터만 있을 땐 이 병이 안 보였다 — 몸이 `t` 를 **값으로 안 썼기** 때문이다.
+            //     값 comptime 파라미터를 접기 시작하니 비로소 드러났다(`mul x k` 의 `k`).
+            if (low_is_generic_template(f)) continue;
+            opf[nops].f = f; opf[nops].sidx = -1; opf[nops].owner = cur_mod; nops++;
+            continue;
+        }
+        if (kw != LOW_KW_ACTOR || !is_atom(f->kids[1])) continue;
+        bool afound; proven_size_t as = ir_struct_find(&ir, f->kids[1]->tok.lex, &afound);
+        if (!afound) continue;
+        const low_cst_t *blk = f->kids[f->nkids - 1];
+        if (blk->kind != LOW_CST_BLOCK) continue;
+        for (proven_size_t j = 0; j < blk->nkids; j++) {
+            if (nops >= IR_MAXOPS) { IR_LIMIT(&ir, true, "ops"); break; }
+            const low_cst_t *h = blk->kids[j];
+            if (h->kind != LOW_CST_FORM || h->nkids < 2 || !is_atom(h->kids[0])) continue;
+            // ★ 액터 블록 **안에 있다는 것**이 곧 "핸들러다" 이다 — `on` 은 필요 없었다.
+            low_kw_t hk = h->kids[0]->tok.kw;
+            if (hk != LOW_KW_FN && hk != LOW_KW_PROC) continue;
+            opf[nops].f = h; opf[nops].sidx = (int)as; opf[nops].owner = cur_mod; nops++;
+        }
+    }
+    // ★ W-20261209-1712 — def 표는 op 폼의 수 + 합성 청크 워커(`__bulk_<k>`, 많아야 IR_MAXBULKS)만큼. 전엔 늘 IR_MAXOPS 칸.
+    //   def 는 이 둘에서만 생긴다(ndefs++ 두 자리) — 그러니 칸이 모자랄 수 없다.
+    const proven_size_t defcap = nops + IR_MAXBULKS;
+    proven_result_mem_mut_t dm = work.alloc_fn(work.ctx, defcap * sizeof(low_ir_def_t), alignof(low_ir_def_t));
+    if (dm.err != PROVEN_OK) { ir.ok = false; return ir; }
+    ir.defs = (low_ir_def_t *)(void *)dm.value.ptr;
+    memset(ir.defs, 0, defcap * sizeof(low_ir_def_t));
+    for (proven_size_t i = 0; i < defcap; i++) ir.defs[i].bulk_id = -1;
+
+    ir_op_heads(&ir, &mod, pr, work, opf, nops);
+
+    // ★ 2026-10-31 (W-20261031-1118) — 모듈 상수의 `comptime` 자리를 구조체 배치가 선 뒤 한 번 더 적는다: 위에서 적을 때는 구조체가 아직
+    //   없어서 구조체 · 구조체 슬라이스 인자를 읽지 못했다(이미 적은 자리는 ir_ctfe_record 가 건너뛴다)
+    for (proven_size_t q = 0; q < npend; q++) ir_ctfe_record(&mod, pendv[q]);
+    low_free(pend); low_free(pendv); low_free(pendi); low_free(done); low_free(hide);   // ★ W-20261209-2214 — 접기를 미룬 상수의 자리표
+    pend = pendv = NULL; pendi = NULL; done = NULL; hide = NULL;
+    for (proven_size_t q = 0; q < mod.nmdata; q++) ir_ctfe_record(&mod, mod.mdatand[q]);
+
+    ir_op_bodies(&ir, &mod, pr, work, opf, nops);
+
+    // pass 3: SCC fixed-point Merkle def-hashes
+    ir_def_hashes(work, &ir);
+    ir_static_check(&ir);    // `static` 등급: 증명 못 한 부름 · 반환은 거절
+    ir_contract_calls(&ir);  // ★ RFC-0187 M2 — 계약 식의 부름: 순수한 `fn` 만, 되돌아오는 고리 없이(부름을 고쳐 쓰는 패스 전)
+    ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 풀 셈이 틀 창에 드는 값을 빼려면 먼저 센다(아래 패스는 부르는 곳만 고쳐 쓴다 — 칸 수는 그대로다)
+    ir_pool_scan(&ir);   // ★ RFC-0150 §8-11 — 풀을 되감지 못하는 반복을 찾는다(저자 경고 · 아래)
+    ir_fold_twins(&ir);
+    ir_call_through_forwarders(&ir);
+    ir_excl_skip(&ir);       // ★ W-20261104-1345 — 모든 부름 자리가 보증하는 겹침 검사를 지운다(부름을 고쳐 쓴 뒤 — 받는 쪽이 마지막 것이다)
+    ir_frame_windows(&ir);   // ★ RFC-0132 P4e — 마지막 IR 에서 다시 센다(위 패스가 부름을 고쳐 썼다 — 같은 수가 나와야 한다)
+    ir_pardo_callees(&ir);
+    ir_bulk_callees(&ir);
     work.free_fn(work.ctx, opf);
     return ir;
 }
@@ -3570,7 +3606,7 @@ static void lowdb_collect_calls(const low_ir_t *ir, proven_size_t idx, proven_u8
         }
         bool dup = false;
         for (proven_size_t q = 0; q < *nout; q++) if (out_ids[q] == (proven_u16)c) { dup = true; break; }
-        if (!dup && *nout < 128) out_ids[(*nout)++] = (proven_u16)c;
+        if (!dup) out_ids[(*nout)++] = (proven_u16)c;
     }
 }
 
@@ -3665,9 +3701,11 @@ int low_ir_emit_db(const low_ir_t *ir, low_out_t *out) {
         low_puts(out, " calls:");
         {
             static proven_u8 *seen_synth; static proven_size_t sscap;   // ★ W-20261209-1712 — op 수만큼
+            static proven_u16 *cids; static proven_size_t cidcap;
+            LOW_FIT(cids, cidcap, ir->ndefs);
             LOW_FIT(seen_synth, sscap, ir->ndefs);
             memset(seen_synth, 0, ir->ndefs);
-            proven_u16 cids[128]; proven_size_t ncids = 0;
+            proven_size_t ncids = 0;
             lowdb_collect_calls(ir, i, seen_synth, cids, &ncids);
             for (proven_size_t a = 1; a < ncids; a++) {
                 proven_u16 key = cids[a]; proven_size_t b2 = a;

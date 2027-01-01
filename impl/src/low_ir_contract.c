@@ -1139,8 +1139,8 @@ low_ir_ctest_t low_ir_contract_tests(const low_ir_t *ir, proven_allocator_t work
                     // ★ `bool` 자리의 바이트는 0 · 1 이어야 입구를 지난다(`slice bool` · 구조체 나열의 `bool` 칸).
                     if (d->param_boolel & 1u) v &= 1;
                     if ((d->param_slice & 1u) && d->param_selem[0]) {
-                        low_ir_cfield_t cf_[64]; const proven_size_t si_ = (proven_size_t)d->param_selem[0] - 1;
-                        const proven_size_t nc_ = low_ir_struct_cfields(ir, si_, cf_, 64), tot_ = ir->structs[si_].total;
+                        const proven_size_t si_ = (proven_size_t)d->param_selem[0] - 1;
+                        LOW_CFIELDS(cf_, nc_, ir, si_); const proven_size_t tot_ = ir->structs[si_].total;
                         for (proven_size_t k_ = 0; k_ < nc_ && tot_; k_++) if (cf_[k_].isbool && (proven_size_t)q % tot_ == cf_[k_].off) v &= 1;
                     }
                     args[q] = v;

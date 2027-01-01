@@ -26,6 +26,7 @@
 #define LOW_IR_H
 
 #include <stdio.h>
+#include "low_mem.h"
 #include "low_out.h"
 #include "proven/array.h"
 #include "low_cst.h"
@@ -208,7 +209,7 @@ typedef struct {
     proven_u8str_view_t target;   // 이 ISA 에서만 컴파일된다 — 아니면 **거절한다**(조용히 빼지 않는다)
     proven_u8str_view_t tmpl;     // 텍스트 리터럴 원문 (RFC-0001 §4.8) — 컴파일러는 **안 읽는다**
     low_ir_asmop_t      ops[8];   proven_size_t nops;
-    proven_u8str_view_t clob[8];  proven_size_t nclob;
+    proven_u8str_view_t clob[64]; proven_size_t nclob;
     proven_u8str_view_t opt[8];   proven_size_t nopt;
     proven_u32          line;
 } low_ir_asm_t;
@@ -846,7 +847,7 @@ typedef struct {
     proven_array_t      diags;     // of low_diag_t
     // ★ 명령이 가리키는 **파일 이름표** (REQ-0015): 0 번은 «모름» 이다(빈 이름).
     //   한 단위에 모듈 여럿이 링크되므로 줄만으로는 자리를 못 짚는다.
-    const char         *files[64];
+    const char         *files[72];   // 단위의 파일은 64 개까지다(MAX_FILES) — 0 번은 «모름» 이라 한 칸이 더 든다
     proven_size_t       nfiles;
     low_ir_bulk_t       bulks[IR_MAXBULKS];
     proven_size_t       nbulks;
@@ -919,7 +920,16 @@ typedef struct {
 // RFC-0150 §8-31 — 구조체 배치 안의 **제약 있는 칸**(안에 든 구조체까지): `bool`(바이트가 0 · 1) · 폭을 적은 열거(번호가 표
 //   enum_tab[elo .. ehi) 에 있다). `try_view` 가 그 바이트를 재고, 아니면 `none` 이다. 수를 돌려준다.
 typedef struct { proven_u16 off; proven_u8 size; bool be; bool isbool; proven_u16 elo, ehi; } low_ir_cfield_t;
+// 제약 있는 칸의 **수**를 돌려준다(cap 보다 클 수 있다 — cap 까지만 적는다). 목록을 도는 곳은 아래 LOW_CFIELDS 를 쓴다.
 proven_size_t low_ir_struct_cfields(const low_ir_t *ir, proven_size_t si, low_ir_cfield_t *out, proven_size_t cap);
+// ★ RFC-0197 F4 — 칸 목록을 통째로 받는다. 64 개까지는 스택, 그보다 많으면 힙(스코프 끝에서 놓는다). 전엔 모두가 64 칸 표만 봐서
+//   65 번째부터의 `bool` · 열거 칸은 VM 도 C 도 값을 재지 않았다.
+#define LOW_CFIELDS(cf, nc, ir_, si_)                                                                                   \
+    low_ir_cfield_t cf##_s[64]; const proven_size_t nc = low_ir_struct_cfields((ir_), (si_), cf##_s, 64);              \
+    __attribute__((cleanup(low_free_at))) low_ir_cfield_t *cf##_h =                                                     \
+        nc > 64 ? (low_ir_cfield_t *)low_need(nc, sizeof(low_ir_cfield_t)) : (low_ir_cfield_t *)0;                       \
+    if (cf##_h) (void)low_ir_struct_cfields((ir_), (si_), cf##_h, nc);                                                  \
+    const low_ir_cfield_t *cf = cf##_h ? cf##_h : cf##_s
 bool low_ir_cfield_ok(const low_ir_t *ir, const low_ir_cfield_t *cf, const unsigned char *p);   // 그 바이트가 맞는 값인가
 // 프로그램 입구에서 `bool` 이어야 할 바이트가 모두 0 · 1 인가 — 매개변수 q 의 바이트 p[0..n) (나열 · 구조체 · 구조체의 나열).
 // 별칭(`type` · `newtype`)의 바탕 타입 낱말 — 별칭이 아니면 그대로.

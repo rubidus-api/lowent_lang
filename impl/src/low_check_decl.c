@@ -43,7 +43,6 @@ static void ck_no_shadow(low_check_result_t *out, const low_cst_t *nd,
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_no_shadow(out, nd->kids[i], top, ntop);
 }
 
-
 // ═══ **가림 전면 금지** · **낱말은 이름이 아니다** (SPEC-002 §2.10 · 부록 K · WO-0074) ═══
 //
 // ★★★ 정본은 *"겹치는 scope 에서 동명 재바인딩 금지 → 한 이름이 한 scope 에서 정확히 한 대상"*
@@ -177,7 +176,6 @@ static void ck_scope_walk(low_check_result_t *out, const low_cst_t *nd,
     if (nd->kind == LOW_CST_BLOCK) *n = mark;   // 블록을 나가면 그 안의 이름은 사라진다
     if (is_for) *n = before_for;                // 루프를 나가면 그 셈·원소 이름도 사라진다
 }
-
 
 // ═══ **모든 길이 값을 돌려주는가** (RFC-0019 G-TOTAL · WO-0074) ═══════════════
 //
@@ -369,7 +367,6 @@ void ck_op_names_deep(low_check_result_t *out, const low_cst_t *nd,
     }
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_op_names_deep(out, nd->kids[i], mine, nmine);
 }
-
 
 // ── 계약 절의 **이름은 무언가를 가리켜야 한다** (PRINCIPLES.md §0) ────────────────
 // `tests`·`access`·`parallel` 은 이름을 적는다. 그런데 그 이름이 아무것도 가리키지 않아도
@@ -1045,7 +1042,6 @@ typedef struct {
 
 bool ck_atom(const low_cst_t *n) { return n && n->kind == LOW_CST_ATOM; }
 
-
 // ★ 본문 어딘가에 어휘 region 블록이 있나 — 그것이 곧 할당 권한이다.
 // ★ 종류로 가른 영역 블록 — `want_heap` 이면 `heap` 블록, 아니면 그 밖의 일곱 종류(고정 창).
 bool ck_has_region_kind(const low_cst_t *nd, bool want_heap) {
@@ -1068,6 +1064,12 @@ static bool ck_form_is_clause(const low_cst_t *f) {
 }
 
 // 이 요구/구현에서 낱말 `w` 로 시작하는 절의 **뒤 낱말들**을 모은다.
+// 요구 하나(머리와 절들)에 들 수 있는 낱말 수의 위 끝 — 표는 이만큼 잡는다.
+static proven_size_t ck_req_words(const low_cst_t *head, const low_cst_t *const *cl, proven_size_t ncl) {
+    proven_size_t n = head->nkids;
+    for (proven_size_t c = 0; c < ncl; c++) n += cl[c]->nkids;
+    return n;
+}
 static proven_size_t ck_clause_words(const low_cst_t *head, const low_cst_t *const *cl,
                                      proven_size_t ncl, const char *w,
                                      proven_u8str_view_t *out, proven_size_t max) {
@@ -1112,7 +1114,7 @@ static proven_size_t ck_clause_words(const low_cst_t *head, const low_cst_t *con
 //     **말하고 있었으므로**, 알맹이부터 절 끝까지의 낱말을 **전부** 대조한다.
 //     ☞ 아직 안 보는 것(정직히): `mut`/`owned` 같은 **접근 한정자**. 그것을 계약에 넣을지는
 //       별개 질문이고(구현이 trait 보다 덜 빌려주는 것은 안전할 수 있다), 여기서 답하지 않는다.
-#define CK_TP_MAXW 6
+#define CK_TP_MAXW 24
 typedef struct { proven_u8str_view_t w[CK_TP_MAXW]; proven_size_t nw; } ck_tparam_t;
 static proven_size_t ck_trait_params(const low_cst_t *head, const low_cst_t *const *cl,
                                      proven_size_t ncl,
@@ -1308,11 +1310,12 @@ void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *pr) {
                 }
 
                 // ── 출력
-                proven_u8str_view_t ro[8], io_[8];
+                const proven_size_t rwn = ck_req_words(req[r].head, req[r].clauses, req[r].nclauses);
+                LOW_TABLE(proven_u8str_view_t, ro, rwn); LOW_TABLE(proven_u8str_view_t, io_, impl->nkids);
                 proven_size_t nro = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses,
-                                                    "output", ro, 8);
+                                                    "output", ro, rwn);
                 proven_size_t nio = 0;
-                for (proven_size_t i = ih.out_s; i < ih.out_e && nio < 8; i++)
+                for (proven_size_t i = ih.out_s; i < ih.out_e; i++)
                     if (ck_atom(impl->kids[i])) io_[nio++] = impl->kids[i]->tok.lex;
                 bool outbad = (nro != nio);
                 for (proven_size_t i = 0; !outbad && i < nro; i++) {
@@ -1327,11 +1330,11 @@ void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *pr) {
                 }
 
                 // ── 효과: 구현 ⊆ 트레이트. 더 많은 일을 하면 호출자의 추론이 무너진다.
-                proven_u8str_view_t re[8], ie[8];
+                LOW_TABLE(proven_u8str_view_t, re, rwn); LOW_TABLE(proven_u8str_view_t, ie, impl->nkids);
                 proven_size_t nre = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses,
-                                                    "effects", re, 8);
+                                                    "effects", re, rwn);
                 proven_size_t nie = 0;
-                for (proven_size_t i = ih.eff_s; i < ih.eff_e && nie < 8; i++)
+                for (proven_size_t i = ih.eff_s; i < ih.eff_e; i++)
                     if (ck_atom(impl->kids[i])) ie[nie++] = impl->kids[i]->tok.lex;
                 // ★★★★ RFC-0112 D7 — 트레이트가 `via self` 를 적었으면 구현은 **할당 계열 효과**를 더 적을 수 있다.
                 //   (뿌리를 딛는 얼로케이터는 `reserve` 가 `alloc`/`heap` 을 한다 — 그것을 막으면 기본 얼로케이터가
@@ -1367,9 +1370,9 @@ void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *pr) {
                 // ── RFC-0170: `origin` · `disjoint` · 영역 한정 `effects` 서브타이핑 ──
                 {
                     proven_u8str_view_t tpn[LOW_HDR_MAXP]; proven_size_t ntpn = 0;
-                    const low_cst_t *hs[65]; hs[0] = req[r].head;
-                    for (proven_size_t c = 0; c < req[r].nclauses && c < 64; c++) hs[c + 1] = req[r].clauses[c];
-                    proven_size_t nhs = 1 + (req[r].nclauses < 64 ? req[r].nclauses : 64);
+                    LOW_TABLE(const low_cst_t *, hs, req[r].nclauses + 1); hs[0] = req[r].head;
+                    for (proven_size_t c = 0; c < req[r].nclauses; c++) hs[c + 1] = req[r].clauses[c];
+                    const proven_size_t nhs = 1 + req[r].nclauses;
                     for (proven_size_t tcf = 0; tcf < nhs; tcf++) {
                         const low_cst_t *f_ = hs[tcf];
                         proven_size_t st_ = (tcf == 0) ? 1 : 0;
@@ -1382,8 +1385,8 @@ void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *pr) {
                     }
                     bool shifted = (recv_implicit && ntpn > 0 && ih.np + 1 == ntpn);
                     // 1) origin: trait 이 제한하면 impl 은 더 넓거나 생략 불가
-                    proven_u8str_view_t to[16];
-                    proven_size_t nto = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses, "origin", to, 16);
+                    LOW_TABLE(proven_u8str_view_t, to, rwn);
+                    proven_size_t nto = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses, "origin", to, rwn);
                     if (nto > 0) {
                         unsigned long long tmask = 0, imask = 0; bool ihas = false;
                         for (proven_size_t oq = 0; oq < nto; oq++)
@@ -1398,8 +1401,8 @@ void ck_trait_satisfy(low_check_result_t *out, const low_parse_result_t *pr) {
                                  "the implementation's `origin` is absent or wider than what the trait declares (RFC-0170)", line);
                     }
                     // 2) disjoint: impl 이 trait 에 없는 `disjoint` 전제를 추가 요구 불가
-                    proven_u8str_view_t td[32];
-                    proven_size_t ntd = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses, "disjoint", td, 32);
+                    LOW_TABLE(proven_u8str_view_t, td, rwn);
+                    proven_size_t ntd = ck_clause_words(req[r].head, req[r].clauses, req[r].nclauses, "disjoint", td, rwn);
                     for (proven_size_t i = 2; i < impl->nkids; i++) {
                         if (impl->kids[i]->kind == LOW_CST_BLOCK) break;
                         if (!ck_atom(impl->kids[i]) || !veq(impl->kids[i]->tok.lex, "disjoint")) continue;
@@ -1534,7 +1537,7 @@ void ck_requires_unsat(low_check_result_t *out, const low_parse_result_t *pr) {
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
         if (kw != LOW_KW_FN && kw != LOW_KW_PROC) continue;
-        struct { proven_u8str_view_t nm; proven_u64 lo, hi; proven_u32 line; } iv[16];
+        typedef struct { proven_u8str_view_t nm; proven_u64 lo, hi; proven_u32 line; } iv_t; LOW_TABLE(iv_t, iv, f->nkids);
         proven_size_t niv = 0;
         for (proven_size_t j = 2; j + 3 < f->nkids; j++) {
             if (!ck_atom(f->kids[j]) || !veq(f->kids[j]->tok.lex, "requires")) continue;
@@ -1554,7 +1557,6 @@ void ck_requires_unsat(low_check_result_t *out, const low_parse_result_t *pr) {
             for (proven_size_t q = 0; q < niv; q++)
                 if (proven_u8str_view_eq(iv[q].nm, n->tok.lex)) z = q;
             if (z == niv) {
-                if (niv >= 16) continue;                      // ★ 조용히 자르지 않는다 — 더 못 보면 안 본다
                 iv[niv].nm = n->tok.lex; iv[niv].lo = 0; iv[niv].hi = ~(proven_u64)0;
                 iv[niv].line = f->kids[j]->tok.line; niv++;
             }
@@ -1615,8 +1617,7 @@ void ck_trait_bound(low_check_result_t *out, const low_parse_result_t *pr) {
 //     (사용자 결정 — RFC-0060 §7). 가시성은 **접근**을 막지, 이름의 **재사용**을 열지 않는다.
 // ★ W-20261209-1712 — 이 표들(최상위 이름 · import 바인딩 · 선언)은 **폼의 수만큼** 잡는다. 전엔 CK_VIS_MAX(512) 칸이었고
 //   차면 **말없이 그만 모았다** — 513 번째 이름부터는 가시성 검사도, 이름 충돌 검사도 받지 않았다. 항목 하나는 폼 하나에서 오므로
-//   폼의 수가 넉넉한 상한이다. 못 잡으면(메모리) 전처럼 512 칸으로 물러선다(CK_VIS_FALLBACK).
-#define CK_VIS_FALLBACK 512
+//   폼의 수가 넉넉한 상한이다.
 typedef struct {
     proven_u8str_view_t name, mod;
     bool exported;
@@ -1635,13 +1636,13 @@ typedef struct {
 //   ★ 근사는 **op 단위 과대근사**다: 이 op 어딘가에서 묶인 이름이면 이 op 안의 맨이름
 //     사용은 지역 참조로 본다. 바인딩 **앞**에서 쓰는 경우를 놓치지만 그것은 미정의
 //     이름 오류로 **다른 검사가 잡는다** — 여기서 두 번 잡을 일이 아니다.
-#define CK_VIS_MAXLOC 256
-typedef struct { proven_u8str_view_t n[CK_VIS_MAXLOC]; proven_size_t c; } ck_locset_t;
+typedef struct { proven_u8str_view_t *n; proven_size_t c, cap; } ck_locset_t;
 static ck_locset_t g_ck_loc;   // 이 파일의 다른 표들과 같은 규율(단일 스레드 검사기)
 static void ck_loc_add(proven_u8str_view_t n) {
-    if (!n.size || g_ck_loc.c >= CK_VIS_MAXLOC) return;
+    if (!n.size) return;
     for (proven_size_t i = 0; i < g_ck_loc.c; i++)
         if (proven_u8str_view_eq(g_ck_loc.n[i], n)) return;
+    LOW_FIT(g_ck_loc.n, g_ck_loc.cap, g_ck_loc.c + 1);
     g_ck_loc.n[g_ck_loc.c++] = n;
 }
 static bool ck_loc_has(proven_u8str_view_t n) {
@@ -1924,8 +1925,8 @@ static void ck_alias_walk(low_check_result_t *out, const low_cst_t *nd,
     for (proven_size_t i = 0; i < nd->nkids; i++) ck_alias_walk(out, nd->kids[i], old, nw, n);
 }
 void ck_use_aliased(low_check_result_t *out, const low_parse_result_t *pr) {
-    proven_u8str_view_t old[64], nw[64]; proven_size_t n = 0;
-    for (proven_size_t i = 0; i < pr->nforms && n < 64; i++) {
+    LOW_TABLE(proven_u8str_view_t, old, pr->nforms); LOW_TABLE(proven_u8str_view_t, nw, pr->nforms); proven_size_t n = 0;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i];
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
         if (f->kids[0]->tok.kw != LOW_KW_USE || !ck_atom(f->kids[1])) continue;
@@ -1983,9 +1984,18 @@ static void ck_own_names(const low_parse_result_t *pr) {
     low_nidx_free(&ix);
     low_free(omod);
 }
+proven_size_t ck_unit_names(const low_parse_result_t *pr) {
+    proven_size_t n = pr->nforms;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
+        const low_cst_t *f = pr->forms[i];
+        const low_cst_t *b = f->nkids ? f->kids[f->nkids - 1] : NULL;
+        if (b && b->kind == LOW_CST_BLOCK) n += b->nkids;
+    }
+    return n;
+}
 void ck_narrow_qual(const low_parse_result_t *pr) {
-    proven_u8str_view_t mods[256]; proven_size_t nmods = 0;
-    for (proven_size_t i = 0; i < pr->nforms && nmods < 256; i++) {
+    LOW_TABLE(proven_u8str_view_t, mods, pr->nforms); proven_size_t nmods = 0;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind == LOW_CST_FORM && f->nkids >= 2 && ck_atom(f->kids[0]) &&
             f->kids[0]->tok.kw == LOW_KW_MODULE && ck_atom(f->kids[1]))
@@ -2007,12 +2017,9 @@ void ck_import_noshadow(low_check_result_t *out, const low_parse_result_t *pr) {
     // ★ import 스코프는 **모듈**이다 — 유닛이 아니다. 여러 파일이 한 유닛으로 이어져도
     //   `module vecs` 의 `use allocs` 와 `module vecgrow` 의 `use allocs` 는 **다른 스코프**다.
     //   유닛 전역으로 세면 두 파일이 같은 의존을 갖는 것만으로 거짓 E-NAME-COLLISION 이 났다.
-    proven_u8str_view_t fb_bind[CK_VIS_FALLBACK], fb_decl[CK_VIS_FALLBACK]; proven_u32 fb_bl[CK_VIS_FALLBACK];
     proven_size_t vcap = pr->nforms ? pr->nforms : 1;
-    proven_u8str_view_t *bind = low_alloc(vcap * sizeof *bind), *decl = low_alloc(vcap * sizeof *decl);
-    proven_u32 *bl = low_alloc(vcap * sizeof *bl);
-    const bool heap = bind && decl && bl;
-    if (!heap) { low_free(bind); low_free(decl); low_free(bl); bind = fb_bind; decl = fb_decl; bl = fb_bl; vcap = CK_VIS_FALLBACK; }
+    proven_u8str_view_t *bind = low_need(vcap, sizeof *bind), *decl = low_need(vcap, sizeof *decl);
+    proven_u32 *bl = low_need(vcap, sizeof *bl);
     proven_size_t nb = 0, ndc = 0;
     proven_u8str_view_t modname = { 0 };
     for (proven_size_t i = 0; i < pr->nforms; i++) {
@@ -2054,15 +2061,12 @@ void ck_import_noshadow(low_check_result_t *out, const low_parse_result_t *pr) {
                      "never overwrite a name in scope. Rename one, or `use … as <alias>` (RFC-0011)", bl[k]);
         if (ndc < vcap) { decl[ndc++] = dn; LOW_HWM("check:vis-decls", ndc, vcap); }
     }
-    if (heap) { low_free(bind); low_free(decl); low_free(bl); }
+    low_free(bind); low_free(decl); low_free(bl);
 }
 
 void ck_visibility(low_check_result_t *out, const low_parse_result_t *pr) {
-    ck_vis_t fb_v[CK_VIS_FALLBACK];
     proven_size_t vcap = pr->nforms ? pr->nforms : 1;
-    ck_vis_t *v = low_alloc(vcap * sizeof *v);
-    const bool heap = v != NULL;
-    if (!heap) { v = fb_v; vcap = CK_VIS_FALLBACK; }
+    ck_vis_t *v = low_need(vcap, sizeof *v);
     proven_size_t nv = 0;
     proven_u8str_view_t cur = { 0 };
     bool multi = false;
@@ -2088,7 +2092,7 @@ void ck_visibility(low_check_result_t *out, const low_parse_result_t *pr) {
         v[nv].exported = f->is_export;
         nv++;
     }
-    if (!multi) { if (heap) low_free(v); return; }      // 모듈이 하나면 가릴 것이 없다
+    if (!multi) { low_free(v); return; }      // 모듈이 하나면 가릴 것이 없다
 
     // ② 각 op 의 본문에서 **다른 모듈의 비공개 이름**을 쓰는가
     cur = (proven_u8str_view_t){ 0 };
@@ -2118,7 +2122,7 @@ void ck_visibility(low_check_result_t *out, const low_parse_result_t *pr) {
         ck_loc_collect(f);
         ck_vis_walk(out, f, v, nv, cur);
     }
-    if (heap) low_free(v);
+    low_free(v);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2413,8 +2417,8 @@ static void ck_comptime_walk(low_check_result_t *out, const low_parse_result_t *
 }
 
 void ck_comptime(low_check_result_t *out, const low_parse_result_t *pr) {
-    ck_cts_t tab[64]; proven_size_t nt = 0;
-    for (proven_size_t i = 0; i < pr->nforms && nt < 64; i++) {
+    LOW_TABLE(ck_cts_t, tab, pr->nforms); proven_size_t nt = 0;
+    for (proven_size_t i = 0; i < pr->nforms; i++) {
         const low_cst_t *f = pr->forms[i]; ck_cur_form = f;
         if (f->kind != LOW_CST_FORM || f->nkids < 2 || !ck_atom(f->kids[0])) continue;
         low_kw_t kw = f->kids[0]->tok.kw;
@@ -2586,8 +2590,8 @@ void ck_group_deadlock(low_check_result_t *out, const low_cst_t *nd,
     if (nd->kind == LOW_CST_FORM && nd->nkids > 0 && nd->kids[0]->kind == LOW_CST_ATOM &&
         veq(nd->kids[0]->tok.lex, "task_group")) {
         if (ck_group_members(nd) >= 2) {
-            const low_opinfo_t *seen[256]; proven_size_t nseen = 0;
-            if (ck_reaches_atom(nd, tab, n, "chrecv", seen, &nseen, 256))
+            LOW_TABLE(const low_opinfo_t *, seen, n); proven_size_t nseen = 0;
+            if (ck_reaches_atom(nd, tab, n, "chrecv", seen, &nseen, seen_cap))
                 emit(out, "E-CONC-DEADLOCK",
                      "this `task_group`'s tasks wait to RECEIVE (`chrecv`) but NOTHING sends. There "
                      "is no `chsend` anywhere in this self-contained module (no `use` imports), and "
@@ -2698,8 +2702,8 @@ static void cd_flow(const low_cst_t *nd, proven_u8str_view_t name, const low_cst
 //   추적되고(untracked 미설정) chsend 가 하나도 안 닿으면(send 미설정) 참.
 static bool cd_chan_provably_unfed(const low_cst_t *ebody, proven_u8str_view_t cname,
                                    const low_cst_t *decl, const low_opinfo_t *tab, proven_size_t n) {
-    cd_visit_t vis[256]; proven_size_t nvis = 0; cd_flow_t fl = { 0 };
-    cd_flow(ebody, cname, decl, tab, n, vis, &nvis, 256, &fl);
+    LOW_TABLE(cd_visit_t, vis, n * LOW_HDR_MAXP); proven_size_t nvis = 0; cd_flow_t fl = { 0 };
+    cd_flow(ebody, cname, decl, tab, n, vis, &nvis, vis_cap, &fl);
     return !fl.untracked && !fl.send;
 }
 
@@ -2709,9 +2713,9 @@ static bool cd_param_recvs(const low_opinfo_t *P, proven_size_t k,
     if (!P || !P->body || !P->form) return false;
     low_op_header_t h = low_op_header(P->form);
     if (h.too_many || k >= h.np) return false;
-    cd_visit_t vis[256]; proven_size_t nvis = 0; cd_flow_t fl = { 0 };
+    LOW_TABLE(cd_visit_t, vis, n * LOW_HDR_MAXP); proven_size_t nvis = 0; cd_flow_t fl = { 0 };
     vis[nvis++] = (cd_visit_t){ P->form, k };
-    cd_flow(P->body, h.p[k].name, NULL, tab, n, vis, &nvis, 256, &fl);
+    cd_flow(P->body, h.p[k].name, NULL, tab, n, vis, &nvis, vis_cap, &fl);
     return fl.recv && !fl.untracked;
 }
 

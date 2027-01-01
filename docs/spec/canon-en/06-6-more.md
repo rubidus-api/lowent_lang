@@ -587,7 +587,9 @@ end
 (2b) If `link "<C name>" .` is written in the head, that name becomes the C name **as it is**. That name shall be acceptable to C
       — ASCII letters · digits · underscores, not starting with a digit, not a reserved word of C or C++, and not starting with `lw_`, `__` or
       `_` + a capital letter. Otherwise it is refused (`E-LINK-NAME`). If two exports in one translation unit
-      have the same C name, it is refused (`E-ABI-NAME-DUP`).
+      have the same C name, it is refused (`E-ABI-NAME-DUP`). The C name an `extern` calls is written with the same letters — but since it is somebody else's name,
+      it may start with `lw_`, `__` or `_` + a capital letter. The library name after `from` consists only of ASCII letters · digits and `_` `-` `+` `.`, and
+      does not start with `-`. Otherwise either is refused (`E-LINK-NAME`).
 
 ```lowent-거부: a C reserved word written as the C name · E-LINK-NAME
 module ex_link_keyword .

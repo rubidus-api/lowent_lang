@@ -1,0 +1,2546 @@
+; low_gir_win.gir — 실행 때 조각의 Windows 판(kernel32). `ops/scripts/gen-gir-win.py` 가 냈다 — 손으로 고치지 않는다.
+==AcquireSRWLockExclusive
+extern @AcquireSRWLockExclusive(ptr, st) -> (st)
+==CloseHandle
+extern @CloseHandle(i64, st) -> (i32, st)
+==CreateDirectoryW
+extern @CreateDirectoryW(ptr, ptr, st) -> (i32, st)
+==CreateFileW
+extern @CreateFileW(ptr, i32, i32, ptr, i32, i32, ptr, st) -> (i64, st)
+==CreateThread
+extern @CreateThread(ptr, i64, ptr, ptr, i32, ptr, st) -> (i64, st)
+==DeleteFileW
+extern @DeleteFileW(ptr, st) -> (i32, st)
+==FindClose
+extern @FindClose(i64, st) -> (i32, st)
+==FindFirstFileW
+extern @FindFirstFileW(ptr, ptr, st) -> (i64, st)
+==FindNextFileW
+extern @FindNextFileW(i64, ptr, st) -> (i32, st)
+==GetConsoleMode
+extern @GetConsoleMode(i64, ptr, st) -> (i32, st)
+==GetConsoleOutputCP
+extern @GetConsoleOutputCP(st) -> (i32, st)
+==GetEnvironmentVariableW
+extern @GetEnvironmentVariableW(ptr, ptr, i32, st) -> (i32, st)
+==GetFileAttributesW
+extern @GetFileAttributesW(ptr, st) -> (i32, st)
+==GetFileInformationByHandle
+extern @GetFileInformationByHandle(i64, ptr, st) -> (i32, st)
+==GetFileInformationByHandleEx
+extern @GetFileInformationByHandleEx(i64, i32, ptr, i32, st) -> (i32, st)
+==GetFileType
+extern @GetFileType(i64, st) -> (i32, st)
+==GetLastError
+extern @GetLastError(st) -> (i32, st)
+==GetLocalTime
+extern @GetLocalTime(ptr, st) -> (st)
+==GetProcAddress
+extern @GetProcAddress(ptr, ptr, st) -> (ptr, st)
+==GetProcessHeap
+extern @GetProcessHeap(st) -> (ptr, st)
+==GetStdHandle
+extern @GetStdHandle(i32, st) -> (i64, st)
+==GetSystemInfo
+extern @GetSystemInfo(ptr, st) -> (st)
+==HeapAlloc
+extern @HeapAlloc(ptr, i32, i64, st) -> (ptr, st)
+==HeapFree
+extern @HeapFree(ptr, i32, ptr, st) -> (i32, st)
+==HeapReAlloc
+extern @HeapReAlloc(ptr, i32, ptr, i64, st) -> (ptr, st)
+==LoadLibraryW
+extern @LoadLibraryW(ptr, st) -> (ptr, st)
+==MoveFileExW
+extern @MoveFileExW(ptr, ptr, i32, st) -> (i32, st)
+==QueryPerformanceCounter
+extern @QueryPerformanceCounter(ptr, st) -> (i32, st)
+==QueryPerformanceFrequency
+extern @QueryPerformanceFrequency(ptr, st) -> (i32, st)
+==ReadFile
+extern @ReadFile(i64, ptr, i32, ptr, ptr, st) -> (i32, st)
+==ReleaseSRWLockExclusive
+extern @ReleaseSRWLockExclusive(ptr, st) -> (st)
+==RemoveDirectoryW
+extern @RemoveDirectoryW(ptr, st) -> (i32, st)
+==SetConsoleOutputCP
+extern @SetConsoleOutputCP(i32, st) -> (i32, st)
+==SetFilePointerEx
+extern @SetFilePointerEx(i64, i64, ptr, i32, st) -> (i32, st)
+==Sleep
+extern @Sleep(i32, st) -> (st)
+==SleepConditionVariableSRW
+extern @SleepConditionVariableSRW(ptr, ptr, i32, i32, st) -> (i32, st)
+==TryAcquireSRWLockExclusive
+extern @TryAcquireSRWLockExclusive(ptr, st) -> (i32, st)
+==WakeConditionVariable
+extern @WakeConditionVariable(ptr, st) -> (st)
+==WriteFile
+extern @WriteFile(i64, ptr, i32, ptr, ptr, st) -> (i32, st)
+==__errno_location
+data @lw$errno x"00000000" align=4
+func @__errno_location($s) -> (ptr, st) {
+  %v1: ptr = symaddr @lw$errno
+  return %v1, $s
+}
+==winerr needs __errno_location GetLastError
+func @lw$winerr($s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: i32, $t6 = call @GetLastError($t4)
+  %v7: i64 = sext %v5
+  $t9 = store %v1, %v7, $t6 align=8
+  %v10: i64 = const 22
+  $t12 = store %v3, %v10, $t9 align=8
+  %v13: i64, $t14 = load %v1, $t12 align=8
+  %v15: i64 = const 2
+  %v16: i1 = icmp.eq %v13, %v15
+  $t209 = if %v16 {
+    %v17: i64 = const 2
+    $t19 = store %v3, %v17, $t14 align=8
+    yield $t19
+  } else {
+    %v20: i64, $t21 = load %v1, $t14 align=8
+    %v22: i64 = const 3
+    %v23: i1 = icmp.eq %v20, %v22
+    $t208 = if %v23 {
+      %v24: i64 = const 2
+      $t26 = store %v3, %v24, $t21 align=8
+      yield $t26
+    } else {
+      %v27: i64, $t28 = load %v1, $t21 align=8
+      %v29: i64 = const 15
+      %v30: i1 = icmp.eq %v27, %v29
+      $t207 = if %v30 {
+        %v31: i64 = const 2
+        $t33 = store %v3, %v31, $t28 align=8
+        yield $t33
+      } else {
+        %v34: i64, $t35 = load %v1, $t28 align=8
+        %v36: i64 = const 18
+        %v37: i1 = icmp.eq %v34, %v36
+        $t206 = if %v37 {
+          %v38: i64 = const 2
+          $t40 = store %v3, %v38, $t35 align=8
+          yield $t40
+        } else {
+          %v41: i64, $t42 = load %v1, $t35 align=8
+          %v43: i64 = const 53
+          %v44: i1 = icmp.eq %v41, %v43
+          $t205 = if %v44 {
+            %v45: i64 = const 2
+            $t47 = store %v3, %v45, $t42 align=8
+            yield $t47
+          } else {
+            %v48: i64, $t49 = load %v1, $t42 align=8
+            %v50: i64 = const 67
+            %v51: i1 = icmp.eq %v48, %v50
+            $t204 = if %v51 {
+              %v52: i64 = const 2
+              $t54 = store %v3, %v52, $t49 align=8
+              yield $t54
+            } else {
+              %v55: i64, $t56 = load %v1, $t49 align=8
+              %v57: i64 = const 161
+              %v58: i1 = icmp.eq %v55, %v57
+              $t203 = if %v58 {
+                %v59: i64 = const 2
+                $t61 = store %v3, %v59, $t56 align=8
+                yield $t61
+              } else {
+                %v62: i64, $t63 = load %v1, $t56 align=8
+                %v64: i64 = const 206
+                %v65: i1 = icmp.eq %v62, %v64
+                $t202 = if %v65 {
+                  %v66: i64 = const 2
+                  $t68 = store %v3, %v66, $t63 align=8
+                  yield $t68
+                } else {
+                  %v69: i64, $t70 = load %v1, $t63 align=8
+                  %v71: i64 = const 5
+                  %v72: i1 = icmp.eq %v69, %v71
+                  $t201 = if %v72 {
+                    %v73: i64 = const 13
+                    $t75 = store %v3, %v73, $t70 align=8
+                    yield $t75
+                  } else {
+                    %v76: i64, $t77 = load %v1, $t70 align=8
+                    %v78: i64 = const 16
+                    %v79: i1 = icmp.eq %v76, %v78
+                    $t200 = if %v79 {
+                      %v80: i64 = const 13
+                      $t82 = store %v3, %v80, $t77 align=8
+                      yield $t82
+                    } else {
+                      %v83: i64, $t84 = load %v1, $t77 align=8
+                      %v85: i64 = const 65
+                      %v86: i1 = icmp.eq %v83, %v85
+                      $t199 = if %v86 {
+                        %v87: i64 = const 13
+                        $t89 = store %v3, %v87, $t84 align=8
+                        yield $t89
+                      } else {
+                        %v90: i64, $t91 = load %v1, $t84 align=8
+                        %v92: i64 = const 82
+                        %v93: i1 = icmp.eq %v90, %v92
+                        $t198 = if %v93 {
+                          %v94: i64 = const 13
+                          $t96 = store %v3, %v94, $t91 align=8
+                          yield $t96
+                        } else {
+                          %v97: i64, $t98 = load %v1, $t91 align=8
+                          %v99: i64 = const 83
+                          %v100: i1 = icmp.eq %v97, %v99
+                          $t197 = if %v100 {
+                            %v101: i64 = const 13
+                            $t103 = store %v3, %v101, $t98 align=8
+                            yield $t103
+                          } else {
+                            %v104: i64, $t105 = load %v1, $t98 align=8
+                            %v106: i64 = const 108
+                            %v107: i1 = icmp.eq %v104, %v106
+                            $t196 = if %v107 {
+                              %v108: i64 = const 13
+                              $t110 = store %v3, %v108, $t105 align=8
+                              yield $t110
+                            } else {
+                              %v111: i64, $t112 = load %v1, $t105 align=8
+                              %v113: i64 = const 132
+                              %v114: i1 = icmp.eq %v111, %v113
+                              $t195 = if %v114 {
+                                %v115: i64 = const 13
+                                $t117 = store %v3, %v115, $t112 align=8
+                                yield $t117
+                              } else {
+                                %v118: i64, $t119 = load %v1, $t112 align=8
+                                %v120: i64 = const 158
+                                %v121: i1 = icmp.eq %v118, %v120
+                                $t194 = if %v121 {
+                                  %v122: i64 = const 13
+                                  $t124 = store %v3, %v122, $t119 align=8
+                                  yield $t124
+                                } else {
+                                  %v125: i64, $t126 = load %v1, $t119 align=8
+                                  %v127: i64 = const 167
+                                  %v128: i1 = icmp.eq %v125, %v127
+                                  $t193 = if %v128 {
+                                    %v129: i64 = const 13
+                                    $t131 = store %v3, %v129, $t126 align=8
+                                    yield $t131
+                                  } else {
+                                    %v132: i64, $t133 = load %v1, $t126 align=8
+                                    %v134: i64 = const 80
+                                    %v135: i1 = icmp.eq %v132, %v134
+                                    $t192 = if %v135 {
+                                      %v136: i64 = const 17
+                                      $t138 = store %v3, %v136, $t133 align=8
+                                      yield $t138
+                                    } else {
+                                      %v139: i64, $t140 = load %v1, $t133 align=8
+                                      %v141: i64 = const 183
+                                      %v142: i1 = icmp.eq %v139, %v141
+                                      $t191 = if %v142 {
+                                        %v143: i64 = const 17
+                                        $t145 = store %v3, %v143, $t140 align=8
+                                        yield $t145
+                                      } else {
+                                        %v146: i64, $t147 = load %v1, $t140 align=8
+                                        %v148: i64 = const 109
+                                        %v149: i1 = icmp.eq %v146, %v148
+                                        $t190 = if %v149 {
+                                          %v150: i64 = const 32
+                                          $t152 = store %v3, %v150, $t147 align=8
+                                          yield $t152
+                                        } else {
+                                          %v153: i64, $t154 = load %v1, $t147 align=8
+                                          %v155: i64 = const 232
+                                          %v156: i1 = icmp.eq %v153, %v155
+                                          $t189 = if %v156 {
+                                            %v157: i64 = const 32
+                                            $t159 = store %v3, %v157, $t154 align=8
+                                            yield $t159
+                                          } else {
+                                            %v160: i64, $t161 = load %v1, $t154 align=8
+                                            %v162: i64 = const 112
+                                            %v163: i1 = icmp.eq %v160, %v162
+                                            $t188 = if %v163 {
+                                              %v164: i64 = const 28
+                                              $t166 = store %v3, %v164, $t161 align=8
+                                              yield $t166
+                                            } else {
+                                              %v167: i64, $t168 = load %v1, $t161 align=8
+                                              %v169: i64 = const 39
+                                              %v170: i1 = icmp.eq %v167, %v169
+                                              $t187 = if %v170 {
+                                                %v171: i64 = const 28
+                                                $t173 = store %v3, %v171, $t168 align=8
+                                                yield $t173
+                                              } else {
+                                                %v174: i64, $t175 = load %v1, $t168 align=8
+                                                %v176: i64 = const 19
+                                                %v177: i1 = icmp.sge %v174, %v176
+                                                $t186 = if %v177 {
+                                                  %v178: i64, $t179 = load %v1, $t175 align=8
+                                                  %v180: i64 = const 36
+                                                  %v181: i1 = icmp.sle %v178, %v180
+                                                  $t185 = if %v181 {
+                                                    %v182: i64 = const 13
+                                                    $t184 = store %v3, %v182, $t179 align=8
+                                                    yield $t184
+                                                  } else {
+                                                    yield $t179
+                                                  }
+                                                  yield $t185
+                                                } else {
+                                                  yield $t175
+                                                }
+                                                yield $t186
+                                              }
+                                              yield $t187
+                                            }
+                                            yield $t188
+                                          }
+                                          yield $t189
+                                        }
+                                        yield $t190
+                                      }
+                                      yield $t191
+                                    }
+                                    yield $t192
+                                  }
+                                  yield $t193
+                                }
+                                yield $t194
+                              }
+                              yield $t195
+                            }
+                            yield $t196
+                          }
+                          yield $t197
+                        }
+                        yield $t198
+                      }
+                      yield $t199
+                    }
+                    yield $t200
+                  }
+                  yield $t201
+                }
+                yield $t202
+              }
+              yield $t203
+            }
+            yield $t204
+          }
+          yield $t205
+        }
+        yield $t206
+      }
+      yield $t207
+    }
+    yield $t208
+  }
+  %v210: ptr = symaddr @lw$errno
+  %v211: i64, $t212 = load %v3, $t209 align=8
+  %v213: i32 = trunc %v211
+  $t215 = store %v210, %v213, $t212 align=4
+  return $t215
+}
+==fd needs GetStdHandle
+func @lw$fd(%fd: i32, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %fd, $t4 align=8
+  %v7: i32, $t8 = load %v3, $t6 align=8
+  %v9: i64 = sext %v7
+  $t11 = store %v1, %v9, $t8 align=8
+  %v12: i64, $t13 = load %v1, $t11 align=8
+  %v14: i64 = const 0
+  %v15: i1 = icmp.sge %v12, %v14
+  $t28 = if %v15 {
+    %v16: i64, $t17 = load %v1, $t13 align=8
+    %v18: i64 = const 2
+    %v19: i1 = icmp.sle %v16, %v18
+    $t27 = if %v19 {
+      %v20: i64 = const -10
+      %v21: i64, $t22 = load %v1, $t17 align=8
+      %v23: i64 = sub %v20, %v21
+      %v24: i32 = trunc %v23
+      %v25: i64, $t26 = call @GetStdHandle(%v24, $t22)
+      return %v25, $t26
+    } else {
+      yield $t17
+    }
+    yield $t27
+  } else {
+    yield $t13
+  }
+  %v29: i64, $t30 = load %v1, $t28 align=8
+  return %v29, $t30
+}
+==write needs fd winerr null GetConsoleMode GetConsoleOutputCP SetConsoleOutputCP WriteFile
+func @write(%fd: i32, %p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=16
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  $t18 = store %v11, %fd, $t16 align=8
+  $t20 = store %v13, %p, $t18 align=8
+  $t22 = store %v15, %n, $t20 align=8
+  %v23: i32, $t24 = load %v11, $t22 align=8
+  %v25: i64, $t26 = call @lw$fd(%v23, $t24)
+  $t28 = store %v5, %v25, $t26 align=8
+  %v29: i64 = const 0
+  $t31 = store %v7, %v29, $t28 align=8
+  %v32: i64, $t33 = load %v15, $t31 align=8
+  %v34: i64 = const 1073741824
+  %v35: i1 = icmp.sgt %v32, %v34
+  $t39 = if %v35 {
+    %v36: i64 = const 1073741824
+    $t38 = store %v15, %v36, $t33 align=8
+    yield $t38
+  } else {
+    yield $t33
+  }
+  %v40: i64, $t41 = load %v5, $t39 align=8
+  %v42: i32, $t43 = call @GetConsoleMode(%v40, %v3, $t41)
+  %v44: i64 = sext %v42
+  %v45: i64 = const 0
+  %v46: i1 = icmp.ne %v44, %v45
+  $t69 = if %v46 {
+    %v47: i32, $t48 = call @GetConsoleOutputCP($t43)
+    %v49: i64 = sext %v47
+    $t51 = store %v7, %v49, $t48 align=8
+    %v52: i64, $t53 = load %v7, $t51 align=8
+    %v54: i64 = const 65001
+    %v55: i1 = icmp.eq %v52, %v54
+    $t59 = if %v55 {
+      %v56: i64 = const 0
+      $t58 = store %v7, %v56, $t53 align=8
+      yield $t58
+    } else {
+      yield $t53
+    }
+    %v60: i64, $t61 = load %v7, $t59 align=8
+    %v62: i64 = const 0
+    %v63: i1 = icmp.ne %v60, %v62
+    $t68 = if %v63 {
+      %v64: i64 = const 65001
+      %v65: i32 = trunc %v64
+      %v66: i32, $t67 = call @SetConsoleOutputCP(%v65, $t61)
+      yield $t67
+    } else {
+      yield $t61
+    }
+    yield $t68
+  } else {
+    yield $t43
+  }
+  %v70: i64, $t71 = load %v5, $t69 align=8
+  %v72: ptr, $t73 = load %v13, $t71 align=8
+  %v74: i64, $t75 = load %v15, $t73 align=8
+  %v76: ptr = symaddr @lw$nil
+  %v77: ptr, $t78 = load %v76, $t75 align=8
+  %v79: i32 = trunc %v74
+  %v80: i32, $t81 = call @WriteFile(%v70, %v72, %v79, %v1, %v77, $t78)
+  %v82: i64 = sext %v80
+  $t84 = store %v9, %v82, $t81 align=8
+  %v85: i64, $t86 = load %v9, $t84 align=8
+  %v87: i64 = const 0
+  %v88: i1 = icmp.eq %v85, %v87
+  $t91 = if %v88 {
+    $t90 = call @lw$winerr($t86)
+    yield $t90
+  } else {
+    yield $t86
+  }
+  %v92: i64, $t93 = load %v7, $t91 align=8
+  %v94: i64 = const 0
+  %v95: i1 = icmp.ne %v92, %v94
+  $t101 = if %v95 {
+    %v96: i64, $t97 = load %v7, $t93 align=8
+    %v98: i32 = trunc %v96
+    %v99: i32, $t100 = call @SetConsoleOutputCP(%v98, $t97)
+    yield $t100
+  } else {
+    yield $t93
+  }
+  %v102: i64, $t103 = load %v9, $t101 align=8
+  %v104: i64 = const 0
+  %v105: i1 = icmp.eq %v102, %v104
+  $t107 = if %v105 {
+    %v106: i64 = const -1
+    return %v106, $t103
+  } else {
+    yield $t103
+  }
+  %v108: i32, $t109 = load %v1, $t107 align=4
+  %v110: i64 = sext %v108
+  return %v110, $t109
+}
+==read needs fd winerr null GetLastError ReadFile
+func @read(%fd: i32, %p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  $t10 = store %v3, %fd, $t8 align=8
+  $t12 = store %v5, %p, $t10 align=8
+  $t14 = store %v7, %n, $t12 align=8
+  %v15: i64, $t16 = load %v7, $t14 align=8
+  %v17: i64 = const 1073741824
+  %v18: i1 = icmp.sgt %v15, %v17
+  $t22 = if %v18 {
+    %v19: i64 = const 1073741824
+    $t21 = store %v7, %v19, $t16 align=8
+    yield $t21
+  } else {
+    yield $t16
+  }
+  %v23: i32, $t24 = load %v3, $t22 align=8
+  %v25: i64, $t26 = call @lw$fd(%v23, $t24)
+  %v27: ptr, $t28 = load %v5, $t26 align=8
+  %v29: i64, $t30 = load %v7, $t28 align=8
+  %v31: ptr = symaddr @lw$nil
+  %v32: ptr, $t33 = load %v31, $t30 align=8
+  %v34: i32 = trunc %v29
+  %v35: i32, $t36 = call @ReadFile(%v25, %v27, %v34, %v1, %v32, $t33)
+  %v37: i64 = sext %v35
+  %v38: i64 = const 0
+  %v39: i1 = icmp.ne %v37, %v38
+  $t43 = if %v39 {
+    %v40: i32, $t41 = load %v1, $t36 align=4
+    %v42: i64 = sext %v40
+    return %v42, $t41
+  } else {
+    yield $t36
+  }
+  %v44: i32, $t45 = call @GetLastError($t43)
+  %v46: i64 = sext %v44
+  %v47: i64 = const 109
+  %v48: i1 = icmp.eq %v46, %v47
+  $t50 = if %v48 {
+    %v49: i64 = const 0
+    return %v49, $t45
+  } else {
+    yield $t45
+  }
+  $t52 = call @lw$winerr($t50)
+  %v53: i64 = const -1
+  return %v53, $t52
+}
+==wide
+func @lw$wpath(%p: ptr, %n: i64, %w: ptr, %cap: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  %v19: ptr, $t20 = slot $t18 size=8 align=8
+  %v21: ptr, $t22 = slot $t20 size=8 align=8
+  %v23: ptr, $t24 = slot $t22 size=8 align=8
+  $t26 = store %v17, %p, $t24 align=8
+  $t28 = store %v19, %n, $t26 align=8
+  $t30 = store %v21, %w, $t28 align=8
+  $t32 = store %v23, %cap, $t30 align=8
+  %v33: i64 = const 0
+  $t35 = store %v1, %v33, $t32 align=8
+  %v36: i64 = const 0
+  $t38 = store %v3, %v36, $t35 align=8
+  %v39: i64 = const 0
+  $t41 = store %v5, %v39, $t38 align=8
+  %v42: i64, $t43 = load %v19, $t41 align=8
+  %v44: i64 = const 1
+  %v45: i1 = icmp.slt %v42, %v44
+  $t47 = if %v45 {
+    %v46: i64 = const 0
+    return %v46, $t43
+  } else {
+    yield $t43
+  }
+  $t49 = loop ($t48 = $t47) {
+    %v50: i64, $t51 = load %v5, $t48 align=8
+    %v52: i64, $t53 = load %v19, $t51 align=8
+    %v54: i1 = icmp.slt %v50, %v52
+    if %v54 {
+      yield
+    } else {
+      exit 1, $t53
+    }
+    %v55: ptr, $t56 = load %v17, $t53 align=8
+    %v57: i64, $t58 = load %v5, $t56 align=8
+    %v59: ptr = ptradd %v55, %v57
+    %v60: i8, $t61 = load %v59, $t58 align=1
+    %v62: i64 = zext %v60
+    $t64 = store %v7, %v62, $t61 align=8
+    %v65: i64 = const 9
+    $t67 = store %v9, %v65, $t64 align=8
+    %v68: i64, $t69 = load %v7, $t67 align=8
+    $t71 = store %v11, %v68, $t69 align=8
+    %v72: i64, $t73 = load %v7, $t71 align=8
+    %v74: i64 = const 128
+    %v75: i1 = icmp.slt %v72, %v74
+    $t126 = if %v75 {
+      %v76: i64 = const 0
+      $t78 = store %v9, %v76, $t73 align=8
+      yield $t78
+    } else {
+      %v79: i64, $t80 = load %v7, $t73 align=8
+      %v81: i64 = const 194
+      %v82: i1 = icmp.sge %v79, %v81
+      $t125 = if %v82 {
+        %v83: i64, $t84 = load %v7, $t80 align=8
+        %v85: i64 = const 224
+        %v86: i1 = icmp.slt %v83, %v85
+        $t124 = if %v86 {
+          %v87: i64 = const 1
+          $t89 = store %v9, %v87, $t84 align=8
+          %v90: i64, $t91 = load %v7, $t89 align=8
+          %v92: i64 = const 31
+          %v93: i64 = and %v90, %v92
+          $t95 = store %v11, %v93, $t91 align=8
+          yield $t95
+        } else {
+          %v96: i64, $t97 = load %v7, $t84 align=8
+          %v98: i64 = const 240
+          %v99: i1 = icmp.slt %v96, %v98
+          $t123 = if %v99 {
+            %v100: i64 = const 2
+            $t102 = store %v9, %v100, $t97 align=8
+            %v103: i64, $t104 = load %v7, $t102 align=8
+            %v105: i64 = const 15
+            %v106: i64 = and %v103, %v105
+            $t108 = store %v11, %v106, $t104 align=8
+            yield $t108
+          } else {
+            %v109: i64, $t110 = load %v7, $t97 align=8
+            %v111: i64 = const 245
+            %v112: i1 = icmp.slt %v109, %v111
+            $t122 = if %v112 {
+              %v113: i64 = const 3
+              $t115 = store %v9, %v113, $t110 align=8
+              %v116: i64, $t117 = load %v7, $t115 align=8
+              %v118: i64 = const 7
+              %v119: i64 = and %v116, %v118
+              $t121 = store %v11, %v119, $t117 align=8
+              yield $t121
+            } else {
+              yield $t110
+            }
+            yield $t122
+          }
+          yield $t123
+        }
+        yield $t124
+      } else {
+        yield $t80
+      }
+      yield $t125
+    }
+    %v127: i64, $t128 = load %v9, $t126 align=8
+    %v129: i64, $t130 = load %v19, $t128 align=8
+    %v131: i64, $t132 = load %v5, $t130 align=8
+    %v133: i64 = sub %v129, %v131
+    %v134: i1 = icmp.sge %v127, %v133
+    $t136 = if %v134 {
+      %v135: i64 = const 0
+      return %v135, $t132
+    } else {
+      yield $t132
+    }
+    %v137: i64, $t138 = load %v7, $t136 align=8
+    %v139: i64 = const 0
+    %v140: i1 = icmp.eq %v137, %v139
+    $t142 = if %v140 {
+      %v141: i64 = const 0
+      return %v141, $t138
+    } else {
+      yield $t138
+    }
+    %v143: i64, $t144 = load %v9, $t142 align=8
+    %v145: i64 = const 9
+    %v146: i1 = icmp.eq %v143, %v145
+    $t148 = if %v146 {
+      %v147: i64 = const 0
+      return %v147, $t144
+    } else {
+      yield $t144
+    }
+    %v149: i64 = const 1
+    $t151 = store %v13, %v149, $t148 align=8
+    $t153 = loop ($t152 = $t151) {
+      %v154: i64, $t155 = load %v13, $t152 align=8
+      %v156: i64, $t157 = load %v9, $t155 align=8
+      %v158: i1 = icmp.sle %v154, %v156
+      if %v158 {
+        yield
+      } else {
+        exit 1, $t157
+      }
+      %v159: ptr, $t160 = load %v17, $t157 align=8
+      %v161: i64, $t162 = load %v5, $t160 align=8
+      %v163: ptr = ptradd %v159, %v161
+      %v164: i64, $t165 = load %v13, $t162 align=8
+      %v166: ptr = ptradd %v163, %v164
+      %v167: i8, $t168 = load %v166, $t165 align=1
+      %v169: i64 = zext %v167
+      $t171 = store %v15, %v169, $t168 align=8
+      %v172: i64, $t173 = load %v15, $t171 align=8
+      %v174: i64 = const 192
+      %v175: i64 = and %v172, %v174
+      %v176: i64 = const 128
+      %v177: i1 = icmp.ne %v175, %v176
+      $t179 = if %v177 {
+        %v178: i64 = const 0
+        return %v178, $t173
+      } else {
+        yield $t173
+      }
+      %v180: i64, $t181 = load %v11, $t179 align=8
+      %v182: i64 = const 64
+      %v183: i64 = mul %v180, %v182
+      %v184: i64, $t185 = load %v15, $t181 align=8
+      %v186: i64 = const 63
+      %v187: i64 = and %v184, %v186
+      %v188: i64 = or %v183, %v187
+      $t190 = store %v11, %v188, $t185 align=8
+      %v191: i64, $t192 = load %v13, $t190 align=8
+      %v193: i64 = const 1
+      %v194: i64 = add %v191, %v193
+      $t196 = store %v13, %v194, $t192 align=8
+      next $t196
+    }
+    %v197: i64, $t198 = load %v9, $t153 align=8
+    %v199: i64 = const 2
+    %v200: i1 = icmp.eq %v197, %v199
+    $t207 = if %v200 {
+      %v201: i64, $t202 = load %v11, $t198 align=8
+      %v203: i64 = const 2048
+      %v204: i1 = icmp.slt %v201, %v203
+      $t206 = if %v204 {
+        %v205: i64 = const 0
+        return %v205, $t202
+      } else {
+        yield $t202
+      }
+      yield $t206
+    } else {
+      yield $t198
+    }
+    %v208: i64, $t209 = load %v9, $t207 align=8
+    %v210: i64 = const 3
+    %v211: i1 = icmp.eq %v208, %v210
+    $t224 = if %v211 {
+      %v212: i64, $t213 = load %v11, $t209 align=8
+      %v214: i64 = const 65536
+      %v215: i1 = icmp.slt %v212, %v214
+      $t217 = if %v215 {
+        %v216: i64 = const 0
+        return %v216, $t213
+      } else {
+        yield $t213
+      }
+      %v218: i64, $t219 = load %v11, $t217 align=8
+      %v220: i64 = const 1114111
+      %v221: i1 = icmp.sgt %v218, %v220
+      $t223 = if %v221 {
+        %v222: i64 = const 0
+        return %v222, $t219
+      } else {
+        yield $t219
+      }
+      yield $t223
+    } else {
+      yield $t209
+    }
+    %v225: i64, $t226 = load %v11, $t224 align=8
+    %v227: i64 = const 4294966272
+    %v228: i64 = and %v225, %v227
+    %v229: i64 = const 56320
+    %v230: i1 = icmp.eq %v228, %v229
+    $t239 = if %v230 {
+      %v231: i64, $t232 = load %v3, $t226 align=8
+      %v233: i64 = const 4294966272
+      %v234: i64 = and %v231, %v233
+      %v235: i64 = const 55296
+      %v236: i1 = icmp.eq %v234, %v235
+      $t238 = if %v236 {
+        %v237: i64 = const 0
+        return %v237, $t232
+      } else {
+        yield $t232
+      }
+      yield $t238
+    } else {
+      yield $t226
+    }
+    %v240: i64, $t241 = load %v11, $t239 align=8
+    $t243 = store %v3, %v240, $t241 align=8
+    %v244: i64, $t245 = load %v5, $t243 align=8
+    %v246: i64, $t247 = load %v9, $t245 align=8
+    %v248: i64 = add %v244, %v246
+    %v249: i64 = const 1
+    %v250: i64 = add %v248, %v249
+    $t252 = store %v5, %v250, $t247 align=8
+    %v253: i64, $t254 = load %v1, $t252 align=8
+    %v255: i64 = const 2
+    %v256: i64 = add %v253, %v255
+    %v257: i64, $t258 = load %v23, $t254 align=8
+    %v259: i64 = const 1
+    %v260: i64 = sub %v257, %v259
+    %v261: i1 = icmp.sgt %v256, %v260
+    $t263 = if %v261 {
+      %v262: i64 = const 0
+      return %v262, $t258
+    } else {
+      yield $t258
+    }
+    %v264: i64, $t265 = load %v11, $t263 align=8
+    %v266: i64 = const 65536
+    %v267: i1 = icmp.sge %v264, %v266
+    $t326 = if %v267 {
+      %v268: ptr, $t269 = load %v21, $t265 align=8
+      %v270: i64, $t271 = load %v1, $t269 align=8
+      %v272: i64 = const 2
+      %v273: i64 = mul %v270, %v272
+      %v274: ptr = ptradd %v268, %v273
+      %v275: i64 = const 55232
+      %v276: i64, $t277 = load %v11, $t271 align=8
+      %v278: i64 = const 1024
+      %v279: i64 = div.u.nt %v276, %v278
+      %v280: i64 = add %v275, %v279
+      %v281: i16 = trunc %v280
+      $t283 = store %v274, %v281, $t277 align=2
+      %v284: ptr, $t285 = load %v21, $t283 align=8
+      %v286: i64, $t287 = load %v1, $t285 align=8
+      %v288: i64 = const 2
+      %v289: i64 = mul %v286, %v288
+      %v290: ptr = ptradd %v284, %v289
+      %v291: i64 = const 2
+      %v292: ptr = ptradd %v290, %v291
+      %v293: i64 = const 56320
+      %v294: i64, $t295 = load %v11, $t287 align=8
+      %v296: i64 = const 1023
+      %v297: i64 = and %v294, %v296
+      %v298: i64 = add %v293, %v297
+      %v299: i16 = trunc %v298
+      $t301 = store %v292, %v299, $t295 align=2
+      %v302: i64, $t303 = load %v1, $t301 align=8
+      %v304: i64 = const 2
+      %v305: i64 = add %v302, %v304
+      $t307 = store %v1, %v305, $t303 align=8
+      yield $t307
+    } else {
+      %v308: ptr, $t309 = load %v21, $t265 align=8
+      %v310: i64, $t311 = load %v1, $t309 align=8
+      %v312: i64 = const 2
+      %v313: i64 = mul %v310, %v312
+      %v314: ptr = ptradd %v308, %v313
+      %v315: i64, $t316 = load %v11, $t311 align=8
+      %v317: i16 = trunc %v315
+      $t319 = store %v314, %v317, $t316 align=2
+      %v320: i64, $t321 = load %v1, $t319 align=8
+      %v322: i64 = const 1
+      %v323: i64 = add %v320, %v322
+      $t325 = store %v1, %v323, $t321 align=8
+      yield $t325
+    }
+    next $t326
+  }
+  %v327: ptr, $t328 = load %v21, $t49 align=8
+  %v329: i64, $t330 = load %v1, $t328 align=8
+  %v331: i64 = const 2
+  %v332: i64 = mul %v329, %v331
+  %v333: ptr = ptradd %v327, %v332
+  %v334: i64 = const 0
+  %v335: i16 = trunc %v334
+  $t337 = store %v333, %v335, $t330 align=2
+  %v338: i64, $t339 = load %v1, $t337 align=8
+  return %v338, $t339
+}
+==narrow
+func @lw$wname(%w: ptr, %p: ptr, %cap: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  $t20 = store %v13, %w, $t18 align=8
+  $t22 = store %v15, %p, $t20 align=8
+  $t24 = store %v17, %cap, $t22 align=8
+  %v25: i64 = const 0
+  $t27 = store %v1, %v25, $t24 align=8
+  loop ($t28 = $t27) {
+    %v30: ptr, $t31 = load %v13, $t28 align=8
+    %v32: i16, $t33 = load %v30, $t31 align=2
+    %v34: i64 = zext %v32
+    $t36 = store %v3, %v34, $t33 align=8
+    %v37: i64, $t38 = load %v3, $t36 align=8
+    %v39: i64 = const 0
+    %v40: i1 = icmp.eq %v37, %v39
+    $t43 = if %v40 {
+      %v41: i64, $t42 = load %v1, $t38 align=8
+      return %v41, $t42
+    } else {
+      yield $t38
+    }
+    %v44: ptr, $t45 = load %v13, $t43 align=8
+    %v46: i64 = const 2
+    %v47: ptr = ptradd %v44, %v46
+    $t49 = store %v13, %v47, $t45 align=8
+    %v50: i64, $t51 = load %v3, $t49 align=8
+    %v52: i64 = const 64512
+    %v53: i64 = and %v50, %v52
+    %v54: i64 = const 55296
+    %v55: i1 = icmp.eq %v53, %v54
+    $t91 = if %v55 {
+      %v56: ptr, $t57 = load %v13, $t51 align=8
+      %v58: i16, $t59 = load %v56, $t57 align=2
+      %v60: i64 = zext %v58
+      $t62 = store %v5, %v60, $t59 align=8
+      %v63: i64, $t64 = load %v5, $t62 align=8
+      %v65: i64 = const 64512
+      %v66: i64 = and %v63, %v65
+      %v67: i64 = const 56320
+      %v68: i1 = icmp.eq %v66, %v67
+      $t90 = if %v68 {
+        %v69: i64 = const 65536
+        %v70: i64, $t71 = load %v3, $t64 align=8
+        %v72: i64 = const 55296
+        %v73: i64 = sub %v70, %v72
+        %v74: i64 = const 1024
+        %v75: i64 = mul %v73, %v74
+        %v76: i64 = add %v69, %v75
+        %v77: i64, $t78 = load %v5, $t71 align=8
+        %v79: i64 = const 56320
+        %v80: i64 = sub %v77, %v79
+        %v81: i64 = add %v76, %v80
+        $t83 = store %v3, %v81, $t78 align=8
+        %v84: ptr, $t85 = load %v13, $t83 align=8
+        %v86: i64 = const 2
+        %v87: ptr = ptradd %v84, %v86
+        $t89 = store %v13, %v87, $t85 align=8
+        yield $t89
+      } else {
+        yield $t64
+      }
+      yield $t90
+    } else {
+      yield $t51
+    }
+    %v92: i64 = const 1
+    $t94 = store %v7, %v92, $t91 align=8
+    %v95: i64 = const 0
+    $t97 = store %v9, %v95, $t94 align=8
+    %v98: i64, $t99 = load %v3, $t97 align=8
+    %v100: i64 = const 65536
+    %v101: i1 = icmp.sge %v98, %v100
+    $t130 = if %v101 {
+      %v102: i64 = const 4
+      $t104 = store %v7, %v102, $t99 align=8
+      %v105: i64 = const 240
+      $t107 = store %v9, %v105, $t104 align=8
+      yield $t107
+    } else {
+      %v108: i64, $t109 = load %v3, $t99 align=8
+      %v110: i64 = const 2048
+      %v111: i1 = icmp.sge %v108, %v110
+      $t129 = if %v111 {
+        %v112: i64 = const 3
+        $t114 = store %v7, %v112, $t109 align=8
+        %v115: i64 = const 224
+        $t117 = store %v9, %v115, $t114 align=8
+        yield $t117
+      } else {
+        %v118: i64, $t119 = load %v3, $t109 align=8
+        %v120: i64 = const 128
+        %v121: i1 = icmp.sge %v118, %v120
+        $t128 = if %v121 {
+          %v122: i64 = const 2
+          $t124 = store %v7, %v122, $t119 align=8
+          %v125: i64 = const 192
+          $t127 = store %v9, %v125, $t124 align=8
+          yield $t127
+        } else {
+          yield $t119
+        }
+        yield $t128
+      }
+      yield $t129
+    }
+    %v131: i64, $t132 = load %v17, $t130 align=8
+    %v133: i64, $t134 = load %v1, $t132 align=8
+    %v135: i64 = sub %v131, %v133
+    %v136: i64, $t137 = load %v7, $t134 align=8
+    %v138: i1 = icmp.slt %v135, %v136
+    $t140 = if %v138 {
+      %v139: i64 = const -1
+      return %v139, $t137
+    } else {
+      yield $t137
+    }
+    %v141: i64, $t142 = load %v7, $t140 align=8
+    %v143: i64 = const 1
+    %v144: i64 = sub %v141, %v143
+    $t146 = store %v11, %v144, $t142 align=8
+    $t148 = loop ($t147 = $t146) {
+      %v149: i64, $t150 = load %v11, $t147 align=8
+      %v151: i64 = const 0
+      %v152: i1 = icmp.sgt %v149, %v151
+      if %v152 {
+        yield
+      } else {
+        exit 1, $t150
+      }
+      %v153: ptr, $t154 = load %v15, $t150 align=8
+      %v155: i64, $t156 = load %v1, $t154 align=8
+      %v157: ptr = ptradd %v153, %v155
+      %v158: i64, $t159 = load %v11, $t156 align=8
+      %v160: ptr = ptradd %v157, %v158
+      %v161: i64 = const 128
+      %v162: i64, $t163 = load %v3, $t159 align=8
+      %v164: i64 = const 63
+      %v165: i64 = and %v162, %v164
+      %v166: i64 = or %v161, %v165
+      %v167: i8 = trunc %v166
+      $t169 = store %v160, %v167, $t163 align=1
+      %v170: i64, $t171 = load %v3, $t169 align=8
+      %v172: i64 = const 64
+      %v173: i64 = div.u.nt %v170, %v172
+      $t175 = store %v3, %v173, $t171 align=8
+      %v176: i64, $t177 = load %v11, $t175 align=8
+      %v178: i64 = const 1
+      %v179: i64 = sub %v176, %v178
+      $t181 = store %v11, %v179, $t177 align=8
+      next $t181
+    }
+    %v182: ptr, $t183 = load %v15, $t148 align=8
+    %v184: i64, $t185 = load %v1, $t183 align=8
+    %v186: ptr = ptradd %v182, %v184
+    %v187: i64, $t188 = load %v9, $t185 align=8
+    %v189: i64, $t190 = load %v3, $t188 align=8
+    %v191: i64 = or %v187, %v189
+    %v192: i8 = trunc %v191
+    $t194 = store %v186, %v192, $t190 align=1
+    %v195: i64, $t196 = load %v1, $t194 align=8
+    %v197: i64, $t198 = load %v7, $t196 align=8
+    %v199: i64 = add %v195, %v197
+    $t201 = store %v1, %v199, $t198 align=8
+    next $t201
+  }
+  trap $t27 code=2
+}
+==open needs wide winerr strlen null CreateFileW
+func @open(%path: ptr, %flags: i32, %mode: i32, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8192 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  $t18 = store %v11, %path, $t16 align=8
+  $t20 = store %v13, %flags, $t18 align=8
+  $t22 = store %v15, %mode, $t20 align=8
+  %v23: i32, $t24 = load %v13, $t22 align=8
+  %v25: i64 = sext %v23
+  $t27 = store %v3, %v25, $t24 align=8
+  %v28: i64 = const 2147483648
+  $t30 = store %v5, %v28, $t27 align=8
+  %v31: i64 = const 3
+  $t33 = store %v7, %v31, $t30 align=8
+  %v34: ptr, $t35 = load %v11, $t33 align=8
+  %v36: ptr, $t37 = load %v11, $t35 align=8
+  %v38: i64, $t39 = call @strlen(%v36, $t37)
+  %v40: i64 = const 4096
+  %v41: i64, $t42 = call @lw$wpath(%v34, %v38, %v1, %v40, $t39)
+  %v43: i64 = const 0
+  %v44: i1 = icmp.eq %v41, %v43
+  $t52 = if %v44 {
+    %v45: ptr = symaddr @lw$errno
+    %v46: i64 = const 2
+    %v47: i32 = trunc %v46
+    $t49 = store %v45, %v47, $t42 align=4
+    %v50: i64 = const -1
+    %v51: i32 = trunc %v50
+    return %v51, $t49
+  } else {
+    yield $t42
+  }
+  %v53: i64, $t54 = load %v3, $t52 align=8
+  %v55: i64 = const 1
+  %v56: i64 = and %v53, %v55
+  %v57: i64 = const 0
+  %v58: i1 = icmp.ne %v56, %v57
+  $t95 = if %v58 {
+    %v59: i64 = const 1073741824
+    $t61 = store %v5, %v59, $t54 align=8
+    %v62: i64 = const 4
+    $t64 = store %v7, %v62, $t61 align=8
+    %v65: i64, $t66 = load %v3, $t64 align=8
+    %v67: i64 = const 1024
+    %v68: i64 = and %v65, %v67
+    %v69: i64 = const 0
+    %v70: i1 = icmp.ne %v68, %v69
+    $t74 = if %v70 {
+      %v71: i64 = const 1048580
+      $t73 = store %v5, %v71, $t66 align=8
+      yield $t73
+    } else {
+      yield $t66
+    }
+    %v75: i64, $t76 = load %v3, $t74 align=8
+    %v77: i64 = const 512
+    %v78: i64 = and %v75, %v77
+    %v79: i64 = const 0
+    %v80: i1 = icmp.ne %v78, %v79
+    $t84 = if %v80 {
+      %v81: i64 = const 2
+      $t83 = store %v7, %v81, $t76 align=8
+      yield $t83
+    } else {
+      yield $t76
+    }
+    %v85: i64, $t86 = load %v3, $t84 align=8
+    %v87: i64 = const 128
+    %v88: i64 = and %v85, %v87
+    %v89: i64 = const 0
+    %v90: i1 = icmp.ne %v88, %v89
+    $t94 = if %v90 {
+      %v91: i64 = const 1
+      $t93 = store %v7, %v91, $t86 align=8
+      yield $t93
+    } else {
+      yield $t86
+    }
+    yield $t94
+  } else {
+    yield $t54
+  }
+  %v96: i64, $t97 = load %v5, $t95 align=8
+  %v98: i64 = const 3
+  %v99: ptr = symaddr @lw$nil
+  %v100: ptr, $t101 = load %v99, $t97 align=8
+  %v102: i64, $t103 = load %v7, $t101 align=8
+  %v104: i64 = const 128
+  %v105: ptr = symaddr @lw$nil
+  %v106: ptr, $t107 = load %v105, $t103 align=8
+  %v108: i32 = trunc %v96
+  %v109: i32 = trunc %v98
+  %v110: i32 = trunc %v102
+  %v111: i32 = trunc %v104
+  %v112: i64, $t113 = call @CreateFileW(%v1, %v108, %v109, %v100, %v110, %v111, %v106, $t107)
+  $t115 = store %v9, %v112, $t113 align=8
+  %v116: i64, $t117 = load %v9, $t115 align=8
+  %v118: i64 = const -1
+  %v119: i1 = icmp.eq %v116, %v118
+  $t124 = if %v119 {
+    $t121 = call @lw$winerr($t117)
+    %v122: i64 = const -1
+    %v123: i32 = trunc %v122
+    return %v123, $t121
+  } else {
+    yield $t117
+  }
+  %v125: i64, $t126 = load %v9, $t124 align=8
+  %v127: i32 = trunc %v125
+  return %v127, $t126
+}
+==close needs winerr CloseHandle
+func @close(%fd: i32, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %fd, $t2 align=8
+  %v5: i32, $t6 = load %v1, $t4 align=8
+  %v7: i64 = sext %v5
+  %v8: i32, $t9 = call @CloseHandle(%v7, $t6)
+  %v10: i64 = sext %v8
+  %v11: i64 = const 0
+  %v12: i1 = icmp.ne %v10, %v11
+  $t15 = if %v12 {
+    %v13: i64 = const 0
+    %v14: i32 = trunc %v13
+    return %v14, $t9
+  } else {
+    yield $t9
+  }
+  $t17 = call @lw$winerr($t15)
+  %v18: i64 = const -1
+  %v19: i32 = trunc %v18
+  return %v19, $t17
+}
+==lseek needs winerr SetFilePointerEx
+func @lseek(%fd: i32, %off: i64, %from: i32, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  $t10 = store %v3, %fd, $t8 align=8
+  $t12 = store %v5, %off, $t10 align=8
+  $t14 = store %v7, %from, $t12 align=8
+  %v15: i32, $t16 = load %v3, $t14 align=8
+  %v17: i64 = sext %v15
+  %v18: i64, $t19 = load %v5, $t16 align=8
+  %v20: i32, $t21 = load %v7, $t19 align=8
+  %v22: i64 = sext %v20
+  %v23: i32 = trunc %v22
+  %v24: i32, $t25 = call @SetFilePointerEx(%v17, %v18, %v1, %v23, $t21)
+  %v26: i64 = sext %v24
+  %v27: i64 = const 0
+  %v28: i1 = icmp.ne %v26, %v27
+  $t33 = if %v28 {
+    %v29: i64 = const 0
+    %v30: ptr = ptradd %v1, %v29
+    %v31: i64, $t32 = load %v30, $t25 align=8
+    return %v31, $t32
+  } else {
+    yield $t25
+  }
+  $t35 = call @lw$winerr($t33)
+  %v36: i64 = const -1
+  return %v36, $t35
+}
+==poll
+func @poll(%p: ptr, %n: i64, %ms: i32, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  $t8 = store %v1, %p, $t6 align=8
+  $t10 = store %v3, %n, $t8 align=8
+  $t12 = store %v5, %ms, $t10 align=8
+  %v13: i64 = const -1
+  %v14: i32 = trunc %v13
+  return %v14, $t12
+}
+==strlen
+func @strlen(%p: ptr, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %p, $t4 align=8
+  %v7: i64 = const 0
+  $t9 = store %v1, %v7, $t6 align=8
+  $t11 = loop ($t10 = $t9) {
+    %v12: ptr, $t13 = load %v3, $t10 align=8
+    %v14: i64, $t15 = load %v1, $t13 align=8
+    %v16: ptr = ptradd %v12, %v14
+    %v17: i8, $t18 = load %v16, $t15 align=1
+    %v19: i64 = zext %v17
+    %v20: i64 = const 0
+    %v21: i1 = icmp.ne %v19, %v20
+    if %v21 {
+      yield
+    } else {
+      exit 1, $t18
+    }
+    %v22: i64, $t23 = load %v1, $t18 align=8
+    %v24: i64 = const 1
+    %v25: i64 = add %v22, %v24
+    $t27 = store %v1, %v25, $t23 align=8
+    next $t27
+  }
+  %v28: i64, $t29 = load %v1, $t11 align=8
+  return %v28, $t29
+}
+==malloc needs GetProcessHeap HeapAlloc
+func @malloc(%n: i64, $s) -> (ptr, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %n, $t2 align=8
+  %v5: ptr, $t6 = call @GetProcessHeap($t4)
+  %v7: i64 = const 0
+  %v8: i64, $t9 = load %v1, $t6 align=8
+  %v10: i32 = trunc %v7
+  %v11: ptr, $t12 = call @HeapAlloc(%v5, %v10, %v8, $t9)
+  return %v11, $t12
+}
+==calloc needs null GetProcessHeap HeapAlloc
+func @calloc(%a: i64, %b: i64, $s) -> (ptr, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v1, %a, $t4 align=8
+  $t8 = store %v3, %b, $t6 align=8
+  %v9: i64, $t10 = load %v1, $t8 align=8
+  %v11: i64 = const 0
+  %v12: i1 = icmp.ne %v9, %v11
+  $t26 = if %v12 {
+    %v13: i64 = const 0
+    %v14: i64 = const 1
+    %v15: i64 = sub %v13, %v14
+    %v16: i64, $t17 = load %v1, $t10 align=8
+    %v18: i64 = div.u.nt %v15, %v16
+    %v19: i64, $t20 = load %v3, $t17 align=8
+    %v21: i1 = icmp.ult %v18, %v19
+    $t25 = if %v21 {
+      %v22: ptr = symaddr @lw$nil
+      %v23: ptr, $t24 = load %v22, $t20 align=8
+      return %v23, $t24
+    } else {
+      yield $t20
+    }
+    yield $t25
+  } else {
+    yield $t10
+  }
+  %v27: ptr, $t28 = call @GetProcessHeap($t26)
+  %v29: i64 = const 8
+  %v30: i64, $t31 = load %v1, $t28 align=8
+  %v32: i64, $t33 = load %v3, $t31 align=8
+  %v34: i64 = mul %v30, %v32
+  %v35: i32 = trunc %v29
+  %v36: ptr, $t37 = call @HeapAlloc(%v27, %v35, %v34, $t33)
+  return %v36, $t37
+}
+==realloc needs null GetProcessHeap HeapAlloc HeapReAlloc
+func @realloc(%p: ptr, %n: i64, $s) -> (ptr, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v1, %p, $t4 align=8
+  $t8 = store %v3, %n, $t6 align=8
+  %v9: ptr, $t10 = load %v1, $t8 align=8
+  %v11: ptr = symaddr @lw$nil
+  %v12: ptr, $t13 = load %v11, $t10 align=8
+  %v14: i1 = icmp.eq %v9, %v12
+  $t23 = if %v14 {
+    %v15: ptr, $t16 = call @GetProcessHeap($t13)
+    %v17: i64 = const 0
+    %v18: i64, $t19 = load %v3, $t16 align=8
+    %v20: i32 = trunc %v17
+    %v21: ptr, $t22 = call @HeapAlloc(%v15, %v20, %v18, $t19)
+    return %v21, $t22
+  } else {
+    yield $t13
+  }
+  %v24: ptr, $t25 = call @GetProcessHeap($t23)
+  %v26: i64 = const 0
+  %v27: ptr, $t28 = load %v1, $t25 align=8
+  %v29: i64, $t30 = load %v3, $t28 align=8
+  %v31: i32 = trunc %v26
+  %v32: ptr, $t33 = call @HeapReAlloc(%v24, %v31, %v27, %v29, $t30)
+  return %v32, $t33
+}
+==free needs null GetProcessHeap HeapFree
+func @free(%p: ptr, $s) -> (st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %p, $t2 align=8
+  %v5: ptr, $t6 = load %v1, $t4 align=8
+  %v7: ptr = symaddr @lw$nil
+  %v8: ptr, $t9 = load %v7, $t6 align=8
+  %v10: i1 = icmp.ne %v5, %v8
+  $t19 = if %v10 {
+    %v11: ptr, $t12 = call @GetProcessHeap($t9)
+    %v13: i64 = const 0
+    %v14: ptr, $t15 = load %v1, $t12 align=8
+    %v16: i32 = trunc %v13
+    %v17: i32, $t18 = call @HeapFree(%v11, %v16, %v14, $t15)
+    yield $t18
+  } else {
+    yield $t9
+  }
+  return $t19
+}
+==now needs QueryPerformanceCounter QueryPerformanceFrequency
+data @lw$qpf x"0000000000000000" align=8
+func @lw$now($s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr = symaddr @lw$qpf
+  $t11 = store %v3, %v9, $t8 align=8
+  %v12: ptr, $t13 = load %v3, $t11 align=8
+  %v14: i64 = const 0
+  %v15: ptr = ptradd %v12, %v14
+  %v16: i64, $t17 = load %v15, $t13 align=8
+  $t19 = store %v5, %v16, $t17 align=8
+  %v20: i64, $t21 = load %v5, $t19 align=8
+  %v22: i64 = const 0
+  %v23: i1 = icmp.eq %v20, %v22
+  $t36 = if %v23 {
+    %v24: ptr, $t25 = load %v3, $t21 align=8
+    %v26: i32, $t27 = call @QueryPerformanceFrequency(%v24, $t25)
+    %v28: ptr, $t29 = load %v3, $t27 align=8
+    %v30: i64 = const 0
+    %v31: ptr = ptradd %v28, %v30
+    %v32: i64, $t33 = load %v31, $t29 align=8
+    $t35 = store %v5, %v32, $t33 align=8
+    yield $t35
+  } else {
+    yield $t21
+  }
+  %v37: i64, $t38 = load %v5, $t36 align=8
+  %v39: i64 = const 0
+  %v40: i1 = icmp.eq %v37, %v39
+  $t42 = if %v40 {
+    %v41: i64 = const 0
+    return %v41, $t38
+  } else {
+    yield $t38
+  }
+  %v43: i32, $t44 = call @QueryPerformanceCounter(%v1, $t42)
+  %v45: i64 = const 0
+  %v46: ptr = ptradd %v1, %v45
+  %v47: i64, $t48 = load %v46, $t44 align=8
+  $t50 = store %v7, %v47, $t48 align=8
+  %v51: i64, $t52 = load %v7, $t50 align=8
+  %v53: i64, $t54 = load %v5, $t52 align=8
+  %v55: i64 = div.u.nt %v51, %v53
+  %v56: i64 = const 1000000000
+  %v57: i64 = mul %v55, %v56
+  %v58: i64, $t59 = load %v7, $t54 align=8
+  %v60: i64, $t61 = load %v5, $t59 align=8
+  %v62: i64 = rem.u.nt %v58, %v60
+  %v63: i64 = const 1000000000
+  %v64: i64 = mul %v62, %v63
+  %v65: i64, $t66 = load %v5, $t61 align=8
+  %v67: i64 = div.u.nt %v64, %v65
+  %v68: i64 = add %v57, %v67
+  return %v68, $t66
+}
+==sleep needs now Sleep
+func @lw$sleep(%ms: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %ms, $t4 align=8
+  %v7: i64, $t8 = call @lw$now($t6)
+  $t10 = store %v1, %v7, $t8 align=8
+  %v11: i64, $t12 = load %v3, $t10 align=8
+  %v13: i64 = const 60000
+  %v14: i1 = icmp.sgt %v11, %v13
+  $t18 = if %v14 {
+    %v15: i64 = const 60000
+    $t17 = store %v3, %v15, $t12 align=8
+    yield $t17
+  } else {
+    yield $t12
+  }
+  %v19: i64, $t20 = load %v3, $t18 align=8
+  %v21: i64 = const 0
+  %v22: i1 = icmp.sgt %v19, %v21
+  $t28 = if %v22 {
+    %v23: i64, $t24 = load %v3, $t20 align=8
+    %v25: i32 = trunc %v23
+    $t27 = call @Sleep(%v25, $t24)
+    yield $t27
+  } else {
+    yield $t20
+  }
+  %v29: i64, $t30 = call @lw$now($t28)
+  %v31: i64, $t32 = load %v1, $t30 align=8
+  %v33: i64 = sub %v29, %v31
+  %v34: i64 = const 1000000
+  %v35: i64 = div.u.nt %v33, %v34
+  return %v35, $t32
+}
+==local needs GetLocalTime
+func @lw$local($s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=16 align=16
+  $t4 = call @GetLocalTime(%v1, $t2)
+  %v5: i16, $t6 = load %v1, $t4 align=2
+  %v7: i64 = zext %v5
+  %v8: i64 = const 68719476736
+  %v9: i64 = mul %v7, %v8
+  %v10: i64 = const 2
+  %v11: ptr = ptradd %v1, %v10
+  %v12: i16, $t13 = load %v11, $t6 align=2
+  %v14: i64 = zext %v12
+  %v15: i64 = const 4294967296
+  %v16: i64 = mul %v14, %v15
+  %v17: i64 = add %v9, %v16
+  %v18: i64 = const 6
+  %v19: ptr = ptradd %v1, %v18
+  %v20: i16, $t21 = load %v19, $t13 align=2
+  %v22: i64 = zext %v20
+  %v23: i64 = const 134217728
+  %v24: i64 = mul %v22, %v23
+  %v25: i64 = add %v17, %v24
+  %v26: i64 = const 8
+  %v27: ptr = ptradd %v1, %v26
+  %v28: i16, $t29 = load %v27, $t21 align=2
+  %v30: i64 = zext %v28
+  %v31: i64 = const 4194304
+  %v32: i64 = mul %v30, %v31
+  %v33: i64 = add %v25, %v32
+  %v34: i64 = const 10
+  %v35: ptr = ptradd %v1, %v34
+  %v36: i16, $t37 = load %v35, $t29 align=2
+  %v38: i64 = zext %v36
+  %v39: i64 = const 65536
+  %v40: i64 = mul %v38, %v39
+  %v41: i64 = add %v33, %v40
+  %v42: i64 = const 12
+  %v43: ptr = ptradd %v1, %v42
+  %v44: i16, $t45 = load %v43, $t37 align=2
+  %v46: i64 = zext %v44
+  %v47: i64 = const 1024
+  %v48: i64 = mul %v46, %v47
+  %v49: i64 = add %v41, %v48
+  return %v49, $t45
+}
+==randb needs null GetProcAddress LoadLibraryW
+data @lw$advapi x"610064007600610070006900330032002e0064006c006c000000" align=2
+data @lw$rtlgen x"53797374656d46756e6374696f6e30333600" align=1
+func @lw$randb(%p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  $t14 = store %v9, %p, $t12 align=8
+  $t16 = store %v11, %n, $t14 align=8
+  %v17: ptr = symaddr @lw$advapi
+  %v18: ptr, $t19 = call @LoadLibraryW(%v17, $t16)
+  $t21 = store %v1, %v18, $t19 align=8
+  %v22: ptr, $t23 = load %v1, $t21 align=8
+  %v24: ptr = symaddr @lw$nil
+  %v25: ptr, $t26 = load %v24, $t23 align=8
+  %v27: i1 = icmp.eq %v22, %v25
+  $t29 = if %v27 {
+    %v28: i64 = const 0
+    return %v28, $t26
+  } else {
+    yield $t26
+  }
+  %v30: ptr, $t31 = load %v1, $t29 align=8
+  %v32: ptr = symaddr @lw$rtlgen
+  %v33: ptr, $t34 = call @GetProcAddress(%v30, %v32, $t31)
+  $t36 = store %v3, %v33, $t34 align=8
+  %v37: ptr, $t38 = load %v3, $t36 align=8
+  %v39: ptr = symaddr @lw$nil
+  %v40: ptr, $t41 = load %v39, $t38 align=8
+  %v42: i1 = icmp.eq %v37, %v40
+  $t44 = if %v42 {
+    %v43: i64 = const 0
+    return %v43, $t41
+  } else {
+    yield $t41
+  }
+  %v45: i64 = const 0
+  $t47 = store %v5, %v45, $t44 align=8
+  $t49 = loop ($t48 = $t47) {
+    %v50: i64, $t51 = load %v5, $t48 align=8
+    %v52: i64, $t53 = load %v11, $t51 align=8
+    %v54: i1 = icmp.slt %v50, %v52
+    if %v54 {
+      yield
+    } else {
+      exit 1, $t53
+    }
+    %v55: i64, $t56 = load %v11, $t53 align=8
+    %v57: i64, $t58 = load %v5, $t56 align=8
+    %v59: i64 = sub %v55, %v57
+    $t61 = store %v7, %v59, $t58 align=8
+    %v62: i64, $t63 = load %v7, $t61 align=8
+    %v64: i64 = const 1073741824
+    %v65: i1 = icmp.sgt %v62, %v64
+    $t69 = if %v65 {
+      %v66: i64 = const 1073741824
+      $t68 = store %v7, %v66, $t63 align=8
+      yield $t68
+    } else {
+      yield $t63
+    }
+    %v70: ptr, $t71 = load %v3, $t69 align=8
+    %v72: ptr, $t73 = load %v9, $t71 align=8
+    %v74: i64, $t75 = load %v5, $t73 align=8
+    %v76: ptr = ptradd %v72, %v74
+    %v77: i64, $t78 = load %v7, $t75 align=8
+    %v79: i64, $t80 = calli.c %v70(%v76, %v77, $t78)
+    %v81: i64 = const 255
+    %v82: i64 = and %v79, %v81
+    %v83: i64 = const 0
+    %v84: i1 = icmp.eq %v82, %v83
+    $t86 = if %v84 {
+      %v85: i64 = const 0
+      return %v85, $t80
+    } else {
+      yield $t80
+    }
+    %v87: i64, $t88 = load %v5, $t86 align=8
+    %v89: i64, $t90 = load %v7, $t88 align=8
+    %v91: i64 = add %v87, %v89
+    $t93 = store %v5, %v91, $t90 align=8
+    next $t93
+  }
+  %v94: i64, $t95 = load %v11, $t49 align=8
+  return %v94, $t95
+}
+==dopen needs wide dirtab calloc free null FindFirstFileW
+func @lw$dopen(%p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %v1: ptr, $t2 = slot $s size=8192 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  $t20 = store %v15, %p, $t18 align=8
+  $t22 = store %v17, %n, $t20 align=8
+  %v23: ptr, $t24 = load %v15, $t22 align=8
+  %v25: i64, $t26 = load %v17, $t24 align=8
+  %v27: i64 = const 4094
+  %v28: i64, $t29 = call @lw$wpath(%v23, %v25, %v1, %v27, $t26)
+  $t31 = store %v3, %v28, $t29 align=8
+  %v32: i64, $t33 = load %v3, $t31 align=8
+  %v34: i64 = const 0
+  %v35: i1 = icmp.eq %v32, %v34
+  $t38 = if %v35 {
+    %v36: i64 = const 0
+    %v37: i64 = const 2
+    return %v36, %v37, $t33
+  } else {
+    yield $t33
+  }
+  %v39: i64 = const 0
+  $t41 = store %v5, %v39, $t38 align=8
+  %v42: i64 = const 0
+  $t44 = store %v7, %v42, $t41 align=8
+  $t46 = loop ($t45 = $t44) {
+    %v47: i64, $t48 = load %v5, $t45 align=8
+    %v49: i64, $t50 = load %v3, $t48 align=8
+    %v51: i1 = icmp.slt %v47, %v49
+    if %v51 {
+      yield
+    } else {
+      exit 1, $t50
+    }
+    %v52: i64, $t53 = load %v5, $t50 align=8
+    %v54: i64 = const 2
+    %v55: i64 = mul %v52, %v54
+    %v56: ptr = ptradd %v1, %v55
+    %v57: i16, $t58 = load %v56, $t53 align=2
+    %v59: i64 = zext %v57
+    $t61 = store %v7, %v59, $t58 align=8
+    %v62: i64, $t63 = load %v7, $t61 align=8
+    %v64: i64 = const 42
+    %v65: i1 = icmp.eq %v62, %v64
+    $t68 = if %v65 {
+      %v66: i64 = const 0
+      %v67: i64 = const 2
+      return %v66, %v67, $t63
+    } else {
+      yield $t63
+    }
+    %v69: i64, $t70 = load %v7, $t68 align=8
+    %v71: i64 = const 63
+    %v72: i1 = icmp.eq %v69, %v71
+    $t75 = if %v72 {
+      %v73: i64 = const 0
+      %v74: i64 = const 2
+      return %v73, %v74, $t70
+    } else {
+      yield $t70
+    }
+    %v76: i64, $t77 = load %v5, $t75 align=8
+    %v78: i64 = const 1
+    %v79: i64 = add %v76, %v78
+    $t81 = store %v5, %v79, $t77 align=8
+    next $t81
+  }
+  %v82: i64, $t83 = load %v7, $t46 align=8
+  %v84: i64 = const 47
+  %v85: i1 = icmp.ne %v82, %v84
+  $t111 = if %v85 {
+    %v86: i64, $t87 = load %v7, $t83 align=8
+    %v88: i64 = const 92
+    %v89: i1 = icmp.ne %v86, %v88
+    $t110 = if %v89 {
+      %v90: i64, $t91 = load %v7, $t87 align=8
+      %v92: i64 = const 58
+      %v93: i1 = icmp.ne %v90, %v92
+      $t109 = if %v93 {
+        %v94: i64, $t95 = load %v3, $t91 align=8
+        %v96: i64 = const 2
+        %v97: i64 = mul %v94, %v96
+        %v98: ptr = ptradd %v1, %v97
+        %v99: i64 = const 92
+        %v100: i16 = trunc %v99
+        $t102 = store %v98, %v100, $t95 align=2
+        %v103: i64, $t104 = load %v3, $t102 align=8
+        %v105: i64 = const 1
+        %v106: i64 = add %v103, %v105
+        $t108 = store %v3, %v106, $t104 align=8
+        yield $t108
+      } else {
+        yield $t91
+      }
+      yield $t109
+    } else {
+      yield $t87
+    }
+    yield $t110
+  } else {
+    yield $t83
+  }
+  %v112: i64, $t113 = load %v3, $t111 align=8
+  %v114: i64 = const 2
+  %v115: i64 = mul %v112, %v114
+  %v116: ptr = ptradd %v1, %v115
+  %v117: i64 = const 42
+  %v118: i32 = trunc %v117
+  $t120 = store %v116, %v118, $t113 align=4
+  %v121: ptr = symaddr @lw$dirs
+  $t123 = store %v9, %v121, $t120 align=8
+  %v124: i64 = const 0
+  $t126 = store %v5, %v124, $t123 align=8
+  $t128 = loop ($t127 = $t126) {
+    %v129: i64, $t130 = load %v5, $t127 align=8
+    %v131: i64 = const 32
+    %v132: i1 = icmp.slt %v129, %v131
+    if %v132 {
+      yield
+    } else {
+      exit 1, $t130
+    }
+    %v133: ptr, $t134 = load %v9, $t130 align=8
+    %v135: i64, $t136 = load %v5, $t134 align=8
+    %v137: i64 = const 8
+    %v138: i64 = mul %v135, %v137
+    %v139: ptr = ptradd %v133, %v138
+    %v140: i64, $t141 = load %v139, $t136 align=8
+    %v142: i64 = const 0
+    %v143: i1 = icmp.eq %v140, %v142
+    $t144 = if %v143 {
+      exit 1, $t141
+    } else {
+      yield $t141
+    }
+    %v145: i64, $t146 = load %v5, $t144 align=8
+    %v147: i64 = const 1
+    %v148: i64 = add %v145, %v147
+    $t150 = store %v5, %v148, $t146 align=8
+    next $t150
+  }
+  %v151: i64, $t152 = load %v5, $t128 align=8
+  %v153: i64 = const 32
+  %v154: i1 = icmp.eq %v151, %v153
+  $t155 = if %v154 {
+    trap $t152 code=33
+  } else {
+    yield $t152
+  }
+  %v156: i64 = const 1
+  %v157: i64 = const 640
+  %v158: ptr, $t159 = call @calloc(%v156, %v157, $t155)
+  $t161 = store %v11, %v158, $t159 align=8
+  %v162: ptr, $t163 = load %v11, $t161 align=8
+  %v164: ptr = symaddr @lw$nil
+  %v165: ptr, $t166 = load %v164, $t163 align=8
+  %v167: i1 = icmp.eq %v162, %v165
+  $t170 = if %v167 {
+    %v168: i64 = const 0
+    %v169: i64 = const 2
+    return %v168, %v169, $t166
+  } else {
+    yield $t166
+  }
+  %v171: ptr, $t172 = load %v11, $t170 align=8
+  %v173: i64 = const 16
+  %v174: ptr = ptradd %v171, %v173
+  %v175: i64, $t176 = call @FindFirstFileW(%v1, %v174, $t172)
+  $t178 = store %v13, %v175, $t176 align=8
+  %v179: i64, $t180 = load %v13, $t178 align=8
+  %v181: i64 = const -1
+  %v182: i1 = icmp.eq %v179, %v181
+  $t189 = if %v182 {
+    %v183: ptr, $t184 = load %v11, $t180 align=8
+    $t186 = call @free(%v183, $t184)
+    %v187: i64 = const 0
+    %v188: i64 = const 2
+    return %v187, %v188, $t186
+  } else {
+    yield $t180
+  }
+  %v190: ptr, $t191 = load %v11, $t189 align=8
+  %v192: i64 = const 0
+  %v193: i64, $t194 = load %v13, $t191 align=8
+  %v195: ptr = ptradd %v190, %v192
+  $t197 = store %v195, %v193, $t194 align=8
+  %v198: ptr, $t199 = load %v11, $t197 align=8
+  %v200: i64 = const 8
+  %v201: i64 = const 1
+  %v202: ptr = ptradd %v198, %v200
+  $t204 = store %v202, %v201, $t199 align=8
+  %v205: ptr, $t206 = load %v9, $t204 align=8
+  %v207: i64, $t208 = load %v5, $t206 align=8
+  %v209: i64 = const 8
+  %v210: i64 = mul %v207, %v209
+  %v211: ptr, $t212 = load %v11, $t208 align=8
+  %v213: ptr = ptradd %v205, %v210
+  $t215 = store %v213, %v211, $t212 align=8
+  %v216: i64, $t217 = load %v5, $t215 align=8
+  %v218: i64 = const 1
+  return %v216, %v218, $t217
+}
+==dread needs dirtab narrow FindNextFileW GetLastError
+func @lw$dread(%h: i64, %p: ptr, %n: i64, $s) -> (i64, i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  $t14 = store %v7, %h, $t12 align=8
+  $t16 = store %v9, %p, $t14 align=8
+  $t18 = store %v11, %n, $t16 align=8
+  %v19: i64, $t20 = load %v7, $t18 align=8
+  %v21: ptr, $t22 = call @lw$dirslot(%v19, $t20)
+  $t24 = store %v1, %v21, $t22 align=8
+  %v25: ptr, $t26 = load %v1, $t24 align=8
+  %v27: i64 = const 0
+  %v28: ptr = ptradd %v25, %v27
+  %v29: ptr, $t30 = load %v28, $t26 align=8
+  $t32 = store %v3, %v29, $t30 align=8
+  %v33: ptr, $t34 = load %v3, $t32 align=8
+  %v35: i64 = const 8
+  %v36: ptr = ptradd %v33, %v35
+  %v37: i64, $t38 = load %v36, $t34 align=8
+  %v39: i64 = const 0
+  %v40: i1 = icmp.eq %v37, %v39
+  $t67 = if %v40 {
+    %v41: ptr, $t42 = load %v3, $t38 align=8
+    %v43: i64 = const 0
+    %v44: ptr = ptradd %v41, %v43
+    %v45: i64, $t46 = load %v44, $t42 align=8
+    %v47: ptr, $t48 = load %v3, $t46 align=8
+    %v49: i64 = const 16
+    %v50: ptr = ptradd %v47, %v49
+    %v51: i32, $t52 = call @FindNextFileW(%v45, %v50, $t48)
+    %v53: i64 = sext %v51
+    %v54: i64 = const 0
+    %v55: i1 = icmp.eq %v53, %v54
+    $t66 = if %v55 {
+      %v56: i32, $t57 = call @GetLastError($t52)
+      %v58: i64 = sext %v56
+      %v59: i64 = const 18
+      %v60: i1 = icmp.eq %v58, %v59
+      $t63 = if %v60 {
+        %v61: i64 = const 0
+        %v62: i64 = const 1
+        return %v61, %v62, $t57
+      } else {
+        yield $t57
+      }
+      %v64: i64 = const 0
+      %v65: i64 = const 2
+      return %v64, %v65, $t63
+    } else {
+      yield $t52
+    }
+    yield $t66
+  } else {
+    yield $t38
+  }
+  %v68: ptr, $t69 = load %v3, $t67 align=8
+  %v70: i64 = const 8
+  %v71: i64 = const 0
+  %v72: ptr = ptradd %v68, %v70
+  $t74 = store %v72, %v71, $t69 align=8
+  %v75: ptr, $t76 = load %v3, $t74 align=8
+  %v77: i64 = const 60
+  %v78: ptr = ptradd %v75, %v77
+  %v79: ptr, $t80 = load %v9, $t76 align=8
+  %v81: i64, $t82 = load %v11, $t80 align=8
+  %v83: i64, $t84 = call @lw$wname(%v78, %v79, %v81, $t82)
+  $t86 = store %v5, %v83, $t84 align=8
+  %v87: i64, $t88 = load %v5, $t86 align=8
+  %v89: i64 = const 0
+  %v90: i1 = icmp.slt %v87, %v89
+  $t93 = if %v90 {
+    %v91: i64 = const 0
+    %v92: i64 = const 2
+    return %v91, %v92, $t88
+  } else {
+    yield $t88
+  }
+  %v94: i64, $t95 = load %v5, $t93 align=8
+  %v96: i64 = const 1
+  return %v94, %v96, $t95
+}
+==dclose needs dirtab free FindClose
+func @lw$dclose(%h: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  $t10 = store %v7, %h, $t8 align=8
+  %v11: i64, $t12 = load %v7, $t10 align=8
+  %v13: ptr, $t14 = call @lw$dirslot(%v11, $t12)
+  $t16 = store %v1, %v13, $t14 align=8
+  %v17: ptr, $t18 = load %v1, $t16 align=8
+  %v19: i64 = const 0
+  %v20: ptr = ptradd %v17, %v19
+  %v21: ptr, $t22 = load %v20, $t18 align=8
+  $t24 = store %v3, %v21, $t22 align=8
+  %v25: ptr, $t26 = load %v3, $t24 align=8
+  %v27: i64 = const 0
+  %v28: ptr = ptradd %v25, %v27
+  %v29: i64, $t30 = load %v28, $t26 align=8
+  %v31: i32, $t32 = call @FindClose(%v29, $t30)
+  %v33: i64 = sext %v31
+  $t35 = store %v5, %v33, $t32 align=8
+  %v36: ptr, $t37 = load %v3, $t35 align=8
+  $t39 = call @free(%v36, $t37)
+  %v40: ptr, $t41 = load %v1, $t39 align=8
+  %v42: i64 = const 0
+  %v43: i64 = const 0
+  %v44: ptr = ptradd %v40, %v42
+  $t46 = store %v44, %v43, $t41 align=8
+  %v47: i64, $t48 = load %v5, $t46 align=8
+  %v49: i64 = const 0
+  %v50: i1 = icmp.eq %v47, %v49
+  $t52 = if %v50 {
+    %v51: i64 = const 0
+    return %v51, $t48
+  } else {
+    yield $t48
+  }
+  %v53: i64 = const 1
+  return %v53, $t52
+}
+==ftype needs wide null CloseHandle CreateFileW GetFileInformationByHandle GetFileInformationByHandleEx GetFileType
+func @lw$ftype(%p: ptr, %n: i64, %flag: i32, $s) -> (i64, i64, st) {
+  %v1: ptr, $t2 = slot $s size=8192 align=16
+  %v3: ptr, $t4 = slot $t2 size=64 align=16
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  %v15: ptr, $t16 = slot $t14 size=8 align=8
+  %v17: ptr, $t18 = slot $t16 size=8 align=8
+  %v19: ptr, $t20 = slot $t18 size=8 align=8
+  %v21: ptr, $t22 = slot $t20 size=8 align=8
+  $t24 = store %v17, %p, $t22 align=8
+  $t26 = store %v19, %n, $t24 align=8
+  $t28 = store %v21, %flag, $t26 align=8
+  %v29: i64 = const 0
+  $t31 = store %v5, %v29, $t28 align=8
+  %v32: i64 = const 0
+  $t34 = store %v7, %v32, $t31 align=8
+  %v35: i64 = const 33554432
+  $t37 = store %v9, %v35, $t34 align=8
+  %v38: i32, $t39 = load %v21, $t37 align=8
+  %v40: i64 = sext %v38
+  %v41: i64 = const 2304
+  %v42: i1 = icmp.eq %v40, %v41
+  $t52 = if %v42 {
+    %v43: i64 = const 1
+    $t45 = store %v5, %v43, $t39 align=8
+    %v46: i64 = const 128
+    $t48 = store %v7, %v46, $t45 align=8
+    %v49: i64 = const 35651584
+    $t51 = store %v9, %v49, $t48 align=8
+    yield $t51
+  } else {
+    yield $t39
+  }
+  %v53: ptr, $t54 = load %v17, $t52 align=8
+  %v55: i64, $t56 = load %v19, $t54 align=8
+  %v57: i64 = const 4096
+  %v58: i64, $t59 = call @lw$wpath(%v53, %v55, %v1, %v57, $t56)
+  %v60: i64 = const 0
+  %v61: i1 = icmp.eq %v58, %v60
+  $t64 = if %v61 {
+    %v62: i64 = const 0
+    %v63: i64 = const 2
+    return %v62, %v63, $t59
+  } else {
+    yield $t59
+  }
+  %v65: i64, $t66 = load %v7, $t64 align=8
+  %v67: i64 = const 7
+  %v68: ptr = symaddr @lw$nil
+  %v69: ptr, $t70 = load %v68, $t66 align=8
+  %v71: i64 = const 3
+  %v72: i64, $t73 = load %v9, $t70 align=8
+  %v74: ptr = symaddr @lw$nil
+  %v75: ptr, $t76 = load %v74, $t73 align=8
+  %v77: i32 = trunc %v65
+  %v78: i32 = trunc %v67
+  %v79: i32 = trunc %v71
+  %v80: i32 = trunc %v72
+  %v81: i64, $t82 = call @CreateFileW(%v1, %v77, %v78, %v69, %v79, %v80, %v75, $t76)
+  $t84 = store %v11, %v81, $t82 align=8
+  %v85: i64, $t86 = load %v11, $t84 align=8
+  %v87: i64 = const -1
+  %v88: i1 = icmp.eq %v85, %v87
+  $t91 = if %v88 {
+    %v89: i64 = const 0
+    %v90: i64 = const 2
+    return %v89, %v90, $t86
+  } else {
+    yield $t86
+  }
+  %v92: i64, $t93 = load %v11, $t91 align=8
+  %v94: i32, $t95 = call @GetFileType(%v92, $t93)
+  %v96: i64 = sext %v94
+  %v97: i64 = const 1
+  %v98: i1 = icmp.ne %v96, %v97
+  $t105 = if %v98 {
+    %v99: i64, $t100 = load %v11, $t95 align=8
+    %v101: i32, $t102 = call @CloseHandle(%v99, $t100)
+    %v103: i64 = const 2
+    %v104: i64 = const 1
+    return %v103, %v104, $t102
+  } else {
+    yield $t95
+  }
+  %v106: i64, $t107 = load %v5, $t105 align=8
+  %v108: i64 = const 0
+  %v109: i1 = icmp.ne %v106, %v108
+  $t161 = if %v109 {
+    %v110: i64, $t111 = load %v11, $t107 align=8
+    %v112: i64 = const 9
+    %v113: i64 = const 8
+    %v114: i32 = trunc %v112
+    %v115: i32 = trunc %v113
+    %v116: i32, $t117 = call @GetFileInformationByHandleEx(%v110, %v114, %v3, %v115, $t111)
+    %v118: i64 = sext %v116
+    %v119: i64 = const 0
+    %v120: i1 = icmp.ne %v118, %v119
+    $t160 = if %v120 {
+      %v121: i32, $t122 = load %v3, $t117 align=4
+      %v123: i64 = sext %v121
+      %v124: i64 = const 1024
+      %v125: i64 = and %v123, %v124
+      %v126: i64 = const 0
+      %v127: i1 = icmp.ne %v125, %v126
+      $t159 = if %v127 {
+        %v128: i64 = const 4
+        %v129: ptr = ptradd %v3, %v128
+        %v130: i32, $t131 = load %v129, $t122 align=4
+        %v132: i64 = sext %v130
+        %v133: i64 = const 4294967295
+        %v134: i64 = and %v132, %v133
+        $t136 = store %v13, %v134, $t131 align=8
+        %v137: i64, $t138 = load %v13, $t136 align=8
+        %v139: i64 = const 2684354572
+        %v140: i1 = icmp.eq %v137, %v139
+        $t147 = if %v140 {
+          %v141: i64, $t142 = load %v11, $t138 align=8
+          %v143: i32, $t144 = call @CloseHandle(%v141, $t142)
+          %v145: i64 = const 3
+          %v146: i64 = const 1
+          return %v145, %v146, $t144
+        } else {
+          yield $t138
+        }
+        %v148: i64, $t149 = load %v13, $t147 align=8
+        %v150: i64 = const 2684354563
+        %v151: i1 = icmp.eq %v148, %v150
+        $t158 = if %v151 {
+          %v152: i64, $t153 = load %v11, $t149 align=8
+          %v154: i32, $t155 = call @CloseHandle(%v152, $t153)
+          %v156: i64 = const 3
+          %v157: i64 = const 1
+          return %v156, %v157, $t155
+        } else {
+          yield $t149
+        }
+        yield $t158
+      } else {
+        yield $t122
+      }
+      yield $t159
+    } else {
+      yield $t117
+    }
+    yield $t160
+  } else {
+    yield $t107
+  }
+  %v162: i64, $t163 = load %v11, $t161 align=8
+  %v164: i32, $t165 = call @GetFileInformationByHandle(%v162, %v3, $t163)
+  %v166: i64 = sext %v164
+  $t168 = store %v15, %v166, $t165 align=8
+  %v169: i64, $t170 = load %v11, $t168 align=8
+  %v171: i32, $t172 = call @CloseHandle(%v169, $t170)
+  %v173: i64, $t174 = load %v15, $t172 align=8
+  %v175: i64 = const 0
+  %v176: i1 = icmp.eq %v173, %v175
+  $t179 = if %v176 {
+    %v177: i64 = const 0
+    %v178: i64 = const 2
+    return %v177, %v178, $t174
+  } else {
+    yield $t174
+  }
+  %v180: i32, $t181 = load %v3, $t179 align=4
+  %v182: i64 = sext %v180
+  %v183: i64 = const 16
+  %v184: i64 = and %v182, %v183
+  %v185: i64 = const 0
+  %v186: i1 = icmp.ne %v184, %v185
+  $t189 = if %v186 {
+    %v187: i64 = const 1
+    %v188: i64 = const 1
+    return %v187, %v188, $t181
+  } else {
+    yield $t181
+  }
+  %v190: i64 = const 0
+  %v191: i64 = const 1
+  return %v190, %v191, $t189
+}
+==dmake needs wide null CreateDirectoryW
+func @lw$dmake(%p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8192 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  $t8 = store %v3, %p, $t6 align=8
+  $t10 = store %v5, %n, $t8 align=8
+  %v11: ptr, $t12 = load %v3, $t10 align=8
+  %v13: i64, $t14 = load %v5, $t12 align=8
+  %v15: i64 = const 4096
+  %v16: i64, $t17 = call @lw$wpath(%v11, %v13, %v1, %v15, $t14)
+  %v18: i64 = const 0
+  %v19: i1 = icmp.eq %v16, %v18
+  $t21 = if %v19 {
+    %v20: i64 = const 0
+    return %v20, $t17
+  } else {
+    yield $t17
+  }
+  %v22: ptr = symaddr @lw$nil
+  %v23: ptr, $t24 = load %v22, $t21 align=8
+  %v25: i32, $t26 = call @CreateDirectoryW(%v1, %v23, $t24)
+  %v27: i64 = sext %v25
+  %v28: i64 = const 0
+  %v29: i1 = icmp.eq %v27, %v28
+  $t31 = if %v29 {
+    %v30: i64 = const 0
+    return %v30, $t26
+  } else {
+    yield $t26
+  }
+  %v32: i64 = const 1
+  return %v32, $t31
+}
+==premove needs wide DeleteFileW GetFileAttributesW RemoveDirectoryW
+func @lw$premove(%p: ptr, %n: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8192 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  $t12 = store %v7, %p, $t10 align=8
+  $t14 = store %v9, %n, $t12 align=8
+  %v15: ptr, $t16 = load %v7, $t14 align=8
+  %v17: i64, $t18 = load %v9, $t16 align=8
+  %v19: i64 = const 4096
+  %v20: i64, $t21 = call @lw$wpath(%v15, %v17, %v1, %v19, $t18)
+  %v22: i64 = const 0
+  %v23: i1 = icmp.eq %v20, %v22
+  $t25 = if %v23 {
+    %v24: i64 = const 0
+    return %v24, $t21
+  } else {
+    yield $t21
+  }
+  %v26: i32, $t27 = call @GetFileAttributesW(%v1, $t25)
+  %v28: i64 = sext %v26
+  $t30 = store %v3, %v28, $t27 align=8
+  %v31: i64 = const 0
+  $t33 = store %v5, %v31, $t30 align=8
+  %v34: i64, $t35 = load %v3, $t33 align=8
+  %v36: i64 = const -1
+  %v37: i1 = icmp.eq %v34, %v36
+  $t39 = if %v37 {
+    %v38: i64 = const 0
+    return %v38, $t35
+  } else {
+    yield $t35
+  }
+  %v40: i64, $t41 = load %v3, $t39 align=8
+  %v42: i64 = const 16
+  %v43: i64 = and %v40, %v42
+  %v44: i64 = const 0
+  %v45: i1 = icmp.ne %v43, %v44
+  $t56 = if %v45 {
+    %v46: i32, $t47 = call @RemoveDirectoryW(%v1, $t41)
+    %v48: i64 = sext %v46
+    $t50 = store %v5, %v48, $t47 align=8
+    yield $t50
+  } else {
+    %v51: i32, $t52 = call @DeleteFileW(%v1, $t41)
+    %v53: i64 = sext %v51
+    $t55 = store %v5, %v53, $t52 align=8
+    yield $t55
+  }
+  %v57: i64, $t58 = load %v5, $t56 align=8
+  %v59: i64 = const 0
+  %v60: i1 = icmp.eq %v57, %v59
+  $t62 = if %v60 {
+    %v61: i64 = const 0
+    return %v61, $t58
+  } else {
+    yield $t58
+  }
+  %v63: i64 = const 1
+  return %v63, $t62
+}
+==prename needs wide MoveFileExW
+func @lw$prename(%p: ptr, %n: i64, %q: ptr, %m: i64, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=8192 align=16
+  %v3: ptr, $t4 = slot $t2 size=8192 align=16
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  $t14 = store %v5, %p, $t12 align=8
+  $t16 = store %v7, %n, $t14 align=8
+  $t18 = store %v9, %q, $t16 align=8
+  $t20 = store %v11, %m, $t18 align=8
+  %v21: ptr, $t22 = load %v5, $t20 align=8
+  %v23: i64, $t24 = load %v7, $t22 align=8
+  %v25: i64 = const 4096
+  %v26: i64, $t27 = call @lw$wpath(%v21, %v23, %v1, %v25, $t24)
+  %v28: i64 = const 0
+  %v29: i1 = icmp.eq %v26, %v28
+  $t31 = if %v29 {
+    %v30: i64 = const 0
+    return %v30, $t27
+  } else {
+    yield $t27
+  }
+  %v32: ptr, $t33 = load %v9, $t31 align=8
+  %v34: i64, $t35 = load %v11, $t33 align=8
+  %v36: i64 = const 4096
+  %v37: i64, $t38 = call @lw$wpath(%v32, %v34, %v3, %v36, $t35)
+  %v39: i64 = const 0
+  %v40: i1 = icmp.eq %v37, %v39
+  $t42 = if %v40 {
+    %v41: i64 = const 0
+    return %v41, $t38
+  } else {
+    yield $t38
+  }
+  %v43: i64 = const 1
+  %v44: i32 = trunc %v43
+  %v45: i32, $t46 = call @MoveFileExW(%v1, %v3, %v44, $t42)
+  %v47: i64 = sext %v45
+  %v48: i64 = const 0
+  %v49: i1 = icmp.eq %v47, %v48
+  $t51 = if %v49 {
+    %v50: i64 = const 0
+    return %v50, $t46
+  } else {
+    yield $t46
+  }
+  %v52: i64 = const 1
+  return %v52, $t51
+}
+==sysconf needs GetSystemInfo
+func @sysconf(%what: i32, $s) -> (i64, st) {
+  %v1: ptr, $t2 = slot $s size=48 align=16
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v3, %what, $t4 align=8
+  $t8 = call @GetSystemInfo(%v1, $t6)
+  %v9: i64 = const 32
+  %v10: ptr = ptradd %v1, %v9
+  %v11: i32, $t12 = load %v10, $t8 align=4
+  %v13: i64 = sext %v11
+  return %v13, $t12
+}
+==getenv needs null GetEnvironmentVariableW
+data @lw$envb x"00000000000000000000000000000000" align=8
+func @getenv(%nm: ptr, $s) -> (ptr, st) {
+  %v1: ptr, $t2 = slot $s size=128 align=16
+  %v3: ptr, $t4 = slot $t2 size=32 align=16
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  %v11: ptr, $t12 = slot $t10 size=8 align=8
+  %v13: ptr, $t14 = slot $t12 size=8 align=8
+  $t16 = store %v13, %nm, $t14 align=8
+  %v17: ptr = symaddr @lw$envb
+  $t19 = store %v5, %v17, $t16 align=8
+  %v20: i64 = const 0
+  $t22 = store %v7, %v20, $t19 align=8
+  $t24 = loop ($t23 = $t22) {
+    %v25: i64, $t26 = load %v7, $t23 align=8
+    %v27: i64 = const 63
+    %v28: i1 = icmp.slt %v25, %v27
+    if %v28 {
+      yield
+    } else {
+      exit 1, $t26
+    }
+    %v29: ptr, $t30 = load %v13, $t26 align=8
+    %v31: i64, $t32 = load %v7, $t30 align=8
+    %v33: ptr = ptradd %v29, %v31
+    %v34: i8, $t35 = load %v33, $t32 align=1
+    %v36: i64 = zext %v34
+    $t38 = store %v9, %v36, $t35 align=8
+    %v39: i64, $t40 = load %v7, $t38 align=8
+    %v41: i64 = const 2
+    %v42: i64 = mul %v39, %v41
+    %v43: ptr = ptradd %v1, %v42
+    %v44: i64, $t45 = load %v9, $t40 align=8
+    %v46: i16 = trunc %v44
+    $t48 = store %v43, %v46, $t45 align=2
+    %v49: i64, $t50 = load %v9, $t48 align=8
+    %v51: i64 = const 0
+    %v52: i1 = icmp.eq %v49, %v51
+    $t53 = if %v52 {
+      exit 1, $t50
+    } else {
+      yield $t50
+    }
+    %v54: i64, $t55 = load %v7, $t53 align=8
+    %v56: i64 = const 1
+    %v57: i64 = add %v54, %v56
+    $t59 = store %v7, %v57, $t55 align=8
+    next $t59
+  }
+  %v60: i64 = const 16
+  %v61: i32 = trunc %v60
+  %v62: i32, $t63 = call @GetEnvironmentVariableW(%v1, %v3, %v61, $t24)
+  %v64: i64 = sext %v62
+  $t66 = store %v11, %v64, $t63 align=8
+  %v67: i64, $t68 = load %v11, $t66 align=8
+  %v69: i64 = const 1
+  %v70: i1 = icmp.slt %v67, %v69
+  $t74 = if %v70 {
+    %v71: ptr = symaddr @lw$nil
+    %v72: ptr, $t73 = load %v71, $t68 align=8
+    return %v72, $t73
+  } else {
+    yield $t68
+  }
+  %v75: i64, $t76 = load %v11, $t74 align=8
+  %v77: i64 = const 15
+  %v78: i1 = icmp.sgt %v75, %v77
+  $t82 = if %v78 {
+    %v79: ptr = symaddr @lw$nil
+    %v80: ptr, $t81 = load %v79, $t76 align=8
+    return %v80, $t81
+  } else {
+    yield $t76
+  }
+  %v83: i64 = const 0
+  $t85 = store %v7, %v83, $t82 align=8
+  $t87 = loop ($t86 = $t85) {
+    %v88: i64, $t89 = load %v7, $t86 align=8
+    %v90: i64, $t91 = load %v11, $t89 align=8
+    %v92: i1 = icmp.sle %v88, %v90
+    if %v92 {
+      yield
+    } else {
+      exit 1, $t91
+    }
+    %v93: ptr, $t94 = load %v5, $t91 align=8
+    %v95: i64, $t96 = load %v7, $t94 align=8
+    %v97: ptr = ptradd %v93, %v95
+    %v98: i64, $t99 = load %v7, $t96 align=8
+    %v100: i64 = const 2
+    %v101: i64 = mul %v98, %v100
+    %v102: ptr = ptradd %v3, %v101
+    %v103: i16, $t104 = load %v102, $t99 align=2
+    %v105: i64 = zext %v103
+    %v106: i8 = trunc %v105
+    $t108 = store %v97, %v106, $t104 align=1
+    %v109: i64, $t110 = load %v7, $t108 align=8
+    %v111: i64 = const 1
+    %v112: i64 = add %v109, %v111
+    $t114 = store %v7, %v112, $t110 align=8
+    next $t114
+  }
+  %v115: ptr, $t116 = load %v5, $t87 align=8
+  return %v115, $t116
+}
+==atoi
+func @atoi(%p: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  $t8 = store %v5, %p, $t6 align=8
+  %v9: i64 = const 0
+  $t11 = store %v1, %v9, $t8 align=8
+  %v12: ptr, $t13 = load %v5, $t11 align=8
+  %v14: i8, $t15 = load %v12, $t13 align=1
+  %v16: i64 = zext %v14
+  $t18 = store %v3, %v16, $t15 align=8
+  $t20 = loop ($t19 = $t18) {
+    %v21: i64, $t22 = load %v3, $t19 align=8
+    %v23: i64 = const 48
+    %v24: i1 = icmp.sge %v21, %v23
+    if %v24 {
+      yield
+    } else {
+      exit 1, $t22
+    }
+    %v25: i64, $t26 = load %v3, $t22 align=8
+    %v27: i64 = const 57
+    %v28: i1 = icmp.sgt %v25, %v27
+    $t29 = if %v28 {
+      exit 1, $t26
+    } else {
+      yield $t26
+    }
+    %v30: i64, $t31 = load %v1, $t29 align=8
+    %v32: i64 = const 100000000
+    %v33: i1 = icmp.slt %v30, %v32
+    $t45 = if %v33 {
+      %v34: i64, $t35 = load %v1, $t31 align=8
+      %v36: i64 = const 10
+      %v37: i64 = mul %v34, %v36
+      %v38: i64, $t39 = load %v3, $t35 align=8
+      %v40: i64 = add %v37, %v38
+      %v41: i64 = const 48
+      %v42: i64 = sub %v40, %v41
+      $t44 = store %v1, %v42, $t39 align=8
+      yield $t44
+    } else {
+      yield $t31
+    }
+    %v46: ptr, $t47 = load %v5, $t45 align=8
+    %v48: i64 = const 1
+    %v49: ptr = ptradd %v46, %v48
+    $t51 = store %v5, %v49, $t47 align=8
+    %v52: ptr, $t53 = load %v5, $t51 align=8
+    %v54: i8, $t55 = load %v52, $t53 align=1
+    %v56: i64 = zext %v54
+    $t58 = store %v3, %v56, $t55 align=8
+    next $t58
+  }
+  %v59: i64, $t60 = load %v1, $t20 align=8
+  %v61: i32 = trunc %v59
+  return %v61, $t60
+}
+==pthread_create needs null CreateThread
+func @pthread_create(%t: ptr, %attr: ptr, %f: ptr, %arg: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  %v5: ptr, $t6 = slot $t4 size=8 align=8
+  %v7: ptr, $t8 = slot $t6 size=8 align=8
+  %v9: ptr, $t10 = slot $t8 size=8 align=8
+  $t12 = store %v3, %t, $t10 align=8
+  $t14 = store %v5, %attr, $t12 align=8
+  $t16 = store %v7, %f, $t14 align=8
+  $t18 = store %v9, %arg, $t16 align=8
+  %v19: ptr = symaddr @lw$nil
+  %v20: ptr, $t21 = load %v19, $t18 align=8
+  %v22: i64 = const 8388608
+  %v23: ptr, $t24 = load %v7, $t21 align=8
+  %v25: ptr, $t26 = load %v9, $t24 align=8
+  %v27: i64 = const 65536
+  %v28: ptr = symaddr @lw$nil
+  %v29: ptr, $t30 = load %v28, $t26 align=8
+  %v31: i32 = trunc %v27
+  %v32: i64, $t33 = call @CreateThread(%v20, %v22, %v23, %v25, %v31, %v29, $t30)
+  $t35 = store %v1, %v32, $t33 align=8
+  %v36: i64, $t37 = load %v1, $t35 align=8
+  %v38: i64 = const 0
+  %v39: i1 = icmp.eq %v36, %v38
+  $t42 = if %v39 {
+    %v40: i64 = const 11
+    %v41: i32 = trunc %v40
+    return %v41, $t37
+  } else {
+    yield $t37
+  }
+  %v43: ptr, $t44 = load %v3, $t42 align=8
+  %v45: i64 = const 0
+  %v46: i64, $t47 = load %v1, $t44 align=8
+  %v48: ptr = ptradd %v43, %v45
+  $t50 = store %v48, %v46, $t47 align=8
+  %v51: i64 = const 0
+  %v52: i32 = trunc %v51
+  return %v52, $t50
+}
+==pthread_detach needs CloseHandle
+func @pthread_detach(%h: i64, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %h, $t2 align=8
+  %v5: i64, $t6 = load %v1, $t4 align=8
+  %v7: i32, $t8 = call @CloseHandle(%v5, $t6)
+  %v9: i64 = const 0
+  %v10: i32 = trunc %v9
+  return %v10, $t8
+}
+==pthread_mutex_lock needs AcquireSRWLockExclusive
+func @pthread_mutex_lock(%m: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %m, $t2 align=8
+  %v5: ptr, $t6 = load %v1, $t4 align=8
+  $t8 = call @AcquireSRWLockExclusive(%v5, $t6)
+  %v9: i64 = const 0
+  %v10: i32 = trunc %v9
+  return %v10, $t8
+}
+==pthread_mutex_unlock needs ReleaseSRWLockExclusive
+func @pthread_mutex_unlock(%m: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %m, $t2 align=8
+  %v5: ptr, $t6 = load %v1, $t4 align=8
+  $t8 = call @ReleaseSRWLockExclusive(%v5, $t6)
+  %v9: i64 = const 0
+  %v10: i32 = trunc %v9
+  return %v10, $t8
+}
+==pthread_mutex_trylock needs TryAcquireSRWLockExclusive
+func @pthread_mutex_trylock(%m: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %m, $t2 align=8
+  %v5: ptr, $t6 = load %v1, $t4 align=8
+  %v7: i32, $t8 = call @TryAcquireSRWLockExclusive(%v5, $t6)
+  %v9: i64 = sext %v7
+  %v10: i64 = const 255
+  %v11: i64 = and %v9, %v10
+  %v12: i64 = const 0
+  %v13: i1 = icmp.eq %v11, %v12
+  $t16 = if %v13 {
+    %v14: i64 = const 16
+    %v15: i32 = trunc %v14
+    return %v15, $t8
+  } else {
+    yield $t8
+  }
+  %v17: i64 = const 0
+  %v18: i32 = trunc %v17
+  return %v18, $t16
+}
+==pthread_cond_wait needs SleepConditionVariableSRW
+func @pthread_cond_wait(%c: ptr, %m: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  %v3: ptr, $t4 = slot $t2 size=8 align=8
+  $t6 = store %v1, %c, $t4 align=8
+  $t8 = store %v3, %m, $t6 align=8
+  %v9: ptr, $t10 = load %v1, $t8 align=8
+  %v11: ptr, $t12 = load %v3, $t10 align=8
+  %v13: i64 = const 0
+  %v14: i64 = const 1
+  %v15: i64 = sub %v13, %v14
+  %v16: i64 = const 0
+  %v17: i32 = trunc %v15
+  %v18: i32 = trunc %v16
+  %v19: i32, $t20 = call @SleepConditionVariableSRW(%v9, %v11, %v17, %v18, $t12)
+  %v21: i64 = const 0
+  %v22: i32 = trunc %v21
+  return %v22, $t20
+}
+==pthread_cond_signal needs WakeConditionVariable
+func @pthread_cond_signal(%c: ptr, $s) -> (i32, st) {
+  %v1: ptr, $t2 = slot $s size=8 align=8
+  $t4 = store %v1, %c, $t2 align=8
+  %v5: ptr, $t6 = load %v1, $t4 align=8
+  $t8 = call @WakeConditionVariable(%v5, $t6)
+  %v9: i64 = const 0
+  %v10: i32 = trunc %v9
+  return %v10, $t8
+}

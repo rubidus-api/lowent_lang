@@ -209,7 +209,7 @@ static void gir_pd_call(gir_w *w, uint32_t pc, proven_size_t c, const uint32_t *
     gir_storep(w, e, gir_shell(w, c));
     gir_storep(w, gir_at_off(w, e, 8), pay);
     gir_storep(w, gir_at_off(w, e, 16), gir_at_off(w, pay, gir_pay(u, c, u->ir->defs[c].nparams)));
-    *a = u->op[c].rk == GIR_FLT ? gir_fconst(w, 0) : w->zero;
+    *a = u->op[c].rk == GIR_FLT ? gir_fconst(w, 0) : u->op[c].rk == GIR_W128 ? gir_op1(w, "zext", "i128", w->zero) : w->zero;
     if (j + 1 < n) return;
     const uint32_t old = gir_nest_in(w);
     (void)GIR_CALL(w, "par", "par", "", w->buf[open], gir_const(w, n));

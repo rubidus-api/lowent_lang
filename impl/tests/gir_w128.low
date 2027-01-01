@@ -1,0 +1,131 @@
+rem W-20270101-1139 R2 — lowend 뒤끝의 128 비트 정수. 입력이 곧 128 비트라 경계값(2^64 안팎 · 2^127 · 2^128 - 1)이 그대로 들어간다.
+rem `gir-pierce.py` 가 이 파일의 op 마다 VM · C · lowend 해석기 · 실행 파일(-O0 · -O1)의 답을 맞댄다.
+module gir_w128 .
+
+struct cell do
+  a u8 .
+  w u128 .
+  s i128 .
+end .
+struct wire do
+  layout packed .
+  k u16 .
+  w u128 big .
+end .
+enum bad do small . large . end .
+
+fn uadd input a u128 . input b u128 . output u128 . do return add a. b. . . end .
+fn usub input a u128 . input b u128 . output u128 . do return sub a. b. . . end .
+fn umul input a u128 . input b u128 . output u128 . do return mul a. b. . . end .
+fn udiv input a u128 . input b u128 . output u128 . do return div a. b. . . end .
+fn umod input a u128 . input b u128 . output u128 . do return mod a. b. . . end .
+fn iadd input a i128 . input b i128 . output i128 . do return add a. b. . . end .
+fn isub input a i128 . input b i128 . output i128 . do return sub a. b. . . end .
+fn imul input a i128 . input b i128 . output i128 . do return mul a. b. . . end .
+fn idiv input a i128 . input b i128 . output i128 . do return div a. b. . . end .
+fn imod input a i128 . input b i128 . output i128 . do return mod a. b. . . end .
+
+fn uwrap input a u128 . input b u128 . output u128 . do return bit_xor wrap_add a. b. . bit_xor wrap_sub a. b. . wrap_mul a. b. . . . . end .
+fn iwrap input a i128 . input b i128 . output i128 . do return bit_xor wrap_add a. b. . bit_xor wrap_sub a. b. . wrap_mul a. b. . . . . end .
+fn usat_add input a u128 . input b u128 . output u128 . do return sat_add a. b. . . end .
+fn usat_sub input a u128 . input b u128 . output u128 . do return sat_sub a. b. . . end .
+fn usat_mul input a u128 . input b u128 . output u128 . do return sat_mul a. b. . . end .
+fn isat_add input a i128 . input b i128 . output i128 . do return sat_add a. b. . . end .
+fn isat_sub input a i128 . input b i128 . output i128 . do return sat_sub a. b. . . end .
+fn isat_mul input a i128 . input b i128 . output i128 . do return sat_mul a. b. . . end .
+fn uchk_add input a u128 . input b u128 . output option u128 . do return chk_add a. b. . . end .
+fn uchk_mul input a u128 . input b u128 . output option u128 . do return chk_mul a. b. . . end .
+fn ichk_sub input a i128 . input b i128 . output option i128 . do return chk_sub a. b. . . end .
+fn or_else input a u128 . input b u128 . output u128 . do return value_or chk_sub a. b. . 9 . . end .
+
+fn ucmp input a u128 . input b u128 . output u64 . do
+  var r u64 0 .
+  if lt a. b. . do set r. add r. 1 . . end .
+  if le a. b. . do set r. add r. 2 . . end .
+  if gt a. b. . do set r. add r. 4 . . end .
+  if ge a. b. . do set r. add r. 8 . . end .
+  if eq a. b. . do set r. add r. 16 . . end .
+  if ne a. b. . do set r. add r. 32 . . end .
+  return r. .
+end .
+fn icmp input a i128 . input b i128 . output u64 . do
+  var r u64 0 .
+  if lt a. b. . do set r. add r. 1 . . end .
+  if le a. b. . do set r. add r. 2 . . end .
+  if gt a. b. . do set r. add r. 4 . . end .
+  if ge a. b. . do set r. add r. 8 . . end .
+  if eq a. b. . do set r. add r. 16 . . end .
+  if ne a. b. . do set r. add r. 32 . . end .
+  return r. .
+end .
+
+fn ubits input a u128 . input b u128 . output u128 . do return bit_xor bit_and a. bit_not b. . . bit_or a. byte_swap b. . . . . end .
+fn counts input a u128 . output u128 . do return add mul leading_zeros a. . 1000000 . add mul trailing_zeros a. . 1000 . count_ones a. . . . . end .
+fn turn input a u128 . input n u64 . output u128 . do return bit_xor rotl a. n. . rotr a. bit_and n. 255 . . . . end .
+fn ushl input a u128 . input n u64 . output u128 . do return shl a. n. . . end .
+fn ushr input a u128 . input n u64 . output u128 . do return shr a. n. . . end .
+fn ishr input a i128 . input n u64 . output i128 . do return shr a. n. . . end .
+fn wshifts input a i128 . input n u64 . output i128 . do return bit_xor wrap_shl a. n. . wrap_shr a. n. . . . end .
+fn ineg input a i128 . output i128 . do return neg a. . . end .
+
+fn to_u64 input a u128 . output u64 . do return narrow u64 a. . . end .
+fn to_i64 input a i128 . output i64 . do return narrow i64 a. . . end .
+fn to_u8 input a i128 . output u8 . do return narrow u8 a. . . end .
+fn to_i16 input a i128 . output i16 . do return narrow i16 a. . . end .
+fn cross_u input a i128 . output u128 . do return narrow u128 a. . . end .
+fn cross_i input a u128 . output i128 . do return narrow i128 a. . . end .
+fn sat_i32 input a i128 . output i32 . do return narrow_sat i32 a. . . end .
+fn sat_u64 input a i128 . output u64 . do return narrow_sat u64 a. . . end .
+fn sat_i128 input a u128 . output i128 . do return narrow_sat i128 a. . . end .
+fn sat_u128 input a i128 . output u128 . do return narrow_sat u128 a. . . end .
+fn wrap_i8 input a u128 . output i8 . do return narrow_wrap i8 a. . . end .
+fn wrap_u128 input a i128 . output u128 . do return narrow_wrap u128 a. . . end .
+fn try_i64 input a i128 . output option i64 . do return narrow_try i64 a. . . end .
+fn try_u64 input a i128 . output option u64 . do return narrow_try u64 a. . . end .
+fn try_u128 input a i128 . output option u128 . do return narrow_try u128 a. . . end .
+fn from_i64 input a i64 . output u128 . do return cast u128 a. . . end .
+
+fn to_f64 input a i128 . output u64 . do return bit_cast u64 cast f64 a. . . . end .
+fn to_f32 input a u128 . output u32 . do return bit_cast u32 cast f32 a. . . . end .
+fn back_u input a u128 . output u128 . do return cast u128 cast f64 a. . . . end .
+fn back_i input a i128 . output i128 . do return cast i128 cast f64 a. . . . end .
+
+fn pick input a u128 . output result u128 bad . errors small . errors large . do
+  if lt a. 2 . do return error small . . end .
+  if gt a. 1000000000000000000000000000000 . do return error large . . end .
+  return ok mul a. 3 . . .
+end .
+fn through input a u128 . output result u128 bad . errors small . errors large . do
+  let x u128 try pick a. . . .
+  if gt x. 2000000000000000000000000000000 . do return error large . . end .
+  if eq x. 6 . do return error small . . end .
+  return ok add x. 1 . . .
+end .
+fn lowest input a u128 . input n u64 . output u128 . do
+  var best u128 0 .
+  var i u64 0 .
+  while lt i. bit_and n. 7 . . do
+    let t u128 bit_xor a. mul widen u128 i. . 18446744073709551629 . . .
+    if or eq i. 0 . lt t. best. . . do set best. t. . end .
+    set i. add i. 1 . .
+  end .
+  return best. .
+end .
+fn stored input a u128 . input b i128 . input i usize . output u128 . do
+  var xs lit array 3 u128 _ . .
+  set idx xs. 0 . a. .
+  set idx xs. 1 . bit_not a. . .
+  let c cell lit cell do a 7 . w idx xs. i. . . s b. . end . .
+  if lt field c. s . 0 . do return bit_xor field c. w . cast u128 field c. a . . . . end .
+  return field c. w . .
+end .
+fn wired input a u128 . output u128 . do
+  var r lit wire do k 513 . w a. . end . .
+  set field r. w . wrap_add field r. w . cast u128 field r. k . . . .
+  return field r. w . .
+end .
+
+fn rot8 input a u8 . input n u64 . output u8 . do return rotl a. n. . . end .
+fn rot16 input a i16 . input n u64 . output i16 . do return rotr a. n. . . end .
+fn rot32 input a u32 . input n u64 . output u32 . do return bit_xor rotl a. n. . rotr a. 7 . . . end .
+fn rot64 input a u64 . input n u64 . output u64 . do return bit_xor rotl a. n. . rotr a. n. . . . end .

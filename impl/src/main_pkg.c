@@ -20,19 +20,42 @@ static void lowend_tool(const char *self, char out[600]) {
     low_bfmt(out, 600, "lowend");
 }
 
+/* 그 글이 C 함수를 부르는가 — `fflush` 는 그때만 쓴다(low_gir.c 의 `cffi`) */
+static bool gir_wants_c(const char *path) {
+    proven_byte_t *b = NULL; proven_size_t n = 0;
+    if (!read_file(path, &b, &n)) return false;
+    static const char key[] = "\nextern @fflush(";
+    bool yes = false;
+    for (proven_size_t i = 0; !yes && i + sizeof key - 1 <= n; i++) yes = b[i] == '\n' && !memcmp(b + i, key, sizeof key - 1);
+    low_free(b);
+    return yes;
+}
+
 /* G-IR 로 내고 lowend 가 어셈블러와 링커만으로 짓는다. C 뒤끝이 받는 것 가운데 일부만 내려간다 — 못 내리면 까닭을 말하고 짓지 않는다. */
 static int build_lowend(const char *self, const char *pass, bool pad, const char *entry,
                         const char *outdir, const char *name, const char *bin) {
-    if (pad || strstr(pass, "--target")) {
-        low_fpf(low_stderr(), "lowentc build: `--backend lowend` builds for x86-64 Linux only and takes neither `--target` nor `--pad-branches`\n");
+    /* 기계의 이름: Lowent 의 것 → lowend 의 것 */
+    static const struct { const char *low, *end; } MACH[] = { { "x86_64", "x86-64" }, { "arm64", "aarch64" }, { "win64", "x86-64-windows" } };
+    const char *mach = MACH[0].end, *at = NULL;
+    for (const char *q = pass; (q = strstr(q, "--target ")) != NULL; q += 9) at = q + 9;      /* 여럿이면 마지막 것 — `--check` 와 같다 */
+    if (at) {
+        const size_t n = strcspn(at, " ");
+        mach = NULL;
+        for (size_t i = 0; i < sizeof MACH / sizeof MACH[0]; i++) if (strlen(MACH[i].low) == n && !memcmp(MACH[i].low, at, n)) mach = MACH[i].end;
+    }
+    if (pad || !mach) {
+        low_fpf(low_stderr(), "lowentc build: `--backend lowend` builds for `x86_64`, `arm64` (both Linux) and `win64`, and does not take `--pad-branches`\n");
         return 2;
     }
+    const bool win = strcmp(mach, "x86-64-windows") == 0;
     char gir[736], tool[600], cmd[4096];
     lowend_tool(self, tool);
     low_bfmt(gir, sizeof gir, "{}/.{}.gir", proven_arg_cstr(outdir), proven_arg_cstr(name));
     low_bfmt(cmd, sizeof cmd, "\"{}\"{} --emit-gir-program \"{}\" > \"{}\"", proven_arg_cstr(self), proven_arg_cstr(pass), proven_arg_cstr(entry), proven_arg_cstr(gir));
     if (low_system(cmd) != 0) { remove(gir); low_fpf(low_stderr(), "lowentc build: nothing built — use the C backend (the default) for {}\n", proven_arg_cstr(entry)); return 1; }
-    low_bfmt(cmd, sizeof cmd, "\"{}\" build \"{}\" -o \"{}\"", proven_arg_cstr(tool), proven_arg_cstr(gir), proven_arg_cstr(bin));
+    /* Windows: C 함수를 부르지 않는 프로그램은 `kernel32.dll` 만 쓴다 — 표준 입출력이 바이트 그대로이고 인자가 UTF-8 로 온다 */
+    low_bfmt(cmd, sizeof cmd, "\"{}\" build{}{}{} \"{}\" -o \"{}\"", proven_arg_cstr(tool), proven_arg_cstr(at ? " --target " : ""), proven_arg_cstr(at ? mach : ""),
+             proven_arg_cstr(win && !gir_wants_c(gir) ? " --libc none" : ""), proven_arg_cstr(gir), proven_arg_cstr(bin));
     const int rc = low_system(cmd);
     if (rc != 0) {
         low_fpf(low_stderr(), "lowentc build: `{} build` failed (the G-IR is kept at {}). The tool is found through LOWENTC_LOWEND, "
@@ -152,7 +175,9 @@ int cmd_build(int nargs, char **args) {
     }
     low_free(clog);
     if (use_lowend) {
-        low_bfmt(bin, sizeof bin, "{}/{}", proven_arg_cstr(outdir), proven_arg_cstr(name));
+        const char *last = NULL;
+        for (const char *q = pass; (q = strstr(q, "--target ")) != NULL; q += 9) last = q + 9;
+        low_bfmt(bin, sizeof bin, "{}/{}{}", proven_arg_cstr(outdir), proven_arg_cstr(name), proven_arg_cstr(last && !strncmp(last, "win64", 5) ? ".exe" : ""));
         return build_lowend(self, pass, pad, entry, outdir, name, bin);
     }
     low_bfmt(cfile, sizeof cfile, "{}/.{}.c", proven_arg_cstr(outdir), proven_arg_cstr(name));

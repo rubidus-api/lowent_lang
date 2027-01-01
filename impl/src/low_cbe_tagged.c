@@ -2564,6 +2564,7 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                 PROVEN_ARG((int)(// ★ 출력이 **부호 없는** 정수인가 — 표시를 VM 과 같게 한다(결함 노트 #69).
                 cbe_out_w128(&ir->defs[i]) ? (ir->defs[i].out_tyname.ptr[0] == (proven_byte_t)'i' ? 3 : 2)   // ★ RFC-0151 — 128 비트 결과
                 : (ir->defs[i].out_tyname.size && ir->defs[i].out_tyname.ptr[0] == (proven_byte_t)'u') ? 1
+                : low_ir_out_payload_w128(&ir->defs[i]) ? 4 + low_ir_out_payload_w128(&ir->defs[i])   /* 5 = u128 · 6 = i128 을 담은 option · result */
                 : low_ir_out_payload_unsigned(&ir->defs[i]) ? 4 : 0)));   // ★ 4 = option / result 의 알맹이가 부호 없다(W-20261113-1253)
         for (proven_size_t p = 0; p < LOW_MAX_PARAMS; p++)
             low_fpf(out, "{}{}", proven_arg_cstr(p ? "," : ""), PROVEN_ARG((unsigned)((unsigned)ir->defs[i].param_sidx[p])));

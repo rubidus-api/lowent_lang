@@ -601,7 +601,7 @@ static void print_usage(low_out_t *o, const char *argv0) {
         "    check · test · doc · fmt · ir · lock   = 아래 같은 이름의 플래그\n"
         "    run [entry] [args…]    엔트리를 VM 으로 돌린다 (생략 = pkg.low entry → src/main.low)\n"
         "    build [entry] [--target T --config F] [--pad-branches] [--backend c|lowend]  네이티브 실행파일 (emit-c → cc, out/<이름>;\n"
-        "                           --backend lowend = C 컴파일러 없이 lowend 로 (x86-64 리눅스; 그 뒤끝이 못 내리는 main 은 까닭을 말하고 짓지 않는다);\n"
+        "                           --backend lowend = C 컴파일러 없이 lowend 로 (`--target` 은 x86_64 · arm64 리눅스와 win64; 그 뒤끝이 못 내리는 main 은 까닭을 말하고 짓지 않는다);\n"
         "                           증분 = 방출된 C 의 내용해시 캐시 ~/.lowent/cache/build/;\n"
         "                           --dev = 모듈마다 따로 짓고 바뀐 것만 다시 번역한다 (개발용: 빨리 지어지고 느리게 돈다. 답은 같다);\n"
         "                           --pad-branches = x86 에서 분기를 32 바이트 경계에서 비켜 놓는다 — Skylake 계열 Intel 의 JCC 정오표)\n"

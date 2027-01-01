@@ -942,6 +942,7 @@ void low_ir_print_targets(low_out_t *f);
 //   make m 의 칸 f 가 부호 없는 정수 칸인가(구조체 표의 칸 타입 낱말이 `u…` · 부동이 아님) · op 의 출력이 `option` / `result` 이고
 //   그 알맹이가 부호 없는 정수인가. 전엔 VM · 네이티브 모두 `some 9223372036854775808` 을 `some -9223372036854775808` 로 찍었다(값은 맞았다).
 bool low_ir_make_field_unsigned(const low_ir_t *ir, proven_size_t m, proven_size_t f);
+int low_ir_out_payload_w128(const low_ir_def_t *d);                                // option · result 의 알맹이가 u128 이면 1, i128 이면 2, 아니면 0
 bool low_ir_out_payload_unsigned(const low_ir_def_t *d);                          // `--targets`
 const char *low_ir_target_name(proven_size_t i);
 // ★★★ **SMT 백엔드를 끈다** (`--no-smt`) — 기능 스위치가 아니라 **측정 도구**다 (후속 M).

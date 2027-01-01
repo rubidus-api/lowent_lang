@@ -1473,6 +1473,11 @@ bool low_ir_make_field_unsigned(const low_ir_t *ir, proven_size_t m, proven_size
     }
     return false;
 }
+int low_ir_out_payload_w128(const low_ir_def_t *d) {
+    if (!d || d->out_cname.size != 4 || memcmp(d->out_cname.ptr + 1, "128", 3) != 0) return 0;
+    if (!proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr("option")) && !proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr("result"))) return 0;
+    return d->out_cname.ptr[0] == (proven_u8)'u' ? 1 : d->out_cname.ptr[0] == (proven_u8)'i' ? 2 : 0;
+}
 bool low_ir_out_payload_unsigned(const low_ir_def_t *d) {
     if (!d || !d->out_cname.size || d->out_cname.ptr[0] != (proven_u8)'u') return false;
     return proven_u8str_view_eq(d->out_tyname, proven_u8str_view_from_cstr("option")) ||

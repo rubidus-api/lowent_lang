@@ -115,8 +115,8 @@ static bool gir_vec_kind(const low_ir_ins_t *in, const int *st, uint32_t sp, boo
         if (gir_is_mask(a) || (last && a != b)) *why = other;
         return true;
     case IRW_BITCAST:
-        *pop = 1; *push = 0;
-        if (gir_is_mask(a) || (a & GIR_VFLT) || (in->a & (IR_FLT_BIT | IR_SGN_BIT)) || gir_vbytes(a) > 8 || gir_vbytes(a) != (unsigned)(in->a & 0xff)) *why = "a `bit_cast` of lanes to something other than an unsigned integer of 8 to 64 bits";
+        *pop = 1; *push = gir_vbytes(a) == 16 ? GIR_W128 : 0;
+        if (gir_is_mask(a) || (a & GIR_VFLT) || (in->a & (IR_FLT_BIT | IR_SGN_BIT)) || gir_vbytes(a) != (unsigned)(in->a & 0xff)) *why = "a `bit_cast` of lanes to something other than an unsigned integer of the same size";
         return true;
     case IRW_MOD: case IRW_SHL: case IRW_SHR: case IRW_WSHL: case IRW_WSHR: case IRW_ROTL: case IRW_ROTR: case IRW_MULHI:
         *pop = 2; *push = a; *why = "a shift or a remainder of lanes, which lowend has no op for";
@@ -295,6 +295,7 @@ static bool gir_vec_op(gir_w *w, const low_ir_ins_t *in, uint32_t *psp) {
         case IRW_BXOR: sp--; r = gir_op2(w, "xor", gir_lty(a), x, y); break;
         case IRW_EQ: case IRW_NE: case IRW_LT: case IRW_LE: case IRW_GT: case IRW_GE: sp--; r = gir_vcmp(w, a, in->w, x, y); rk = gir_maskof(a); break;
         case IRW_BITCAST: {
+            if (gir_vbytes(a) == 16) { r = gir_op1(w, "bitcast", "i128", y); rk = GIR_W128; break; }
             const int low = gir_vlow(a);
             r = gir_vlane(w, gir_lety(low), gir_vcast(w, gir_lty(low), gir_lty(a), y), 0);
             if (GIR_VESZ(low) < 8) r = gir_op1(w, "zext", "i64", r);

@@ -1455,8 +1455,9 @@ int vm_w128_step(vm_ctx_t *vm, const low_ir_ins_t *in, vmv_t *stack, proven_size
         bool neg = false; vm_u128 mag = 0, raw = 0;
         if (v.tag == VMV_FLT) {
             double dv = vmv_f(v);
-            if (!(dv == dv) || dv >= 3.4028236692093846e38 || dv <= -1.7014118346046923e38) { vm_diag(vm->diags, "E-VM-CAST", "value does not fit the target width"); return 0; }
-            neg = dv < 0; mag = (vm_u128)(neg ? -dv : dv); raw = neg ? (vm_u128)0 - mag : mag;
+            if (!(dv == dv) || dv >= 3.4028236692093846e38 || dv < -1.7014118346046923e38) { vm_diag(vm->diags, "E-VM-CAST", "value does not fit the target width"); return 0; }
+            neg = dv <= -1.0;      // 0 쪽으로 버린 뒤의 부호다 — −0.5 는 0 이다(정본 §6.2.16 (3))
+            mag = neg ? (vm_u128)-dv : dv < 0 ? 0 : (vm_u128)dv; raw = neg ? (vm_u128)0 - mag : mag;
         } else if (v.tag == VMV_INT) {
             if (src_w) raw = vmv_wv(v);
             else raw = src_sg ? (vm_u128)(vm_i128)v.i : (vm_u128)(proven_u64)v.i;   // 64 비트 원천 — 부호를 늘리거나 0 을 채운다
@@ -2257,6 +2258,12 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
                 low_bfmt(out.text, sizeof out.text, "{} {}", proven_arg_cstr(rv.tag == VMV_SOME ? "some" : "ok"), PROVEN_ARG((unsigned long long)pv_.i));
         }
 #if defined(__SIZEOF_INT128__)
+        // W-20270101-1139 — `option` · `result` 에 든 128 비트 수도. 그리는 쪽은 폭을 몰라 i128 2^63 을 음수로, u128 의 끝값을 -1 로 적었다.
+        if ((rv.tag == VMV_SOME || rv.tag == VMV_OK) && low_ir_out_payload_w128(d) && vm.boxes[rv.box].tag == VMV_INT) {
+            char wb_[48];
+            (void)vm_fmt128(wb_, sizeof wb_, vmv_wv(vm.boxes[rv.box]), low_ir_out_payload_w128(d) == 2);
+            low_bfmt(out.text, sizeof out.text, "{} {}", proven_arg_cstr(rv.tag == VMV_SOME ? "some" : "ok"), proven_arg_cstr(wb_));
+        }
         // ★ RFC-0151 — 128 비트 결과는 128 비트 십진으로 찍는다(네이티브 lw_fmt_w128 과 같은 글자)
         if (rv.tag == VMV_INT && d->out_tyname.size == 4 &&
             (memcmp(d->out_tyname.ptr, "u128", 4) == 0 || memcmp(d->out_tyname.ptr, "i128", 4) == 0)) {

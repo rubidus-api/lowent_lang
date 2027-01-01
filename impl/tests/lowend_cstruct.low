@@ -1,0 +1,39 @@
+rem W-20270101-1139 R3 — 구조체가 값으로 C 와 오간다(정본 §6.9.2 (4c)). 짝인 C 는 `lowend_cstruct.c` 이고, 그 `main` 이 내보낸 op 을 부르고
+rem 그 op 은 다시 C 를 부른다. 답은 같은 일을 C 로만 적은 것(`-DREF`)과 바이트까지 같아야 한다.
+rem 크기와 칸을 골랐다: 레지스터 하나 · 둘 · 정수와 실수가 섞임 · 실수만 · 16 바이트 초과(메모리) · 안에 든 구조체 · 빈자리.
+module lowend_cstruct .
+
+export struct tiny do a u8 . b u8 . c u8 . end .
+export struct two do x i64 . y i64 . end .
+export struct mix do a i32 . f f64 . end .
+export struct flt do a f32 . b f32 . c f32 . end .
+export struct big do p i64 . q u32 . r i16 . s f64 . t u8 . end .
+export struct nest do h u8 . i tiny . t i64 . end .
+export struct flag do up bool . n i32 . end .
+
+unsafe extern proc c_tiny do input k cap c_abi . input v tiny . input d u8 . output tiny . effects unsafe . link tc_tiny . end .
+unsafe extern proc c_two do input k cap c_abi . input v two . output two . effects unsafe . link tc_two . end .
+unsafe extern proc c_mix do input k cap c_abi . input v mix . output mix . effects unsafe . link tc_mix . end .
+unsafe extern proc c_flt do input k cap c_abi . input v flt . output flt . effects unsafe . link tc_flt . end .
+unsafe extern proc c_big do input k cap c_abi . input n i64 . input v big . input m i32 . output big . effects unsafe . link tc_big . end .
+unsafe extern proc c_nest do input k cap c_abi . input v nest . output nest . effects unsafe . link tc_nest . end .
+unsafe extern proc c_half do input k cap c_abi . input x f64 . output f64 . effects unsafe . link tc_half . end .
+rem 레지스터가 모자란 자리 — 앞의 정수 다섯 뒤에 두 낱말짜리 구조체는 통째로 스택에 간다
+unsafe extern proc c_many do input k cap c_abi . input a i64 . input b i64 . input c i64 . input d i64 . input e i64 . input v two . input f i64 . output i64 . effects unsafe . link tc_many . end .
+
+export unsafe proc l_tiny input k cap c_abi . input v tiny . output tiny . effects unsafe . do
+  let r tiny c_tiny k. v. 3 . .
+  return lit tiny do a field r. c . . b field r. a . . c field r. b . . end . .
+end .
+export unsafe proc l_two input k cap c_abi . input v two . output two . effects unsafe . do return c_two k. c_two k. v. . . . end .
+export unsafe proc l_mix input k cap c_abi . input v mix . output mix . effects unsafe . do
+  let r mix c_mix k. v. . .
+  return lit mix do a field r. a . . f c_half k. field r. f . . . end . .
+end .
+export unsafe proc l_flt input k cap c_abi . input v flt . output flt . effects unsafe . do return c_flt k. v. . . end .
+export unsafe proc l_big input k cap c_abi . input n i64 . input v big . output big . effects unsafe . do return c_big k. n. v. 7 . . end .
+export unsafe proc l_nest input k cap c_abi . input v nest . output nest . effects unsafe . do return c_nest k. v. . . end .
+export unsafe proc l_many input k cap c_abi . input v two . input n i64 . output i64 . effects unsafe . do return c_many k. 1 2 3 4 5 v. n. . . end .
+rem C 를 안 부르는 것 — 수만 받아 구조체를 내고, 구조체를 받아 수를 낸다. `bool` 칸은 입구가 잰다
+export fn l_make input a i64 . input b i32 . output big . do return lit big do p a. . q 9 . r cast i16 b. . . s 1.5 . t 200 . end . . end .
+export fn l_flag input v flag . output i32 . do if field v. up . do return field v. n . . end . return 0 . end .

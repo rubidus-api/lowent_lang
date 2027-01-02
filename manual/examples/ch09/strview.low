@@ -1,0 +1,24 @@
+module strview .
+
+fn total input s slice u32 . output u64 . do
+  var t u64 0 .
+  for x s. do
+    set t. add t. widen u64 x. . . .
+  end .
+  return t. .
+end .
+
+rem ko: 바이트 여덟을 u32 둘로 본다고 적었다: 1 + 2 /// en: says that eight bytes are to be seen as two u32: 1 + 2
+fn as_words output u64 . do
+  return total view_array u32 "\x01\x00\x00\x00\x02\x00\x00\x00" . . .
+end .
+
+rem ko: U 를 붙인 문자열의 원소는 처음부터 u32 다: 65 + 66 /// en: the elements of a string with U are u32 from the start: 65 + 66
+fn as_points output u64 . do
+  return total U"AB" . .
+end .
+
+test words_and_points do
+  expect eq as_words. 3 . .
+  expect eq as_points. 131 . .
+end .

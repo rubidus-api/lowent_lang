@@ -1,0 +1,29 @@
+module newtypebase_fixed .
+
+rem ko: 값이 없을 수도 있는 측정값 --- 칸 하나인 구조체다 /// en: a reading that may be missing --- a struct with one field
+struct reading do value option u8 . end .
+
+rem ko: 이름 붙인 두 상태 --- `bool` 대신 열거다 /// en: two named states --- an enum in place of `bool`
+enum power do up . down . end .
+
+fn level input r reading . output u8 .
+do
+  match field r. value . do
+    case some v do return v. . end .
+    case none do return 0 . end .
+  end .
+end .
+
+fn drain input p power . output u8 .
+do
+  match p. do
+    case up do return 5 . end .
+    case down do return 0 . end .
+  end .
+end .
+
+test own_types do
+  let r reading lit reading do value some 7 . . end . .
+  expect eq level r. . 7 . .
+  expect eq drain power.up . . 5 . .
+end .

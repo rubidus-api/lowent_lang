@@ -1,0 +1,10 @@
+module mistake_newtypebase .
+rem expect: E-NEWTYPE-BASE
+
+rem ko: ✘ `option` 은 `newtype` 의 바탕이 되지 못한다 --- 칸 하나인 구조체를 선언한다 /// en: ✘ an `option` is not a base for `newtype` --- declare a struct with one field
+newtype reading option u8 .
+
+fn first input r reading . output bool .
+do
+  return is_some r. . .
+end .

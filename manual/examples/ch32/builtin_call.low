@@ -1,0 +1,7 @@
+module builtin_call .
+rem run: top_half 9223372036854775808 6
+
+rem ko: `call_builtin` 이 폼을 열고 그 뒤의 이름이 할 일을 고른다. 이 이름은 그 자리에만 산다 /// en: `call_builtin` opens the form and the name after it picks the work; that name lives only in this place
+fn top_half input a u64 . input b u64 . output u64 . do
+  return call_builtin mul_hi a. b. . .
+end .

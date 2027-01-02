@@ -1,0 +1,19 @@
+module mistake_origin_missing .
+rem expect: E-REGION-ESCAPE
+
+fn pick_second input a view slice u8 . input b view slice u8 . output view slice u8 . do
+  let t view slice u8 b. .
+  return t. .
+end .
+
+export proc demo input outer view slice u8 . output u64 . effects heap . do
+  var held view slice u8 outer. .
+  region r heap do
+    let m option mut slice u8 alloc_bytes r. capacity 4 . .
+    if is_some m. . do
+      let tmp mut slice u8 some_value m. . .
+      set held. pick_second tmp. outer. . .
+    end .
+  end .
+  return cast u64 idx held. 0 . . .
+end .

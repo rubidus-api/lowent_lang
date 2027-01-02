@@ -1,0 +1,44 @@
+module maskbits .
+rem run: between [5,0,0,0,15,0,0,0,25,0,0,0,35,0,0,0] 10 30
+rem run: outside [5,0,0,0,15,0,0,0,25,0,0,0,35,0,0,0] 10 30
+rem run: any_between [5,0,0,0,15,0,0,0,25,0,0,0,35,0,0,0] 10 30 1
+
+rem ko: 두 조건이 모두 맞는 레인만 더한다 --- 레인마다의 «그리고» /// en: add only the lanes where both conditions hold --- «and» per lane
+fn between input b slice u8 . input low u32 . input high u32 . output u32 .
+  requires ge len b. . 16 . .
+do
+  let xs slice u32 view_array u32 b. . .
+  let v vec 4 u32 load xs. 0 . .
+  let lo vec 4 u32 splat low. . .
+  let hi vec 4 u32 splat high. . .
+  let zero vec 4 u32 splat 0 . .
+  let above mask 4 gt v. lo. . .
+  let under mask 4 lt v. hi. . .
+  let both mask 4 bit_and above. under. . .
+  return reduce_add lane_select both. v. zero. . . .
+end .
+
+rem ko: 그 반대 --- 사이에 들지 않는 레인만 더한다 /// en: the opposite --- add only the lanes that are not between
+fn outside input b slice u8 . input low u32 . input high u32 . output u32 .
+  requires ge len b. . 16 . .
+do
+  let xs slice u32 view_array u32 b. . .
+  let v vec 4 u32 load xs. 0 . .
+  let lo vec 4 u32 splat low. . .
+  let hi vec 4 u32 splat high. . .
+  let zero vec 4 u32 splat 0 . .
+  let m mask 4 bit_not bit_and gt v. lo. . lt v. hi. . . . .
+  return reduce_add lane_select m. v. zero. . . .
+end .
+
+rem ko: 가림막에 참거짓 하나를 물은 뒤에는 `and` · `or` 를 쓴다 /// en: once a mask has been asked for one truth value, `and` and `or` apply
+fn any_between input b slice u8 . input low u32 . input high u32 . input ready bool . output bool .
+  requires ge len b. . 16 . .
+do
+  let xs slice u32 view_array u32 b. . .
+  let v vec 4 u32 load xs. 0 . .
+  let lo vec 4 u32 splat low. . .
+  let hi vec 4 u32 splat high. . .
+  let both mask 4 bit_and gt v. lo. . lt v. hi. . . .
+  return and ready. lane_any both. . . .
+end .

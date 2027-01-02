@@ -1,0 +1,15 @@
+module mistake_strelem .
+rem expect: E-TYPE-ELEM
+
+fn total input s slice u32 . output u64 . do
+  var t u64 0 .
+  for x s. do
+    set t. add t. widen u64 x. . . .
+  end .
+  return t. .
+end .
+
+fn f output u64 . do
+  rem ko: ✘ 바이트 여덟을 u32 의 자리에 준다 /// en: ✘ gives eight bytes where a slice of u32 is declared
+  return total "abcdefgh" . .
+end .

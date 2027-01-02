@@ -1,0 +1,18 @@
+module greet .
+
+use args .
+use io .
+rem ko: (인자는 네이티브와 VM 의 번호가 달라 여기서는 검사만 한다) /// en: (argument numbering differs between native and VM, so this is only checked)
+
+proc main input out cap io . input a cap args . output u8 . effects io .
+do
+  let who option slice u8 args.get a. 0 . .
+  guard is_some who. . else do
+    let n bool is_ok io.write_all out. 1 "no name\n" . . .
+    return 1 .
+  end .
+  let n bool is_ok io.write_all out. 1 "hello, " . . .
+  let m bool is_ok io.write_all out. 1 some_value who. . . . .
+  let k bool is_ok io.write_all out. 1 "\n" . . .
+  return 0 .
+end .

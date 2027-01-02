@@ -1,0 +1,23 @@
+module growbytes .
+rem run: main
+
+use allocs .
+
+proc main input h cap heap . output u8 . effects heap state .
+do
+  var hb allocs.heap_bytes spawn actor allocs.heap_bytes . .
+  let a option mut slice u8 send hb. reserve 16 . .
+  guard is_some a. . else return 1 . .
+  let av mut slice u8 some_value a. . .
+  set idx av. 0 . 7 .
+  rem ko: 마지막에 준 조각이라 제자리에서 64 바이트로 는다 /// en: it is the piece handed out last, so it grows to 64 bytes in place
+  let g option mut slice u8 send hb. grow av. 64 . .
+  guard is_some g. . else return 2 . .
+  let gv mut slice u8 some_value g. . .
+  let b option mut slice u8 send hb. reserve 8 . .
+  guard is_some b. . else return 3 . .
+  rem ko: 이제 마지막은 b 다. gv 는 더 늘지 않는다 /// en: now b is the last piece, so gv grows no more
+  let no option mut slice u8 send hb. grow gv. 128 . .
+  guard is_none no. . else return 4 . .
+  return add idx gv. 0 . cast u8 len gv. . . . .
+end .

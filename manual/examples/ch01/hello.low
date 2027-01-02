@@ -1,0 +1,9 @@
+module hello .
+rem run: main
+
+use io .
+
+proc main input out cap io . output u8 . effects io . do
+  guard is_ok io.write_all out. 1 "hello, entropy!\n" . . else return 1 . .
+  return 0 .
+end .

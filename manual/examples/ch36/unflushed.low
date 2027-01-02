@@ -1,0 +1,12 @@
+module unflushed .
+rem expect: E-OWN-INCOMPLETE
+
+use io .
+
+proc main input out cap io . output u8 . effects io .
+do
+  var b lit array 64 u8 _ . .
+  var w owned io.writer io.open_writer 1 b. . .
+  set w. io.write out. w. "lost?\n" . .
+  return 0 .
+end .

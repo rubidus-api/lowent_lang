@@ -1,0 +1,18 @@
+module bits_narrow .
+
+type ten_bits bits 10 .
+
+rem ko: 들어가지 않으면 멈춘다 /// en: stops when it does not fit
+fn exact input x u16 . output ten_bits . do return narrow ten_bits x. . . end .
+
+rem ko: 아래 열 비트만 남긴다 /// en: keeps the low ten bits
+fn low_ten input x u16 . output ten_bits . do return narrow_wrap ten_bits x. . . end .
+
+rem ko: 넘치면 가장 큰 값이다 /// en: the largest value when it is too big
+fn capped input x u16 . output ten_bits . do return narrow_sat ten_bits x. . . end .
+
+test each_word_answers_differently do
+  expect eq exact 300 . 300 . .
+  expect eq low_ten 3000 . 952 . .
+  expect eq capped 3000 . 1023 . .
+end .

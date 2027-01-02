@@ -1,0 +1,23 @@
+module par_do .
+rem run: both [1,2,3,4,5,6,7] [250,251,252]
+
+fn hash_chunk input buf slice u8 . output u64 . do
+  var h u64 1469598103934665603 .
+  var i usize 0 .
+  while lt i. len buf. . . do
+    set h. wrap_mul bit_xor h. widen u64 idx buf. i. . . . 1099511628211 . .
+    set i. add i. 1 . .
+  end .
+  return h. .
+end .
+
+export proc both input a slice u8 . input b slice u8 . output u64 . effects concurrent .
+do
+  rem ko: 두 갈래는 서로 기대지 않는다 --- 함께 돌아도 된다 /// en: the two branches do not depend on each other --- they may run together
+  parallel do
+    let h1 u64 hash_chunk a. . .
+    let h2 u64 hash_chunk b. . .
+  end .
+  rem ko: 갈래가 묶은 이름은 end 뒤에서도 보인다 /// en: the names the branches bind are visible after end
+  return bit_xor h1. h2. . .
+end .

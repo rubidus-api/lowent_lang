@@ -1,0 +1,16 @@
+module mistake_typearg .
+rem expect: E-TYPE-INSTANCE
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn first_wide input b (box slice u32) . output u32 . do
+  return idx field b. v . 0 . .
+end .
+
+fn main_text output u32 . do
+  let b (box slice u8) lit (box slice u8) do v "abcd" . end . .
+  return first_wide b. . .
+end .

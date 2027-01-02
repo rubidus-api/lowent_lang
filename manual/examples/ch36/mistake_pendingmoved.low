@@ -1,0 +1,16 @@
+module mistake_pendingmoved .
+rem expect: E-OWN-MOVED
+
+use io .
+
+proc main input out cap io . output u8 . effects io .
+do
+  var b lit array 64 u8 _ . .
+  var w owned io.writer io.open_writer 1 b. . .
+  let w2 owned io.writer io.write out. w. "first\n" . .
+  drop w2. .
+  rem ko: ✘ `write` 가 가져간 옛 쓰개 `w` 로 또 쓴다 --- 새 쓰개는 `w2` 다 /// en: ✘ writes again with the old writer `w` that `write` took --- the new one is `w2`
+  let w3 owned io.writer io.write out. w. "second\n" . .
+  drop w3. .
+  return 0 .
+end .

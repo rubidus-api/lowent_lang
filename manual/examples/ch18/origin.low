@@ -1,0 +1,20 @@
+module origin .
+rem run: demo [42,0,0,0]
+
+rem ko: 돌려주는 조각은 `b` 에서만 온다 --- 지역에 담았다 돌려주어도 머리가 그렇게 밝힌다 /// en: the result comes only from `b` --- the head says so, even though the body goes through a local
+fn pick_second input a view slice u8 . input b view slice u8 . output view slice u8 . origin b . do
+  let t view slice u8 b. .
+  return t. .
+end .
+
+export proc demo input outer view slice u8 . output u64 . effects heap . do
+  var held view slice u8 outer. .
+  region r heap do
+    let m option mut slice u8 alloc_bytes r. capacity 4 . .
+    if is_some m. . do
+      let tmp mut slice u8 some_value m. . .
+      set held. pick_second tmp. outer. . .
+    end .
+  end .
+  return cast u64 idx held. 0 . . .
+end .

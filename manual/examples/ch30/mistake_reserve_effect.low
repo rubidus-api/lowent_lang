@@ -1,0 +1,44 @@
+module mistake_reserve_effect .
+rem flags: --target cortex_m
+rem expect: E-RESERVE-NOEFFECT
+
+rem ko: 링커가 한 칸을 떼어 주는 큐 --- 처리기는 그것을 받기만 한다 /// en: a queue the linker sets aside one slot for --- the handler only receives it
+struct tickq do
+  storage reserved .
+  posted u32 rw .
+  taken  u32 rw .
+end .
+
+proc on_systick
+  vector 15 .
+  priority 3 .
+  output void .
+  effects device .
+do
+  var q tickq view tickq . .
+  write_volatile q. posted add read_volatile q. posted . 1 . .
+  return .
+end .
+
+proc pending input q tickq . output u32 . effects state . do
+  return sub read_volatile q. posted . read_volatile q. taken . . .
+end .
+
+proc take input q mut tickq . output void . effects state . do
+  write_volatile q. taken add read_volatile q. taken . 1 . .
+  return .
+end .
+
+proc reset
+  vector 1 .
+  output void .
+  effects device state .
+do
+  var q tickq view tickq . .
+  while true do
+    if gt pending q. . 0 . do
+      take q. .
+    end .
+  end .
+  return .
+end .

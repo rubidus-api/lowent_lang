@@ -1,0 +1,20 @@
+module writefile .
+rem run: main
+
+use files .
+use io .
+
+proc main input out cap io . input fs cap file_system . output u8 . effects io .
+do
+  var b lit array 4096 u8 _ . .
+  let o result (owned io.writer) files.open_error files.create fs. "../../build/ch28-squares.txt" b. . .
+  guard is_ok o. . else return 1 . .
+  var w owned io.writer ok_value o. . .
+  repeat i u64 5 do
+    set w. io.write_u64 out. w. mul i. i. . . .
+    set w. io.write_byte out. w. '\n' . .
+  end .
+  guard is_ok io.finish out. w. . . else return 2 . .
+  guard is_ok io.write_all out. 1 "wrote five lines\n" . . else return 3 . .
+  return 0 .
+end .

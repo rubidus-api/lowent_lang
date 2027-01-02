@@ -1,0 +1,13 @@
+module view_borrow .
+rem expect: E-EXCL
+
+fn same input a slice u8 . output slice u8 . do
+  return a. .
+end .
+
+fn look_then_write output u8 . do
+  var t lit array 4 u8 _ . .
+  let h slice u8 same t. . .
+  set idx t. 0 . 7 .
+  return idx h. 0 . .
+end .

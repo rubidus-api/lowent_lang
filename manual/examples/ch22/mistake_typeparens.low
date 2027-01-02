@@ -1,0 +1,11 @@
+module mistake_typeparens .
+rem expect: E-FORM-UNEXPECTED
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn open_box input b box u64 . output u64 . do
+  return field b. v . .
+end .

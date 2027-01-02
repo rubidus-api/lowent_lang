@@ -1,0 +1,11 @@
+module mistake_disjoint .
+rem expect: E-REG-DISJOINT
+
+rem ko: 둘 다 읽기만 하지만 머리가 «겹치지 않는다» 를 약속했다 /// en: both only read, but the head promised «no overlap»
+fn sum_heads input a slice u8 . input b slice u8 . output u64 . disjoint a b . do
+  return add cast u64 idx a. 0 . . cast u64 idx b. 0 . . . .
+end .
+
+export fn demo input buf slice u8 . output u64 . do
+  return sum_heads subslice buf. 0 4 . subslice buf. 2 6 . . .
+end .

@@ -1,0 +1,10 @@
+module hashed .
+
+use io .
+rem db
+
+proc greet input out cap io . input al cap allocator . output bool . effects alloc io .
+do
+  let g option mut slice u8 alloc_bytes al. capacity 4 . .
+  return is_ok io.write_all out. 1 "hi" . . .
+end .

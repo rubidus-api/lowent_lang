@@ -1,0 +1,10 @@
+module mistake_fncap .
+rem expect: E-EFFECT-CALC
+
+use io .
+
+rem ko: ✘ 권한을 받았다고 `fn` 이 출력할 수 있게 되지는 않는다 /// en: ✘ receiving a capability does not let a `fn` produce output
+fn say input out cap io . output bool .
+do
+  return is_ok io.write_all out. 1 "hi\n" . . .
+end .

@@ -1,0 +1,15 @@
+module disjoint .
+rem run: demo
+
+rem ko: `a` 와 `b` 는 서로 다른 바이트여야 한다 /// en: `a` and `b` must be different bytes
+proc add_into input a mut slice u8 . input b slice u8 . output u64 . effects none . disjoint a b . do
+  set idx a. 0 . add idx a. 0 . idx b. 0 . . .
+  return cast u64 idx a. 0 . . .
+end .
+
+export proc demo output u64 . effects none . do
+  var buf lit array 8 u8 _ . .
+  set idx buf. 0 . 10 .
+  set idx buf. 4 . 30 .
+  return add_into subslice buf. 0 4 . subslice buf. 4 8 . . .
+end .

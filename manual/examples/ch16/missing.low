@@ -1,0 +1,9 @@
+module missing .
+rem expect: E-CAP-MISSING
+
+use io .
+
+proc hello input out cap io . output bool . effects io .
+do
+  return is_ok io.write_all 1 "hello\n" . . .
+end .

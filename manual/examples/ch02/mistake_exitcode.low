@@ -1,0 +1,18 @@
+module mistake_exitcode .
+rem trap: main
+
+use io .
+
+proc main input out cap io . output u8 . effects io .
+do
+  let line slice u8 "32 bytes of text on every line.\n" .
+  var n usize 0 .
+  var i u64 0 .
+  while lt i. 8 . do
+    guard is_ok io.write_all out. 1 line. . . else return 1 . .
+    set n. add n. len line. . . .
+    set i. add i. 1 . .
+  end .
+  rem ko: ✘ 256 바이트를 썼다 --- 종료 코드는 한 바이트(0 … 255)라 들어가지 않는다 /// en: ✘ 256 bytes were written --- an exit code is one byte (0 … 255), so it does not fit
+  return cast u8 n. . .
+end .

@@ -1,0 +1,25 @@
+module type_arg_words .
+rem run: total [104,105,33] 7
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn put input comptime t type . input a t . output (box t) . do
+  return lit (box t) do v a. . end . .
+end .
+
+fn text_len input b (box slice u8) . output u64 . do
+  return cast u64 len field b. v . . . .
+end .
+
+fn or_zero input b (box option u64) . output u64 . do
+  return value_or field b. v . 0 . .
+end .
+
+fn total input s slice u8 . input n u64 . output u64 . do
+  let t (box slice u8) lit (box slice u8) do v s. . end . .
+  let m (box option u64) put option u64. . some n. . . .
+  return add text_len t. . or_zero m. . . .
+end .

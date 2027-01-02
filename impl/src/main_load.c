@@ -186,9 +186,9 @@ int deps_of(proven_allocator_t heap, const proven_byte_t *buf, proven_size_t len
             if (total) (*total)++;
             if (found >= max) continue;              // 담지는 못해도 **세기는 한다**
             memcpy(names[found], t[i + 1].lex.ptr, nn); names[found][nn] = 0;
-            const proven_size_t pn = t[i + 3].lex.size;
-            if (pn > 255) low_put_long((const char *)t[i + 3].lex.ptr, 256);
-            memcpy(paths_out[found], t[i + 3].lex.ptr, pn); paths_out[found][pn] = 0;
+            const proven_u8str_view_t pv = low_tok_body(&t[i + 3]); const proven_size_t pn = pv.size;
+            if (pn > 255) low_put_long((const char *)pv.ptr, 256);
+            memcpy(paths_out[found], pv.ptr, pn); paths_out[found][pn] = 0;
             found++;
         } else if (t[i + 2].kind == LOW_TOK_DOT ||
                    (t[i + 2].kind == LOW_TOK_IDENT &&
@@ -631,7 +631,7 @@ int unit_deps(cli_t *c, unit_t *u) {
             for (proven_size_t q = 0; q + 1 < ix.tokens.len && iok; q++) {
                 if (t[q].kind != LOW_TOK_IDENT || !proven_u8str_view_eq(t[q].lex, PROVEN_LIT("include_text")) || t[q + 1].kind != LOW_TOK_STRING) continue;
                 char rel[402], real[4096], why[400], name[4200], hex[65];
-                low_put(rel, sizeof rel, "{}", low_sv((const char *)t[q + 1].lex.ptr, (int)t[q + 1].lex.size));
+                low_put(rel, sizeof rel, "{}", low_sv((const char *)low_tok_body(&t[q + 1]).ptr, (int)low_tok_body(&t[q + 1]).size));
                 proven_u8 *b = NULL; proven_size_t bn = 0;
                 if (!inc_resolve(c->paths[fi], rel, real, why, sizeof why) || !inc_read(real, &b, &bn, why, sizeof why)) {
                     low_fpf(low_stderr(), "{}:{}: {}\n", proven_arg_cstr(c->paths[fi]), PROVEN_ARG((unsigned)(t[q].line)), proven_arg_cstr(why)); iok = false; break;

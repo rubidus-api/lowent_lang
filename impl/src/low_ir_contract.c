@@ -47,6 +47,20 @@
     return 0;
 }
 
+// option · result 가 싼 타입(들)에 빠른 경로의 정수 칸이 못 담는 것이 있는가.
+bool ir_opt_wide(const low_ir_t *ir, const low_parse_result_t *pr, const low_cst_t *f, proven_size_t from, proven_size_t to) {
+    static const char *const no[] = { "f32", "f64", "u128", "i128", "slice", "array", "vec", "mask", "option", "result", "ref", "mut_ref", "owned" };
+    for (proven_size_t i = from; i < to && i < f->nkids; i++) {
+        const low_cst_t *k = f->kids[i];
+        if (!is_atom(k)) { if (ir_opt_wide(ir, pr, k, 0, k->nkids)) return true; continue; }
+        const proven_u8str_view_t w = ir_base_word(pr, k->tok.lex);
+        for (proven_size_t j = 0; j < sizeof no / sizeof *no; j++) if (veq(w, no[j])) return true;
+        bool sf; ir_struct_find(ir, w, &sf);
+        if (sf) return true;
+    }
+    return false;
+}
+
  bool ir_type_is_slice(const ir_ctx_t *c, proven_u8str_view_t w) {
     if (veq(w, "slice") || veq(w, "array")) return true;
     for (proven_size_t i = 0; i < c->nalias; i++)
@@ -1011,7 +1025,7 @@ static bool ct_irw_touches_world(low_irw_t w) {
     case IRW_DMAKE: case IRW_PREMOVE: case IRW_PRENAME:
     case IRW_NPAIR: case IRW_NSEND: case IRW_NRECV: case IRW_NCLOSE: case IRW_NLISTEN:
     case IRW_NPORT: case IRW_NCONNECT: case IRW_NACCEPT: case IRW_NRESOLVE:
-    case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PKILL:   // ★ 프로그램을 띄운다(RFC-0136)
+    case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PWAITANY: case IRW_PKILL:   // ★ 프로그램을 띄운다(RFC-0136)
         return true;
     default:
         return false;

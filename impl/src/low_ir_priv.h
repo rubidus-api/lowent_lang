@@ -472,6 +472,7 @@ low_irw_t ir_cmp_word(proven_u8str_view_t op);                                 /
 void ir_diag(ir_ctx_t *c, const char *code, const char *msg, proven_u32 line); /* 2회 */
 void ir_iface_hash(proven_allocator_t work, const low_parse_result_t *pr, const low_cst_t *f, low_ir_def_t *d); /* 2회 */
 ir_opt_t *ir_opt_find(proven_u8str_view_t n);                                  /* 2회 */
+bool ir_opt_wide(const low_ir_t *ir, const low_parse_result_t *pr, const low_cst_t *f, proven_size_t from, proven_size_t to);   // low_ir_contract.c
 proven_u32 ir_slice_esz_ex(const low_ir_t *ir, const low_parse_result_t *pr, const low_cst_t *f, proven_size_t from, proven_size_t to, bool *eflt, int *sidx, bool *esgn); /* 2회 */
 extern ir_bmode_t g_bmode;
 extern proven_size_t g_bdropped;                                               /* 1회 */

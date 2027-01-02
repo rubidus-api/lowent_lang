@@ -37,6 +37,7 @@ typedef struct {
     //   `E-TYPE-UNDEF: 타입 u 가 선언되지 않았다` 라는 **오진**을 냈다 — 진짜 이유는
     //   *"단형화가 아직 하나만 지원한다"* 였다. **못 하는 것을 프로그램의 죄로 돌렸다**(교훈 5).
     proven_u8str_view_t tparam[MONO_MAXT];
+    bool                ty[MONO_MAXT];   // 그 매개변수가 타입(`input comptime t type .`)인가 — 아니면 접는 값(`n usize`)이다
     proven_size_t       nt;
     proven_size_t       np;        // 전체 파라미터 수(타입 파라미터 포함)
     // ★★★ **어느 모듈의 틀인가** (2026-07-26). 이게 없으면 같은 이름의 op 이 두 모듈에 있을 때
@@ -46,6 +47,10 @@ typedef struct {
 } mono_gen_t;
 
 
+/* 타입을 여는 내장 낱말(`slice` · `option` · `array` …)인가 — 낱말표는 low_closer.c 하나다 */
+bool low_ty_opens(proven_u8str_view_t w);
+/* 저자의 타입에 인자로 줄 수 없는 타입 낱말인가(정본 §6.2.26 (4a)) */
+bool low_ty_noarg(proven_u8str_view_t w);
 low_cst_t *low_node(low_parser_t *p, low_cst_kind_t kind, low_token_t tok);
 void low_pdiag(low_parser_t *p, const char *code, const char *msg, proven_u32 line, proven_u32 col);
 low_cst_t *low_refit(low_parser_t *p, low_cst_t *f, low_cst_t **kids, proven_size_t n);

@@ -1642,7 +1642,25 @@ func @lw$pwait(%h: i64, $s) -> (i64, i64, st) {
   $5 = store %a, %f, $3 align=4
   %m1: i32 = const -1
   $6 = store %a8, %m1, $5 align=4
-  return %v, %one, $6
+  %k24: i64 = const 24
+  %a24: ptr = ptradd %a, %k24
+  %pf: i32, $7 = load %a24, $6 align=4
+  %open: i1 = icmp.sgt %pf, %f
+  $8 = if %open {
+    %pfd: i32 = add %pf, %m1
+    %c2: i32, $9 = call @close(%pfd, $7)
+    yield $9
+  } else {
+    yield $7
+  }
+  $10 = store %a24, %f, $8 align=4
+  return %v, %one, $10
+}
+==pwaitany needs pany some_ge0
+func @lw$pwaitany(%p: ptr, %n: i64, %ms: i64, $s) -> (i64, i64, st) {
+  %r: i64, $0 = call @lw$pany(%p, %n, %ms, $s)
+  %a: i64, %t: i64, $1 = call @lw$some_ge0(%r, $0)
+  return %a, %t, $1
 }
 ==pkill needs procs c kill __errno_location
 func @lw$pkill(%h: i64, $s) -> (i64, st) {

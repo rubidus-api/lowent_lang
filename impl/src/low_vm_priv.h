@@ -12,6 +12,8 @@
 #include "low_diag.h"
 #include "low_blake3.h"
 #include "low_smt.h"
+#include <time.h>
+#include <poll.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <math.h>
@@ -304,6 +306,7 @@ long long vm_proc_spawn(const unsigned char *p, size_t n);
 long long vm_proc_read(long long h, unsigned char *dst, size_t n);
 int vm_proc_poll(long long h, unsigned long long *out);
 int vm_proc_wait(long long h, unsigned long long *out);
+long long vm_proc_wait_any(const unsigned char *hs, size_t n, unsigned long long ms);
 int vm_proc_kill(long long h);
 proven_size_t vm_mbox_push(vm_ctx_t *vm, proven_i32 box);
 void vm_rec_rewind(vm_ctx_t *vm, proven_size_t wm);

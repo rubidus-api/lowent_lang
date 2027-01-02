@@ -1,7 +1,10 @@
 // low_vm.c — VM pools, GC, records, actors, green threads, renderer, and runner API (see low_vm_priv.h).
 #include "low_vm_priv.h"
 
-static struct { int used; pid_t pid; int fd; int done; unsigned long long status; } vm_procs[VM_MAXPROC];
+#ifdef __linux__
+extern long syscall(long, ...);   // 엄격한 C23 에서는 unistd.h 가 선언하지 않는다
+#endif
+static struct { int used; pid_t pid; int fd; int pfd; int done; unsigned long long status; } vm_procs[VM_MAXPROC];
 static unsigned long long vm_proc_status_of(int st) {
     if (WIFEXITED(st)) return (unsigned long long)WEXITSTATUS(st);
     if (WIFSIGNALED(st)) return (1ull << 32) | (unsigned long long)WTERMSIG(st);
@@ -62,8 +65,37 @@ int vm_proc_wait(long long h, unsigned long long *out) {
     }
     *out = vm_procs[h].status;
     if (vm_procs[h].fd >= 0) close(vm_procs[h].fd);
-    vm_procs[h].used = 0; vm_procs[h].fd = -1;
+    if (vm_procs[h].pfd > 0) close(vm_procs[h].pfd - 1);
+    vm_procs[h].used = 0; vm_procs[h].fd = -1; vm_procs[h].pfd = 0;
     return 1;
+}
+// 리눅스는 자식마다 `pidfd`(끝나면 읽을 수 있게 되는 번호)를 열어 한꺼번에 기다린다. 없는 커널 · 다른 POSIX 는 1 ms 마다 묻는다.
+//   신호(SIGCHLD)를 쓰지 않는 까닭: 처리기는 프로세스에 하나라 그 프로그램의 것과 부딪치고, 스레드가 여럿이면 다른 스레드가 받아 간다.
+static long long vm_proc_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+long long vm_proc_wait_any(const unsigned char *hs, size_t n, unsigned long long ms) {
+    const long long t0 = vm_proc_ms();
+    for (;;) {
+        struct pollfd pf[VM_MAXPROC]; int np = 0, live = 0, blind = 0; unsigned long long seen = 0;
+        for (size_t i = 0; i < n; i++) {
+            long long h; memcpy(&h, hs + i * 8, 8);
+            if (!vm_proc_ok(h) || (seen >> h & 1u)) continue;
+            unsigned long long s;
+            live = 1; seen |= 1ull << h;
+            if (vm_proc_poll(h, &s) == 1) return (long long)i;
+#ifdef __linux__
+            if (vm_procs[h].pfd == 0) { const long f = syscall(434, (long)vm_procs[h].pid, 0L); vm_procs[h].pfd = f < 0 ? -1 : (int)f + 1; }
+#else
+            vm_procs[h].pfd = -1;
+#endif
+            if (vm_procs[h].pfd < 0) blind = 1;
+            else { pf[np].fd = vm_procs[h].pfd - 1; pf[np].events = POLLIN; pf[np].revents = 0; np++; }
+        }
+        if (!live) return -1;
+        const unsigned long long gone = (unsigned long long)(vm_proc_ms() - t0);
+        if (gone >= ms) return -1;
+        const unsigned long long left = ms - gone;
+        (void)poll(pf, (nfds_t)np, blind ? 1 : left > 0x7fffffffull ? 0x7fffffff : (int)left);
+    }
 }
 int vm_proc_kill(long long h) {
     if (!vm_proc_ok(h)) return 0;
@@ -2131,7 +2163,10 @@ low_ir_run_result_t low_ir_run_def(const low_ir_t *ir, proven_size_t di,
             // ★ f64 파라미터. 정수 리터럴(`2`)로 줘도 f64 로 받는다 — 사람이 쓰는 대로.
             //   (범위 검사는 하지 않는다: `range` 는 정수 축의 계약이다.)
             if (args[i].is_flt) vargs[i] = (vmv_t){ .tag = VMV_FLT, .i = args[i].v };
-            else                vargs[i] = vmv_flt((double)args[i].v);
+            else if (args[i].wide & 16) {
+                vm_diag(diags, "E-VM-ARG", "a number beyond the range of f64 was given for a floating-point parameter");
+                return out;
+            } else              vargs[i] = vmv_flt((args[i].wide & 8) ? args[i].fv : (double)args[i].v);   // 적힌 글을 실수로 읽은 것(W-20270102-2014)
             // ★ `f32` 파라미터는 **경계에서 32 비트로 반올림한다** (#83) — 안 그러면 프로그램 안의
             //   `f32` 값과 밖에서 들어온 `f32` 값이 서로 다른 정밀도를 갖는다.
             if ((d->param_f32 >> i) & 1u) {
@@ -2313,7 +2348,7 @@ low_ir_run_result_t low_ir_run_written(const low_ir_t *ir, proven_u8str_view_t o
         for (proven_size_t i = 0; i + 1 < d->nparams; i++) {
             a[i] = (low_ir_arg_t){ .is_slice = false, .v = args[i] };
             if (written && i < nwritten && !written[i].is_slice && written[i].v == args[i]) {
-                a[i].vlo = written[i].vlo; a[i].vhi = written[i].vhi; a[i].wide = written[i].wide;
+                a[i].vlo = written[i].vlo; a[i].vhi = written[i].vhi; a[i].wide = written[i].wide; a[i].fv = written[i].fv;
             }
         }
         proven_size_t n = nargs - (d->nparams - 1);
@@ -2334,7 +2369,7 @@ low_ir_run_result_t low_ir_run_written(const low_ir_t *ir, proven_u8str_view_t o
     for (proven_size_t i = 0; i < nargs; i++) {
         a[i] = (low_ir_arg_t){ .is_slice = false, .v = args[i] };
         if (written && i < nwritten && !written[i].is_slice && written[i].v == args[i]) {
-            a[i].vlo = written[i].vlo; a[i].vhi = written[i].vhi; a[i].wide = written[i].wide;
+            a[i].vlo = written[i].vlo; a[i].vhi = written[i].vhi; a[i].wide = written[i].wide; a[i].fv = written[i].fv;
         }
     }
     return low_ir_run_argv(ir, op, a, nargs, work, diags, NULL, 0);

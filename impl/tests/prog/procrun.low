@@ -36,6 +36,37 @@ proc run_kill input k cap process . output u64 . effects io . do
   return s. .
 end .
 
+rem 셋을 띄우고 먼저 끝나는 것부터 거둔다(`wait_any`). 답 = 끝난 차례를 열 자리씩 이어 적은 수.
+proc run_any input k cap process . output u64 . effects io . do
+  let c0 option process.child process.launch k. "sh\0-c\0sleep 0.5; exit 7" . .
+  let c1 option process.child process.launch k. "sh\0-c\0exit 8" . .
+  let c2 option process.child process.launch k. "sh\0-c\0sleep 0.25; exit 9" . .
+  guard and is_some c0. . and is_some c1. . is_some c2. . . . else return 999 . .
+  var a owned process.child some_value c0. . .
+  var b owned process.child some_value c1. . .
+  var c owned process.child some_value c2. . .
+  let none_id u64 process.no_limit . .
+  var hs lit array 4 u64 _ . .
+  set idx hs. 0 . none_id. .
+  set idx hs. 1 . process.handle_of a. . .
+  set idx hs. 2 . process.handle_of b. . .
+  set idx hs. 3 . process.handle_of c. . .
+  let i1 usize value_or process.wait_any k. hs. process.no_limit . . 9 . .
+  set idx hs. i1. . none_id. .
+  let early option usize process.wait_any k. hs. 20 . .
+  let i2 usize value_or process.wait_any k. hs. 10000 . 9 . .
+  set idx hs. i2. . none_id. .
+  let i3 usize value_or process.wait_any k. hs. process.no_limit . . 9 . .
+  set idx hs. i3. . none_id. .
+  let nobody option usize process.wait_any k. hs. process.no_limit . . .
+  let s1 u64 process.wait_exit k. a. . else return 998 . .
+  let s2 u64 process.wait_exit k. b. . else return 998 . .
+  let s3 u64 process.wait_exit k. c. . else return 998 . .
+  guard and is_none early. . is_none nobody. . . else return 997 . .
+  guard and eq s1. 7 . and eq s2. 8 . eq s3. 9 . . . else return 996 . .
+  return cast u64 add mul add mul i1. 10 . i2. . 10 . i3. . . .
+end .
+
 proc main input k cap process . input hp cap heap . output u8 . effects heap io . do
   let g option mut slice u8 alloc_bytes hp. capacity 1048640 . .
   guard is_some g. . else return 70 . .
@@ -49,5 +80,6 @@ proc main input k cap process . input hp cap heap . output u8 . effects heap io 
   guard and eq run_one k. "head\0-c\0300000\0/dev/zero" buf. st. . 0 . eq idx st. 0 . 300000 . . else return 5 . .
   guard and eq run_one k. "sh\0-c\0echo err 1>&2" buf. st. . 0 . eq idx st. 0 . 4 . . else return 6 . .
   guard eq run_kill k. . 4294967305 . else return 7 . .
+  guard eq run_any k. . 231 . else return 8 . .
   return 0 .
 end .

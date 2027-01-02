@@ -51,7 +51,7 @@ static unsigned ir_effect_bit(proven_u8str_view_t v) {
 }
 // 계약 절의 나무 하나를 싣는다. 원자만 늘어선 절의 바이트는 전과 같고, 묶음 · 폼은 괄호를 쳐서 속까지 싣는다.
 static void hput_tree(hbuf_t *h, const low_cst_t *n) {
-    if (n->kind == LOW_CST_ATOM) { hput_view(h, n->tok.lex); return; }
+    if (n->kind == LOW_CST_ATOM) { hput_view(h, low_tok_body(&n->tok)); return; }
     hput(h, "(", 1);
     for (proven_size_t k = 0; k < n->nkids; k++) hput_tree(h, n->kids[k]);
     hput(h, ")", 1);

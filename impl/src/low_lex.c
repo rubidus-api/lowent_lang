@@ -350,7 +350,7 @@ static void low_scan_number(low_lexer_t *l, proven_u32 line, proven_u32 col) {
     low_emit(l, LOW_TOK_NUMBER, LOW_KW_NONE, low_span(l, start), LOW_EMPTY_VIEW, line, col);
 }
 
-// string: [prefix]"..."  with \" and \\ escapes. Emits the content span (quotes stripped).
+// string: [prefix]"..."  with \" and \\ escapes. Emits the span WITH its quotes; low_tok_body gives the content.
 //
 // ★★ **접두 리터럴** (RFC-0035 D5): 낱말이 여는 따옴표에 **붙어** 있으면(공백 0) 그 낱말은
 //    이름이 아니라 **리터럴의 접두사**다 — `u"AB"`·`u8"AB"`·`U"AB"`.
@@ -375,7 +375,7 @@ static void low_scan_string_pfx(low_lexer_t *l, proven_u32 line, proven_u32 col,
     proven_u8str_view_t body = { .ptr = l->src.ptr + content, .size = l->pos - content };
     if (low_peek(l) == '"') {
         low_adv(l);
-        low_emit(l, LOW_TOK_STRING, LOW_KW_NONE, body, prefix, line, col);
+        low_emit(l, LOW_TOK_STRING, LOW_KW_NONE, low_span(l, content - 1), prefix, line, col);   // 따옴표까지 — low_tok_body
     } else {
         low_diag(l, "E-STR-UNTERM", "unterminated string (EOF)", line, col);
         low_emit(l, LOW_TOK_ERROR, LOW_KW_NONE, body, LOW_EMPTY_VIEW, line, col);
@@ -414,7 +414,7 @@ static void low_scan_char_pfx(low_lexer_t *l, proven_u32 line, proven_u32 col,
     proven_u8str_view_t body = { .ptr = l->src.ptr + content, .size = l->pos - content };
     if (low_peek(l) == '\'') {
         low_adv(l);
-        low_emit(l, LOW_TOK_CHAR, LOW_KW_NONE, body, prefix, line, col);
+        low_emit(l, LOW_TOK_CHAR, LOW_KW_NONE, low_span(l, content - 1), prefix, line, col);   // 따옴표까지 — low_tok_body
     } else {
         low_diag(l, "E-CHAR-UNTERM", "unterminated character literal (EOF)", line, col);
         low_emit(l, LOW_TOK_ERROR, LOW_KW_NONE, body, LOW_EMPTY_VIEW, line, col);
@@ -507,7 +507,7 @@ static void low_scan_textlit(low_lexer_t *l, proven_u32 line, proven_u32 col) {
         if (low_at_end(l)) {
             low_diag(l, "E-TEXTLIT-UNTERM", "unterminated text literal: the closing tag must start "
                      "in the FIRST column of its own line (an indented tag is part of the text)", line, col);
-            low_emit(l, LOW_TOK_TEXTLIT, LOW_KW_NONE, low_span(l, body_start), proc, line, col);
+            low_emit(l, LOW_TOK_TEXTLIT, LOW_KW_NONE, low_span(l, body_start - 1), proc, line, col);   // 앞의 한 바이트까지 — low_tok_body
             return;
         }
         proven_size_t ls = l->pos;
@@ -520,7 +520,7 @@ static void low_scan_textlit(low_lexer_t *l, proven_u32 line, proven_u32 col) {
                 body_end--;
                 if (body_end > body_start && l->src.ptr[body_end - 1] == '\r') body_end--;  // CRLF
             }
-            proven_u8str_view_t body = { .ptr = l->src.ptr + body_start, .size = body_end - body_start };
+            proven_u8str_view_t body = { .ptr = l->src.ptr + body_start - 1, .size = body_end - body_start + 1 };   // 앞의 줄바꿈까지 — low_tok_body
             low_emit(l, LOW_TOK_TEXTLIT, LOW_KW_NONE, body, proc, line, col);
             return;  // cursor is after TERM (and blanks); whatever follows is lexed normally
         }

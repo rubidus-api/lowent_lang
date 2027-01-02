@@ -595,7 +595,7 @@ static bool ir_ctfe_include(const low_cst_t *a, proven_u8 **out, proven_size_t *
         low_bfmt(g_ctfe_inc_why, sizeof g_ctfe_inc_why, "`include_text` takes a path written as a plain string: `include_text \"data.txt\" .`");
         return false;
     }
-    const proven_u8str_view_t pv = pa->tok.lex;
+    const proven_u8str_view_t pv = low_tok_body(&pa->tok);
     bool bad = pv.size == 0 || pv.size > 400 || pv.ptr[0] == '/' || pv.ptr[0] == '\\' || (pv.size > 1 && pv.ptr[1] == ':');
     for (proven_size_t i = 0; i < pv.size && !bad; i++) {
         if (pv.ptr[i] == '\\' || pv.ptr[i] == 0) bad = true;
@@ -633,8 +633,8 @@ static bool ir_ctfe_slice_arg(ir_ctx_t *c, const low_cst_t *a, proven_u8 **out, 
     const proven_u8 *src = NULL; proven_size_t len = 0; proven_u8 *own = NULL;
     if (is_atom(a) && (a->tok.kind == LOW_TOK_STRING || a->tok.kind == LOW_TOK_TEXTLIT)) {
         if (ir_str_prefix_width(a->tok.aux) != 1) return false;   // `u"…"` · `U"…"` 는 넓은 원소다 — 바이트 입력이 아니다
-        proven_u8str_view_t val = a->tok.lex;
-        if (a->tok.kind == LOW_TOK_STRING && !veq(a->tok.aux, "r") && !ir_unescape(c, a->tok.lex, a->line, &val)) return false;
+        proven_u8str_view_t val = low_tok_body(&a->tok);
+        if (a->tok.kind == LOW_TOK_STRING && !veq(a->tok.aux, "r") && !ir_unescape(c, val, a->line, &val)) return false;
         src = val.ptr; len = val.size;
     } else if (a->kind == LOW_CST_FORM && a->nkids == 2 && is_atom(a->kids[0]) && veq(a->kids[0]->tok.lex, "include_text")) {
         return ir_ctfe_include(a, out, n);

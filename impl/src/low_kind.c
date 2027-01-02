@@ -2280,6 +2280,9 @@ bool cbe_kind_run(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc,
             case IRW_PREAD:   // (정수, 바이트) → option 정수
                             if (st.n < 2 || !CBE_BYTES(st, st.n-1) || st.k[st.n-2] != K_INT) return false;
                             st.n--; st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.vn[st.n-1] = 0; st.fl[st.n-1] = 0; break;
+            case IRW_PWAITANY:   // (u64 의 나열, 정수) → option 정수
+                            if (st.n < 2 || st.k[st.n-1] != K_INT || st.k[st.n-2] != K_SL || st.ve[st.n-2] != 8) return false;
+                            st.n--; st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.vn[st.n-1] = 0; st.fl[st.n-1] = 0; break;
             case IRW_PPOLL: case IRW_PWAIT:   // 정수 → option 정수
                             if (st.n < 1 || st.k[st.n-1] != K_INT) return false;
                             st.k[st.n-1] = K_OPT; st.o[st.n-1] = -1; st.ve[st.n-1] = 0; st.vn[st.n-1] = 0; st.fl[st.n-1] = 0; break;
@@ -2329,6 +2332,10 @@ bool cbe_kind_ok(const low_ir_t *ir, const low_ir_def_t *d, const bool *sc) {
     g_kc.kw = (int)IRW_RET; g_kc.kj = -1; g_kc.sub[0] = 0; g_kc.kind_over = false; g_kc.kir = ir;
     if (d->takes_ref_arg) {
         low_bfmt(g_kc.sub, sizeof g_kc.sub, "it takes a `ref` argument (the tagged path owns following refs)");
+        return false;
+    }
+    if (d->param_optx) {
+        low_bfmt(g_kc.sub, sizeof g_kc.sub, "it takes an option/result whose payload is not an integer (the fast pair carries integers and slices)");
         return false;
     }
     kstack_t *at = cbe_at_ensure(0, d->ncode);

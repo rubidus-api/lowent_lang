@@ -1,4 +1,4 @@
-rem 표준 라이브러리 — 프로세스 (RFC-0136). 잎 다섯(`proc_spawn` · `proc_read` · `proc_poll` · `proc_wait` · `proc_kill`)을 감싼다.
+rem 표준 라이브러리 — 프로세스 (RFC-0136). 잎 여섯(`proc_spawn` · `proc_read` · `proc_poll` · `proc_wait` · `proc_wait_any` · `proc_kill`)을 감싼다.
 rem
 rem   자식은 `owned child` 다. 끝내는 op `wait_exit` 가 그것을 받아 기다리고 닫으며 `result` 를 낸다 — 그래서 띄우고 안 기다리면
 rem   컴파일이 안 된다(RFC-0058, 파일 핸들과 같은 꼴). 강제로 끝내도(`kill_child`) `wait_exit` 로 거둬야 한다.
@@ -44,6 +44,22 @@ do
   drop c. .
   guard is_some s. . else return error wait_failed . . .
   return ok some_value s. . . .
+end .
+
+rem 자식 여럿 가운데 하나가 끝날 때까지 잠든다. `handles` 는 `handle_of` 가 낸 번호의 나열이다.
+rem   some i = `handles` 의 i 번째 자식이 끝났다(거두지는 않는다 — `wait_exit` 가 거둔다). 이미 끝난 것이 있으면 바로 답하고, 여럿이면 앞의 것이다.
+rem   none = `ms` 밀리초가 지났거나, 나열에 띄운 자식이 하나도 없다. 모르는 번호는 건너뛴다. `no_limit` 을 주면 끝날 때까지 기다린다.
+rem   ★ 출력이 파이프(64 KiB)를 채우면 자식은 읽어 줄 때까지 멈춘다 — 출력을 내는 자식을 기다릴 때는 시간을 짧게 주고 사이사이 `read_output` 을 부른다.
+export proc wait_any input k cap process . input handles slice u64 . input ms u64 . output option usize . effects io . do
+  return call_builtin proc_wait_any k. handles. ms. . .
+end .
+
+export fn handle_of input c child . output u64 . do
+  return field c. h . .
+end .
+
+export fn no_limit output u64 . do
+  return 18446744073709551615 .
 end .
 
 rem 강제로 끝낸다(POSIX SIGKILL · Windows TerminateProcess). 손자는 남을 수 있다.

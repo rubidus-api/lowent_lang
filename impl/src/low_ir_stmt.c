@@ -3305,7 +3305,7 @@ bool ir_asm_lower(ir_ctx_t *c, const low_cst_t *f, const low_cst_t *body, low_ir
                 "mix machine instructions with lowered code", f->line);
         return true;
     }
-    a->tmpl = t->tok.lex;
+    a->tmpl = low_tok_body(&t->tok);
     ir_asm_tmpl_check(c, a, f->line);
 
     ir_emit(c, IRW_ASM, (proven_i64)ir->nasms);
@@ -3550,7 +3550,7 @@ static proven_size_t ir_asm_stmt(ir_ctx_t *c, const low_cst_t *blk, proven_size_
                 "instructions you meant", f->line);
         return i + 1;
     }
-    a->tmpl = t->tok.lex;
+    a->tmpl = low_tok_body(&t->tok);
     ir_asm_tmpl_check(c, a, f->line);
 
     ir_emit(c, IRW_ASM, (proven_i64)ir->nasms);

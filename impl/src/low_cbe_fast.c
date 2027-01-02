@@ -1137,6 +1137,10 @@ static void cbe_scalar_body_raw(const low_ir_t *ir, const low_ir_def_t *d, low_o
                              " ws[wsp].v = (long long)s_; ws[wsp].tag = 1; }} wsp++; }}\n",
                         proven_arg_cstr(in->w == IRW_PPOLL ? "lw_proc_poll" : "lw_proc_wait"));
                 break;
+            case IRW_PWAITANY:
+                low_puts(out, "    { long long m_ = st[--sp]; lw_sl h_ = ss[--ssp]; long long r_ = lw_proc_wait_any(h_.p, h_.n, (unsigned long long)m_);\n"
+                      "      if (r_ < 0) { ws[wsp].v = 0; ws[wsp].tag = 2; } else { ws[wsp].v = r_; ws[wsp].tag = 1; } wsp++; }\n");
+                break;
             case IRW_PKILL:
                 low_puts(out, "    st[sp-1] = lw_proc_kill(st[sp-1]) ? 1 : 0;\n");
                 break;

@@ -2593,21 +2593,19 @@ end .
 
 (3) Putting parentheses around a type that does not need them (`(slice u8)` · `(option (box u64))`) conforms and means the same.
 
-(4) An argument given to an author's type is a type of one word, or an author's type in parentheses as in (1).
+(4) An argument given to an author's type is **one complete type**. A built-in type of several words is written as it is: `(box slice u8)` · `(box option u64)` ·
+      `(pair u8 slice u8)`. What follows each word of a built-in type is fixed, so the text alone tells where the argument ends. `(box (slice u8))`, with
+      parentheses added inside, is the same type ((3)). A type left incomplete (`(box slice)`) does not conform (`E-FORM-UNEXPECTED`).
 
-(4a) **Not supported yet** — a built-in type of two or more words cannot be given directly as an argument: `(box slice u8)` · `(box option u64)` ·
-      `(pair u8 slice u8)`. Adding parentheses inside (`(box (slice u8))`) changes nothing. The meaning is settled but it is not built, so writing it is
-      refused (`E-TYPE-UNBUILT`). A type argument given when calling an op is refused too when it is a built-in type of two or more words.
+(4a) If any word of the argument differs, it is **another type**. A value of `(box slice u8)` cannot go where `(box slice u32)` or `(box mut slice u8)` stands
+      (`E-TYPE-INSTANCE`). An argument given by a `type` name is a type of its own under that name: with `type maybe_u64 option u64 .`,
+      `(box maybe_u64)` and `(box option u64)` differ. The same holds for a name given to a type of one word.
 
-(4b) **Give the type a name instead.** For `slice` · `array` · `matrix`, declare a struct with a field of that type and give the name of the struct, because
-      `type` cannot name these three (⟦§6.2.9⟧ (2b)). `option` and `result` may also be named with `type`, and that name given.
+(4b) A type argument given where a value stands, when calling an op, is closed word by word with a dot: `put slice u8. . s. .` · `put result slice u8. . perr. . r. .`.
+      When a type without a fixed size comes in as an argument and its size is asked (`size_of`), that is refused just as when written by hand (`E-IR-UNDEF`).
 
-> [!표] When you want to give a built-in type of two or more words
-> #table(columns: (auto, 1fr, auto), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
-> [*Refused*], [*Declare first*], [*Write instead*],
-> [`(box slice u8)`], [`struct text_ref do bytes slice u8 . end .`], [`(box text_ref)`],
-> [`(box option u64)`], [`type maybe_u64 option u64 .`], [`(box maybe_u64)`],
-> )
+(4c) **Not supported yet** — a type that begins with `matrix` · `fn` · `unsafe_fn` · `cap` · `region` · `object` cannot be given as an argument
+      (`E-TYPE-UNBUILT`). Declare a struct with a field of that type and give the name of the struct.
 
 ```lowent 예제: types that take parentheses and types that do not · 결과: all() = 84
 module ex_type_paren .
@@ -2668,7 +2666,7 @@ fn make output box u64 . do
 end .
 ```
 
-```lowent 예제: giving a name instead — the two ways of (4b) · 결과: total() = 10
+```lowent 예제: giving a name instead — the way of (4a) · 결과: total() = 10
 module ex_type_arg_wrap .
 
 struct box do
@@ -2698,7 +2696,7 @@ fn total output u64 . do
 end .
 ```
 
-```lowent-거부: a built-in type of two or more words cannot be an argument yet · E-TYPE-UNBUILT
+```lowent 예제: a built-in type of several words as an argument · 결과: both() = 10
 module ex_type_compound_arg .
 
 struct box do
@@ -2706,15 +2704,38 @@ struct box do
   v t .
 end .
 
-fn count input b (box slice u8) . output u64 . do
+fn put input comptime t type . input a t . output (box t) . do
+  return lit (box t) do v a. . end . .
+end .
+
+fn both output u64 . do
+  let b (box slice u8) lit (box slice u8) do v "abc" . end . .
+  let m (box option u64) put option u64. . some 7 . . .
+  return add cast u64 len field b. v . . . value_or field m. v . 0 . . .
+end .
+```
+
+```lowent-거부: one differing word makes another type · E-TYPE-INSTANCE
+module ex_type_compound_other .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn count input b (box slice u32) . output u64 . do
   return 0 .
+end .
+
+fn g output u64 . do
+  let b (box slice u8) lit (box slice u8) do v "abcd" . end . .
+  return count b. . .
 end .
 ```
 
 > [!참고]
-> Why not yet. A generic type is built as one concrete type for each argument it is used with (⟦§6.8⟧). The present processor carries one argument as one word
-> there. When two words were taken as they stood, only the first was left: `(box slice u8)` and `(box slice u32)` became the same type, and a value with
-> another element type went in without a word. So the form is refused until it is built properly. Once it is, (4a) goes away and text written as in (4b) stands.
+> From 1.59.0 to 1.65.0 a built-in type of several words was refused as an argument; before that only its first word was read, and `(box slice u8)` and
+> `(box slice u32)` became the same type. Text written then with a name for the type still stands.
 
 > [!산문]
 > **Why it is so.** The built-in constructors are a closed vocabulary. The language fixes that one type follows `slice` and two follow `result`, so a reader always

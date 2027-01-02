@@ -401,7 +401,6 @@ static bool low_read_run(low_parser_t *p, proven_array_t *ops, bool headed_ok) {
             if ((kw == LOW_KW_LET || kw == LOW_KW_VAR || kw == LOW_KW_RETURN || kw == LOW_KW_GUARD) &&
                 !(pv->kind == LOW_TOK_IDENT && (pv->kw == LOW_KW_ELSE || pv->kw == LOW_KW_DO))) {
                 proven_u32 col = pv->col + (proven_u32)pv->lex.size;
-                if (pv->kind == LOW_TOK_STRING) col += 2;
                 low_pdiag(p, "E-DOT-MISSING",
                           "the statement before this one is not closed — every statement ends with its own `.` "
                           "(`let x u64 a .` then `return x .`). A newline closes nothing", pv->line, col);
@@ -525,7 +524,6 @@ static low_cst_t *low_parse_generic(low_parser_t *p) {
 // X-0059 — 머리의 절이 점 없이 끝났다. 자리는 그 절의 마지막 낱말 바로 뒤(점이 들어갈 곳).
 static void low_head_dot_missing(low_parser_t *p, const low_token_t *last) {
     proven_u32 col = last->col + (proven_u32)last->lex.size;
-    if (last->kind == LOW_TOK_STRING) col += 2;   // .lex 는 따옴표 안쪽이다
     low_pdiag(p, "E-DOT-MISSING",
               "this header clause is not closed — every clause of an op header ends with its own `.`, "
               "the same as a statement: `fn f input a u64 . output u64 . do … end`. A newline closes nothing, "
@@ -1351,7 +1349,7 @@ static void low_dump_node(const low_cst_t *nd, int depth) {
     for (int i = 0; i < depth; i++) low_puts(low_stdout(), "  ");
     switch (nd->kind) {
         case LOW_CST_ATOM:
-            low_puts(low_stdout(), "ATOM "); low_pv(nd->tok.lex);
+            low_puts(low_stdout(), "ATOM "); low_pv(low_tok_body(&nd->tok));
             if (nd->tok.kw) low_pf(" (kw#{})", PROVEN_ARG((int)((int)nd->tok.kw)));
             low_putc(low_stdout(), '\n');
             break;
@@ -1530,7 +1528,7 @@ static void low_fmt_node(const low_cst_t *nd, bool arg) {
                 // ★ 문자 리터럴도 **접두사를 다시 찍는다** — 안 찍으면 서식만 돌려도 타입이
                 //   바뀐다(`U'한'` 이 `'한'` 이 되면 u32 가 u8 자리로 내려간다).
                 if (nd->tok.aux.size) low_pv(nd->tok.aux);
-                low_putc(low_stdout(), '\''); low_pv(nd->tok.lex); low_putc(low_stdout(), '\'');
+                low_pv(nd->tok.lex);   // 따옴표까지다
             }
             else if (nd->tok.kind == LOW_TOK_STRING) {
                 // ★★★ **접두사를 다시 찍는다** (RFC-0035 D5). 안 찍으면 `u"AB"` 가 `"AB"` 로
@@ -1539,7 +1537,7 @@ static void low_fmt_node(const low_cst_t *nd, bool arg) {
                 //   ☞ 서식기는 **자기가 낸 것을 자기가 읽을 수 있어야** 할 뿐 아니라,
                 //     읽었을 때 **같은 프로그램**이어야 한다.
                 if (nd->tok.aux.size) low_pv(nd->tok.aux);
-                low_putc(low_stdout(), '"'); low_pv(nd->tok.lex); low_putc(low_stdout(), '"');
+                low_pv(nd->tok.lex);   // 따옴표까지다
             }
             else if (nd->tok.kind == LOW_TOK_TEXTLIT) {
                 // ★ 종결자는 **자기 줄에** 있어야 한다. 렉서가 본문 끝의 개행 하나를 **떼므로**
@@ -1551,7 +1549,7 @@ static void low_fmt_node(const low_cst_t *nd, bool arg) {
                 // ★ 닫는 낱말은 맨 첫 칸에 **홀로** 선다(2026-10-07) — 뒤따르는 것(문장의 `.` 따위)은 다음 줄로 보낸다.
                 low_puts(low_stdout(), "HEND");
                 if (nd->tok.aux.size) { low_putc(low_stdout(), ' '); low_pv(nd->tok.aux); }
-                low_putc(low_stdout(), '\n'); low_pv(nd->tok.lex); low_puts(low_stdout(), "\nHEND\n");
+                low_putc(low_stdout(), '\n'); low_pv(low_tok_body(&nd->tok)); low_puts(low_stdout(), "\nHEND\n");
             }
             // ★ RFC-0132 §6 (옮김 창) — 옛 `index` 는 `idx` 로 옮겨 찍는다(이름으로 쓴 `index` 는 없다 — E-VOCAB-REMOVED).
             else if (nd->tok.kind == LOW_TOK_IDENT && low_view_eq_cstr(nd->tok.lex, "index")) low_puts(low_stdout(), "idx");

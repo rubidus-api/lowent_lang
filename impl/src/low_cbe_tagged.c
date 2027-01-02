@@ -2051,6 +2051,13 @@ int cbe_emit_impl(const low_ir_t *ir, low_out_t *out) {
                                  "             const int bx_ = lw_boxat(lw_int((long long)s_)); st[sp++] = (lowv){{ .tag = LWV_SOME, .box = bx_ }}; }} }}\n",
                             proven_arg_cstr(in->w == IRW_PPOLL ? "lw_proc_poll" : "lw_proc_wait"));
                     break;
+                case IRW_PWAITANY:
+                    low_puts(out, "    { lowv mv = st[--sp]; lowv hv = lw_thru(st[--sp]);\n"
+                          "      if (hv.tag != LWV_VARRAY || (hv.box & 0xff) != 8) { if (hv.n) lw_panic(\"proc_wait_any needs the handles as a slice of u64\"); }\n"
+                          "      long long r_ = lw_proc_wait_any(hv.p, hv.n, (unsigned long long)mv.i);\n"
+                          "      if (r_ < 0) { st[sp++] = (lowv){ .tag = LWV_NONE }; }\n"
+                          "      else { const int bx_ = lw_boxat(lw_int(r_)); st[sp++] = (lowv){ .tag = LWV_SOME, .box = bx_ }; } }\n");
+                    break;
                 case IRW_PKILL:
                     low_puts(out, "    { lowv hv = st[--sp]; st[sp++] = lw_int(lw_proc_kill(hv.i) ? 1 : 0); }\n");
                     break;

@@ -16,12 +16,12 @@ typedef enum {
     LOW_TOK_EOF = 0,
     LOW_TOK_IDENT,    // word or glued-dot qualified name (net.http); may be a keyword (see .kw)
     LOW_TOK_NUMBER,   // dec/hex/bin/float lexeme (glued '.' = float fraction)
-    LOW_TOK_STRING,   // "..."  (.lex = content between quotes, unescaped span)
-    // ★★★★★ `'a'` — **문자 리터럴** (2026-08-07). `.lex` = 따옴표 사이 원문 ·
+    LOW_TOK_STRING,   // "..."  (.lex = 따옴표까지의 원문 · 속 글은 low_tok_body)
+    // ★★★★★ `'a'` — **문자 리터럴** (2026-08-07). `.lex` = 따옴표까지의 원문(속 글은 low_tok_body) ·
     //   `.aux` = 접두사(없음·`u8`·`u`·`U` — 문자열 접두사와 **같은 어휘**).
     //   값으로 접는 것은 low_ir 의 일이다: 렉서는 판정하지 않는다.
     LOW_TOK_CHAR,
-    LOW_TOK_TEXTLIT,  // text TERM [proc] ... TERM  (.lex = body, .aux = proc name)
+    LOW_TOK_TEXTLIT,  // text TERM [proc] ... TERM  (.lex = 앞의 줄바꿈 한 바이트 + 본문, 본문은 low_tok_body · .aux = proc name)
     LOW_TOK_DOT,      // isolated '.'  = form/statement closer
     LOW_TOK_METHOD,   // ★ '..name' = **수신자 우선 머리**: `s..area x` ≡ `<s의 타입>.area(s, x)`
     LOW_TOK_HEAD,     // ★ '.name' (점이 이름에 **붙어** 있고 왼쪽은 공백) = **머리를 연다**
@@ -75,11 +75,23 @@ typedef enum {
 typedef struct {
     low_tok_kind_t      kind;
     low_kw_t            kw;    // LOW_KW_NONE unless an IDENT that is a reserved word
-    proven_u8str_view_t lex;   // slice into the source buffer (zero-copy)
+    proven_u8str_view_t lex;   // slice into the source buffer (zero-copy). 따옴표 리터럴은 **따옴표까지**다 — 아래 low_tok_body
     proven_u8str_view_t aux;   // text literal proc name; empty otherwise
     proven_u32          line;  // 1-based
     proven_u32          col;   // 1-based (byte column)
 } low_token_t;
+
+// ★★★ 리터럴의 **속 글** — 문자열 · 문자 · 텍스트 리터럴의 글은 이것으로만 읽는다 (W-20270102-2014).
+//   전에는 `.lex` 가 따옴표 **안쪽**이었다. 그래서 `"send"` 의 글이 낱말 `send` 와, `"b"` 의 글이 변수 `b` 와 **같았고**,
+//   종류를 보지 않고 글만 견주는 걷기(효과 · 소유 · 영역 · 병렬 · 단형화 …)가 문자열을 그 이름으로 읽었다.
+//   이제 `.lex` 에는 여는 따옴표(텍스트 리터럴은 본문 앞의 줄바꿈)가 들어 있어 어떤 이름과도 같을 수 없다.
+//   리터럴이 아닌 토큰에서는 `.lex` 그대로다.
+[[nodiscard]] static inline proven_u8str_view_t low_tok_body(const low_token_t *t) {
+    proven_u8str_view_t v = t->lex;
+    if (t->kind == LOW_TOK_STRING || t->kind == LOW_TOK_CHAR) { v.ptr += 1; v.size -= 2; }
+    else if (t->kind == LOW_TOK_TEXTLIT) { v.ptr += 1; v.size -= 1; }
+    return v;
+}
 
 // Classify a word lexeme as a reserved keyword, or LOW_KW_NONE.
 [[nodiscard]] low_kw_t low_kw_lookup(proven_u8str_view_t word);

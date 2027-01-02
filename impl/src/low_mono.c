@@ -88,13 +88,100 @@ static proven_u8str_view_t mono_iname(mono_ctx_t *c, proven_u8str_view_t nm,
     return (proven_u8str_view_t){ .ptr = b, .size = n };
 }
 
-// 나무를 복제하면서 `from` 이라는 이름의 원자를 `to` 로 바꾼다.
+// ── 낱말 여럿인 타입 인자 (정본 §6.2.26 · RFC-0154 §8-39) ─────────────────────────────────────────
+//   인자 하나 = 마디 하나. 낱말 하나면 그 원자이고, `slice u8` 처럼 여럿이면 `tyarg` 를 켠 괄호 `GROUP{FORM{slice,u8}}` 다. 접는 동안에는
+//   괄호인 채로 다니고(그래야 «다음 마디 = 다음 인자» 가 선다), 다 접은 뒤 `mono_open_tyargs` 가 타입 자리에서 펼친다.
+typedef struct { const low_cst_t *nd; proven_u8str_view_t nm; } mono_ta_t;   // nm = 인스턴스 이름에 들어갈 글
+// 괄호 · 부름 꼴로 겹친 타입을 낱말의 열로 편다. 타입이 될 수 없는 것이 섞이면 false.
+static bool mono_ty_flat(const low_cst_t *k, proven_array_t *w) {
+    if (!k) return false;
+    if (k->kind == LOW_CST_ATOM) {
+        if (k->tok.kind != LOW_TOK_IDENT && k->tok.kind != LOW_TOK_NUMBER) return false;
+        return PROVEN_ARRAY_PUSH(w, const low_cst_t *, k) == PROVEN_OK;
+    }
+    if ((k->kind != LOW_CST_FORM && k->kind != LOW_CST_GROUP) || !k->nkids) return false;
+    for (proven_size_t i = 0; i < k->nkids; i++) if (!mono_ty_flat(k->kids[i], w)) return false;
+    return true;
+}
+// 이름에 적는다: 낱말 사이에 `~`, 적지 않은 자리(`result u64` 의 오류 · 크기 없는 `bits`)에 `_`. 낱말마다 뒤에 올 것의 수가 정해져
+//   서로 다른 타입은 서로 다른 이름이 된다. `~` 는 렉서가 내지 않는 글자다. 배열은 안쪽 차례(원소가 먼저)다.
+static void mono_nm_put(proven_array_t *b, proven_u8str_view_t v) {
+    if (b->len) (void)PROVEN_ARRAY_PUSH(b, proven_u8, (proven_u8)'~');
+    for (proven_size_t i = 0; i < v.size; i++) (void)PROVEN_ARRAY_PUSH(b, proven_u8, (proven_u8)v.ptr[i]);
+}
+static proven_size_t mono_ty_name(const low_cst_t *const *w, proven_size_t n, proven_size_t i, proven_array_t *b) {   // 타입 하나의 끝. 아니면 0
+    if (i >= n || w[i]->tok.kind != LOW_TOK_IDENT) return 0;
+    const proven_u8str_view_t v = w[i]->tok.lex, none = proven_u8str_view_from_cstr("_");
+    if (low_ty_noarg(v)) return 0;
+    mono_nm_put(b, v);
+    if (!low_ty_opens(v)) return i + 1;
+    if (low_view_eq_cstr(v, "result")) {
+        if (!(i = mono_ty_name(w, n, i + 1, b))) return 0;
+        if (i < n && w[i]->tok.kind == LOW_TOK_IDENT) return mono_ty_name(w, n, i, b);
+        mono_nm_put(b, none); return i;
+    }
+    if (low_view_eq_cstr(v, "array") || low_view_eq_cstr(v, "vec")) {
+        if (!(i = mono_ty_name(w, n, i + 1, b)) || i >= n) return 0;
+        mono_nm_put(b, w[i]->tok.lex); return i + 1;
+    }
+    if (low_view_eq_cstr(v, "bitset") || low_view_eq_cstr(v, "mask") || low_view_eq_cstr(v, "bits")) {
+        const bool sz = i + 1 < n && w[i + 1]->tok.kind == LOW_TOK_NUMBER;
+        mono_nm_put(b, sz ? w[i + 1]->tok.lex : none); return i + 1 + sz;
+    }
+    return mono_ty_name(w, n, i + 1, b);
+}
+// 마디 k 를 타입 인자로 읽는다. bad = 내장 타입 낱말로 시작하지만 온전한 타입 하나가 아니다(부르는 쪽이 말한다).
+static bool mono_ty_arg(mono_ctx_t *c, const low_cst_t *k, mono_ta_t *o, bool *bad) {
+    while (k && (k->kind == LOW_CST_GROUP || k->kind == LOW_CST_FORM) && k->nkids == 1) k = k->kids[0];
+    if (!k) return false;
+    if (k->kind == LOW_CST_ATOM) { *o = (mono_ta_t){ k, k->tok.lex }; return true; }
+    if ((k->kind != LOW_CST_FORM && k->kind != LOW_CST_GROUP) || !k->nkids) return false;
+    const low_cst_t *h = k->kids[0];
+    if (h->kind != LOW_CST_ATOM || h->tok.kind != LOW_TOK_IDENT || !low_ty_opens(h->tok.lex)) return false;
+    proven_array_t w = PROVEN_ARRAY_INIT(c->p.work, const low_cst_t *, 8).value, b = PROVEN_ARRAY_INIT(c->p.work, proven_u8, 32).value;
+    bool ok = mono_ty_flat(k, &w) && mono_ty_name((const low_cst_t *const *)w.data, w.len, 0, &b) == w.len;
+    proven_u8 *nm = NULL;
+    if (ok) {
+        proven_result_mem_mut_t r = c->p.node_alloc.alloc_fn(c->p.node_alloc.ctx, b.len, 1);
+        if (r.err == PROVEN_OK) { nm = (proven_u8 *)r.value.ptr; memcpy(nm, b.data, b.len); }
+    } else if (bad) *bad = true;
+    low_cst_t *g = nm ? low_node(&c->p, LOW_CST_GROUP, h->tok) : NULL, *f = g ? low_node(&c->p, LOW_CST_FORM, h->tok) : NULL;
+    if (f) {
+        *o = (mono_ta_t){ g, { .ptr = nm, .size = b.len } };
+        g->tyarg = true; g->synth = f->synth = true; g->file = f->file = k->file; f->closer = LOW_TOK_EOF;
+        proven_array_t kids = PROVEN_ARRAY_INIT(c->p.work, low_cst_t *, w.len).value, one = PROVEN_ARRAY_INIT(c->p.work, low_cst_t *, 1).value;
+        // 배열 · 벡터의 원소는 낱말이 여럿이면 괄호째 둔다 — 손으로 적은 글의 나무와 같다
+        if (low_view_eq_cstr(h->tok.lex, "array") || low_view_eq_cstr(h->tok.lex, "vec"))
+            for (proven_size_t i = 0; i < k->nkids; i++) (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, k->kids[i]);
+        else for (proven_size_t i = 0; i < w.len; i++) (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, ((low_cst_t **)w.data)[i]);
+        low_take_kids(&c->p, f, &kids);
+        (void)PROVEN_ARRAY_PUSH(&one, low_cst_t *, f);
+        low_take_kids(&c->p, g, &one);
+    }
+    proven_array_destroy(&w); proven_array_destroy(&b);
+    return f != NULL;
+}
+
+// 나무를 복제하면서 타입 매개변수의 이름을 인자로 바꾼다. 여럿이면 **한 번에** 바꾼다 — 하나씩 바꾸면 먼저 넣은 인자 안의 이름이 다음 매개변수의
+//   이름과 같을 때 그것까지 바뀐다(`struct pair k v` 에 `v` 라는 타입을 줄 때). from = NULL 이면 그대로 베낀다.
+static void mono_place(low_cst_t *g, const low_cst_t *at) {   // 줄이 바뀌면 «칸이 안 닫혔다» 로 읽는 검사가 있다 — 안의 낱말까지 틀의 자리로
+    if (!g) return;
+    g->line = at->line; g->col = at->col; g->tok.line = at->tok.line; g->tok.col = at->tok.col; g->file = at->file;
+    for (proven_size_t i = 0; i < g->nkids; i++) mono_place(g->kids[i], at);
+}
 static low_cst_t *mono_clone(mono_ctx_t *c, const low_cst_t *nd,
-                             proven_u8str_view_t from, low_token_t to) {
+                             const proven_u8str_view_t *from, const mono_ta_t *to, proven_size_t nt) {
     if (!nd) return NULL;
+    proven_size_t hit = nt;
+    if (nd->kind == LOW_CST_ATOM) for (proven_size_t q = 0; q < nt && hit == nt; q++) if (proven_u8str_view_eq(nd->tok.lex, from[q])) hit = q;
+    if (hit < nt && to[hit].nd->kind != LOW_CST_ATOM) {          // 낱말 여럿인 인자 — 괄호째 베낀다. 진단은 틀의 그 자리를 가리킨다
+        low_cst_t *g = mono_clone(c, to[hit].nd, NULL, NULL, 0);
+        mono_place(g, nd);
+        return g;
+    }
     low_cst_t *n2 = low_node(&c->p, nd->kind, nd->tok);
     if (!n2) return NULL;
-    n2->closer = nd->closer; n2->synth = nd->synth;
+    n2->closer = nd->closer; n2->synth = nd->synth; n2->tyarg = nd->tyarg; n2->madefix = nd->madefix;
     // ★★★ **수식자 표시도 옮긴다.** 안 옮겼더니 `export fn twice` 의 **인스턴스가
     //   export 를 잃었고**, 그것을 부르는 모듈이 **E-VISIBILITY**(거짓 오류)를 맞았다.
     //   ★ 복제는 **모든 것**을 복제해야 한다. 하나를 빠뜨리면 그 하나가 조용히 사라진다.
@@ -109,28 +196,24 @@ static low_cst_t *mono_clone(mono_ctx_t *c, const low_cst_t *nd,
     // ★★★ **토큰의 종류까지 옮겨야 한다.** lex 만 바꾸면 치환된 `5` 가 여전히 IDENT 라서
     //   뒷단이 그것을 **이름으로 조회**하고 E-IR-UNDEF 를 낸다. 타입 파라미터일 땐 결과가 다시
     //   식별자(`rect`)여서 이 버그가 **보이지 않았다** — 값 comptime 을 접기 시작하니 드러났다.
-    if (nd->kind == LOW_CST_ATOM && proven_u8str_view_eq(nd->tok.lex, from)) {
-        n2->tok.lex = to.lex; n2->tok.kind = to.kind; n2->tok.kw = to.kw;
-    }
+    if (hit < nt) { const low_token_t *t = &to[hit].nd->tok; n2->tok.lex = t->lex; n2->tok.kind = t->kind; n2->tok.kw = t->kw; }
     if (!nd->nkids) return n2;
     proven_array_t kids = PROVEN_ARRAY_INIT(c->p.work, low_cst_t *, nd->nkids).value;
     for (proven_size_t i = 0; i < nd->nkids; i++)
-        (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, mono_clone(c, nd->kids[i], from, to));
+        (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, mono_clone(c, nd->kids[i], from, to, nt));
     low_take_kids(&c->p, n2, &kids);
     return n2;
 }
 
 // 제네릭 선언에서 **타입 파라미터 절**(`input comptime t type .`)의 원자들을 뺀 헤더를 만든다.
 static low_cst_t *mono_instance(mono_ctx_t *c, const mono_gen_t *g,
-                                const low_token_t *ty, proven_size_t nt) {
-    // ① comptime 파라미터를 **하나씩** 치환하며 복제 (여럿이면 여러 번). 타입이든 값이든 같은 기계다.
-    low_cst_t *cl = mono_clone(c, g->form, g->tparam[0], ty[0]);
-    for (proven_size_t i = 1; i < nt && cl; i++)
-        cl = mono_clone(c, cl, g->tparam[i], ty[i]);
+                                const mono_ta_t *ty, proven_size_t nt) {
+    // ① comptime 파라미터를 치환하며 복제. 타입이든 값이든 같은 기계다.
+    low_cst_t *cl = mono_clone(c, g->form, g->tparam, ty, nt);
     if (!cl || cl->nkids < 2) return NULL;
     // ② 이름을 `<name>#<t1>#<t2>…` 로 (인자의 낱말로 — 타입 이름이든 값이든)
     proven_u8str_view_t tyv2[MONO_MAXT];
-    for (proven_size_t i = 0; i < nt && i < MONO_MAXT; i++) tyv2[i] = ty[i].lex;
+    for (proven_size_t i = 0; i < nt && i < MONO_MAXT; i++) tyv2[i] = ty[i].nm;
     cl->kids[1]->tok.lex = mono_iname(c, g->name, tyv2, nt);
     cl->tok.lex = cl->kids[1]->tok.lex;
     // ③ `input comptime <t> type` 절들을 헤더에서 **전부 뺀다**
@@ -186,15 +269,20 @@ static void mono_rewrite(mono_ctx_t *c, low_cst_t *nd) {
             }
             if (nd->nkids < 1 + g->nt) continue;                 // 타입 인자가 모자라다
             // ★ 타입 인자는 **앞자리들**에 순서대로 온다 (comptime 파라미터가 먼저 선언되므로)
-            low_token_t ty[MONO_MAXT];
+            mono_ta_t ty[MONO_MAXT];
             proven_u8str_view_t tyv[MONO_MAXT];
             bool tyok = true;
             for (proven_size_t q = 0; q < g->nt; q++) {
                 // ★ W-20261116-1135 — 괄호 타입 인자는 앞의 접기(②⁰)가 `GROUP{FORM{pick#u8}}` 로 만들어 둔다 — 그 원자를 꺼낸다
-                const low_cst_t *ta = nd->kids[1 + q];
-                while (ta && (ta->kind == LOW_CST_GROUP || ta->kind == LOW_CST_FORM) && ta->nkids == 1) ta = ta->kids[0];
-                if (!ta || ta->kind != LOW_CST_ATOM) { tyok = false; break; }
-                ty[q] = ta->tok; tyv[q] = ty[q].lex;
+                //   낱말 여럿인 내장 타입(`slice u8.`)은 타입 매개변수의 자리에서만 받는다 — 값 매개변수의 자리에 온 것은 값의 식이다
+                bool bad = false;
+                if (!mono_ty_arg(c, nd->kids[1 + q], &ty[q], &bad) || (ty[q].nd->kind != LOW_CST_ATOM && !g->ty[q])) {
+                    if (bad && g->ty[q])
+                        low_pdiag(&c->p, "E-FORM-UNEXPECTED", "the type argument of this call is not one complete type this language accepts here — a built-in type of more than one "
+                                  "word is closed word by word, `bytes_of slice u8. . .` (canon 6.2.26)", nd->kids[0]->tok.line, nd->kids[0]->tok.col);
+                    tyok = false; break;
+                }
+                tyv[q] = ty[q].nm;
             }
             if (!tyok) continue;
             proven_u8str_view_t in = mono_iname(c, g->name, tyv, g->nt);
@@ -345,13 +433,11 @@ _Static_assert(MONO_MAXT == 16, "mono_limit_diag's message names the limit — k
 
 // 제네릭 struct 인스턴스: `t` 를 치환하고, 이름을 `gvec#u32` 로 바꾸고, 파라미터 줄을 뺀다.
 static low_cst_t *mono_struct_instance(mono_ctx_t *c, const mono_struct_t *g,
-                                       const low_token_t *ty, proven_size_t nt) {
-    low_cst_t *cl = mono_clone(c, g->form, g->tparam[0], ty[0]);
-    for (proven_size_t i = 1; i < nt && cl; i++)
-        cl = mono_clone(c, cl, g->tparam[i], ty[i]);
+                                       const mono_ta_t *ty, proven_size_t nt) {
+    low_cst_t *cl = mono_clone(c, g->form, g->tparam, ty, nt);
     if (!cl || cl->nkids < 3) return NULL;
     proven_u8str_view_t tyv[MONO_MAXT];
-    for (proven_size_t i = 0; i < nt; i++) tyv[i] = ty[i].lex;
+    for (proven_size_t i = 0; i < nt; i++) tyv[i] = ty[i].nm;
     cl->kids[1]->tok.lex = mono_iname(c, g->name, tyv, nt);
     cl->tok.lex = cl->kids[1]->tok.lex;
     low_cst_t *blk = cl->kids[cl->nkids - 1];
@@ -416,7 +502,13 @@ static void mono_make_fix(mono_ctx_t *c, low_cst_t *nd, const mono_struct_t *sg,
     // ★★★ **이미 봉합한 자리는 다시 안 본다.** 봉합 결과([G, 인자…, BLOCK])는 ⓑ 의 모양과
     //   구별이 안 된다 — 그래서 표시를 남긴다. 없으면 패스마다 다시 감싸며 나무가 자란다
     //   (`FORM{FORM{FORM{…}}}`) 그리고 아레나가 마른다. **멱등이 아닌 수리는 수리가 아니다.**
-    if (nd->synth) return;
+    //   ☞ 표시는 제 것이다(`madefix`). 정규화가 만든 괄호의 `synth` 를 빌려 썼더니 값 자리의 `some lit (box (box u64)) do …` 를 건너뛰었다.
+    if (nd->madefix) return;
+    // op 의 머리에는 짓는 자리가 없다 — `output (box (slice u8)) do` 의 `do` 는 그 op 의 몸이다(괄호로 끝난 인자 뒤의 블록이라 ⓑ 와 모양이 같다)
+    if (nd->kind == LOW_CST_FORM && nd->kids[0]->kind == LOW_CST_ATOM && (nd->kids[0]->tok.kw == LOW_KW_FN || nd->kids[0]->tok.kw == LOW_KW_PROC)) {
+        for (proven_size_t i = 0; i < nd->nkids; i++) mono_make_fix(c, nd->kids[i], sg, ns);
+        return;
+    }
     bool changed = false;
     proven_array_t kids = PROVEN_ARRAY_INIT(c->p.work, low_cst_t *, nd->nkids).value;
     for (proven_size_t i = 0; i < nd->nkids; i++) {
@@ -452,7 +544,8 @@ static void mono_make_fix(mono_ctx_t *c, low_cst_t *nd, const mono_struct_t *sg,
         bool paren_end = false;
         if (!splittable && nt && i + nt < nd->nkids &&
             nd->kids[i + nt]->kind == LOW_CST_GROUP &&
-            i + nt + 1 < nd->nkids && nd->kids[i + nt + 1]->kind == LOW_CST_BLOCK) {
+            i + nt + 1 < nd->nkids && nd->kids[i + nt + 1]->kind == LOW_CST_BLOCK &&
+            !(i == 0 && nt + 2 == nd->nkids)) {   // `[G, 인자…, BLOCK]` 이 통째로 한 꼴이면 이미 봉합된 것이다(정규화가 싼 틀의 몸)
             paren_end = true; splittable = true; sep = i + nt + 1;
         }
         for (proven_size_t q = 1; q < (paren_end ? nt + 1 : nt) && splittable; q++)
@@ -476,7 +569,7 @@ static void mono_make_fix(mono_ctx_t *c, low_cst_t *nd, const mono_struct_t *sg,
                     (void)PROVEN_ARRAY_PUSH(&k2, low_cst_t *, b->kids[1]);  // BLOCK
                 }
                 low_take_kids(&c->p, nf, &k2);
-                nf->synth = true;                 // ★ 표시 — 다음 패스가 이걸 또 감싸지 않는다
+                nf->synth = nf->madefix = true;   // ★ 표시 — 다음 패스가 이걸 또 감싸지 않는다
                 if (here) { (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, nf); }
                 else { own->kids[own->nkids - 1] = nf;
                        (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, a); }
@@ -498,12 +591,9 @@ static void mono_make_fix(mono_ctx_t *c, low_cst_t *nd, const mono_struct_t *sg,
 //   접고 나면 원자 하나다. 그래서 **안쪽부터** 접는다(후위 순회): 안쪽이 `vec#u8` 이 되고 나면
 //   바깥은 평범한 (이름)(원자) 쌍이 된다 ⇒ 중첩이 특별한 경우가 아니게 된다.
 //   ☞ 괄호 없이 `vec vec u8` 로 쓰는 것은 **일부러 안 받는다**: 인자가 몇 개인지 눈으로 못 센다.
-static low_cst_t *mono_arg_atom(low_cst_t *k) {
-    if (!k) return NULL;
-    if (k->kind == LOW_CST_ATOM) return (k->tok.kind == LOW_TOK_IDENT) ? k : NULL;
-    // GROUP{FORM{ATOM}} — 안쪽 접기가 끝나면 이 모양이 된다.
-    while ((k->kind == LOW_CST_GROUP || k->kind == LOW_CST_FORM) && k->nkids == 1) k = k->kids[0];
-    return (k->kind == LOW_CST_ATOM && k->tok.kind == LOW_TOK_IDENT) ? k : NULL;
+static bool mono_arg_type(mono_ctx_t *c, const low_cst_t *k, mono_ta_t *o) {
+    // GROUP{FORM{ATOM}} — 안쪽 접기가 끝나면 이 모양이 된다. 낱말 여럿인 내장 타입이면 괄호째 온다.
+    return mono_ty_arg(c, k, o, NULL) && (o->nd->kind != LOW_CST_ATOM || o->nd->tok.kind == LOW_TOK_IDENT);
 }
 static proven_size_t mono_type_rewrite(mono_ctx_t *c, low_cst_t *nd,
                                        const mono_struct_t *sg, proven_size_t ns) {
@@ -516,7 +606,7 @@ static proven_size_t mono_type_rewrite(mono_ctx_t *c, low_cst_t *nd,
     for (proven_size_t i = 0; i < nd->nkids; i++) {
         low_cst_t *k = nd->kids[i];
         proven_size_t gi = ns;
-        low_cst_t *ak[MONO_MAXT];
+        mono_ta_t ty[MONO_MAXT];
         if (k->kind == LOW_CST_ATOM) {
             proven_u8str_view_t bare = mono_strip_mod(c->p.out, k->tok.lex);
             proven_u8str_view_t qm = { 0 };
@@ -540,15 +630,14 @@ static proven_size_t mono_type_rewrite(mono_ctx_t *c, low_cst_t *nd,
             //   자신의 이름 등). 못 접은 것은 뒤의 타입 검사가 정직하게 고발한다.
             if (gi < ns) {
                 for (proven_size_t q = 0; q < sg[gi].nt; q++) {
-                    ak[q] = (i + 1 + q < nd->nkids) ? mono_arg_atom(nd->kids[i + 1 + q]) : NULL;
-                    if (!ak[q]) { gi = ns; break; }
+                    if (i + 1 + q >= nd->nkids || !mono_arg_type(c, nd->kids[i + 1 + q], &ty[q])) { gi = ns; break; }
                 }
             }
         }
         if (gi < ns) {
             proven_size_t nt = sg[gi].nt;
-            low_token_t ty[MONO_MAXT]; proven_u8str_view_t tyv[MONO_MAXT];
-            for (proven_size_t q = 0; q < nt; q++) { ty[q] = ak[q]->tok; tyv[q] = ty[q].lex; }
+            proven_u8str_view_t tyv[MONO_MAXT];
+            for (proven_size_t q = 0; q < nt; q++) tyv[q] = ty[q].nm;
             proven_u8str_view_t in = mono_iname(c, sg[gi].name, tyv, nt);
             bool have = false;
             for (proven_size_t q = 0; q < c->ni; q++)
@@ -584,6 +673,35 @@ static proven_size_t mono_type_rewrite(mono_ctx_t *c, low_cst_t *nd,
     //   같은 나무를 여러 번 접으며 이름을 계속 새로 할당해 **아레나가 마른다**(그러면
     //   `mono_iname` 이 빈 이름을 내고, 헤더의 타입이 **빈 원자**가 되어 조용히 망가진다).
     return n;
+}
+
+// 다 접은 나무에서 타입 인자의 괄호를 펼친다 — 손으로 적은 글의 나무와 같게. 괄호째 두는 자리는 둘이다: 낱말 하나만 받는 내장 연산의 타입 자리
+//   (`size_of (slice u8)` · `view_array (slice u8) b.`)와 배열 · 벡터의 원소(`array (slice u8) 3`).
+static bool mono_takes_word(const low_cst_t *h) {
+    static const char *const W[] = {
+#define X(n, sh) ((sh)[0] == 'W') ? #n : "",
+        LOW_SHAPES(X)
+#undef X
+    };
+    if (h->kind != LOW_CST_ATOM) return false;
+    for (proven_size_t i = 0; i < sizeof W / sizeof *W; i++)
+        if (W[i][0] && low_view_eq_cstr(h->tok.lex, W[i]) && !low_ty_opens(h->tok.lex)) return true;
+    return low_view_eq_cstr(h->tok.lex, "array") || low_view_eq_cstr(h->tok.lex, "vec");
+}
+static void mono_open_tyargs(mono_ctx_t *c, low_cst_t *nd) {
+    if (!nd) return;
+    bool any = false;
+    for (proven_size_t i = 0; i < nd->nkids; i++) { mono_open_tyargs(c, nd->kids[i]); any = any || (nd->kids[i] && nd->kids[i]->tyarg); }
+    if (!any) return;
+    proven_array_t kids = PROVEN_ARRAY_INIT(c->p.work, low_cst_t *, nd->nkids + 4).value;
+    for (proven_size_t i = 0; i < nd->nkids; i++) {
+        low_cst_t *k = nd->kids[i];
+        if (k && k->tyarg && !(i && mono_takes_word(nd->kids[i - 1])))
+            for (proven_size_t q = 0; q < k->kids[0]->nkids; q++) (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, k->kids[0]->kids[q]);
+        else (void)PROVEN_ARRAY_PUSH(&kids, low_cst_t *, k);
+    }
+    (void)low_refit(&c->p, nd, (low_cst_t **)kids.data, kids.len);
+    proven_array_destroy(&kids);
 }
 
 // ★★★ W-20261115-0229 D7 (RFC-0080 §8-4 · 소유자 «타입 인자를 받는 사용자 열거형도 지금 구현») — **제네릭 열거형의 짓기.**
@@ -975,7 +1093,11 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
             if (nt > MONO_MAXT) { mono_limit_diag(&c.p, f0, nt); continue; }
             if (nt) {
                 c.g[c.ng].name = h.name; c.g[c.ng].form = f0; c.g[c.ng].mod = curmod;
-                for (proven_size_t q = 0; q < nt; q++) c.g[c.ng].tparam[q] = tp[q];
+                for (proven_size_t q = 0; q < nt; q++) {
+                    c.g[c.ng].tparam[q] = tp[q]; c.g[c.ng].ty[q] = false;
+                    for (proven_size_t z = 0; z < h.np; z++)
+                        if (h.p[z].is_comptime && proven_u8str_view_eq(h.p[z].name, tp[q])) c.g[c.ng].ty[q] = low_view_eq_cstr(f0->kids[h.p[z].core]->tok.lex, "type");
+                }
                 c.g[c.ng].nt = nt; c.g[c.ng].np = h.np;
                 c.ng++;
                 continue;
@@ -1011,6 +1133,7 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
             for (proven_size_t q = 0; q < c.ng; q++) if (pr->forms[i] == c.g[q].form) tpl0 = true;
             if (tpl0) continue;
             c.callermod = pmod;
+            mono_make_fix(&c, pr->forms[i], sg, ns);   // 짓는 자리를 먼저 봉합한다 — 접고 나면 `lit box#… do` 만 남아 블록의 임자를 못 찾는다
             (void)mono_type_rewrite(&c, pr->forms[i], sg, ns);
         }
     }
@@ -1091,6 +1214,8 @@ void low_mono(low_parse_result_t *pr, proven_allocator_t node_alloc, proven_allo
                       "finding new work after the pass budget. This is a compiler limit, not a mistake "
                       "in your program: report it with the unit that triggered it", 0, 0);
     }
+
+    for (proven_size_t i = 0; i < c.ni; i++) mono_open_tyargs(&c, c.iform[i]);   // 타입 인자는 찍은 사본에만 있다
 
     // ②'' 제네릭 열거형의 짓기 낱말을 놓인 자리의 타입으로 바꿔 적는다(D7)
     if (ns) {

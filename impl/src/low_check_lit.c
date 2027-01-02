@@ -1379,7 +1379,7 @@ void ck_link_names(low_check_result_t *out, const low_parse_result_t *pr) {
         for (proven_size_t j = 2; j + 1 < f->nkids; j++) {
             const low_cst_t *a = f->kids[j];
             if (a->kind != LOW_CST_ATOM || !veq(a->tok.lex, "link") || f->kids[j + 1]->kind != LOW_CST_ATOM) continue;
-            proven_u8str_view_t n = f->kids[j + 1]->tok.lex;
+            proven_u8str_view_t n = low_tok_body(&f->kids[j + 1]->tok);
             const char *why = NULL;
             bool ident = n.size > 0 && !(n.ptr[0] >= '0' && n.ptr[0] <= '9');
             for (proven_size_t q = 0; q < n.size && ident; q++) {
@@ -1405,9 +1405,10 @@ void ck_link_names(low_check_result_t *out, const low_parse_result_t *pr) {
             }
             // ★ RFC-0197 P2-2 — 라이브러리의 이름은 링커의 낱말(`-l<이름>`)이 된다
             const low_cst_t *lib = j + 3 < f->nkids && ck_atom(f->kids[j + 2]) && veq(f->kids[j + 2]->tok.lex, "from") && ck_atom(f->kids[j + 3]) ? f->kids[j + 3] : NULL;
-            bool lok = !lib || (lib->tok.lex.size > 0 && lib->tok.lex.ptr[0] != '-');
-            for (proven_size_t q = 0; lib && lok && q < lib->tok.lex.size; q++) {
-                const proven_u8 c = lib->tok.lex.ptr[q];
+            const proven_u8str_view_t lv = lib ? low_tok_body(&lib->tok) : (proven_u8str_view_t){ 0 };
+            bool lok = !lib || (lv.size > 0 && lv.ptr[0] != '-');
+            for (proven_size_t q = 0; lib && lok && q < lv.size; q++) {
+                const proven_u8 c = lv.ptr[q];
                 lok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+' || c == '.';
             }
             if (!lok)

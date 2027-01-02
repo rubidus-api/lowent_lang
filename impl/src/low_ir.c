@@ -1385,7 +1385,7 @@ const char *low_ir_leaf_cap_kind(proven_u8str_view_t name) {
         { "@net_listen", "net" }, { "@net_port", "net" }, { "@net_connect", "net" }, { "@net_accept", "net" },
         { "@net_resolve", "net" },
         { "@proc_spawn", "process" }, { "@proc_read", "process" }, { "@proc_poll", "process" },
-        { "@proc_wait", "process" }, { "@proc_kill", "process" },
+        { "@proc_wait", "process" }, { "@proc_wait_any", "process" }, { "@proc_kill", "process" },
         { "@random_bytes", "random" },
         { "@env_get", "env" },
         { "alloc_bytes", "allocator" }, { "@grow_bytes", "allocator" },
@@ -1747,7 +1747,7 @@ const char *low_builtin_wrapper(proven_u8str_view_t name) {
         { "sum_seq", "math.sum_seq" }, { "sum_neumaier", "math.sum_neumaier" },
         { "dir_make", "files.make_dir" }, { "path_remove", "files.remove" }, { "path_rename", "files.rename" },   // RFC-0140 §8-2
         { "proc_spawn", "process.launch" }, { "proc_read", "process.read_output" }, { "proc_poll", "process.check" },
-        { "proc_wait", "process.wait_exit" }, { "sha256", "hash.sha256" }, { "mul_hi", "bigint64.mul_hi" },
+        { "proc_wait", "process.wait_exit" }, { "proc_wait_any", "process.wait_any" }, { "sha256", "hash.sha256" }, { "mul_hi", "bigint64.mul_hi" },
     };
     for (proven_size_t i = 0; i < sizeof WR / sizeof WR[0]; i++) if (veq(name, WR[i].w)) return WR[i].lib;
     return NULL;

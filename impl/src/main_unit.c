@@ -356,9 +356,9 @@ static int mode_absorbs(unit_t *u) {
             } else if ((a->tok.lex.size == 7 && memcmp(a->tok.lex.ptr, "absorbs", 7) == 0) && k + 2 < f->nkids) {
                 kind = f->kids[k + 1]->tok.lex; bound = f->kids[k + 2]->tok.lex;
             } else if ((a->tok.lex.size == 9 && memcmp(a->tok.lex.ptr, "reference", 9) == 0)) {
-                ref = f->kids[k + 1]->tok.lex;
+                ref = low_tok_body(&f->kids[k + 1]->tok);
             } else if ((a->tok.lex.size == 3 && memcmp(a->tok.lex.ptr, "why", 3) == 0)) {
-                why = f->kids[k + 1]->tok.lex;
+                why = low_tok_body(&f->kids[k + 1]->tok);
             }
         }
         if (!kind.size) continue;

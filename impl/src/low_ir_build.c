@@ -1324,6 +1324,7 @@ static void ir_actor_states(low_ir_t *ir, const low_parse_result_t *pr) {
                     proven_size_t tw = ir_field_tywords(fld);
                     for (proven_size_t z = 1; z + 1 <= tw; z++) {
                         const low_cst_t *w = fld->kids[1 + z - 1];
+                        if (is_atom(w) && (veq(w->tok.lex, "option") || veq(w->tok.lex, "result"))) break;   // ★ W-20270102-1514 — 슬라이스를 싼 값이지 슬라이스 칸이 아니다
                         if (!is_atom(w) || !veq(w->tok.lex, "slice")) continue;
                         if (1 + z < fld->nkids && is_atom(fld->kids[1 + z])) {
                             proven_u8str_view_t et_ = fld->kids[1 + z]->tok.lex;
@@ -1616,6 +1617,7 @@ static void ir_type_decls(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t 
                 if (param_ty_)
                     for (proven_size_t z = 1; z < tw_; z++) {
                         const low_cst_t *w_ = fld->kids[z];
+                        if (is_atom(w_) && (veq(w_->tok.lex, "option") || veq(w_->tok.lex, "result"))) break;   // ★ W-20270102-1514 — 슬라이스를 싼 값이지 슬라이스 칸이 아니다
                         if (!is_atom(w_) || !veq(w_->tok.lex, "slice")) continue;
                         if (z + 1 < fld->nkids && is_atom(fld->kids[z + 1])) {
                             proven_u8str_view_t et_ = fld->kids[z + 1]->tok.lex;
@@ -2208,6 +2210,11 @@ static void ir_op_heads(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *p
                             }
                         }
                     }
+                    // ★ W-20270102-1514 — 빠른 경로의 (태그, 값) 쌍은 정수 · 위의 두 모양만 나른다. 나머지를 정수 칸으로 읽어 `option f64` 의 답이
+                    //   조용히 틀리고(2.5 → 4612811918334230528) `option <구조체>` 는 멈췄다.
+                    if (((d->param_opt >> d->nparams) & 1u) && d->nparams < LOW_MAX_PARAMS && !d->param_optsl[d->nparams] && !d->param_optsx1[d->nparams]
+                        && ir_opt_wide(ir, pr, f, tw + 1, h.p[q].te))
+                        d->param_optx |= 1u << d->nparams;
                     if (veq(t0, "vec") && d->nparams < LOW_MAX_PARAMS && tw + 2 < f->nkids
                         && is_atom(f->kids[tw + 1]) && is_atom(f->kids[tw + 2])) {
                         // ★ 벡터 파라미터 `vec <t> <n>` — 원소 폭(param_ebits)과 레인 수를 기록한다.
@@ -2413,6 +2420,7 @@ static void ir_op_bodies(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *
         low_op_header_t vh = low_op_header(f);          // ★ 헤더가 유일한 답이다
         for (proven_size_t q = 0; q < vh.np; q++) {
             bool eflt, esgn; int esidx = -1;
+            if (((d->param_opt >> q) & 1u) && q < LOW_MAX_PARAMS) continue;   // ★ W-20270102-1514 — option · result 가 싼 슬라이스는 만든 자리의 보기를 이미 지녔다
             proven_u32 esz = ir_slice_esz_ex(ir, pr, f, vh.p[q].ts, vh.p[q].te, &eflt, &esidx, &esgn);
             // ★ u8 바이트 슬라이스는 그대로 둔다 — 단, **부호형 i8** 은 감싼다: 런타임에
             //   부호를 실어야 `index` 가 부호 확장을 한다(안 그러면 0xFF 가 255 로 샌다).
@@ -2821,7 +2829,7 @@ static void ir_op_bodies(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *
             for (proven_size_t j = 2; j + 1 < f->nkids; j++)
                 if (is_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "link") &&
                     is_atom(f->kids[j + 1]))
-                    { d->link_name = f->kids[j + 1]->tok.lex; break; }
+                    { d->link_name = low_tok_body(&f->kids[j + 1]->tok); break; }
         }
         // ★★★ **`extern` — 몸이 C 에 있다** (RFC-0063). 본문을 낮추지 않는다.
         //   ★ 다만 `export extern` 은 **반대 방향**이다: 몸은 **우리 것**이고, C 가 그것을 부른다.
@@ -2831,7 +2839,7 @@ static void ir_op_bodies(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *
             for (proven_size_t j = 2; j + 1 < f->nkids; j++)
                 if (is_atom(f->kids[j]) && veq(f->kids[j]->tok.lex, "link") &&
                     is_atom(f->kids[j + 1])) {
-                    d->link_name = f->kids[j + 1]->tok.lex;   // `link "strlen" .`
+                    d->link_name = low_tok_body(&f->kids[j + 1]->tok);   // `link "strlen" .`
                     // ★★★ **`link <심볼> from <라이브러리> .`** (2026-07-20) — 어느 라이브러리에
                     //   있는지 **언어가 말할 수 있게** 한다.
                     //   ☞ 전엔 말할 수가 없었다: `link sin .` 은 초록인데 링크가 `undefined
@@ -2842,7 +2850,7 @@ static void ir_op_bodies(low_ir_t *ir, ir_ctx_t *mod, const low_parse_result_t *
                     //     낱말이다. 키워드 43 도 빌트인 op 148 도 안 는다.
                     if (j + 3 < f->nkids && is_atom(f->kids[j + 2]) &&
                         veq(f->kids[j + 2]->tok.lex, "from") && is_atom(f->kids[j + 3]))
-                        d->link_lib = f->kids[j + 3]->tok.lex;
+                        d->link_lib = low_tok_body(&f->kids[j + 3]->tok);
                 }
             // ★★★ 2026-11-24 (W-20261124-2235) — **C 가 구조체를 돌려준다**: 출력 타입이 구조체면 그것을 적는다(cbe 가
             //   `struct lw_sty_N` 으로 선언하고 값으로 받는다). 전엔 `long long` 으로 선언 · 수신했다 — C 가 «conflicting types» 로
@@ -3907,12 +3915,12 @@ static void low_ledger_collect_facts(const low_parse_result_t *pr, const low_ir_
                 abs_cap = f->kids[j + 1]->tok.lex;
                 abs_line = f->line;
             } else if (veq(w, "reference") && j + 1 < end && is_atom(f->kids[j + 1])) {
-                abs_ref = f->kids[j + 1]->tok.lex;
+                abs_ref = low_tok_body(&f->kids[j + 1]->tok);
             } else if (veq(w, "why") && j + 1 < end && is_atom(f->kids[j + 1])) {
-                abs_why = f->kids[j + 1]->tok.lex;
+                abs_why = low_tok_body(&f->kids[j + 1]->tok);
             } else if (veq(w, "link") && j + 1 < end && is_atom(f->kids[j + 1])) {
                 char kb[96];
-                low_bfmt(kb, sizeof kb, "link:{}", low_sv((const char *)f->kids[j + 1]->tok.lex.ptr, (int)f->kids[j + 1]->tok.lex.size));
+                low_bfmt(kb, sizeof kb, "link:{}", low_sv((const char *)low_tok_body(&f->kids[j + 1]->tok).ptr, (int)low_tok_body(&f->kids[j + 1]->tok).size));
                 for (char *p = kb; *p; p++) if (*p == ' ' || *p == '\t' || *p == '"') *p = '_';
                 low_decl_push(out, op, sh, ln, kb, "canon-7.4",
                               (proven_u8str_view_t){ 0 }, true, false);

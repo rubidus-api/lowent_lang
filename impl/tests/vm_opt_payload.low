@@ -1,0 +1,15 @@
+module vm_opt_payload .
+rem 2027-01-02 (W-20270102-1514) — option 이 싼 것이 정수가 아닐 때, 매개변수와 구조체 칸으로 건너가도 같은 값인가. 전에는 C 의 빠른 길이 실수의
+rem   비트를 정수로 냈고(2.5 → 4612811918334230528), 구조체 · `slice u32` · 칸의 `option slice u8` 에서 멈췄다.
+struct pt do x u64 . y u8 . end .
+struct hold do v option slice u8 . n u8 . end .
+fn flt input a option f64 . output option f64 . do return a. . end .
+fn rec input a option pt . output option pt . do return a. . end .
+fn wide input a option slice u32 . output u64 . do return widen u64 idx some_value a. . 1 . . . end .
+fn res input a result f64 u8 . output f64 . do return value_or a. 1.0 . . end .
+fn of_hold input a hold . output option slice u8 . do return field a. v . . end .
+fn flt_back output f64 . do let q option f64 some 2.5 . . let r option f64 flt q. . . return some_value r. . . end .
+fn rec_back output u64 . do let q option pt some lit pt do x 8 . y 1 . end . . . let r option pt rec q. . . return field some_value r. . x . . end .
+fn wide_back output u64 . do let q slice u32 lit slice u32 9 70000 . . return wide some q. . . . end .
+fn res_back output f64 . do let q result f64 u8 ok 2.5 . . return res q. . . end .
+fn hold_back output u64 . do let q option slice u8 some "abc" . . let h hold lit hold do v q. . n 1 . end . . return cast u64 len some_value of_hold h. . . . . . end .

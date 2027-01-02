@@ -925,7 +925,7 @@ static ty_t tc_infer_run_impl(tc_ctx_t *c, low_cst_t *const *k, proven_size_t st
                     { "@net_pair", 1 }, { "@net_send", 4 }, { "@net_recv", 4 },
                     { "@net_listen", 1 }, { "@net_port", 1 }, { "@net_connect", 1 },
                     { "@net_accept", 1 },
-                    { "@proc_spawn", 1 }, { "@proc_read", 4 }, { "@proc_poll", 1 }, { "@proc_wait", 1 },   // ★ RFC-0136
+                    { "@proc_spawn", 1 }, { "@proc_read", 4 }, { "@proc_poll", 1 }, { "@proc_wait", 1 }, { "@proc_wait_any", 1 },   // ★ RFC-0136
                     // ★ RFC-0148 S4 (2026-10-14) — 라이브러리 감싸개(`args.get` · `reactor.*` · `tty.*`)가 이미 적은 타입 그대로다.
                     //   8 = `option slice u8` · 9 = `option u64`. 읽고 쓴 바이트 수는 4(`option usize`)다(정본 6.2.6 (3‴)).
                     { "@arg", 8 }, { "@reactor_new", 9 }, { "@r_read", 4 }, { "@r_write", 4 },
@@ -1571,7 +1571,7 @@ ty_t tc_infer_impl(tc_ctx_t *c, const low_cst_t *nd, const tc_var_t *env, proven
         // 문자 리터럴은 정수 상수다(정본 §6.1.4 (23)) — 숫자 리터럴처럼 받는 자리의 타입을 취한다
         if (nd->tok.kind == LOW_TOK_CHAR) {
             ty_t t = tk_int(0, false); t.lit = true;
-            t.val = nd->tok.lex.size == 1 ? (proven_u64)nd->tok.lex.ptr[0] : 0;
+            t.val = low_tok_body(&nd->tok).size == 1 ? (proven_u64)low_tok_body(&nd->tok).ptr[0] : 0;
             return t;
         }
         // 맨 `ok` — 알맹이 없는 result(`output result void e` 의 성공)

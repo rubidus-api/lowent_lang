@@ -419,6 +419,19 @@ static bool ir_batch(cli_t *c, unit_t *u, int *rc) {
     return false;
 }
 
+// 실수 인자를 되비춘다 — 비트가 아니라 **값**을(`.0` 을 지킨다)
+static void echo_flt(double dv) {
+    char fb[40]; int fn = low_bfmt(fb, sizeof fb, "{:g}", PROVEN_ARG((double)(dv)));   /* ★ proven {:g} = printf 의 %g (v0.114.0 · W-20261112-0207 · 상류 요청이 지어졌다) */
+    bool dot = false;
+    for (int q = 0; q < fn; q++)
+        if (fb[q] == '.' || fb[q] == 'e' || fb[q] == 'n' || fb[q] == 'i') dot = true;
+    low_pf("{}{}", proven_arg_cstr(fb), proven_arg_cstr(dot ? "" : ".0"));
+}
+// 정수로 적은 글이 실수 매개변수에 갔고 64 비트 정수에 담기지 않는다 — 되비출 것은 실수 값이다(W-20270102-2014)
+static bool echo_is_flt(const low_ir_def_t *d, const low_ir_arg_t *a, proven_size_t i) {
+    return d && i < 32 && ((d->param_flt >> i) & 1u) && !a->is_slice && !a->is_flt && (a->wide & 8) && (double)a->v != a->fv;
+}
+
 /* --run */
 static int ir_run(cli_t *c, low_ir_t *ir, int rc) {
     const proven_allocator_t heap = lw_heap();
@@ -471,7 +484,7 @@ static int ir_run(cli_t *c, low_ir_t *ir, int rc) {
             } else if (take < c->ra.nints) {
                 mixed[nmixed] = (low_ir_arg_t){ .is_slice = false, .v = c->ra.ints[take] };
                 if (take < c->ra.nshaped && !c->ra.shaped[take].is_slice && !c->ra.shaped[take].is_flt) {     /* 적힌 수 — 2^63 이상의 `u64` 는 이것으로 판정한다 */
-                    mixed[nmixed].wide = c->ra.shaped[take].wide; mixed[nmixed].vlo = c->ra.shaped[take].vlo; mixed[nmixed].vhi = c->ra.shaped[take].vhi;
+                    mixed[nmixed].wide = c->ra.shaped[take].wide; mixed[nmixed].vlo = c->ra.shaped[take].vlo; mixed[nmixed].vhi = c->ra.shaped[take].vhi; mixed[nmixed].fv = c->ra.shaped[take].fv;
                 }
                 take++;
             }
@@ -498,13 +511,9 @@ static int ir_run(cli_t *c, low_ir_t *ir, int rc) {
             for (proven_size_t i = 0; i < c->ra.nshaped; i++) {
                 if (i) low_pf(", ");
                 if (c->ra.shaped[i].is_flt) {   // 비트가 아니라 **값**을 찍는다(`.0` 을 지킨다)
-                    double dv; memcpy(&dv, &c->ra.shaped[i].v, 8);
-                    char fb[40]; int fn = low_bfmt(fb, sizeof fb, "{:g}", PROVEN_ARG((double)(dv)));   /* ★ proven {:g} = printf 의 %g (v0.114.0 · W-20261112-0207 · 상류 요청이 지어졌다) */
-                    bool dot = false;
-                    for (int q = 0; q < fn; q++)
-                        if (fb[q] == '.' || fb[q] == 'e' || fb[q] == 'n' || fb[q] == 'i') dot = true;
-                    low_pf("{}{}", proven_arg_cstr(fb), proven_arg_cstr(dot ? "" : ".0")); continue;
+                    double dv; memcpy(&dv, &c->ra.shaped[i].v, 8); echo_flt(dv); continue;
                 }
+                if (echo_is_flt(run_d, &c->ra.shaped[i], i)) { echo_flt(c->ra.shaped[i].fv); continue; }
                 // ★ 부호 없는 매개변수의 인자는 **부호 없이** 되비춘다(결함 노트 #19) —
                 //   값은 옳은데 메아리가 `-1` 이면 읽는 사람이 값을 의심한다.
                 if (!c->ra.shaped[i].is_slice && run_d && i < LOW_MAX_PARAMS && ((run_d->param_w128 >> i) & 1u) && (c->ra.shaped[i].wide & 1)) {
@@ -529,6 +538,7 @@ static int ir_run(cli_t *c, low_ir_t *ir, int rc) {
             }
         } else {
             for (proven_size_t i = 0; i < c->ra.nints; i++) {
+                if (i < c->ra.nshaped && echo_is_flt(run_d, &c->ra.shaped[i], i)) { if (i) low_pf(", "); echo_flt(c->ra.shaped[i].fv); continue; }
                 bool u_ = false;   // ★ 부호 없는 매개변수는 부호 없이 되비춘다 (#19)
                 for (proven_size_t q = 0; q < ir->ndefs && i < LOW_MAX_PARAMS; q++)
                     if (ir->defs[q].name.size == strlen(c->run_op) &&

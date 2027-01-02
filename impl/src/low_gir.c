@@ -47,7 +47,7 @@ static const struct { const char *name, *decl; } GIR_CFN[] = {
     {"socket", "(i32, i32, i32, st) -> (i32, st)"}, {"setsockopt", "(i32, i32, i32, ptr, i32, st) -> (i32, st)"}, {"bind", "(i32, ptr, i32, st) -> (i32, st)"},
     {"listen", "(i32, i32, st) -> (i32, st)"}, {"getsockname", "(i32, ptr, ptr, st) -> (i32, st)"}, {"connect", "(i32, ptr, i32, st) -> (i32, st)"},
     {"accept", "(i32, ptr, ptr, st) -> (i32, st)"}, {"getaddrinfo", "(ptr, ptr, ptr, ptr, st) -> (i32, st)"}, {"freeaddrinfo", "(ptr, st) -> (st)"},
-    {"getenv", "(ptr, st) -> (ptr, st)"}, {"atoi", "(ptr, st) -> (i32, st)"}, {"sysconf", "(i32, st) -> (i64, st)"},
+    {"getenv", "(ptr, st) -> (ptr, st)"}, {"atoi", "(ptr, st) -> (i32, st)"}, {"sysconf", "(i32, st) -> (i64, st)"}, {"syscall", "(i64, i64, i64, st) -> (i64, st)"},
     {"pthread_create", "(ptr, ptr, ptr, ptr, st) -> (i32, st)"}, {"pthread_detach", "(i64, st) -> (i32, st)"}, {"pthread_mutex_lock", "(ptr, st) -> (i32, st)"},
     {"pthread_mutex_unlock", "(ptr, st) -> (i32, st)"}, {"pthread_mutex_trylock", "(ptr, st) -> (i32, st)"}, {"pthread_cond_wait", "(ptr, ptr, st) -> (i32, st)"},
     {"pthread_cond_signal", "(ptr, st) -> (i32, st)"},
@@ -510,23 +510,13 @@ static const gir_leaf GIR_LEAF[] = {
     {IRW_NLISTEN, "i", "nlisten", NULL, 'o'}, {IRW_NPORT, "i", "nport", NULL, 'o'}, {IRW_NCONNECT, "ii", "nconnect", NULL, 'o'},
     {IRW_NACCEPT, "i", "naccept", NULL, 'o'}, {IRW_NRESOLVE, "b", "nresolve", NULL, 'o'},
     {IRW_PSPAWN, "b", "pspawn", NULL, 'o'}, {IRW_PREAD, "ib", "pread", NULL, 'o'}, {IRW_PPOLL, "i", "ppoll", NULL, 'o'}, {IRW_PWAIT, "i", "pwait", NULL, 'o'},
+    {IRW_PWAITANY, "wi", "pwaitany", NULL, 'o'},
     {IRW_PKILL, "i", "pkill", NULL, 'i'}, {IRW_RANDBYTES, "b", "randb", NULL, 'i'},
     {IRW_RNEW, "bi", "rnew", NULL, 'o'}, {IRW_RREAD, "iib", "rread", NULL, 'o'}, {IRW_RWRITE, "iib", "rwrite", NULL, 'o'},
     {IRW_SHA256, "bb", "sha256", NULL, 'i'}, {IRW_SHA384, "bb", "sha384", NULL, 'i'}, {IRW_SHA512, "bb", "sha512", NULL, 'i'}, {IRW_CHACHA20, "bbbb", "chacha20", NULL, 'i'}, {IRW_POLY1305, "wb", "poly1305", NULL, 'i'},
     {IRW_AESCTR, "bbbb", "aes_ctr", NULL, 'i'}, {IRW_GHASH, "bbb", "ghash", NULL, 'i'}, {IRW_AESGCM, "bbbbbb", "aes_gcm", NULL, 'i'},
     {IRW_CHAPOLY, "bbwbb", "chacha_poly", NULL, 'i'},  {IRW_AESROUND, "bb", "aes_round", NULL, 'i'}, {IRW_AESLAST, "bb", "aes_last", NULL, 'i'},
 };
-/* Windows 에서 아직 내지 않는 것 — 까닭, 낼 수 있으면 NULL */
-static const char *gir_not_windows(const gir_leaf *lf) {
-    static const struct { const char *parts, *why; } no[] = {
-        { " npair nsend nrecv nclose nlisten nport nconnect naccept nresolve ", "sockets (`cap net`) — this stage does not have them for Windows" },
-        { " pspawn pread ppoll pwait pkill ", "child processes (`cap process`) — this stage does not have them for Windows" },
-        { " rnew rread rwrite ", "a reactor, which waits for input — this stage does not have it for Windows" } };
-    char key[32];
-    low_bfmt(key, sizeof key, " {} ", proven_arg_cstr(lf->part));
-    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) if (strstr(no[i].parts, key)) return no[i].why;
-    return NULL;
-}
 static const gir_leaf *gir_leaf_of(low_irw_t w) {
     for (size_t i = 0; i < sizeof GIR_LEAF / sizeof GIR_LEAF[0]; i++) if (GIR_LEAF[i].w == w) return &GIR_LEAF[i];
     return NULL;
@@ -2935,8 +2925,6 @@ static const char *gir_look(const gir_unit *u, proven_size_t di) {
     for (uint32_t b = 0; b < o->g.nblocks; b++)
         for (uint32_t pc = o->g.blocks[b].first; pc < o->g.blocks[b].end; pc++) {
             const char *why = gir_word(&d->code[pc]);
-            const gir_leaf *lf = gir_leaf_of(d->code[pc].w);
-            if (!why && lf && gir_windows()) why = gir_not_windows(lf);
             if (why) return why;
         }
     if (!low_live_build(ir, d, &o->g, &o->l)) return o->l.error;
@@ -3268,6 +3256,7 @@ int low_gir_emit(const low_parse_result_t *pr, const low_ir_t *ir, low_out_t *ou
     for (size_t k = 0; k < GIR_RT_N; k++) if (rt.part[k] && !strcmp(GIR_RT[k].name, "sched")) {      /* 입출력을 기다리는 태스크가 있을 수 있을 때만 `poll` 을 부른다 */
         bool io = false;
         for (size_t j = 0; j < GIR_RT_N; j++) io = io || (rt.part[j] && !strcmp(GIR_RT[j].name, "rio"));
+        for (size_t j = 0; j < GIR_WIN_N; j++) io = io || (rt.win[j] && !strcmp(GIR_WIN[j].name, "rio"));
         gir_rt_part(&rt, io ? "io_on" : "io_off");
         break;
     }

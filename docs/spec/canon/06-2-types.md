@@ -2591,21 +2591,19 @@ end .
 
 (3) 괄호를 써도 되는 타입에 괄호를 두르는 것(`(slice u8)` · `(option (box u64))`)은 적합하며 뜻이 같다.
 
-(4) 저자의 타입에 주는 인자는 낱말 하나인 타입이거나, (1) 처럼 괄호로 싼 저자의 타입이다.
+(4) 저자의 타입에 주는 인자는 **온전한 타입 하나**다. 낱말이 여럿인 내장 타입도 그대로 적는다: `(box slice u8)` · `(box option u64)` ·
+      `(pair u8 slice u8)`. 내장 타입은 낱말마다 뒤에 올 것이 정해져 있으므로 인자가 어디서 끝나는지 글만으로 안다. 안쪽에 괄호를 더한
+      `(box (slice u8))` 은 같은 타입이다((3)). 덜 적은 타입(`(box slice)`)은 적합하지 아니하다(`E-FORM-UNEXPECTED`).
 
-(4a) **아직 지원하지 않는 것** — 낱말 둘 이상인 내장 타입을 인자로 바로 줄 수 없다: `(box slice u8)` · `(box option u64)` ·
-      `(pair u8 slice u8)`. 안쪽에 괄호를 더해도(`(box (slice u8))`) 같다. 뜻은 정해졌으되 짓지 않았으므로 적으면 거부된다
-      (`E-TYPE-UNBUILT`). op 을 부를 때 주는 타입 인자도 낱말 둘 이상인 내장 타입이면 거부된다.
+(4a) 인자의 낱말이 하나라도 다르면 **다른 타입이다**. `(box slice u8)` 의 값은 `(box slice u32)` 나 `(box mut slice u8)` 의 자리에 가지 못한다
+      (`E-TYPE-INSTANCE`). `type` 으로 붙인 이름을 준 것은 그 이름대로 하나의 타입이다: `type maybe_u64 option u64 .` 일 때
+      `(box maybe_u64)` 와 `(box option u64)` 는 서로 다르다. 낱말 하나인 타입의 이름도 같다.
 
-(4b) 대신 **이름을 하나 준다.** `slice` · `array` · `matrix` 는 그 타입의 칸을 가진 구조체를 선언하고 그 구조체의 이름을 준다. 이 셋에는
-      `type` 으로 이름을 붙일 수 없기 때문이다(⟦§6.2.9⟧ (2b)). `option` 과 `result` 는 `type` 으로 이름을 붙여 그 이름을 주어도 된다.
+(4b) op 을 부를 때 값 자리에 주는 타입 인자는 낱말마다 점으로 닫는다: `put slice u8. . s. .` · `put result slice u8. . perr. . r. .`. 크기를 묻는
+      내장 연산(`size_of`)에 크기가 정해지지 않은 타입이 인자로 들어오면, 손으로 적은 때와 같이 거부된다(`E-IR-UNDEF`).
 
-> [!표] 낱말 둘 이상인 내장 타입을 인자로 주고 싶을 때
-> #table(columns: (auto, 1fr, auto), stroke: 0.5pt + rgb("#bbb"), inset: 6pt,
-> [*거부되는 꼴*], [*먼저 선언하는 것*], [*대신 적는 꼴*],
-> [`(box slice u8)`], [`struct text_ref do bytes slice u8 . end .`], [`(box text_ref)`],
-> [`(box option u64)`], [`type maybe_u64 option u64 .`], [`(box maybe_u64)`],
-> )
+(4c) **아직 지원하지 않는 것** — `matrix` · `fn` · `unsafe_fn` · `cap` · `region` · `object` 로 시작하는 타입은 인자로 줄 수 없다
+      (`E-TYPE-UNBUILT`). 그 타입의 칸을 가진 구조체를 선언하고 그 구조체의 이름을 준다.
 
 ```lowent 예제: 괄호가 드는 타입과 들지 않는 타입 · 결과: all() = 84
 module ex_type_paren .
@@ -2666,7 +2664,7 @@ fn make output box u64 . do
 end .
 ```
 
-```lowent 예제: 이름을 하나 주어 넘긴다 — (4b) 의 두 길 · 결과: total() = 10
+```lowent 예제: 이름을 하나 주어 넘긴다 — (4a) 의 길 · 결과: total() = 10
 module ex_type_arg_wrap .
 
 struct box do
@@ -2696,7 +2694,7 @@ fn total output u64 . do
 end .
 ```
 
-```lowent-거부: 낱말 둘 이상인 내장 타입은 아직 인자가 되지 못한다 · E-TYPE-UNBUILT
+```lowent 예제: 낱말 여럿인 내장 타입을 인자로 준다 · 결과: both() = 10
 module ex_type_compound_arg .
 
 struct box do
@@ -2704,15 +2702,38 @@ struct box do
   v t .
 end .
 
-fn count input b (box slice u8) . output u64 . do
+fn put input comptime t type . input a t . output (box t) . do
+  return lit (box t) do v a. . end . .
+end .
+
+fn both output u64 . do
+  let b (box slice u8) lit (box slice u8) do v "abc" . end . .
+  let m (box option u64) put option u64. . some 7 . . .
+  return add cast u64 len field b. v . . . value_or field m. v . 0 . . .
+end .
+```
+
+```lowent-거부: 낱말 하나만 달라도 다른 타입이다 · E-TYPE-INSTANCE
+module ex_type_compound_other .
+
+struct box do
+  input comptime t type .
+  v t .
+end .
+
+fn count input b (box slice u32) . output u64 . do
   return 0 .
+end .
+
+fn g output u64 . do
+  let b (box slice u8) lit (box slice u8) do v "abcd" . end . .
+  return count b. . .
 end .
 ```
 
 > [!참고]
-> 왜 아직 안 되나. 제네릭 타입은 쓰인 인자마다 구체 타입을 하나씩 짓는다(⟦§6.8⟧). 지금의 처리기는 그때 인자 하나를 낱말 하나로 나른다. 낱말 둘짜리를
-> 그대로 받던 때에는 첫 낱말만 남아 `(box slice u8)` 과 `(box slice u32)` 가 같은 타입이 되었고, 다른 원소의 값이 말없이 들어갔다.
-> 그래서 제대로 짓기 전까지는 거부한다. 지으면 (4a) 는 없어지고 (4b) 로 적은 글은 그대로 선다.
+> 1.59.0 부터 1.65.0 까지는 낱말 여럿인 내장 타입을 인자로 주면 거부했고, 그 전에는 첫 낱말만 읽어 `(box slice u8)` 과 `(box slice u32)` 가 같은
+> 타입이 되었다. 그때 이름을 붙여 적은 글은 그대로 선다.
 
 > [!산문]
 > **왜 이렇게 정했나.** 내장 생성자는 닫힌 어휘다. `slice` 뒤에는 타입이 하나, `result` 뒤에는 둘이 온다는 것을 언어가 정해 두었으므로

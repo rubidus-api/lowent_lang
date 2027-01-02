@@ -133,7 +133,7 @@ void cbe_put_sym(low_out_t *o, const low_ir_def_t *d) {
     for (proven_size_t i = 0; i < d->name.size; i++)
         // ★ `.`(이름공간) 과 `#`(단형화 인스턴스, RFC-0021) 둘 다 C 식별자에 못 온다.
         //   해시가 뒤에 붙으므로 정제로 잃은 단사성은 **회복된다**.
-        low_putc(o, (d->name.ptr[i] == (proven_u8)'.' || d->name.ptr[i] == (proven_u8)'#' || d->name.ptr[i] == (proven_u8)':')
+        low_putc(o, (d->name.ptr[i] == (proven_u8)'.' || d->name.ptr[i] == (proven_u8)'#' || d->name.ptr[i] == (proven_u8)':' || d->name.ptr[i] == (proven_u8)'~')
               ? '_' : (int)d->name.ptr[i]);   // ★ `:` — 로컬 op 의 `<바깥>::<로컬>`(RFC-0121)
     // ★★★ **액터 핸들러의 이름은 이름만으로 유일하지 않다.**
     //   IR 은 이미 그걸 안다 — `send` 는 핸들러를 **수신자의 타입 안에서** 찾는다(그게 아니면
@@ -1874,7 +1874,7 @@ static bool cbe_shared_state(low_irw_t w) {
         case IRW_SPLAT: case IRW_VLOAD: case IRW_VLOADM: case IRW_BITCAST:
         case IRW_ALLOCB: case IRW_GROWB: case IRW_RMARK: case IRW_RRESET:
         case IRW_NPAIR: case IRW_NLISTEN: case IRW_NCONNECT: case IRW_NACCEPT: case IRW_NCLOSE:
-        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PKILL:
+        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PWAITANY: case IRW_PKILL:
         case IRW_TTYRAW: return true;
         default: return false;
     }
@@ -1904,7 +1904,7 @@ bool cbe_uses_proc(const low_ir_t *ir) {   // ★ RFC-0136 — 프로세스 잎�
     for (proven_size_t d = 0; d < ir->ndefs; d++)
         for (proven_size_t i = 0; i < ir->defs[d].ncode; i++) {
             low_irw_t w = ir->defs[d].code[i].w;
-            if (w == IRW_PSPAWN || w == IRW_PREAD || w == IRW_PPOLL || w == IRW_PWAIT || w == IRW_PKILL) return true;
+            if (w == IRW_PSPAWN || w == IRW_PREAD || w == IRW_PPOLL || w == IRW_PWAIT || w == IRW_PWAITANY || w == IRW_PKILL) return true;
         }
     return false;
 }

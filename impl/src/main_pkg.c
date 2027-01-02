@@ -918,7 +918,7 @@ int cmd_install(int nargs, char **args) {
         for (proven_size_t q = 0; q + 1 < ix.tokens.len && iok; q++) {
             if (t[q].kind != LOW_TOK_IDENT || !proven_u8str_view_eq(t[q].lex, PROVEN_LIT("include_text")) || t[q + 1].kind != LOW_TOK_STRING) continue;
             char p[402], real[4096], why[400], decl[440], rel[512];
-            low_put(p, sizeof p, "{}", low_sv((const char *)t[q + 1].lex.ptr, (int)t[q + 1].lex.size));
+            low_put(p, sizeof p, "{}", low_sv((const char *)low_tok_body(&t[q + 1]).ptr, (int)low_tok_body(&t[q + 1]).size));
             low_bfmt(decl, sizeof decl, "include_text \"{}\"", proven_arg_cstr(p));
             if (!inc_resolve(g_inst[i].src, p, real, why, sizeof why)) {
                 low_fpf(low_stderr(), "lowentc install: E-DEP-MISSING: {}\n", proven_arg_cstr(why));

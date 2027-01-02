@@ -287,7 +287,7 @@
     X(dir_make)  X(path_remove)  X(path_rename)         \
     X(net_pair)  X(net_send)  X(net_recv)  X(net_close)         \
     X(net_listen)  X(net_port)  X(net_connect)  X(net_accept)  X(net_resolve)  \
-    X(proc_spawn)  X(proc_read)  X(proc_poll)  X(proc_wait)  X(proc_kill)      \
+    X(proc_spawn)  X(proc_read)  X(proc_poll)  X(proc_wait)  X(proc_wait_any)  X(proc_kill)      \
     /* ★★★★★ RFC-0147 (2026-10-12 · 소유자 «라이브러리 안으로 옮기도록 합시다») — 세상에 닿는 나머지 열넷과 셈 라이브러리 열둘도 \
        `call_builtin` 뒤로 갔다. 저자는 라이브러리의 감싸개를 부른다: `io`(write_out · read_in) · `args`(arg) · `env`(env_get) · \
        `clock`(time_*) · `tty`(tty_*) · `random`(random_bytes) · `reactor`(reactor_new · r_read · r_write) · `math`(나머지). \

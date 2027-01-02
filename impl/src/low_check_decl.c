@@ -735,7 +735,7 @@ void ck_clause_names(low_check_result_t *out, const low_cst_t *f,
                     if (veq(f->kids[j]->tok.lex, "why")) {
                         has_why = true;
                         if (f->kids[j + 1]->kind == LOW_CST_ATOM &&
-                            f->kids[j + 1]->tok.kind == LOW_TOK_STRING && f->kids[j + 1]->tok.lex.size == 0)
+                            f->kids[j + 1]->tok.kind == LOW_TOK_STRING && low_tok_body(&f->kids[j + 1]->tok).size == 0)
                             why_empty = true;
                     }
                 }

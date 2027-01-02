@@ -240,9 +240,12 @@ int run_arg_take(const char *tok, const char *run_op, run_args_t *ra) {
         ra->ints[ra->nints++] = av;
         proven_u64 lo_ = 0, hi_ = 0; bool ng_ = false;
         int pr_ = low_parse128(tok, &lo_, &hi_, &ng_);   // ★ RFC-0151 §9.4.1 — 128 비트 매개변수가 읽는다
+        double fv_ = 0;
+        const bool fok_ = run_arg_float(tok, &fv_);
+        if (fv_ == 0) fv_ = 0.0;   // 정수로 적은 `-0` 은 0 이다 — 음의 0 은 `-0.0`
         if (ra->nshaped < LOW_HDR_MAXP)
-            ra->shaped[ra->nshaped++] = (low_ir_arg_t){ .is_slice = false, .v = av, .vlo = lo_, .vhi = hi_,
-                                                   .wide = (proven_u8)(pr_ == 2 ? 0 : 1 | (ng_ ? 2 : 0) | (pr_ == 1 ? 4 : 0)) };
+            ra->shaped[ra->nshaped++] = (low_ir_arg_t){ .is_slice = false, .v = av, .vlo = lo_, .vhi = hi_, .fv = fv_,
+                                                   .wide = (proven_u8)(pr_ == 2 ? 0 : 1 | (ng_ ? 2 : 0) | (pr_ == 1 ? 4 : 0) | 8 | (fok_ ? 0 : 16)) };
         return 0;
     }
     // ★ RFC-0197 F4 — 칸이 모자란 인자를 «파일 이름» 으로 넘기지 않는다(전엔 65 번째 수가 `cannot read '0'` 이었다).

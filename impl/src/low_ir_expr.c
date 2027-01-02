@@ -1743,6 +1743,8 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
             //   **최대 폭으로 잡는 수밖에 없다** — `gvec u8` 이 8배를 쓰게 된다. 비용이 보이려면
             //   비용을 **물을 수 있어야** 한다. native_lanes 와 같은 기계(상수로 접힌다) ⇒ 오라클 안전.
             if (veq(nd->tok.lex, "size_of")) {
+                if (*pos < end && !is_atom(k[*pos]) && k[*pos]->kind == LOW_CST_GROUP) {
+                    ir_fail(c, "E-IR-UNDEF", "size_of needs a SIZED type (a scalar, or a VIEWABLE struct the unit declares) — a type of more than one word (`slice u8`, `option u64`) has no fixed byte layout to answer with", nd->line); return; }
                 if (*pos >= end || !is_atom(k[*pos])) { ir_fail(c, "E-IR-UNSUP", "size_of needs a type word: `size_of <t>`", nd->line); return; }
                 proven_i64 sz = ir_field_size(k[*pos]->tok.lex);
                 if (!sz) {   // ★ 구조체도 답한다 — 레이아웃이 있으면 크기가 있다.
@@ -1908,7 +1910,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
             if (veq(nd->tok.lex, "panic")) {
                 proven_size_t si = 0;
                 if (*pos < end && is_atom(k[*pos]) && k[*pos]->tok.kind == LOW_TOK_STRING) {
-                    proven_u8str_view_t msg = k[(*pos)++]->tok.lex;
+                    proven_u8str_view_t msg = low_tok_body(&k[(*pos)++]->tok);
                     si = c->out->nstrs;
                     for (proven_size_t i = 0; i < c->out->nstrs; i++)
                         if (proven_u8str_view_eq(c->out->strs[i], msg)) { si = i; break; }
@@ -2697,6 +2699,7 @@ static void ir_value_impl(ir_ctx_t *c, low_cst_t *const *k, proven_size_t *pos, 
                         { "@proc_read",  IRW_PREAD,  2 },   // (h, dst) → option u64
                         { "@proc_poll",  IRW_PPOLL,  1 },   // (h)      → option u64
                         { "@proc_wait",  IRW_PWAIT,  1 },   // (h)      → option u64
+                        { "@proc_wait_any", IRW_PWAITANY, 2 },   // (핸들의 나열, ms) → option u64 (RFC-0154 §8-7)
                         { "@proc_kill",  IRW_PKILL,  1 },   // (h)      → bool
                     };
                     for (size_t pi = 0; pi < sizeof POPS / sizeof POPS[0]; pi++) {
@@ -3464,7 +3467,7 @@ static void ir_types_line(ir_ctx_t *c, const low_cst_t *nd) {
                             "`'x'` did not — a pure synonym, and synonyms are not kept (SPEC-002 2.5)", nd->line);
                     return;
                 }
-                proven_u8str_view_t cv = nd->tok.lex;
+                proven_u8str_view_t cv = low_tok_body(&nd->tok);
                 if (!ir_unescape(c, cv, nd->line, &cv)) return;
                 if (cv.size == 0) {
                     ir_fail(c, "E-CHAR-EMPTY",
@@ -3489,7 +3492,7 @@ static void ir_types_line(ir_ctx_t *c, const low_cst_t *nd) {
                 return;
             }
             if (nd->tok.kind == LOW_TOK_STRING || nd->tok.kind == LOW_TOK_TEXTLIT) {
-                proven_u8str_view_t val = nd->tok.lex;
+                proven_u8str_view_t val = low_tok_body(&nd->tok);
                 // ★★★ **접두사가 원소폭을 정한다** (RFC-0035 D5). 두 표면이 **같은 어휘**를
                 //   쓴다: 인라인 `u"AB"` 와 여러 줄 `text TERM u … TERM`.
                 //   ☞ 전엔 텍스트 리터럴의 태그가 **무엇이든 받고 조용히 버려졌다** — `text
@@ -3509,7 +3512,7 @@ static void ir_types_line(ir_ctx_t *c, const low_cst_t *nd) {
                 }
                 // 텍스트 리터럴 본문은 **원문 그대로**다 — 풀지 않는다. 따옴표 리터럴만 푼다.
                 if (nd->tok.kind == LOW_TOK_STRING && !veq(nd->tok.aux, "r") &&
-                    !ir_unescape(c, nd->tok.lex, nd->line, &val)) return;
+                    !ir_unescape(c, val, nd->line, &val)) return;
                 if (ew > 1 && !ir_widen_units(c, val, ew, nd->line, &val)) return;
                 proven_size_t si = c->out->nstrs;
                 for (proven_size_t i = 0; i < c->out->nstrs; i++)

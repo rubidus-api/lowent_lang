@@ -1953,6 +1953,19 @@ bool vm_loop(vm_ctx_t *vm, vm_act *a, vmv_t *ret, int *outcome,
                 stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
                 break;
             }
+            case IRW_PWAITANY: {
+                if (sp < 2) return false;
+                vmv_t mv = stack[--sp];
+                bool thr_; vmv_t hv = vm_through(vm, stack[--sp], false, &thr_);
+                if (mv.tag != VMV_INT || (hv.tag != VMV_VARRAY && hv.tag != VMV_SLICE) || (hv.n && (hv.tag != VMV_VARRAY || (hv.box & 0xff) != 8))) {
+                    vm_diag(vm->diags, "E-VM-TYPE", "proc_wait_any needs the handles as a slice of u64 and a number of milliseconds"); return false; }
+                long long r_ = vm_proc_wait_any(hv.p, hv.n, (unsigned long long)mv.i);
+                if (r_ < 0) { stack[sp++] = (vmv_t){ .tag = VMV_NONE }; break; }
+                if (vm->nbox >= VM_MAXBOX) { vm_diag(vm->diags, "E-VM-BOXPOOL", "the VM's box pool is exhausted"); return false; }
+                vm->boxes[vm->nbox] = vmv_int((proven_i64)r_);
+                stack[sp++] = (vmv_t){ .tag = VMV_SOME, .box = (proven_i32)vm->nbox++ };
+                break;
+            }
             case IRW_PKILL: {
                 if (sp < 1) return false;
                 vmv_t hv = stack[--sp];

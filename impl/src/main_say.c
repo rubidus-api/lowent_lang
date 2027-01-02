@@ -17,7 +17,7 @@ void dump_tokens(const low_lex_result_t *lex) {
         //   렉심 없는 줄이 됐고, check-regexlex 의 줄 파서가 그 줄을 **조용히 버렸다** — 두 렉서가
         //   같은데 대조기가 발산을 보고했다. 빈 문자열을 쓴 첫 픽스처(vm_str)가 드러낸 잠복 결함.
         //   토큰이 있으면 렉심 자리도 있어야 한다 — 없음과 빈 것은 다르다.
-        low_puts(low_stdout(), "  '"); low_write(low_stdout(), t->lex.ptr, t->lex.size); low_putc(low_stdout(), '\'');
+        low_puts(low_stdout(), "  '"); { const proven_u8str_view_t b = low_tok_body(t); low_write(low_stdout(), b.ptr, b.size); } low_putc(low_stdout(), '\'');
         low_putc(low_stdout(), '\n');
     }
 }

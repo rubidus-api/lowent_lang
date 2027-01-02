@@ -137,7 +137,7 @@ static bool rv_word_uses_pool(low_irw_t w) {
         case IRW_DOPEN: case IRW_DREAD: case IRW_FTYPE: case IRW_LTYPE:
         case IRW_NPAIR: case IRW_NSEND: case IRW_NRECV:
         case IRW_NLISTEN: case IRW_NPORT: case IRW_NCONNECT: case IRW_NRESOLVE: case IRW_NACCEPT:
-        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT:
+        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PWAITANY:
         case IRW_RNEW: case IRW_RREAD: case IRW_RWRITE:
         case IRW_TTYREAD: case IRW_TTYSIZE:
             return true;
@@ -158,7 +158,7 @@ static bool rv_word_has_effect(low_irw_t w) {
         case IRW_TIMENOW: case IRW_TIMESLEEP: case IRW_TIMELOCAL: case IRW_RANDBYTES:
         case IRW_NPAIR: case IRW_NSEND: case IRW_NRECV: case IRW_NCLOSE:
         case IRW_NLISTEN: case IRW_NPORT: case IRW_NCONNECT: case IRW_NRESOLVE: case IRW_NACCEPT:
-        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PKILL:
+        case IRW_PSPAWN: case IRW_PREAD: case IRW_PPOLL: case IRW_PWAIT: case IRW_PWAITANY: case IRW_PKILL:
         case IRW_ALOAD: case IRW_ASTORE:
         case IRW_AADD: case IRW_ASUB: case IRW_AAND: case IRW_AOR:
         case IRW_AXOR: case IRW_ASWAP: case IRW_ACAS: case IRW_AFENCE: case IRW_SFENCE:

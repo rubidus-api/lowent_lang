@@ -2492,12 +2492,13 @@ static void tc_check_body(tc_ctx_t *c, const low_cst_t *blk, tc_var_t *env, prov
 //
 //   ★ 언어는 `pool` 을 **모른다**(리프 규칙). 위 두 문장 어디에도 라이브러리 이름이 없다.
 //   ★ 단형화가 먼저 돌아 호출 이름이 `init#pa` 이므로, 브랜드는 **이름에서** 읽는다.
+static bool tc_brand_cut(proven_byte_t ch) { return ch == (proven_byte_t)'#' || ch == (proven_byte_t)'~'; }   // `~` — 낱말 여럿인 타입 인자의 사이(low_mono.c)
 static bool tc_name_has_brand(proven_u8str_view_t nm, proven_u8str_view_t brand) {
     if (!nm.size || !brand.size) return false;
     for (proven_size_t i = 0; i + 1 < nm.size; i++) {
-        if (nm.ptr[i] != (proven_byte_t)'#') continue;
+        if (!tc_brand_cut(nm.ptr[i])) continue;
         proven_size_t at = i + 1, e = at;
-        while (e < nm.size && nm.ptr[e] != (proven_byte_t)'#') e++;
+        while (e < nm.size && !tc_brand_cut(nm.ptr[e])) e++;
         if (e - at == brand.size) {
             bool same = true;
             for (proven_size_t b = 0; b < brand.size; b++)
@@ -2508,14 +2509,14 @@ static bool tc_name_has_brand(proven_u8str_view_t nm, proven_u8str_view_t brand)
     return false;
 }
 // 시그니처 이름에 실린 브랜드 후보(첫 `#` 뒤의 낱말들)를 하나씩 준다.
-typedef struct { proven_u8str_view_t part[4]; proven_size_t n; } tc_brands_t;
+typedef struct { proven_u8str_view_t part[64]; proven_size_t n; } tc_brands_t;
 static tc_brands_t tc_brands_of(proven_u8str_view_t nm) {
     tc_brands_t out = { .n = 0 };
     proven_size_t i = 0;
-    while (i < nm.size && nm.ptr[i] != (proven_byte_t)'#') i++;
-    while (i < nm.size && out.n < 4) {
+    while (i < nm.size && !tc_brand_cut(nm.ptr[i])) i++;
+    while (i < nm.size && out.n < 64) {
         proven_size_t at = ++i, e = at;
-        while (e < nm.size && nm.ptr[e] != (proven_byte_t)'#') e++;
+        while (e < nm.size && !tc_brand_cut(nm.ptr[e])) e++;
         if (e > at) out.part[out.n++] = (proven_u8str_view_t){ .ptr = nm.ptr + at, .size = e - at };
         i = e;
     }
@@ -2885,7 +2886,7 @@ static void tc_registries_fill(const low_parse_result_t *pr) {
         // `use <이름> from "<길>" .` — 이름이 그 파일의 모듈 이름과 다르면 별칭이다(모듈 이름 = 파일 이름)
         if (f->nkids >= 4 && f->kids[2]->kind == LOW_CST_ATOM && veq(f->kids[2]->tok.lex, "from") && f->kids[3]->kind == LOW_CST_ATOM &&
             f->kids[3]->tok.kind == LOW_TOK_STRING) {
-            proven_u8str_view_t pth = f->kids[3]->tok.lex; proven_size_t b0 = 0, e0 = pth.size;
+            proven_u8str_view_t pth = low_tok_body(&f->kids[3]->tok); proven_size_t b0 = 0, e0 = pth.size;
             for (proven_size_t q = 0; q < pth.size; q++) if (pth.ptr[q] == (proven_u8)'/') b0 = q + 1;
             if (e0 > b0 + 4 && memcmp(pth.ptr + e0 - 4, ".low", 4) == 0) e0 -= 4;
             proven_u8str_view_t mn = { pth.ptr + b0, e0 - b0 };

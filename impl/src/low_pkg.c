@@ -28,13 +28,13 @@ static bool tveq(const low_token_t *t, const char *s) {
 
 // ★ RFC-0197 P2-4 — 핀은 캐시 파일의 이름이 된다. 길이만 보고 글자를 보지 않아 `../` 도 통했다.
 static bool is_hex64(const low_token_t *t) {
-    if (t->kind != LOW_TOK_STRING || t->lex.size != 64) return false;
-    for (proven_size_t i = 0; i < 64; i++) { const proven_u8 c = t->lex.ptr[i]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false; }
+    if (t->kind != LOW_TOK_STRING || low_tok_body(t).size != 64) return false;
+    for (proven_size_t i = 0; i < 64; i++) { const proven_u8 c = low_tok_body(t).ptr[i]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false; }
     return true;
 }
 // 파일 이름 한 마디로 쓸 수 있는 이름인가 — `out/<이름>` 이 그 폴더를 벗어나거나 손잡이(`-x`)로 읽히지 않게
 static bool is_plain_name(const low_token_t *t, proven_size_t cap) {
-    const proven_u8 *p = t->lex.ptr; const proven_size_t n = t->lex.size;
+    const proven_u8 *p = low_tok_body(t).ptr; const proven_size_t n = low_tok_body(t).size;
     if (!n || n >= cap || p[0] == '.' || p[0] == '-') return false;
     for (proven_size_t i = 0; i < n; i++) if (p[i] < 0x20 || p[i] == 0x7f || p[i] == '/' || p[i] == '\\' || p[i] == ':') return false;
     return true;
@@ -42,9 +42,9 @@ static bool is_plain_name(const low_token_t *t, proven_size_t cap) {
 
 static const low_token_t *g_long;   // 칸에 다 들어가지 않은 값 — low_pkg_load 가 거절한다(잘린 이름 · 경로는 다른 것이다)
 static void tcopy(char *dst, proven_size_t cap, const low_token_t *t) {
-    if (t->lex.size >= cap && !g_long) g_long = t;
-    proven_size_t n = t->lex.size < cap - 1 ? t->lex.size : cap - 1;
-    memcpy(dst, t->lex.ptr, n); dst[n] = 0;
+    if (low_tok_body(t).size >= cap && !g_long) g_long = t;
+    proven_size_t n = low_tok_body(t).size < cap - 1 ? low_tok_body(t).size : cap - 1;
+    memcpy(dst, low_tok_body(t).ptr, n); dst[n] = 0;
 }
 
 bool low_pkg_find(const char *start_dir, low_pkg_t *out) {
@@ -99,7 +99,7 @@ bool low_pkg_load(proven_allocator_t heap, low_pkg_t *out, char err[512]) {
     bool ok = pkg_read(out, (const low_token_t *)lx.tokens.data, lx.tokens.len, err);
     if (ok && g_long) {
         low_bfmt(err, 512, "pkg.low:{} E-PKG-FORM: this value has {} bytes — more than the manifest keeps for it, and a shortened one would name something else",
-                 PROVEN_ARG((unsigned)(g_long->line)), PROVEN_ARG((size_t)(g_long->lex.size)));
+                 PROVEN_ARG((unsigned)(g_long->line)), PROVEN_ARG((size_t)(low_tok_body(g_long).size)));
         ok = false;
     }
     proven_array_destroy(&lx.diags); proven_array_destroy(&lx.tokens);

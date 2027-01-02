@@ -1,0 +1,48 @@
+module netmore .
+use net .
+rem 소켓의 가장자리 — 리눅스와 Windows 가 같은 답을 내는 것만. 큰 덩이(표의 자리 되쓰기 · 잘린 보내기) · 끝난 상대 · 거절된 연결 · 모르는 이름.
+proc pass input k cap net . input b mut slice u8 . output u64 . effects io . do
+  let p option u64 call_builtin net_pair k. . .
+  guard is_some p. . else return 1 . .
+  let x u64 bit_and some_value p. . 4294967295 . .
+  let y u64 shr some_value p. . 32 . .
+  var got usize 0 .
+  var sum u64 0 .
+  repeat r usize 40 do
+    repeat i usize len b. . do set idx b. i. . cast u8 mod add i. r. . 251 . . . end .
+    guard is_some net.send_all k. x. b. . . else return 2 . .
+    set got. 0 .
+    while lt got. len b. . . do
+      let n option usize call_builtin net_recv k. y. subslice b. got. len b. . . . .
+      guard is_some n. . else return 3 . .
+      guard gt some_value n. . 0 . else return 4 . .
+      set got. add got. some_value n. . . .
+    end .
+    repeat i usize len b. . do set sum. add sum. cast u64 idx b. i. . . . . end .
+  end .
+  let c1 bool call_builtin net_close k. x. . .
+  let n0 option usize call_builtin net_recv k. y. b. . .
+  let c2 bool call_builtin net_close k. y. . .
+  guard and c1. and c2. and is_some n0. . eq value_or n0. 9 . 0 . . . . else return 5 . .
+  return sum. .
+end .
+proc main input k cap net . output u8 . effects io . do
+  var b lit array 4096 u8 _ . .
+  repeat turn u64 20 do
+    let s u64 pass k. b. . .
+    guard gt s. 1000 . else return cast u8 s. . . .
+  end .
+  let l option u64 call_builtin net_listen k. 0 . .
+  guard is_some l. . else return 11 . .
+  let port option u64 call_builtin net_port k. some_value l. . . .
+  guard and is_some port. . gt value_or port. 0 . 0 . . else return 12 . .
+  let busy option u64 call_builtin net_listen k. some_value port. . . .
+  guard is_none busy. . else return 13 . .
+  let closed bool call_builtin net_close k. some_value l. . . .
+  guard closed. else return 14 . .
+  guard is_none call_builtin net_connect k. 2130706433 some_value port. . . . else return 15 . .
+  guard is_none call_builtin net_resolve k. "" . . else return 16 . .
+  guard is_none call_builtin net_resolve k. "no such name.invalid" . . else return 17 . .
+  guard eq value_or call_builtin net_resolve k. "127.0.0.2" . 0 . 2130706434 . else return 18 . .
+  return 40 .
+end .

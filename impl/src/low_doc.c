@@ -52,12 +52,12 @@ static bool clause_here(const low_cst_t *f, proven_size_t j, const char *kw) {
 // render a value node inline (atom text, or a parenthesised group/form for `(len data)`)
 static void emit_node(low_out_t *o, const low_cst_t *nd);
 static void emit_seq(low_out_t *o, const low_cst_t *nd) {  // operands of a form (kids[0] IS the head), or a bare atom
-    if (nd->kind == LOW_CST_ATOM) { ev(o, nd->tok.lex); return; }
+    if (nd->kind == LOW_CST_ATOM) { ev(o, low_tok_body(&nd->tok)); return; }
     if (nd->kind == LOW_CST_FORM) { for (proven_size_t k = 0; k < nd->nkids; k++) { if (k) low_putc(o, ' '); emit_node(o, nd->kids[k]); } return; }
     emit_node(o, nd);
 }
 static void emit_node(low_out_t *o, const low_cst_t *nd) {
-    if (nd->kind == LOW_CST_ATOM) { ev(o, nd->tok.lex); return; }
+    if (nd->kind == LOW_CST_ATOM) { ev(o, low_tok_body(&nd->tok)); return; }
     if (nd->kind == LOW_CST_GROUP) { low_putc(o, '('); if (nd->nkids) emit_seq(o, nd->kids[0]); low_putc(o, ')'); return; }
     if (nd->kind == LOW_CST_FORM)  { low_putc(o, '('); emit_seq(o, nd); low_putc(o, ')'); }
 }
@@ -75,7 +75,7 @@ static void emit_run(low_out_t *o, const low_cst_t *f, proven_size_t s, proven_s
 // a `lowdoc "…" | text …` clause value view (empty if none)
 static proven_u8str_view_t lowdoc_clause(const low_cst_t *f) {
     for (proven_size_t j = 2; j + 1 < f->nkids; j++)
-        if (clause_here(f, j, "lowdoc")) return f->kids[j + 1]->tok.lex;
+        if (clause_here(f, j, "lowdoc")) return low_tok_body(&f->kids[j + 1]->tok);
     return (proven_u8str_view_t){ 0 };
 }
 static proven_u8str_view_t trim_lead(proven_u8str_view_t v) {

@@ -19,7 +19,7 @@ module lowtasks .
 use io .
 use fmt .
 use args .
-use clock .
+use process .
 
 fn max_tasks output usize . do
   return 256 .
@@ -27,6 +27,11 @@ end .
 
 fn keep_bytes output usize . do
   return 65536 .
+end .
+
+rem 띄우지 않았거나 이미 거둔 작업의 번호 자리 — `proc_wait_any` 가 건너뛴다.
+fn no_handle output u64 . do
+  return 18446744073709551615 .
 end .
 
 rem 작업 상태
@@ -385,7 +390,7 @@ fn parse_err input kind u64 . output slice u8 . do
 end .
 
 rem 돌리기의 몸. 0 = 모두 성공 · 1 = 실패가 있었다.
-proc run_all input k cap process . input out cap io . input ck cap clock . input src slice u8 . input n usize . input jobs u64 . input noff slice u64 . input nlen slice u64 . input aoff slice u64 . input alen slice u64 . input doff slice u64 . input dcnt slice u64 . input depn slice u64 . input argv slice u8 . input mem mut slice u8 . output u64 . effects io wait .
+proc run_all input k cap process . input out cap io . input src slice u8 . input n usize . input jobs u64 . input noff slice u64 . input nlen slice u64 . input aoff slice u64 . input alen slice u64 . input doff slice u64 . input dcnt slice u64 . input depn slice u64 . input argv slice u8 . input mem mut slice u8 . output u64 . effects io .
   requires le n. 256 . .
 do
   let phase mut slice u64 view_array u64 subslice mem. 0 2048 . . .
@@ -398,6 +403,7 @@ do
   guard and le n. len phase. . . and le n. len handle. . . and le n. len kept. . . le n. len dropped. . . . . . else return 1 . .
   repeat t0 usize n. do
     set idx phase. t0. . s_wait. .
+    set idx handle. t0. . no_handle. .
     set idx kept. t0. . 0 .
     set idx dropped. t0. . 0 .
   end .
@@ -407,6 +413,7 @@ do
   var lost bool false .
   while true do
     var progress bool false .
+    var heard bool false .
     rem ① 띄울 수 있는 것을 파일 차례로 띄운다.
     if not stopping. . do
       repeat t usize n. do
@@ -440,7 +447,11 @@ do
       guard eq idx phase. t2. . s_run. . else continue . .
       let h2 u64 idx handle. t2. . .
       let mine mut slice u8 subslice held. mul t2. keep_bytes. . mul add t2. 1 . keep_bytes. . . .
+      let before u64 add idx kept. t2. . idx dropped. t2. . . .
       let gone bool pull_output k. h2. mine. kept. dropped. t2. scratch. . .
+      if ne before. add idx kept. t2. . idx dropped. t2. . . . do
+        set heard. true .
+      end .
       let pr option u64 call_builtin proc_poll k. h2. . .
       let st u64 value_or pr. 0 . .
       guard or is_none pr. . ne st. 18446744073709551615 . . else continue . .
@@ -448,6 +459,7 @@ do
       let rest bool pull_output k. h2. mine. kept. dropped. t2. scratch. . .
       let w option u64 call_builtin proc_wait k. h2. . .
       let status u64 value_or w. 4294967296 . .
+      set idx handle. t2. . no_handle. .
       set running. sub running. 1 . .
       set progress. true .
       if eq status. 0 . do
@@ -478,7 +490,13 @@ do
       end .
     end .
     if not progress. . do
-      let z u64 clock.sleep_ms ck. 2 . .
+      rem 도는 것 가운데 하나가 끝날 때까지 잔다. 끝나는 것만 깨우므로 출력은 시간으로 본다: 방금 출력이 있었으면 곧 다시 읽고
+      rem (파이프 64 KiB 가 차면 자식이 멈춘다), 조용하면 드물게 본다.
+      var pause u64 20 .
+      if heard. do
+        set pause. 2 .
+      end .
+      let z option usize process.wait_any k. subslice handle. 0 n. . pause. . .
     end .
   end .
   rem 건너뛴 것을 알린다.
@@ -502,12 +520,11 @@ end .
 
 proc main
   input k cap process .
-  input ck cap clock .
   input hp cap heap .
   input out cap io .
   input a cap args .
   output u8 .
-  effects heap io wait .
+  effects heap io .
 do
   var jobs u64 2 .
   let a0 option slice u8 args.get a. 0 . .
@@ -600,6 +617,6 @@ do
     let w7 bool is_ok io.write_all out. 2 "lowtasks: the dependencies form a cycle — nothing was run\n" . . .
     return 1 .
   end .
-  let rc u64 run_all k. out. ck. src. n. jobs. noff. nlen. aoff. alen. doff. dcnt. depn. argv. runm. . .
+  let rc u64 run_all k. out. src. n. jobs. noff. nlen. aoff. alen. doff. dcnt. depn. argv. runm. . .
   return narrow u8 rc. . .
 end .

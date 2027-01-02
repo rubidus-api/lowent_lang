@@ -108,7 +108,7 @@ typedef enum {
 #include "low_ir_ops.def"
 #undef IRW_OP
 } low_irw_t;
-enum { IRW_OP_COUNT = (int)IRW_OFFIN + 1 };
+enum { IRW_OP_COUNT = (int)IRW_PWAITANY + 1 };
 
 /* Dynamic pop-count sentinels stored in `low_ir_opinfo_t.pops`. */
 #define IR_POP_CALL    (-2)   /* ir->defs[IR_CALL_IDX(a)].nparams */
@@ -620,6 +620,7 @@ typedef struct {
     // ★★★ **option·result 파라미터** — (태그,값) 쌍이다. 빠른 경로의 ws[] 스택이 그 모양을
     //   이미 담지만, 파라미터로 받으려면 그 사실을 표시해야 한다(안 그러면 정수로 오인).
     proven_u32          param_opt;
+    proven_u32          param_optx;   // ★ W-20270102-1514 — 싼 것이 정수 칸에 안 들어가는 option·result 파라미터(실수 · 128 비트 · 레코드 · 벡터 · 겹 …) — 태그 경로에 남긴다
     proven_u8           param_optsl[LOW_MAX_PARAMS];   // ★ 2026-11-01 — `option slice <정수>` 파라미터의 원소 폭(0 = 아님) — 빠른 경로가 (태그, 슬라이스)로 받는다
     proven_u8           param_optsx1[LOW_MAX_PARAMS];  // ★ 2026-11-02 (W-20261102-0024 O4) — `option (owned <구조체>)` 파라미터의 구조체 번호 + 1(0 = 아님) — 빠른 경로가 마디의 뷰를 싼 option 으로 받는다
     // ★★★ **벡터 파라미터**(vec t n) — 레인 배열이다. 원소 폭은 param_ebits, 레인 수는 여기.
@@ -1122,6 +1123,9 @@ typedef struct {
     //   bit2 = 128 비트를 넘는다. 128 비트 매개변수만 읽는다 — 좁은 매개변수는 `v` 를 그대로 쓴다.
     proven_u64    vlo, vhi;
     proven_u8     wide;
+    // ★ W-20270102-2014 — 같은 글을 **실수로** 읽은 것. `wide` bit3 = 읽었다 · bit4 = f64 의 범위를 넘는다. 실수 매개변수만 읽는다: 전에는
+    //   64 비트로 읽은 `v` 를 실수로 바꿔, 점 없이 적은 2^63 이상이 음수나 `-1` 이 되었다.
+    double        fv;
     // ★ RFC-0015 §6.3 (2026-10-31) — 슬라이스를 **줄의 배열**로 건넨다(IRW_VARRAY 의 줄 메타 · 0 = 바이트 그대로). 줄 입력은 진입에서 감싸지
     //   않으므로(부르는 쪽이 줄 보기를 건넨다) 번역 때 도는 `fn` 의 결과 자리가 이것을 쓴다.
     proven_i64    vmeta;

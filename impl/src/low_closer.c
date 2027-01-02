@@ -43,6 +43,7 @@ typedef struct {
     low_token_t  *T;
     proven_size_t n;
     unsigned char *del;      // 이 토큰을 지운다
+    unsigned char *tyw;      // 이 토큰에서 시작하는 타입 인자를 이미 쌌다(타입은 여러 번 잰다)
     unsigned short *lp, *rp; // 이 토큰 앞에 `(` · 뒤에 `)` 를 몇 개 끼우나
     proven_size_t *mate;     // 괄호 · do/end 의 짝 (없으면 SIZE_MAX)
     bool          ext;       // `extern` 선언 안인가
@@ -172,6 +173,10 @@ static const char *const CL_T_PRE1[] = { "slice","mut","owned","ref","mut_ref","
                                          "object",   /* RFC-0159 — `object <트레이트>`: 그 트레이트를 갖춘 어떤 타입의 값 */
                                          NULL };
 static const char *const CL_T_CTOR[] = { "result","array","vec","matrix","bitset","mask","bits","cap","region","fn","unsafe_fn", NULL };
+static const char *const CL_T_SIZED[] = { "bitset","mask","bits", NULL };   // 크기를 빼고 적을 수 있는 타입
+static const char *const CL_T_NOARG[] = { "matrix","fn","unsafe_fn","cap","region","object", NULL };   // 저자의 타입에 인자로 못 준다(정본 §6.2.26 (4a))
+bool low_ty_opens(proven_u8str_view_t w) { const low_token_t t = { .lex = w }; return cl_in(&t, CL_T_PRE1) || cl_in(&t, CL_T_CTOR); }
+bool low_ty_noarg(proven_u8str_view_t w) { const low_token_t t = { .lex = w }; return cl_in(&t, CL_T_NOARG); }
 static const char *const CL_QUAL[]   = { "mut","owned","ref","mut_ref", NULL };
 static const char *const CL_GRADE[]  = { "assume","static","debug", NULL };
 static const char *const CL_CLAUSE[] = { "input","using","output","effects","errors","tests","satisfies","access","parallel","reduce",
@@ -277,19 +282,29 @@ static int cl_own_arity(cl_t *c, const low_token_t *t) {
 static void cl_preraise(cl_t *c) { if (c->paren_bad) longjmp(c->jb, 1); }   // 시도가 삼킨 괄호 거절을 다시 낸다(`err` 는 그대로 있다)
 static void cl_arity_check(cl_t *c, proven_size_t i, proven_size_t j) {
     const low_token_t *h = &c->T[i + 1];
-    if (!cl_in(h, CL_T_ZERO) && ((!cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) || cl_own_arity(c, h) >= 0))
-        // ★★ 낱말 둘 이상인 내장 타입은 아직 인자가 되지 못한다. 단형화기가 그 첫 낱말만 읽어 `(box slice u8)` 과 `(box slice u32)` 가 한 타입이
-        //   됐고, `slice u32` 칸에 바이트를 넣어도 지나갔다(1.58.1 까지 · ops/known-defects/compound-type-argument.md).
-        for (proven_size_t q = i + 2; q < j; q++) {
-            proven_size_t a = q; while (a < j && c->T[a].kind == LOW_TOK_LPAREN) a++;
-            const low_token_t *w = &c->T[a];
-            if (w->kind == LOW_TOK_IDENT && (cl_in(w, CL_T_PRE1) || cl_in(w, CL_T_CTOR)) && cl_own_arity(c, w) < 0) {
-                c->paren_bad = true;
-                cl_fail(c, a, "E-TYPE-UNBUILT", "a built-in type of more than one word (`slice u8`, `option u64`) as the argument of a type you declared is decided (canon 6.2.26) but NOT "
-                                                "BUILT yet — put it in a field of a struct of its own and give that struct's name");
-            }
-            if (c->T[q].kind == LOW_TOK_LPAREN) q = cl_mate(c, q);   // 안의 것은 제 차례에 본다
+    if (!cl_in(h, CL_T_ZERO) && ((!cl_in(h, CL_T_PRE1) && !cl_in(h, CL_T_CTOR)) || cl_own_arity(c, h) >= 0)) {
+        // ★★ 낱말 둘 이상인 내장 타입(`slice u8` · `option u64`)은 괄호로 싸서 넘긴다 — 단형화기는 인자 하나를 마디 하나로 읽는다.
+        //   싸지 않으면 그 첫 낱말만 읽어 `(box slice u8)` 과 `(box slice u32)` 가 한 타입이 된다(ops/known-defects/compound-type-argument.md).
+        if (j > i + 2 && c->T[j - 1].kind == LOW_TOK_IDENT && cl_own_arity(c, &c->T[j - 1]) < 0 && !cl_in(&c->T[j - 1], CL_T_SIZED) && !cl_in(&c->T[j - 1], CL_T_NOARG) &&
+            (cl_in(&c->T[j - 1], CL_T_PRE1) || cl_in(&c->T[j - 1], CL_T_CTOR))) {
+            c->paren_bad = true;
+            cl_fail(c, j - 1, "E-FORM-UNEXPECTED", "this built-in type needs more words after it to be a complete type — `(box slice u8)`, `(box option u64)` (canon 6.2.26)");
         }
+        bool value = false;      // 타입을 빠뜨린 바인딩의 값(`let x (add a. 1 .) .`) — 타입이 아니므로 재지 않는다
+        for (proven_size_t q = i + 2; q < j; q++) value = value || cl_dot(c, q);
+        for (proven_size_t q = i + 2; q < j && !value;) {
+            if (c->T[q].kind == LOW_TOK_NUMBER) { q++; continue; }
+            const proven_size_t e = cl_tyend(c, q, false);
+            for (proven_size_t a = q; a < e && a < j; a++)
+                if (c->T[a].kind == LOW_TOK_IDENT && cl_in(&c->T[a], CL_T_NOARG) && cl_own_arity(c, &c->T[a]) < 0) {
+                    c->paren_bad = true;
+                    cl_fail(c, a, "E-TYPE-UNBUILT", "this type cannot be the argument of a type you declared (canon 6.2.26 (4a)) — put it in a field of a struct of its own and give "
+                                                    "that struct's name");
+                }
+            if (c->T[q].kind == LOW_TOK_IDENT && e > q + 1 && e <= j && !c->tyw[q]) { c->tyw[q] = 1; cl_wrap(c, q, e - 1); }
+            q = e;
+        }
+    }
     int want = cl_own_arity(c, h);
     if (want < 0) return;
     int got = 0;
@@ -1141,9 +1156,10 @@ bool low_closer_lower(proven_allocator_t heap, proven_array_t *tokens, proven_ar
     proven_size_t ndecl = 0;
     for (proven_size_t i = 0; i + 2 < c.n; i++) ndecl += cl_tydecl(&c, i);
     c.own.cap = cl_names_cap(ndecl);
-    (void)low_scratch_open(&sc_, low_scratch_need(c.n, 1) + 2 * low_scratch_need(c.n, sizeof(unsigned short)) + 3 * low_scratch_need(c.n, sizeof(proven_size_t)) +
+    (void)low_scratch_open(&sc_, 2 * low_scratch_need(c.n, 1) + 2 * low_scratch_need(c.n, sizeof(unsigned short)) + 3 * low_scratch_need(c.n, sizeof(proven_size_t)) +
                                  low_scratch_need(c.own.cap, sizeof(proven_size_t)));
     c.del = (unsigned char *)low_scratch_zalloc(&sc_, c.n, 1);
+    c.tyw = (unsigned char *)low_scratch_zalloc(&sc_, c.n, 1);
     c.lp = (unsigned short *)low_scratch_zalloc(&sc_, c.n, sizeof *c.lp);
     c.rp = (unsigned short *)low_scratch_zalloc(&sc_, c.n, sizeof *c.rp);
     c.mate = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *c.mate);
@@ -1151,7 +1167,7 @@ bool low_closer_lower(proven_allocator_t heap, proven_array_t *tokens, proven_ar
     c.jl = (proven_size_t *)low_scratch_zalloc(&sc_, c.n, sizeof *c.jl);   // ★ W-20261209-1712 — 되돌리기 기록
     volatile bool ok = false;                            // setjmp 뒤에 읽는다(-Wclobbered)
     c.own.slot = (proven_size_t *)low_scratch_zalloc(&sc_, c.own.cap, sizeof *c.own.slot);
-    if (c.del && c.lp && c.rp && c.mate && st && c.jl && c.own.slot) {
+    if (c.del && c.tyw && c.lp && c.rp && c.mate && st && c.jl && c.own.slot) {
         for (proven_size_t i = 0; i + 2 < c.n; i++)      // 선언한 타입들
             if (cl_tydecl(&c, i)) cl_names_add(&c.own, c.T, i + 1);
         proven_size_t np = 0, nd = 0;                    // 괄호 · do/end 의 짝 — 두 벌의 더미를 한 배열의 양끝에 둔다
@@ -1271,15 +1287,31 @@ static bool up_builtin_ty(up_t *u, proven_size_t a) {         // 언어에 든 �
     const low_token_t *h = &u->T[a];
     return (cl_in(h, CL_T_ZERO) || cl_in(h, CL_T_PRE1) || cl_in(h, CL_T_CTOR)) && !up_generic(u, a);
 }
+static proven_size_t up_tyend(up_t *u, proven_size_t i);
+// 타입 [a, b) 안에서 저자의 타입이 받는 내장 타입의 괄호를 지운다 — 내림이 싼 것이다(`(box (slice u8))` → `(box slice u8)`, 정본 §6.2.26).
+//   오류를 적지 않은 `(result u64)` 의 괄호는 남긴다.
+static void up_ty_args(up_t *u, proven_size_t a, proven_size_t b) {
+    for (proven_size_t q = a; q < b; q++) {
+        if (!up_id(u, q) || up_builtin_ty(u, q) || !(q == a || u->T[q - 1].kind == LOW_TOK_LPAREN)) continue;
+        const proven_size_t e = q == a ? b : up_mate(u, q - 1);
+        for (proven_size_t r = q + 1; r < e; r++) {
+            if (u->T[r].kind != LOW_TOK_LPAREN) continue;
+            const proven_size_t m = up_mate(u, r);
+            if (up_id(u, r + 1) && up_builtin_ty(u, r + 1) && (!cl_eq(&u->T[r + 1], "result") || up_tyend(u, r + 2) < m)) { u->del[r] = 1; u->del[m] = 1; }
+            r = m;
+        }
+    }
+}
 static void up_type_span(up_t *u, proven_size_t a, proven_size_t b) {
     while (a < b && up_id(u, a) && cl_in(&u->T[a], CL_QUAL)) a++;
+    up_ty_args(u, a, b);
     if (b <= a + 1 || !up_id(u, a)) return;
     if (up_builtin_ty(u, a)) return;
     u->lp[a]++; u->rp[b - 1]++;
 }
 static proven_size_t up_tyend(up_t *u, proven_size_t i) {     // 글자만으로 끝나는 타입(바인딩 · 되풀이의 자리)
     const low_token_t *t = up_tk(u, i);
-    if (t->kind == LOW_TOK_LPAREN) return up_mate(u, i) + 1;
+    if (t->kind == LOW_TOK_LPAREN) { up_ty_args(u, i + 1, up_mate(u, i)); return up_mate(u, i) + 1; }
     if (t->kind != LOW_TOK_IDENT) up_fail(u);
     if (cl_in(t, CL_T_ZERO)) return i + 1;
     if (cl_in(t, CL_T_PRE1)) return up_tyend(u, i + 1);
@@ -1324,6 +1356,7 @@ static proven_size_t up_generic_lit(up_t *u, proven_size_t i) {
     }
     if (j >= u->n || j == i + 4) return NOPE;
     u->del[i] = 1; u->del[i + 3] = 1;
+    up_ty_args(u, i + 2, j);
     u->lp[i + 2]++; u->rp[j - 1]++;                      // `lit (nest (nest u32)) do …`
     proven_size_t m = up_mate(u, j), k = j + 1;
     while (k < m) { k++; k = up_top(u, k); if (!up_dot(u, k)) up_fail(u); k++; }
@@ -1394,6 +1427,11 @@ static proven_size_t up_open_end(up_t *u, proven_size_t i) {
             j = up_mate(u, j) + 1; break;
         }
         if (up_glued(u, j)) { j++; continue; }
+        if (up_kw(u, j, "lit")) {                        // 괄호로 끝난 타입 인자를 가진 구조체 값 — `some lit box (slice u8) do … end`: 그 블록까지 한 항이다
+            proven_size_t d = j + 1;
+            while (d < u->n && !up_stop(u, d)) d = u->T[d].kind == LOW_TOK_LPAREN ? up_mate(u, d) + 1 : d + 1;
+            if (up_kw(u, d, "do")) { j = up_mate(u, d) + 1; continue; }
+        }
         if (up_stop(u, j)) break;
         j++;
     }
